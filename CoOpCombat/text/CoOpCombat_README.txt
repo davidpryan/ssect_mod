@@ -50,7 +50,7 @@ Some code related to rendering was taken from the excellent Leading Pip Mod, att
 0.1 - Released
 
 
-Forum: http://fractalsoftworks.com/forum/index.php?topic=xxx
+Forum: http://fractalsoftworks.com/forum/index.php?topic=11598.0
 Source: https://bitbucket.org/NickWWest/starsectorcoopcombat
 License: MIT License (Do what ever you want, creators not liable)
 
