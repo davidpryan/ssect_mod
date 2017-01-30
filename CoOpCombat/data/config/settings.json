@@ -1,5 +1,5 @@
 {
-  "CoOp_LoggingLevel" : "DEBUG",
+  "CoOp_LoggingLevel" : "INFO",
 
   #Make zoom out level higher so you can see both ships
   "minCombatZoom":0.5, # zoomed in all the way
