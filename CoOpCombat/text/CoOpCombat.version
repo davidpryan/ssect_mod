@@ -1,0 +1,11 @@
+{
+    "masterVersionFile":"https://bitbucket.org/NickWWest/starsectorcoopcombat/raw/trunk/CoOpCombat/text/CoOpCombat.version",
+    "modName":"Cooperative Combat",
+    "modThreadId":xxxx,
+    "modVersion":
+    {
+        "major":1,
+        "minor":0,
+        "patch":0
+    }
+}

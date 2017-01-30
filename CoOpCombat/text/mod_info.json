@@ -1,0 +1,10 @@
+{
+	"id":"CoOpCombat",
+	"name":"Cooperative Combat",
+	"author":"Nick XR",
+	"version":".1",
+	"description":"Play with your friends",
+	"gameVersion":"0.7.2a",
+	"modPlugin":"data.scripts.coopcombat.CoOpCombatModPlugin",
+	"jars":["jars/StarSectorCoOpCombat.jar"]
+}

@@ -1,0 +1,11 @@
+<component name="libraryTable">
+  <library name="starfarer.api">
+    <CLASSES>
+      <root url="jar://C:/Games/Starsector.72aCombatAnalytics/starsector-core/starfarer.api.jar!/" />
+    </CLASSES>
+    <JAVADOC />
+    <SOURCES>
+      <root url="file://C:/Games/Starsector.72aCombatAnalytics/starsector-core/starfarer.api" />
+    </SOURCES>
+  </library>
+</component>

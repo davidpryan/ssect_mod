@@ -1,0 +1,10 @@
+<component name="libraryTable">
+  <library name="lwjgl">
+    <CLASSES>
+      <root url="jar://C:/Games/Starsector.72aCombatAnalytics/starsector-core/lwjgl.jar!/" />
+      <root url="jar://C:/Games/Starsector.72aCombatAnalytics/starsector-core/lwjgl_util.jar!/" />
+    </CLASSES>
+    <JAVADOC />
+    <SOURCES />
+  </library>
+</component>

@@ -1,0 +1,53 @@
+package data.scripts.coopcombat;
+
+import com.fs.starfarer.api.BaseModPlugin;
+import com.fs.starfarer.api.Global;
+import com.fs.starfarer.api.PluginPick;
+import com.fs.starfarer.api.campaign.CampaignPlugin;
+import com.fs.starfarer.api.combat.ShipAIPlugin;
+import com.fs.starfarer.api.combat.ShipAPI;
+import com.fs.starfarer.api.fleet.FleetMemberAPI;
+import org.apache.log4j.Level;
+import org.apache.log4j.Logger;
+
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
+
+public class CoOpCombatModPlugin extends BaseModPlugin {
+    private static final Logger log = Global.getLogger(CoOpCombatModPlugin.class);
+
+    // ship names that match this pattern will get the coop AI.  Any ship name that contains the word 'player' followed by a digit
+    private static final Pattern playerPattern = Pattern.compile(".*PLAYER(\\d).*", Pattern.CASE_INSENSITIVE);
+
+    static{
+        Level loggingLevel;
+        try {
+            String ret = Global.getSettings().getString("CoOp_LoggingLevel");
+            loggingLevel = Level.toLevel(ret, Level.INFO);
+        } catch (Exception ignored){
+            loggingLevel = Level.INFO;
+        }
+        log.setLevel(loggingLevel);
+        log.info("CoOpCombatModPlugin referenced");
+    }
+
+    public static Logger getLogger(){
+        return log;
+    }
+
+    @Override
+    public PluginPick<ShipAIPlugin> pickShipAI(FleetMemberAPI member, ShipAPI ship) {
+        if(ship == null || ship.getName() == null){
+            return null;
+        }
+
+        Matcher matcher = playerPattern.matcher(ship.getName());
+        if(matcher.matches()){
+            int playerNumber = Integer.parseInt(matcher.group(1));
+            log.info("Assigning coop AI to ship: '" + ship.getName() + "' Player: " + playerNumber);
+
+            return new PluginPick<ShipAIPlugin>(new CoOpShipAI(ship, playerNumber), CampaignPlugin.PickPriority.MOD_SPECIFIC);
+        }
+        return null;
+    }
+}

@@ -1,0 +1,415 @@
+package data.scripts.coopcombat;
+
+import com.fs.starfarer.api.Global;
+import com.fs.starfarer.api.combat.*;
+import com.fs.starfarer.api.util.IntervalUtil;
+import org.apache.log4j.Logger;
+import org.lwjgl.input.Keyboard;
+import org.lwjgl.util.vector.Vector2f;
+
+import java.awt.*;
+import java.util.*;
+import java.util.List;
+
+/**
+ * Allows keyboard inputs to control a ship that isn't the players ship (main player is considered player1).
+ * There are a major differences for piloting a coop ship vs the ship player1 has.
+ * Those differences, and their respective solutions are:
+ *   * No mouse to control where a shield faces - Use an AI to "aim" the shield
+ *   * No mouse to control where weapons aim - Weapons can only aim directly forward
+ *   * No mouse to select targets for weapons -  A new "cycle targets" command
+ *   * No visual indicator of which weapon groups are selected - Remember with your brain
+ *   * No visual indicator of cool downs - Spam press what ever action key you want triggered
+ */
+@SuppressWarnings("ALL")
+public class CoOpShipAI implements ShipAIPlugin
+{
+    // colors for players 2, 3 & 4
+    private static final Color[] COLORS = new Color[]{
+            Color.RED,
+            Color.CYAN,
+            Color.ORANGE
+    };
+
+    private static final Set<String> COMMANDS_TO_TOGGLE = new HashSet<>(Arrays.asList(
+            ShipCommand.SELECT_GROUP.name(),
+            ShipCommand.TOGGLE_AUTOFIRE.name(),
+            ShipCommand.VENT_FLUX.name(),
+            ShipCommand.TOGGLE_SHIELD_OR_PHASE_CLOAK.name(),
+            ShipCommand.HOLD_FIRE.name(),
+            ShipCommand.USE_SYSTEM.name(),
+            "NEXT_TARGET"
+    ));
+
+    // things beyond this distance aren't considered for our calculations that looks for enemies.
+    // all distances are squared
+    private static float DISTANCE_TO_CARE = 2200 * 2200;
+
+    private final ShipAPI ship;
+
+    private final Logger log = CoOpCombatModPlugin.getLogger();
+
+    private final KeyToCommand[] keysToCommand;
+
+    // For these ship commands to work they have to do more than just execute ship.giveCommand, we we check them separately
+    private KeyToCommand shield;
+
+    private KeyToCommand system;
+
+    private KeyToCommand selectWeaponGroup;
+    private int weaponGroupIndex = 0;
+
+    private KeyToCommand nextTarget;
+
+    private final int playerNumber;
+
+
+    private final Color playerColor;
+
+    // use a shield AI to keep our shield pointed in the proper direction since we can't use the mouse
+    private final boolean useShieldDirectionAi;
+    private final IntervalUtil shieldCheckInterval = new IntervalUtil(0.1f, 0.25f);
+
+    public CoOpShipAI(ShipAPI ship, int playerNumber)
+    {
+        this.ship = ship;
+        this.playerNumber = playerNumber;
+        playerColor = COLORS[(playerNumber - 2) & COLORS.length];
+
+        // build the list of keys the user has defined to check for press
+        List<KeyToCommand> keysToCommandList = new ArrayList<>();
+        for(ShipCommand sc : ShipCommand.values()){
+            if(sc == ShipCommand.USE_SELECTED_GROUP){ // don't evaluate deprecated
+                continue;
+            }
+
+            try {
+                // look for all configs in settings.json that are ours
+                String configValue = tryGetConfigKey("CoOp_Player"+playerNumber +"_"+ sc.name());
+
+                if (configValue != null) {
+                    int keyIndex = Keyboard.getKeyIndex(configValue);  // get the key index to check
+                    if (keyIndex > -1) {
+                        KeyToCommand ktc = new KeyToCommand(configValue, keyIndex, sc, COMMANDS_TO_TOGGLE.contains(sc.name()));
+
+                        if(sc == ShipCommand.USE_SYSTEM){
+                            system = ktc;
+                        } else if(sc == ShipCommand.TOGGLE_SHIELD_OR_PHASE_CLOAK){
+                            shield = ktc;
+                        } else if(sc == ShipCommand.SELECT_GROUP){
+                            selectWeaponGroup = ktc;
+                        } else {
+                            keysToCommandList.add(ktc);
+                        }
+
+                        log.info(ktc);
+                    }
+                    else
+                    {
+                        log.warn("Unable to locate config value: '"+configValue + "' in Keyboard.  Verify that keybinding is correct.");
+                    }
+                }
+                else
+                {
+                    log.warn("Unable to locate config for command: '"+sc.name());
+                }
+            } catch (Exception ignored){
+                log.warn("Exception parsing coop ship AI config: "+sc, ignored);
+            }
+        }
+        keysToCommand = keysToCommandList.toArray(new KeyToCommand[0]);
+
+        String toggleKey = tryGetConfigKey("CoOp_Player"+playerNumber+"_NEXT_TARGET");
+        if(toggleKey != null) {
+            int keyIndex = Keyboard.getKeyIndex(toggleKey);  // get the key index to check
+            if (keyIndex > -1) {
+                nextTarget = new KeyToCommand(toggleKey, keyIndex, null, true);
+                log.info(String.format("Key: '%1$s'  Command: 'NEXT_TARGET'", toggleKey));
+            }
+        }
+
+        this.useShieldDirectionAi = ship.getShield() != null && ship.getShield().getType() == ShieldAPI.ShieldType.OMNI;
+        log.info("Using shield direction AI: " + useShieldDirectionAi);
+    }
+
+    @Override
+    public void advance(float amount)
+    {
+        if(Global.getCombatEngine() == null){
+            return;
+        }
+        
+        List<WeaponAPI> activeWeapons = ship.getWeaponGroupsCopy().get(weaponGroupIndex).getWeaponsCopy();
+
+        float range = -1;
+        for(WeaponAPI w : activeWeapons){
+            if(w.getType() == WeaponAPI.WeaponType.MISSILE){
+                continue;
+            }
+
+            if(w.getRange() > range){
+                range = w.getRange();
+            }
+        }
+        if(range < 0){
+            range = 1000;
+        }
+
+        Vector2f inFront = getLocationInFront(range, ship.getLocation(), ship.getFacing());
+        AimingReticle.drawAimingReticle(ship.getLocation(), inFront, range, ship.getFacing(), Global.getCombatEngine(), playerColor);
+        if(ship.getShipTarget() != null){
+            TargetedShip.drawTargetedShip(ship.getShipTarget(), Global.getCombatEngine(), playerColor);
+        }
+
+        if(Global.getCombatEngine().isPaused()) return;
+
+        shieldCheckInterval.advance(amount);
+
+        // each frame, check all keys that are defined, see if they are pressed, if so perform that action
+        for(KeyToCommand ktc : keysToCommand){
+            if(ktc.shouldGiveCommand()){
+                ship.giveCommand(ktc.shipCommand, inFront, weaponGroupIndex);
+            }
+        }
+
+        if(system != null && system.shouldGiveCommand()){
+            ship.useSystem();
+        }
+
+        if(shield != null && shield.shouldGiveCommand()) {
+            if(ship.getShield().isOff()){
+                ship.getShield().toggleOn();
+            }
+            else
+            {
+                ship.getShield().toggleOff();
+            }
+        }
+
+        if(selectWeaponGroup != null && selectWeaponGroup.shouldGiveCommand()) {
+            weaponGroupIndex++;
+            if(weaponGroupIndex >= ship.getWeaponGroupsCopy().size()){
+                weaponGroupIndex = 0;
+            }
+            ship.giveCommand(selectWeaponGroup.shipCommand, inFront, weaponGroupIndex);
+
+            log.debug("PRESSED: " + selectWeaponGroup + " Current active weapon group is: " + weaponGroupIndex);
+        }
+
+        if(nextTarget != null && nextTarget.shouldGiveCommand()){
+            List<ShipDistancePair> allEnemyShips = getEnemyShips();
+            List<ShipAPI> nearbyEnemyShips = new ArrayList<>(allEnemyShips.size());
+
+            for(ShipDistancePair sdp : allEnemyShips){
+                if(nearbyEnemyShips.size() < 10 && sdp.distance < DISTANCE_TO_CARE){
+                    nearbyEnemyShips.add(sdp.ship);
+                }
+                else
+                {
+                    break;
+                }
+            }
+
+            log.debug("Nearby enemy ships: " + nearbyEnemyShips.size());
+
+            if(nearbyEnemyShips.size() > 0){
+                Collections.sort(nearbyEnemyShips, new Comparator<ShipAPI>() {
+                    public int compare(ShipAPI s1, ShipAPI s2) {
+                        return s1.getId().compareTo(s2.getId()); // doesn't matter the order, just needs to be consistent
+                    }
+                });
+
+                int targetIndex = nearbyEnemyShips.indexOf(ship.getShipTarget());
+                targetIndex++; // go to next ship
+                ship.setShipTarget(nearbyEnemyShips.get(targetIndex % nearbyEnemyShips.size()));
+                log.debug("Next ship index is: " + targetIndex + " Name: " + ship.getShipTarget().getName());
+            }
+        }
+
+        if(useShieldDirectionAi && ship.getShield().isOn() && shieldCheckInterval.intervalElapsed()){
+            // get nearest threat
+            Vector2f threatLocation = getNearestPrimaryThreat(ship.getLocation());
+
+            // set shield facing
+            if(threatLocation == null)
+            {
+                ship.getMouseTarget().set(inFront.getX(), inFront.getY());
+            }
+            else
+            {
+//                ship.getShield().forceFacing();
+                ship.getMouseTarget().set(threatLocation.getX(), threatLocation.getY());
+            }
+        }
+
+//        try{
+//            for(int i=1; i<10000; i++) {
+//              if(Keyboard.isKeyDown(i)){
+//                  log.debug("Pressed: " + Keyboard.getKeyName(i));
+//              }
+//            }
+//        } catch (Exception ignored){}
+    }
+
+    //Can be called outside the AI
+    @Override
+    public void setDoNotFireDelay(float amount) {
+    }
+
+    //Only called when Player puts ship back under AI control
+    @Override
+    public void forceCircumstanceEvaluation() {
+    }
+
+    //Only gets set via other scripts here, but can be caught by other AI scripts (carriers or healing drones, for example).
+    @Override
+    public boolean needsRefit() {
+        return false;
+    }
+
+	@Override
+	public ShipwideAIFlags getAIFlags() {
+		return new ShipwideAIFlags();
+	}
+
+	private String tryGetConfigKey(String key){
+        try{
+            String ret = Global.getSettings().getString(key);
+            if(ret != null){
+                ret = ret.toUpperCase();
+            }
+
+            return ret;
+        }
+        catch (Exception ignored){
+            return null;
+        }
+    }
+
+    public static Vector2f getLocationInFront(float distance, Vector2f location, double angle){
+        double angleAsRadians = Math.toRadians(angle);
+//        log.debug("Location: " +location+ "Angle: " + angle + "  as radians: " + angleAsRadians);
+	    // if this turns into a perf bottleneck, compute every few frames, cache the answer.
+        return new Vector2f(location.x + (float)(distance * Math.cos(angleAsRadians)), location.y + (float)(distance * Math.sin(angleAsRadians)));
+    }
+
+    // you could really go down the rabbit hole here and get into coding up an "AI"
+    private Vector2f getNearestPrimaryThreat(Vector2f shipLocation){
+        // threat could be a missile or ship, but for now we are super naive and just go with nearestShip ship
+        ShipAPI nearestShip = null;
+        float nearestShipDistance = Float.MAX_VALUE;
+
+        ShipAPI nearestFighter = null;
+        float nearestFighterDistance = Float.MAX_VALUE;
+
+        for(ShipAPI ship : Global.getCombatEngine().getShips()){
+            if(ship.getOwner() == this.ship.getOwner() || !ship.isAlive() || ship.getId().equals(this.ship.getId())){
+                continue;
+            }
+
+            float distance = getDistanceSquared(shipLocation, ship.getLocation());
+
+            if(ship.isFighter()){
+                if(distance < nearestFighterDistance){
+                    nearestFighter = ship;
+                    nearestFighterDistance = distance;
+                }
+            }
+            else
+            {
+                if(distance < nearestShipDistance){
+                    nearestShip = ship;
+                    nearestShipDistance = distance;
+                }
+            }
+        }
+
+        if(nearestShipDistance > DISTANCE_TO_CARE){
+            nearestShip = null;
+        }
+
+        // no ships, use a fighter.
+        if(nearestShip == null){
+            nearestShip = nearestFighter;
+        }
+
+        if(nearestShip == null){
+            return null;
+        }
+
+        return nearestShip.getLocation();
+    }
+
+    // you could really go down the rabbit hole here and get into coding up an "AI"
+    private List<ShipDistancePair> getEnemyShips(){
+        List<ShipDistancePair> shipsAndDistance = new ArrayList<>(20);
+        for(ShipAPI ship : Global.getCombatEngine().getShips()){
+            if(ship.getOwner() == this.ship.getOwner() || !ship.isAlive() || ship.isFighter() || ship.getId().equals(this.ship.getId())){
+                continue;
+            }
+
+            float distance = getDistanceSquared(this.ship.getLocation(), ship.getLocation());
+            shipsAndDistance.add(new ShipDistancePair(ship, distance));
+        }
+
+        Collections.sort(shipsAndDistance);
+
+        return shipsAndDistance;
+    }
+
+    // squared distance is good enough for ordering
+    private float getDistanceSquared(Vector2f v1, Vector2f v2){
+        float deltaX = v1.x - v2.x;
+        float deltaY = v1.y - v2.y;
+
+        return (deltaX * deltaX) + (deltaY * deltaY);
+    }
+
+    private static class KeyToCommand{
+	    public final String key;
+	    public final int keyIndex;
+	    public final ShipCommand shipCommand;
+
+	    private boolean wasPressed;
+	    private final boolean toggleBehavior;
+
+        public KeyToCommand(String key, int keyIndex, ShipCommand shipCommand, boolean isToggle) {
+            this.key = key;
+            this.keyIndex = keyIndex;
+            this.shipCommand = shipCommand;
+            this.toggleBehavior = isToggle;
+        }
+
+        public String toString(){
+            return String.format("Key: '%1$s'  Command: '%2$s'", key, shipCommand == null ? "" : shipCommand.toString());
+        }
+
+        public boolean shouldGiveCommand(){
+           boolean keyDown = Keyboard.isKeyDown(keyIndex);
+           boolean ret = keyDown;
+
+           // toggle behavior means we only care the first time we see you pressed (you have to be depressed before you cna be active again)
+           if(toggleBehavior && keyDown && wasPressed){
+               ret = false;
+           }
+
+           wasPressed = keyDown;
+           return ret;
+        }
+    }
+
+    private static class ShipDistancePair implements Comparable<ShipDistancePair>{
+        public ShipAPI ship;
+        public float distance;
+
+        public ShipDistancePair(ShipAPI ship, float distance) {
+            this.ship = ship;
+            this.distance = distance;
+        }
+
+        @Override
+        public int compareTo(ShipDistancePair shipDistancePair) {
+            return Float.compare(this.distance, shipDistancePair.distance);
+        }
+    }
+}
