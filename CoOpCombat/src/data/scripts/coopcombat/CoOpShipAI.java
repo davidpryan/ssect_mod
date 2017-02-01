@@ -43,7 +43,18 @@ public class CoOpShipAI implements ShipAIPlugin
 
     // things beyond this distance aren't considered for our calculations that looks for enemies.
     // all distances are squared
-    private static float DISTANCE_TO_CARE = 2200 * 2200;
+    private static final float DISTANCE_TO_CARE = 2200 * 2200;
+
+    private static Map<String, CoOpShipAI> shipIdToAi = new HashMap<>();
+
+    public static CoOpShipAI getAiForId(String shipId){
+        return shipIdToAi.get(shipId);
+    }
+
+    // clear registered AIs after battle
+    public static void clearRegisteredAis(){
+        shipIdToAi.clear();
+    }
 
     private final ShipAPI ship;
 
@@ -130,6 +141,9 @@ public class CoOpShipAI implements ShipAIPlugin
 
         this.useShieldDirectionAi = ship.getShield() != null && ship.getShield().getType() == ShieldAPI.ShieldType.OMNI;
         log.info("Using shield direction AI: " + useShieldDirectionAi);
+
+        // store this, it'll get removed at the end of a battle
+        shipIdToAi.put(ship.getId(), this);
     }
 
     @Override
@@ -138,30 +152,9 @@ public class CoOpShipAI implements ShipAIPlugin
         if(Global.getCombatEngine() == null){
             return;
         }
-        
-        List<WeaponAPI> activeWeapons = ship.getWeaponGroupsCopy().get(weaponGroupIndex).getWeaponsCopy();
-
-        float range = -1;
-        for(WeaponAPI w : activeWeapons){
-            if(w.getType() == WeaponAPI.WeaponType.MISSILE){
-                continue;
-            }
-
-            if(w.getRange() > range){
-                range = w.getRange();
-            }
-        }
-        if(range < 0){
-            range = 1000;
-        }
-
-        Vector2f inFront = getLocationInFront(range, ship.getLocation(), ship.getFacing());
-        AimingReticle.drawAimingReticle(ship.getLocation(), inFront, range, ship.getFacing(), Global.getCombatEngine(), playerColor);
-        if(ship.getShipTarget() != null){
-            TargetedShip.drawTargetedShip(ship.getShipTarget(), Global.getCombatEngine(), playerColor);
-        }
-
         if(Global.getCombatEngine().isPaused()) return;
+
+        Vector2f inFront = getLocationInFront(1000, ship.getLocation(), ship.getFacing());
 
         shieldCheckInterval.advance(amount);
 
@@ -187,13 +180,18 @@ public class CoOpShipAI implements ShipAIPlugin
         }
 
         if(selectWeaponGroup != null && selectWeaponGroup.shouldGiveCommand()) {
+            List<WeaponGroupAPI> weaponGroupsCopy = ship.getWeaponGroupsCopy();
             weaponGroupIndex++;
-            if(weaponGroupIndex >= ship.getWeaponGroupsCopy().size()){
+            if(weaponGroupIndex >= weaponGroupsCopy.size()){
                 weaponGroupIndex = 0;
             }
             ship.giveCommand(selectWeaponGroup.shipCommand, inFront, weaponGroupIndex);
 
             log.debug("PRESSED: " + selectWeaponGroup + " Current active weapon group is: " + weaponGroupIndex);
+
+            for(WeaponAPI w : weaponGroupsCopy.get(weaponGroupIndex).getWeaponsCopy()){
+                w.beginSelectionFlash();
+            }
         }
 
         if(nextTarget != null && nextTarget.shouldGiveCommand()){
@@ -237,10 +235,10 @@ public class CoOpShipAI implements ShipAIPlugin
             }
             else
             {
-//                ship.getShield().forceFacing();
                 ship.getMouseTarget().set(threatLocation.getX(), threatLocation.getY());
             }
         }
+
 
 //        try{
 //            for(int i=1; i<10000; i++) {
@@ -249,6 +247,14 @@ public class CoOpShipAI implements ShipAIPlugin
 //              }
 //            }
 //        } catch (Exception ignored){}
+    }
+
+    public int getWeaponGroupIndex(){
+        return weaponGroupIndex;
+    }
+
+    public Color getPlayerColor(){
+        return playerColor;
     }
 
     //Can be called outside the AI

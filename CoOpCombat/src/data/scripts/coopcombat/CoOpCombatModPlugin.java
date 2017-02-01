@@ -3,7 +3,9 @@ package data.scripts.coopcombat;
 import com.fs.starfarer.api.BaseModPlugin;
 import com.fs.starfarer.api.Global;
 import com.fs.starfarer.api.PluginPick;
+import com.fs.starfarer.api.campaign.BaseCampaignEventListener;
 import com.fs.starfarer.api.campaign.CampaignPlugin;
+import com.fs.starfarer.api.combat.EngagementResultAPI;
 import com.fs.starfarer.api.combat.ShipAIPlugin;
 import com.fs.starfarer.api.combat.ShipAPI;
 import com.fs.starfarer.api.fleet.FleetMemberAPI;
@@ -28,7 +30,7 @@ public class CoOpCombatModPlugin extends BaseModPlugin {
             loggingLevel = Level.INFO;
         }
         log.setLevel(loggingLevel);
-        log.info("CoOpCombatModPlugin referenced");
+        log.info("CoOpCombatModPlugin referenced - Logging level: " + loggingLevel);
     }
 
     public static Logger getLogger(){
@@ -49,5 +51,17 @@ public class CoOpCombatModPlugin extends BaseModPlugin {
             return new PluginPick<ShipAIPlugin>(new CoOpShipAI(ship, playerNumber), CampaignPlugin.PickPriority.MOD_SPECIFIC);
         }
         return null;
+    }
+
+    @Override
+    public void onGameLoad(boolean newGame) {
+
+        // transient so on mod disabled we aren't referenced
+        // register our listner that gets notified when battles complete
+        Global.getSector().addTransientListener(new BaseCampaignEventListener(false) {
+            public void reportPlayerEngagement(EngagementResultAPI result) {
+                CoOpShipAI.clearRegisteredAis();
+            }
+        });
     }
 }

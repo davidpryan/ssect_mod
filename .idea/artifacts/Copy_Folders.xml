@@ -1,5 +1,5 @@
 <component name="ArtifactManager">
-  <artifact build-on-make="true" name="Copy data folder">
+  <artifact build-on-make="true" name="Copy Folders">
     <output-path>C:/Games/Starsector.72aCombatAnalytics/mods/CoOpCombat/</output-path>
     <root id="root">
       <element id="directory" name="data">

@@ -21,5 +21,17 @@
   "CoOp_Player2_TOGGLE_SHIELD_OR_PHASE_CLOAK" : "ADD",
   "CoOp_Player2_HOLD_FIRE" : "SUBTRACT",
   "CoOp_Player2_USE_SYSTEM" : "DECIMAL",
-  "CoOp_Player2_NEXT_TARGET" : "NUMPAD1"
+  "CoOp_Player2_NEXT_TARGET" : "NUMPAD1",
+
+  "graphics": {
+    "misc": {
+      "CoOp_Ready": "graphics/icon/green.png",
+      "CoOp_Almost": "graphics/icon/yellow.png",
+      "CoOp_NotReady": "graphics/icon/red.png",
+      "CoOp_Unavailable": "graphics/icon/black.png"
+    }
+  },
+  "plugins":{
+    "CoOpEveryFrameCombatPlugin":"data.scripts.coopcombat.CoOpEveryFrameCombatPlugin"
+  }
 }
