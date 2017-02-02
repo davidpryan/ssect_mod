@@ -50,7 +50,7 @@ public class AimingReticle {
 
         GL11.glLineWidth(3);
 
-        glColor(color, .40f * (1f - Global.getCombatEngine().getCombatUI().getCommandUIOpacity()));
+        glColor(color, .45f * (1f - Global.getCombatEngine().getCombatUI().getCommandUIOpacity()));
 
         float dotSize = 1.5f;
         float xDotSize = cosFactor * dotSize;

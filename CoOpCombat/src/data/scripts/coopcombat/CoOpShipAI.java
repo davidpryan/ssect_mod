@@ -26,9 +26,10 @@ public class CoOpShipAI implements ShipAIPlugin
 {
     // colors for players 2, 3 & 4
     private static final Color[] COLORS = new Color[]{
-            Color.RED,
-            Color.CYAN,
-            Color.ORANGE
+            // don't use red, doesn't stand out against black
+            new Color(0, 242, 240),
+            new Color(251, 196, 0),
+            new Color(240, 255, 3),
     };
 
     private static final Set<String> COMMANDS_TO_TOGGLE = new HashSet<>(Arrays.asList(
