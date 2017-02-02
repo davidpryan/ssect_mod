@@ -22,20 +22,6 @@ public class AimingReticle {
     // The drawn pips aren't correct, they slant and my trig knowledge is failing me.
     // I'm pretty sure the correct implementation is half as many lines
     public static void drawAimingReticle(Vector2f start, float distance, float angle, CombatEngineAPI engine, Color color) {
-        if (engine == null || engine.getCombatUI() == null) {
-            return;
-        }
-
-        if (!engine.isUIShowingHUD()) {
-            return;
-        }
-        if (engine.getCombatUI().isShowingCommandUI()) {
-            return;
-        }
-
-        if (start == null) {
-            return;
-        }
 
         // get the angle to draw our pips
         double angleAsRadians = Math.toRadians(angle+ 90);

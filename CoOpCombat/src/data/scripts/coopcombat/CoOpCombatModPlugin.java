@@ -57,7 +57,7 @@ public class CoOpCombatModPlugin extends BaseModPlugin {
     public void onGameLoad(boolean newGame) {
 
         // transient so on mod disabled we aren't referenced
-        // register our listner that gets notified when battles complete
+        // register our listener that gets notified when battles complete
         Global.getSector().addTransientListener(new BaseCampaignEventListener(false) {
             public void reportPlayerEngagement(EngagementResultAPI result) {
                 CoOpShipAI.clearRegisteredAis();

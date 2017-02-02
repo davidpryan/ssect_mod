@@ -67,8 +67,11 @@ public class CoOpShipAI implements ShipAIPlugin
 
     private KeyToCommand system;
 
+    // weapon group selection related members
     private KeyToCommand selectWeaponGroup;
     private int weaponGroupIndex = 0;
+    private final boolean[] isWeaponGroupDefaultAutoFire;
+    private boolean enterWeaponGroup = false;
 
     private KeyToCommand nextTarget;
 
@@ -142,6 +145,12 @@ public class CoOpShipAI implements ShipAIPlugin
         this.useShieldDirectionAi = ship.getShield() != null && ship.getShield().getType() == ShieldAPI.ShieldType.OMNI;
         log.info("Using shield direction AI: " + useShieldDirectionAi);
 
+        List<WeaponGroupAPI> wg = ship.getWeaponGroupsCopy();
+        isWeaponGroupDefaultAutoFire = new boolean[wg.size()];
+        for (int i=0; i<wg.size(); i++){
+            isWeaponGroupDefaultAutoFire[i] = wg.get(i).isAutofiring();
+        }
+
         // store this, it'll get removed at the end of a battle
         shipIdToAi.put(ship.getId(), this);
     }
@@ -158,17 +167,20 @@ public class CoOpShipAI implements ShipAIPlugin
 
         shieldCheckInterval.advance(amount);
 
-        // each frame, check all keys that are defined, see if they are pressed, if so perform that action
+        // each frame, check all keys that are defined, see if they are pressed, if so perform that action.
+        // this is everything not explicitly handled below
         for(KeyToCommand ktc : keysToCommand){
             if(ktc.shouldGiveCommand()){
                 ship.giveCommand(ktc.shipCommand, inFront, weaponGroupIndex);
             }
         }
 
+        // watch for system activation
         if(system != null && system.shouldGiveCommand()){
             ship.useSystem();
         }
 
+        // shields
         if(shield != null && shield.shouldGiveCommand()) {
             if(ship.getShield().isOff()){
                 ship.getShield().toggleOn();
@@ -179,30 +191,31 @@ public class CoOpShipAI implements ShipAIPlugin
             }
         }
 
+        // switching weapons group, we can't disable and enable autofire in different groups in the same frame
+        // so break it up into entering & exiting
         List<WeaponGroupAPI> weaponGroupsCopy = ship.getWeaponGroupsCopy();
-        if(selectWeaponGroup != null && selectWeaponGroup.shouldGiveCommand()) {
-            weaponGroupIndex++;
-            if(weaponGroupIndex >= weaponGroupsCopy.size()){
-                weaponGroupIndex = 0;
-            }
-            ship.giveCommand(selectWeaponGroup.shipCommand, inFront, weaponGroupIndex);
-
-            log.debug("PRESSED: " + selectWeaponGroup + " Current active weapon group is: " + weaponGroupIndex);
-
-            for(WeaponAPI w : weaponGroupsCopy.get(weaponGroupIndex).getWeaponsCopy()){
-                w.beginSelectionFlash();
-            }
+        if(enterWeaponGroup){
+            enterWeaponGroup(weaponGroupsCopy);
+            enterWeaponGroup = false;
         }
 
-        for(WeaponAPI w : ship.getWeaponGroupsCopy().get(weaponGroupIndex).getWeaponsCopy()){
+        if(selectWeaponGroup != null && selectWeaponGroup.shouldGiveCommand()) {
+            exitWeaponGroup(weaponGroupsCopy);
+        }
+
+        // keep the active weapons pointed forward.
+        // Can't do this via setting the cursor since that messes with the shield facing
+        for(WeaponAPI w : weaponGroupsCopy.get(weaponGroupIndex).getWeaponsCopy()){
             w.setCurrAngle(ship.getFacing());
         }
 
+        // cycle through which ship is targeted.  Have to do this since there's not mouse to specify.
         if(nextTarget != null && nextTarget.shouldGiveCommand()){
-            List<ShipDistancePair> allEnemyShips = getEnemyShips();
+            List<ShipDistancePair> allEnemyShips = getEnemyShips(); // enemy ships sorted by distance
             List<ShipAPI> nearbyEnemyShips = new ArrayList<>(allEnemyShips.size());
 
             for(ShipDistancePair sdp : allEnemyShips){
+                // limit to the 10 closest, no one wants to cycle through more than that
                 if(nearbyEnemyShips.size() < 10 && sdp.distance < DISTANCE_TO_CARE){
                     nearbyEnemyShips.add(sdp.ship);
                 }
@@ -228,6 +241,7 @@ public class CoOpShipAI implements ShipAIPlugin
             }
         }
 
+        // aim our shield
         if(useShieldDirectionAi && ship.getShield().isOn() && shieldCheckInterval.intervalElapsed()){
             // get nearest threat
             Vector2f threatLocation = getNearestPrimaryThreat(ship.getLocation());
@@ -251,6 +265,36 @@ public class CoOpShipAI implements ShipAIPlugin
 //              }
 //            }
 //        } catch (Exception ignored){}
+    }
+
+    public void exitWeaponGroup(List<WeaponGroupAPI> weaponGroupsCopy){
+        // reset the now old weapon group to it's last auto-fire state
+        if(weaponGroupsCopy.get(weaponGroupIndex).isAutofiring() != isWeaponGroupDefaultAutoFire[weaponGroupIndex]){
+            ship.giveCommand(ShipCommand.TOGGLE_AUTOFIRE, null, weaponGroupIndex);
+        }
+
+        weaponGroupIndex++;
+        if(weaponGroupIndex >= weaponGroupsCopy.size()){
+            weaponGroupIndex = 0;
+        }
+        ship.giveCommand(selectWeaponGroup.shipCommand, null, weaponGroupIndex);
+
+        log.debug("PRESSED: " + selectWeaponGroup + " Current active weapon group is: " + weaponGroupIndex);
+        enterWeaponGroup = true;
+    }
+
+    public void enterWeaponGroup(List<WeaponGroupAPI> weaponGroupsCopy){
+        // when we select a new weapons group, we won't be able to fire the guns if auto-fire is enabled
+        // so we need to disable it if it's enabled, but then when we leave the group, we need to reset it to its last state
+        WeaponGroupAPI wg = weaponGroupsCopy.get(weaponGroupIndex);
+        isWeaponGroupDefaultAutoFire[weaponGroupIndex] = wg.isAutofiring();
+        if(wg.isAutofiring()){
+            ship.giveCommand(ShipCommand.TOGGLE_AUTOFIRE, null, weaponGroupIndex);
+        }
+
+        for(WeaponAPI w : wg.getWeaponsCopy()){
+            w.beginSelectionFlash();
+        }
     }
 
     public int getWeaponGroupIndex(){
@@ -350,8 +394,8 @@ public class CoOpShipAI implements ShipAIPlugin
         return nearestShip.getLocation();
     }
 
-    // you could really go down the rabbit hole here and get into coding up an "AI"
-    private List<ShipDistancePair> getEnemyShips(){
+
+    private List<ShipDistancePair> getEnemyShips(){ // nearest to furthest
         List<ShipDistancePair> shipsAndDistance = new ArrayList<>(20);
         for(ShipAPI ship : Global.getCombatEngine().getShips()){
             if(ship.getOwner() == this.ship.getOwner() || !ship.isAlive() || ship.isFighter() || ship.getId().equals(this.ship.getId())){

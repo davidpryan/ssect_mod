@@ -64,8 +64,6 @@ public class CoOpEveryFrameCombatPlugin extends BaseEveryFrameCombatPlugin {
     private void renderReticle(ShipAPI s, int weaponGroupIndex, Color playerColor){
         List<WeaponGroupAPI> weaponGroupsCopy = s.getWeaponGroupsCopy();
         List<WeaponAPI> activeWeapons = weaponGroupsCopy.get(weaponGroupIndex).getWeaponsCopy();
-//
-//        Vector2f inFront = getLocationInFront(1000, s.getLocation(), s.getFacing());
 
         for(WeaponAPI w : activeWeapons){
             float range = w.getRange();
@@ -73,10 +71,7 @@ public class CoOpEveryFrameCombatPlugin extends BaseEveryFrameCombatPlugin {
                 range = Math.min(1000, w.getRange());
             }
 
-            if(w.getRange() > range){
-                range = w.getRange();
-            }
-                                                   // only get aiming pips if you can shoot
+            // only get aiming pips if you can shoot
             if(!w.usesAmmo() || w.getAmmo() > 0) {
                 AimingReticle.drawAimingReticle(w.getLocation(), range, s.getFacing(), engine, playerColor);
             }
