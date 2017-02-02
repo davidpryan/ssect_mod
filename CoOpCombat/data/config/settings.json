@@ -27,8 +27,14 @@
     "misc": {
       "CoOp_Ready": "graphics/icon/green.png",
       "CoOp_Almost": "graphics/icon/yellow.png",
-      "CoOp_NotReady": "graphics/icon/red.png",
-      "CoOp_Unavailable": "graphics/icon/black.png"
+      "CoOp_NotReady": "graphics/icon/orange.png",
+      "CoOp_Unavailable": "graphics/icon/red.png",
+
+      "CoOp_1": "graphics/icon/1.png",
+      "CoOp_2": "graphics/icon/2.png",
+      "CoOp_3": "graphics/icon/3.png",
+      "CoOp_4": "graphics/icon/4.png",
+      "CoOp_5": "graphics/icon/5.png"
     }
   },
   "plugins":{

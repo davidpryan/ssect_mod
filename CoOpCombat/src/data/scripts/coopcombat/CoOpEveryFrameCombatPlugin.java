@@ -41,6 +41,7 @@ public class CoOpEveryFrameCombatPlugin extends BaseEveryFrameCombatPlugin {
     private void renderCoOpAiSpecific(ShipAPI s, int weaponGroupIndex, Color playerColor){
         Vector2f shipData = new Vector2f(s.getLocation());
         shipData.setX(shipData.x + s.getCollisionRadius()); // radius should be unaffected by scale, since it's absolute vs the ship
+        shipData.setY(shipData.y - 10);
 
         // ship info
         renderShipData(s, weaponGroupIndex, shipData);
@@ -83,8 +84,7 @@ public class CoOpEveryFrameCombatPlugin extends BaseEveryFrameCombatPlugin {
         // weapon cool down & group
         renderWeaponCoolDown(s, weaponGroupIndex, drawPos);
 
-        float offset = CooldownRenderer.XSIZE + 40;
-        offset *= Global.getCombatEngine().getViewport().getViewMult();
+        float offset = 50 *Global.getCombatEngine().getViewport().getViewMult();
         drawPos.setX(drawPos.x + offset);
         // system cool down
         renderSystem(s, drawPos);
@@ -105,26 +105,25 @@ public class CoOpEveryFrameCombatPlugin extends BaseEveryFrameCombatPlugin {
             }
         }
 
-        CooldownRenderer.drawCooldownIndicator(drawPos, hasAmmo ? percentReady : -1, 0);
+        CooldownRenderer.drawCooldownIndicator(drawPos, hasAmmo ? percentReady : -1, 0, weaponGroupIndex+1, 20);
     }
 
     private void renderSystem(ShipAPI ship, Vector2f drawPos){
         ShipSystemAPI s = ship.getSystem();
         if(s.getAmmo() == Integer.MAX_VALUE) {
-            CooldownRenderer.drawCooldownIndicator(ship.getLocation(), cooldownPercent(s.getCooldown(), s.getCooldownRemaining()), 45);
+            CooldownRenderer.drawCooldownIndicator(ship.getLocation(), cooldownPercent(s.getCooldown(), s.getCooldownRemaining()), 45, -1, 15);
         }
         else
         {
-            float offset = CooldownRenderer.XSIZE + 12;
-            offset *= Global.getCombatEngine().getViewport().getViewMult();
+            float offset = 27 * Global.getCombatEngine().getViewport().getViewMult();
             int i=0;
             Vector2f loc = new Vector2f(drawPos);
             for(; i<s.getAmmo(); i++){
-                CooldownRenderer.drawCooldownIndicator(loc, 1, 45);
+                CooldownRenderer.drawCooldownIndicator(loc, 1, 45, -1, 15);
                 loc.setX(loc.x + offset);
             }
             for(; i<s.getMaxAmmo(); i++){
-                CooldownRenderer.drawCooldownIndicator(loc, 0, 45);
+                CooldownRenderer.drawCooldownIndicator(loc, 0, 45, -1, 15);
                 loc.setX(loc.x + offset);
             }
         }
