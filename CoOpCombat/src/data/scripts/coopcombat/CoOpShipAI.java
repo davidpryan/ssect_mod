@@ -179,8 +179,8 @@ public class CoOpShipAI implements ShipAIPlugin
             }
         }
 
+        List<WeaponGroupAPI> weaponGroupsCopy = ship.getWeaponGroupsCopy();
         if(selectWeaponGroup != null && selectWeaponGroup.shouldGiveCommand()) {
-            List<WeaponGroupAPI> weaponGroupsCopy = ship.getWeaponGroupsCopy();
             weaponGroupIndex++;
             if(weaponGroupIndex >= weaponGroupsCopy.size()){
                 weaponGroupIndex = 0;
@@ -192,6 +192,10 @@ public class CoOpShipAI implements ShipAIPlugin
             for(WeaponAPI w : weaponGroupsCopy.get(weaponGroupIndex).getWeaponsCopy()){
                 w.beginSelectionFlash();
             }
+        }
+
+        for(WeaponAPI w : ship.getWeaponGroupsCopy().get(weaponGroupIndex).getWeaponsCopy()){
+            w.setCurrAngle(ship.getFacing());
         }
 
         if(nextTarget != null && nextTarget.shouldGiveCommand()){

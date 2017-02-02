@@ -12,6 +12,8 @@ import java.awt.*;
 // taken from the excellent Leading Pip Mod, attribution is here by granted to Magehand LLC per licensing.
 public class AimingReticle {
 
+    private static final float SEGMENT_LEN = 125;
+
     private static void glColor(Color color, float alphaMult) {
         GL11.glColor4ub((byte) color.getRed(), (byte) color.getGreen(), (byte) color.getBlue(), (byte) (color.getAlpha() * alphaMult));
     }
@@ -19,7 +21,7 @@ public class AimingReticle {
     // this whole thing is horrific, it works, sort of.
     // The drawn pips aren't correct, they slant and my trig knowledge is failing me.
     // I'm pretty sure the correct implementation is half as many lines
-    public static void drawAimingReticle(Vector2f start, Vector2f end, float distance, float angle, CombatEngineAPI engine, Color color) {
+    public static void drawAimingReticle(Vector2f start, float distance, float angle, CombatEngineAPI engine, Color color) {
         if (engine == null || engine.getCombatUI() == null) {
             return;
         }
@@ -31,7 +33,7 @@ public class AimingReticle {
             return;
         }
 
-        if (start == null || end == null) {
+        if (start == null) {
             return;
         }
 
@@ -39,7 +41,6 @@ public class AimingReticle {
         double angleAsRadians = Math.toRadians(angle+ 90);
         float cosFactor = (float) Math.cos(angleAsRadians );
         float sinFactor = (float) Math.sin(angleAsRadians);
-//        return new Vector2f(location.x + (float)(distance * Math.cos(angleAsRadians)), location.y + (float)(distance * Math.sin(angleAsRadians)));
 
         ViewportAPI viewport = engine.getViewport();
 
@@ -65,10 +66,6 @@ public class AimingReticle {
 
         glColor(color, .40f * (1f - Global.getCombatEngine().getCombatUI().getCommandUIOpacity()));
 
-        int segments = (int)(distance / 125);
-        float xRun = (end.x - start.x) / segments;
-        float yRun = (end.y - start.y) / segments;
-
         float dotSize = 1.5f;
         float xDotSize = cosFactor * dotSize;
         float yDotSize = sinFactor * dotSize;
@@ -76,6 +73,12 @@ public class AimingReticle {
         float offsetFromCenter = 5;
         float xOffsetFromCenter = cosFactor * offsetFromCenter;
         float yOffsetFromCenter = sinFactor * offsetFromCenter;
+
+        int segments = (int)(distance / SEGMENT_LEN);
+        angleAsRadians = Math.toRadians(angle);
+
+        float xRun = (float) (Math.cos(angleAsRadians) * SEGMENT_LEN);
+        float yRun = (float) (Math.sin(angleAsRadians) * SEGMENT_LEN);
 
         // start 1 segment in, don't draw on the ship
         float leftStartX = start.x + xRun + xOffsetFromCenter;
