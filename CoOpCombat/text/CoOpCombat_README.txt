@@ -4,6 +4,7 @@ Now your friends can help out in combat!
 
 Features
 * Experience combat with up to 3 additional friends
+* New UI elements for additional players
 
 
 How to use:
@@ -14,6 +15,7 @@ How to use:
 5. For each additional friend that is playing with you, copy the "Player2" config lines and change "Player2" to "Player#" where # is their player number, counting up from 2 (Player3, Player4, etc)
 6. When combat starts, zoom out more than usual so your friends show up on the screen
 7. -optional- Install the CombatAnalytics mod (http://fractalsoftworks.com/forum/index.php?topic=11551.0) so you can see who's better.
+8. -optional- 2nd player uses a controller and use a program like joytokey to have your controller emit keyboard key presses.
 
 
 Mod compatibility:
@@ -23,8 +25,6 @@ Known Issues/Limitations:
  * No mouse to control where a shield faces, instead an AI is used to "aim" the shield
  * No mouse to control where weapons aim, weapons can only aim directly forward.  Mitigate this by using in your group 1 only weapons that fire directly forward.
  * No mouse to select targets for weapons, instead a new "cycle targets" command has been added which cycles through nearby targets
- * No visual indicator of which weapon groups are selected
- * No visual indicator of cool downs
  * Camera/viewport stays centered on Player1, to compensate zoom out level has been greatly increased.
 
 
@@ -46,6 +46,13 @@ Some code related to rendering was taken from the excellent Leading Pip Mod, att
 
 
  Change Log:
+
+0.2 - UI elements for:
+        * Selected weapon group
+        * Weapon cooldown
+        * System cooldown
+        * Weapons have their own targeting lane
+        * Switching between weapon groups now works (had to disable autofire)
 
 0.1 - Released
 
