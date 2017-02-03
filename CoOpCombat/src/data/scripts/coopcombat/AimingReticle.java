@@ -18,15 +18,7 @@ public class AimingReticle {
         GL11.glColor4ub((byte) color.getRed(), (byte) color.getGreen(), (byte) color.getBlue(), (byte) (color.getAlpha() * alphaMult));
     }
 
-    // this whole thing is horrific, it works, sort of.
-    // The drawn pips aren't correct, they slant and my trig knowledge is failing me.
-    // I'm pretty sure the correct implementation is half as many lines
     public static void drawAimingReticle(Vector2f start, float distance, float angle, CombatEngineAPI engine, Color color) {
-
-        // get the angle to draw our pips
-        double angleAsRadians = Math.toRadians(angle+ 90);
-        float cosFactor = (float) Math.cos(angleAsRadians );
-        float sinFactor = (float) Math.sin(angleAsRadians);
 
         ViewportAPI viewport = engine.getViewport();
 
@@ -48,46 +40,56 @@ public class AimingReticle {
         GL11.glBlendFunc(GL11.GL_SRC_ALPHA, GL11.GL_ONE_MINUS_SRC_ALPHA);
         GL11.glTranslatef(0.01f, 0.01f, 0);
 
-        GL11.glLineWidth(3);
+        // the line width should be a non-integral value to give better smoothing using the blend function. this value gives pleasantly plump pips.
+        // http://stackoverflow.com/questions/3512456/how-to-draw-smooth-line-with-antialias
+        // http://stackoverflow.com/a/3533721/787960
+        GL11.glLineWidth(2.3f);
 
         glColor(color, .45f * (1f - Global.getCombatEngine().getCombatUI().getCommandUIOpacity()));
 
+        // length of our line, enough to create a boxy-dot approximation
         float dotSize = 1.5f;
-        float xDotSize = cosFactor * dotSize;
-        float yDotSize = sinFactor * dotSize;
+
+        // get the angle to draw our pips. 90 degrees is used to offset the aiming pips perpendicular to our aim angle (pip bracketing)
+        double angleAsRadians = Math.toRadians(angle + 90);
+        float cosFactor = (float) Math.cos(angleAsRadians );
+        float sinFactor = (float) Math.sin(angleAsRadians);
 
         float offsetFromCenter = 5;
         float xOffsetFromCenter = cosFactor * offsetFromCenter;
         float yOffsetFromCenter = sinFactor * offsetFromCenter;
 
         int segments = (int)(distance / SEGMENT_LEN);
+
+        // our line calculations use the normal aiming angle (without the 90 degree adjustment)
         angleAsRadians = Math.toRadians(angle);
 
-        float xRun = (float) (Math.cos(angleAsRadians) * SEGMENT_LEN);
-        float yRun = (float) (Math.sin(angleAsRadians) * SEGMENT_LEN);
+        // heading vector for drawing our line segments
+        float xIdent = (float) (Math.cos(angleAsRadians));
+        float yIdent = (float) (Math.sin(angleAsRadians));
 
-        // start 1 segment in, don't draw on the ship
-        float leftStartX = start.x + xRun + xOffsetFromCenter;
-        float leftStartY = start.y + yRun + yOffsetFromCenter;
-        float rightStartX = start.x + xRun - xOffsetFromCenter;
-        float rightStartY = start.y + yRun - yOffsetFromCenter;
-        for(int i=1; i<=segments; i++){
+        // the origins of our aiming pip lines
+        Vector2f leftStartOrig = new Vector2f(start.x + xOffsetFromCenter, start.y + yOffsetFromCenter);
+        Vector2f rightStartOrig = new Vector2f(start.x - xOffsetFromCenter, start.y - yOffsetFromCenter);
 
-            // these don't look right, they are slightly slanty when rendered at an angle.
+        for(int i = 1; i < segments; i++) {
+            // start and end of each pip, left-side. use the heading vector times the segment length as our offset from the origin
+            Vector2f leftStart = Vector2f.add(leftStartOrig, new Vector2f(xIdent*SEGMENT_LEN*i, yIdent*SEGMENT_LEN*i), null);
+            Vector2f leftEnd = Vector2f.add(leftStart, new Vector2f(xIdent*dotSize, yIdent*dotSize), null);
+
+            // start and end of each pip, right-side. use the heading vector times the segment length as our offset from the origin
+            Vector2f rightStart = Vector2f.add(rightStartOrig, new Vector2f(xIdent*SEGMENT_LEN*i, yIdent*SEGMENT_LEN*i), null);
+            Vector2f rightEnd = Vector2f.add(rightStart, new Vector2f(xIdent*dotSize, yIdent*dotSize), null);
+
             GL11.glBegin(GL11.GL_LINE_LOOP);
-            GL11.glVertex2f(leftStartX + xDotSize, leftStartY + yDotSize);
-            GL11.glVertex2f(leftStartX - xDotSize, leftStartY - yDotSize);
+            GL11.glVertex2f(leftStart.x, leftStart.y);
+            GL11.glVertex2f(leftEnd.x, leftEnd.y);
             GL11.glEnd();
 
             GL11.glBegin(GL11.GL_LINE_LOOP);
-            GL11.glVertex2f(rightStartX + xDotSize, rightStartY + yDotSize);
-            GL11.glVertex2f(rightStartX - xDotSize, rightStartY - yDotSize);
+            GL11.glVertex2f(rightStart.x, rightStart.y);
+            GL11.glVertex2f(rightEnd.x, rightEnd.y);
             GL11.glEnd();
-
-            leftStartX += xRun;
-            leftStartY += yRun;
-            rightStartX += xRun;
-            rightStartY += yRun;
         }
 
         GL11.glDisable(GL11.GL_BLEND);
