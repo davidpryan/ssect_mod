@@ -48,25 +48,22 @@ public class AimingReticle {
         glColor(color, .45f * (1f - Global.getCombatEngine().getCombatUI().getCommandUIOpacity()));
 
         // length of our line, enough to create a boxy-dot approximation
-        float dotSize = 1.5f;
+        float dotSize = 2.7f;
 
         // get the angle to draw our pips. 90 degrees is used to offset the aiming pips perpendicular to our aim angle (pip bracketing)
-        double angleAsRadians = Math.toRadians(angle + 90);
-        float cosFactor = (float) Math.cos(angleAsRadians );
-        float sinFactor = (float) Math.sin(angleAsRadians);
+        double angleAsRadians = Math.toRadians(angle);
+        float xIdent = (float) Math.cos(angleAsRadians );
+        float yIdent = (float) Math.sin(angleAsRadians);
+
+        angleAsRadians = Math.toRadians(angle + 90);
+        float xNormalIdent = (float) Math.cos(angleAsRadians );
+        float yNormalIdent = (float) Math.sin(angleAsRadians);
 
         float offsetFromCenter = 5;
-        float xOffsetFromCenter = cosFactor * offsetFromCenter;
-        float yOffsetFromCenter = sinFactor * offsetFromCenter;
+        float xOffsetFromCenter = xNormalIdent * offsetFromCenter;
+        float yOffsetFromCenter = yNormalIdent * offsetFromCenter;
 
         int segments = (int)(distance / SEGMENT_LEN);
-
-        // our line calculations use the normal aiming angle (without the 90 degree adjustment)
-        angleAsRadians = Math.toRadians(angle);
-
-        // heading vector for drawing our line segments
-        float xIdent = (float) (Math.cos(angleAsRadians));
-        float yIdent = (float) (Math.sin(angleAsRadians));
 
         // the origins of our aiming pip lines
         Vector2f leftStartOrig = new Vector2f(start.x + xOffsetFromCenter, start.y + yOffsetFromCenter);
@@ -75,18 +72,18 @@ public class AimingReticle {
         for(int i = 1; i < segments; i++) {
             // start and end of each pip, left-side. use the heading vector times the segment length as our offset from the origin
             Vector2f leftStart = Vector2f.add(leftStartOrig, new Vector2f(xIdent*SEGMENT_LEN*i, yIdent*SEGMENT_LEN*i), null);
-            Vector2f leftEnd = Vector2f.add(leftStart, new Vector2f(xIdent*dotSize, yIdent*dotSize), null);
+            Vector2f leftEnd = Vector2f.add(leftStart, new Vector2f(xNormalIdent*dotSize, yNormalIdent*dotSize), null);
 
             // start and end of each pip, right-side. use the heading vector times the segment length as our offset from the origin
             Vector2f rightStart = Vector2f.add(rightStartOrig, new Vector2f(xIdent*SEGMENT_LEN*i, yIdent*SEGMENT_LEN*i), null);
-            Vector2f rightEnd = Vector2f.add(rightStart, new Vector2f(xIdent*dotSize, yIdent*dotSize), null);
+            Vector2f rightEnd = Vector2f.add(rightStart, new Vector2f(xNormalIdent*dotSize, yNormalIdent*dotSize), null);
 
-            GL11.glBegin(GL11.GL_LINE_LOOP);
+            GL11.glBegin(GL11.GL_LINES);
             GL11.glVertex2f(leftStart.x, leftStart.y);
             GL11.glVertex2f(leftEnd.x, leftEnd.y);
             GL11.glEnd();
 
-            GL11.glBegin(GL11.GL_LINE_LOOP);
+            GL11.glBegin(GL11.GL_LINES);
             GL11.glVertex2f(rightStart.x, rightStart.y);
             GL11.glVertex2f(rightEnd.x, rightEnd.y);
             GL11.glEnd();
