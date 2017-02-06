@@ -10,7 +10,7 @@ import org.lwjgl.util.vector.Vector2f;
 import java.awt.*;
 
 // taken from the excellent Leading Pip Mod, attribution is here by granted to Magehand LLC per licensing.
-public class AimingReticle {
+public final class AimingReticle {
 
     private static final float SEGMENT_LEN = 125;
 
@@ -37,18 +37,28 @@ public class AimingReticle {
 
         GL11.glDisable(GL11.GL_TEXTURE_2D);
         GL11.glEnable(GL11.GL_BLEND);
+        GL11.glEnable(GL11.GL_LINE_SMOOTH);
         GL11.glBlendFunc(GL11.GL_SRC_ALPHA, GL11.GL_ONE_MINUS_SRC_ALPHA);
         GL11.glTranslatef(0.01f, 0.01f, 0);
 
         // the line width should be a non-integral value to give better smoothing using the blend function. this value gives pleasantly plump pips.
         // http://stackoverflow.com/questions/3512456/how-to-draw-smooth-line-with-antialias
         // http://stackoverflow.com/a/3533721/787960
-        GL11.glLineWidth(2.3f);
+        // need to invert our viewport multi to get the behavior we want here, line is defined by the following two points
+        //p1 = (.5, 1)
+        //p2 = (5, .1)
+        float viewportScalar = (1.1f + viewport.getViewMult() * -.2f);
+        viewportScalar *= 3.3;
+
+//        CoOpCombatModPlugin.getLogger().info("width: " + viewportScalar);
+
+        // don't go too small, can't be seen
+        GL11.glLineWidth((float)Math.max(2, viewportScalar));
 
         glColor(color, .45f * (1f - Global.getCombatEngine().getCombatUI().getCommandUIOpacity()));
 
         // length of our line, enough to create a boxy-dot approximation
-        float dotSize = 2.7f;
+        float dotSize = 3.3f;
 
         // get the angle to draw our pips. 90 degrees is used to offset the aiming pips perpendicular to our aim angle (pip bracketing)
         double angleAsRadians = Math.toRadians(angle);
@@ -66,16 +76,17 @@ public class AimingReticle {
         int segments = (int)(distance / SEGMENT_LEN);
 
         // the origins of our aiming pip lines
-        Vector2f leftStartOrig = new Vector2f(start.x + xOffsetFromCenter, start.y + yOffsetFromCenter);
-        Vector2f rightStartOrig = new Vector2f(start.x - xOffsetFromCenter, start.y - yOffsetFromCenter);
+        Vector2f leftCenterOrig = new Vector2f(start.x + xOffsetFromCenter, start.y + yOffsetFromCenter);
+        Vector2f rightCenterOrig = new Vector2f(start.x - xOffsetFromCenter, start.y - yOffsetFromCenter);
 
-        for(int i = 1; i < segments; i++) {
+
+        for(int i = 1; i <= segments; i++) {
             // start and end of each pip, left-side. use the heading vector times the segment length as our offset from the origin
-            Vector2f leftStart = Vector2f.add(leftStartOrig, new Vector2f(xIdent*SEGMENT_LEN*i, yIdent*SEGMENT_LEN*i), null);
+            Vector2f leftStart = Vector2f.add(leftCenterOrig, new Vector2f(xIdent*SEGMENT_LEN*i, yIdent*SEGMENT_LEN*i), null);
             Vector2f leftEnd = Vector2f.add(leftStart, new Vector2f(xNormalIdent*dotSize, yNormalIdent*dotSize), null);
 
             // start and end of each pip, right-side. use the heading vector times the segment length as our offset from the origin
-            Vector2f rightStart = Vector2f.add(rightStartOrig, new Vector2f(xIdent*SEGMENT_LEN*i, yIdent*SEGMENT_LEN*i), null);
+            Vector2f rightStart = Vector2f.add(rightCenterOrig, new Vector2f(xIdent*SEGMENT_LEN*i, yIdent*SEGMENT_LEN*i), null);
             Vector2f rightEnd = Vector2f.add(rightStart, new Vector2f(xNormalIdent*dotSize, yNormalIdent*dotSize), null);
 
             GL11.glBegin(GL11.GL_LINES);
