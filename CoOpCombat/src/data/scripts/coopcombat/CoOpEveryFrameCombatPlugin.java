@@ -91,19 +91,25 @@ public class CoOpEveryFrameCombatPlugin extends BaseEveryFrameCombatPlugin {
     private void renderWeaponCoolDown(ShipAPI ship, int weaponGroupIndex, Vector2f drawPos){
 
         float percentReady = 1;
-        boolean hasAmmo = true;
-        for(WeaponAPI w : ship.getWeaponGroupsCopy().get(weaponGroupIndex).getWeaponsCopy()){
+        int outOfAmmoCount = 0;
+        int usesAmmoCount = 0;
+
+        List<WeaponAPI> weapons = ship.getWeaponGroupsCopy().get(weaponGroupIndex).getWeaponsCopy();
+
+        for(WeaponAPI w : weapons){
             percentReady = Math.min(cooldownPercent(w.getCooldown(), w.getCooldownRemaining()), percentReady);
             if(w.usesAmmo()){
-                hasAmmo &= w.getAmmo() > 0;
-            }
-            else
-            {
-                hasAmmo = true;
+                usesAmmoCount++;
+                outOfAmmoCount += w.getAmmo() == 0 ? 1 : 0;
             }
         }
 
-        CooldownRenderer.drawCooldownIndicator(drawPos, hasAmmo ? percentReady : -1, 0, weaponGroupIndex+1, WG_SIZE);
+        boolean groupOutOfAmmo = false;
+        if(outOfAmmoCount == weapons.size() && usesAmmoCount == weapons.size()){
+            groupOutOfAmmo = true;
+        }
+
+        CooldownRenderer.drawCooldownIndicator(drawPos, groupOutOfAmmo ? -1f : percentReady, 0, weaponGroupIndex+1, WG_SIZE);
     }
 
     private void renderSystem(ShipAPI ship, Vector2f drawPos){
