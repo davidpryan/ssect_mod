@@ -46,6 +46,20 @@ public class CoOpShipAI implements ShipAIPlugin
     // all distances are squared
     private static final float DISTANCE_TO_CARE = 2200 * 2200;
 
+
+    private static Logger log = CoOpCombatModPlugin.getLogger();
+    private static long _elapsedTime = 0;
+    private static long _frameCount = 0;
+
+    public static void logAndReset(){
+        if(_elapsedTime > 0) {
+            log.info("total time in CoOpShipAI: " + _elapsedTime + "ms  FrameCount: " + _frameCount + " Mean Time Per Frame: " + (_elapsedTime / (double) _frameCount) + "ms");
+        }
+        _elapsedTime = 0;
+        _frameCount = 0;
+    }
+
+
     private static Map<String, CoOpShipAI> shipIdToAi = new HashMap<>();
 
     public static CoOpShipAI getAiForId(String shipId){
@@ -58,8 +72,6 @@ public class CoOpShipAI implements ShipAIPlugin
     }
 
     private final ShipAPI ship;
-
-    private final Logger log = CoOpCombatModPlugin.getLogger();
 
     private final KeyToCommand[] keysToCommand;
 
@@ -87,6 +99,9 @@ public class CoOpShipAI implements ShipAIPlugin
 
     public CoOpShipAI(ShipAPI ship, int playerNumber)
     {
+        _elapsedTime = 0;  // might not be zero from the simulator
+        _frameCount = 0;
+
         this.ship = ship;
         this.playerNumber = playerNumber;
         playerColor = COLORS[(playerNumber - 2) & COLORS.length];
@@ -163,6 +178,8 @@ public class CoOpShipAI implements ShipAIPlugin
             return;
         }
         if(Global.getCombatEngine().isPaused()) return;
+
+        long start = System.currentTimeMillis();
 
         Vector2f inFront = getLocationInFront(1000, ship.getLocation(), ship.getFacing());
 
@@ -257,6 +274,9 @@ public class CoOpShipAI implements ShipAIPlugin
                 ship.getMouseTarget().set(threatLocation.getX(), threatLocation.getY());
             }
         }
+
+        _elapsedTime += System.currentTimeMillis() - start;
+        _frameCount++;
 
 
 //        try{

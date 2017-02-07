@@ -7,7 +7,7 @@ import org.lwjgl.util.vector.Vector2f;
 
 public class CooldownRenderer {
 
-    public static void drawCooldownIndicator(Vector2f anchor, float percentReady, float angle, int group, int size) {
+    public static void drawCooldownIndicator(Vector2f anchor, float percentReady, float angle, int number, int size) {
 
         ViewportAPI screen = Global.getCombatEngine().getViewport();
 
@@ -34,8 +34,12 @@ public class CooldownRenderer {
         sprite.setSize(size*screen.getViewMult(), size*screen.getViewMult());
         sprite.renderAtCenter(anchor.x, anchor.y);
 
-        if(group > 0){
-            sprite = Global.getSettings().getSprite("misc", "CoOp_"+group);
+        if(number > 5){
+            number = 5;
+        }
+
+        if(number > 0){
+            sprite = Global.getSettings().getSprite("misc", "CoOp_"+number);
             sprite.setSize(size*screen.getViewMult(), size*screen.getViewMult());
             sprite.renderAtCenter(anchor.x, anchor.y);
         }

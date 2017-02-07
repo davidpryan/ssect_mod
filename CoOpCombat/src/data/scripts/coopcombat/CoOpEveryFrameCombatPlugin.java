@@ -9,18 +9,32 @@ import java.awt.*;
 import java.util.List;
 
 public class CoOpEveryFrameCombatPlugin extends BaseEveryFrameCombatPlugin {
-    private static final int WG_SIZE = 20;
+    private static final int WG_SIZE = 25;
+    private static final int W_SIZE = 18;
     private static final int SYSTEM_SIZE = 15;
 
-    private CombatEngineAPI engine;
     private static Logger log = CoOpCombatModPlugin.getLogger();
+    private static long _elapsedTime = 0;
+    private static long _frameCount = 0;
 
+    public static void logAndReset(){
+        if(_elapsedTime > 0) {
+            log.info("total time in CoOpEveryFrameCombatPlugin: " + _elapsedTime + "ms  FrameCount: " + _frameCount + " Mean Time Per Frame: " + (_elapsedTime / (double) _frameCount) + "ms");
+        }
+        _elapsedTime = 0;
+        _frameCount = 0;
+    }
+
+    private CombatEngineAPI engine;
 
     @Override
     public void renderInWorldCoords(ViewportAPI viewport) {
+
         if(engine == null){
             return;
         }
+
+        long start = System.currentTimeMillis();
 
         List<ShipAPI> ships = engine.getShips();
         if(ships == null){
@@ -39,6 +53,9 @@ public class CoOpEveryFrameCombatPlugin extends BaseEveryFrameCombatPlugin {
 
             renderCoOpAiSpecific(s, ai.getWeaponGroupIndex(), ai.getPlayerColor());
         }
+
+        _elapsedTime += System.currentTimeMillis() - start;
+        _frameCount++;
     }
 
     private void renderCoOpAiSpecific(ShipAPI s, int weaponGroupIndex, Color playerColor){
@@ -72,10 +89,14 @@ public class CoOpEveryFrameCombatPlugin extends BaseEveryFrameCombatPlugin {
             }
 
             // only get aiming pips if you can shoot
-            if(!w.usesAmmo() || w.getAmmo() > 0) {
+            if(!isOutOfAmmo(w)) {
                 AimingReticle.drawAimingReticle(w.getLocation(), range, s.getFacing(), engine, playerColor);
             }
         }
+    }
+
+    private boolean isOutOfAmmo(WeaponAPI w){
+       return w.usesAmmo() && w.getAmmo() == 0 && w.getSpec().getAmmoPerSecond() == 0;
     }
 
     private void renderShipData(ShipAPI s, int weaponGroupIndex, Vector2f drawPos){
@@ -83,7 +104,7 @@ public class CoOpEveryFrameCombatPlugin extends BaseEveryFrameCombatPlugin {
         renderWeaponCoolDown(s, weaponGroupIndex, drawPos);
 
         float offset = 50 *Global.getCombatEngine().getViewport().getViewMult();
-        drawPos.setX(drawPos.x + offset);
+        drawPos.setY(drawPos.y + offset);
         // system cool down
         renderSystem(s, drawPos);
     }
@@ -92,15 +113,24 @@ public class CoOpEveryFrameCombatPlugin extends BaseEveryFrameCombatPlugin {
 
         float percentReady = 1;
         int outOfAmmoCount = 0;
+        int readyToFireCount = 0;
         int usesAmmoCount = 0;
 
         List<WeaponAPI> weapons = ship.getWeaponGroupsCopy().get(weaponGroupIndex).getWeaponsCopy();
 
         for(WeaponAPI w : weapons){
-            percentReady = Math.min(cooldownPercent(w.getCooldown(), w.getCooldownRemaining()), percentReady);
+            boolean outOfAmmo = isOutOfAmmo(w);
             if(w.usesAmmo()){
                 usesAmmoCount++;
-                outOfAmmoCount += w.getAmmo() == 0 ? 1 : 0;
+                outOfAmmoCount += outOfAmmo ? 1 : 0;
+            }
+            if(w.getCooldownRemaining() == 0){
+                readyToFireCount++;
+            }
+
+            // only track the cooldowns of those that will fire again
+            if(!outOfAmmo){
+                percentReady = Math.min(percentReady ,cooldownPercent(w.getCooldown(), w.getCooldownRemaining()));
             }
         }
 
@@ -110,6 +140,34 @@ public class CoOpEveryFrameCombatPlugin extends BaseEveryFrameCombatPlugin {
         }
 
         CooldownRenderer.drawCooldownIndicator(drawPos, groupOutOfAmmo ? -1f : percentReady, 0, weaponGroupIndex+1, WG_SIZE);
+
+        for(WeaponAPI w : weapons){
+            percentReady = Math.min(cooldownPercent(w.getCooldown(), w.getCooldownRemaining()), percentReady);
+            drawPos = new Vector2f(drawPos);
+            drawPos.setX(drawPos.x + 2*W_SIZE * Global.getCombatEngine().getViewport().getViewMult());
+
+            boolean outOfAmmo = false;
+            if(w.usesAmmo() && w.getAmmo() == 0){
+                outOfAmmo = true;
+            }
+
+
+
+            WeaponAPI.DerivedWeaponStatsAPI stats = w.getDerivedStats();
+            int burstsRemaining = -1;
+            if(w.usesAmmo()){
+                burstsRemaining = w.getAmmo();
+//todo uncomment in .8
+//                if(w.getSpec().getBurstSize() > 1){
+////                    log.info("Ammo: " + w.getAmmo() + " bfd: " + stats.getBurstFireDuration() + " RoF: " + stats.getRoF());
+//                    burstsRemaining /= w.getSpec().getBurstSize();
+//                }
+            }
+
+
+            //todo if weapon disabled, indicate with a black X drawn over it
+            CooldownRenderer.drawCooldownIndicator(drawPos, outOfAmmo ? -1f : cooldownPercent(w.getCooldown(), w.getCooldownRemaining()), 0, burstsRemaining, W_SIZE);
+        }
     }
 
     private void renderSystem(ShipAPI ship, Vector2f drawPos){
@@ -143,16 +201,11 @@ public class CoOpEveryFrameCombatPlugin extends BaseEveryFrameCombatPlugin {
         }
     }
 
-    public static Vector2f getLocationInFront(float distance, Vector2f location, double angle){
-        double angleAsRadians = Math.toRadians(angle);
-//        log.debug("Location: " +location+ "Angle: " + angle + "  as radians: " + angleAsRadians);
-        // if this turns into a perf bottleneck, compute every few frames, cache the answer.
-        return new Vector2f(location.x + (float)(distance * Math.cos(angleAsRadians)), location.y + (float)(distance * Math.sin(angleAsRadians)));
-    }
-
     @Override
     public void init(CombatEngineAPI engine) {
         this.engine = engine;
         log.info("CoOpEveryFrameCombatPlugin initialized");
+        _elapsedTime = 0;  // might not be zero from the simulator
+        _frameCount = 0;
     }
 }

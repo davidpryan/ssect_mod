@@ -61,6 +61,10 @@ public class CoOpCombatModPlugin extends BaseModPlugin {
         Global.getSector().addTransientListener(new BaseCampaignEventListener(false) {
             public void reportPlayerEngagement(EngagementResultAPI result) {
                 CoOpShipAI.clearRegisteredAis();
+
+                // log performance stats
+                CoOpShipAI.logAndReset();
+                CoOpEveryFrameCombatPlugin.logAndReset();
             }
         });
     }
