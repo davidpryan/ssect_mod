@@ -110,63 +110,24 @@ public class CoOpEveryFrameCombatPlugin extends BaseEveryFrameCombatPlugin {
     }
 
     private void renderWeaponCoolDown(ShipAPI ship, int weaponGroupIndex, Vector2f drawPos){
-
-        float percentReady = 1;
-        int outOfAmmoCount = 0;
-        int readyToFireCount = 0;
-        int usesAmmoCount = 0;
-
         List<WeaponAPI> weapons = ship.getWeaponGroupsCopy().get(weaponGroupIndex).getWeaponsCopy();
+        CooldownRenderer.drawCooldownIndicator(drawPos, -1f, 0, weaponGroupIndex+1, WG_SIZE, false);
 
+        // render a cooldown for each individual weapon
         for(WeaponAPI w : weapons){
-            boolean outOfAmmo = isOutOfAmmo(w);
-            if(w.usesAmmo()){
-                usesAmmoCount++;
-                outOfAmmoCount += outOfAmmo ? 1 : 0;
-            }
-            if(w.getCooldownRemaining() == 0){
-                readyToFireCount++;
-            }
-
-            // only track the cooldowns of those that will fire again
-            if(!outOfAmmo){
-                percentReady = Math.min(percentReady ,cooldownPercent(w.getCooldown(), w.getCooldownRemaining()));
-            }
-        }
-
-        boolean groupOutOfAmmo = false;
-        if(outOfAmmoCount == weapons.size() && usesAmmoCount == weapons.size()){
-            groupOutOfAmmo = true;
-        }
-
-        CooldownRenderer.drawCooldownIndicator(drawPos, groupOutOfAmmo ? -1f : percentReady, 0, weaponGroupIndex+1, WG_SIZE);
-
-        for(WeaponAPI w : weapons){
-            percentReady = Math.min(cooldownPercent(w.getCooldown(), w.getCooldownRemaining()), percentReady);
             drawPos = new Vector2f(drawPos);
             drawPos.setX(drawPos.x + 2*W_SIZE * Global.getCombatEngine().getViewport().getViewMult());
 
-            boolean outOfAmmo = false;
-            if(w.usesAmmo() && w.getAmmo() == 0){
-                outOfAmmo = true;
-            }
-
-
-
-            WeaponAPI.DerivedWeaponStatsAPI stats = w.getDerivedStats();
             int burstsRemaining = -1;
             if(w.usesAmmo()){
                 burstsRemaining = w.getAmmo();
 //todo uncomment in .8
 //                if(w.getSpec().getBurstSize() > 1){
-////                    log.info("Ammo: " + w.getAmmo() + " bfd: " + stats.getBurstFireDuration() + " RoF: " + stats.getRoF());
 //                    burstsRemaining /= w.getSpec().getBurstSize();
 //                }
             }
 
-
-            //todo if weapon disabled, indicate with a black X drawn over it
-            CooldownRenderer.drawCooldownIndicator(drawPos, outOfAmmo ? -1f : cooldownPercent(w.getCooldown(), w.getCooldownRemaining()), 0, burstsRemaining, W_SIZE);
+            CooldownRenderer.drawCooldownIndicator(drawPos, isOutOfAmmo(w) ? -1f : cooldownPercent(w), 0, burstsRemaining, W_SIZE, w.isDisabled());
         }
     }
 
@@ -174,18 +135,18 @@ public class CoOpEveryFrameCombatPlugin extends BaseEveryFrameCombatPlugin {
         Vector2f loc = new Vector2f(drawPos);
         ShipSystemAPI s = ship.getSystem();
         if(s.getAmmo() == Integer.MAX_VALUE) {
-            CooldownRenderer.drawCooldownIndicator(loc, cooldownPercent(s.getCooldown(), s.getCooldownRemaining()), 45, -1, SYSTEM_SIZE);
+            CooldownRenderer.drawCooldownIndicator(loc, cooldownPercent(s.getCooldown(), s.getCooldownRemaining()), 45, -1, SYSTEM_SIZE, false);
         }
         else
         {
             float offset = 2 *SYSTEM_SIZE * Global.getCombatEngine().getViewport().getViewMult();
             int i=0;
             for(; i<s.getAmmo(); i++){
-                CooldownRenderer.drawCooldownIndicator(loc, 1, 45, -1, SYSTEM_SIZE);
+                CooldownRenderer.drawCooldownIndicator(loc, 1, 45, -1, SYSTEM_SIZE, false);
                 loc.setX(loc.x + offset);
             }
             for(; i<s.getMaxAmmo(); i++){
-                CooldownRenderer.drawCooldownIndicator(loc, 0, 45, -1, SYSTEM_SIZE);
+                CooldownRenderer.drawCooldownIndicator(loc, 0, 45, -1, SYSTEM_SIZE, false);
                 loc.setX(loc.x + offset);
             }
         }
@@ -198,6 +159,19 @@ public class CoOpEveryFrameCombatPlugin extends BaseEveryFrameCombatPlugin {
         else
         {
             return (coolDown  - cooldownRemaining) / coolDown;
+        }
+    }
+
+    private static float cooldownPercent(WeaponAPI w){
+        if(w.isDisabled()){
+            return .25f;
+        }
+
+        // if we're out of ammo, we can't be ready to fire
+        if(w.usesAmmo() && w.getAmmo() == 0 && w.getSpec().getAmmoPerSecond() > 0){
+            return .25f;
+        } else {
+            return cooldownPercent(w.getCooldown(), w.getCooldownRemaining());
         }
     }
 

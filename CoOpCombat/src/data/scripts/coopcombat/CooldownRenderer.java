@@ -5,43 +5,76 @@ import com.fs.starfarer.api.combat.ViewportAPI;
 import com.fs.starfarer.api.graphics.SpriteAPI;
 import org.lwjgl.util.vector.Vector2f;
 
+import java.awt.*;
+
 public class CooldownRenderer {
+    // color a white sprite with the colors specified in the config
+    private static final Color READY = colorFromSettingKey("CoOp_ReadyColor");
+    private static final Color ALMOST = colorFromSettingKey("CoOp_AlmostColor");
+    private static final Color NOT_READY = colorFromSettingKey("CoOp_NotReadyColor");
+    private static final Color UNAVAILABLE = colorFromSettingKey("CoOp_UnavailableColor");
 
-    public static void drawCooldownIndicator(Vector2f anchor, float percentReady, float angle, int number, int size) {
-
+    public static void drawCooldownIndicator(Vector2f anchor, float percentReady, float angle, int number, int size, boolean isDisabled) {
         ViewportAPI screen = Global.getCombatEngine().getViewport();
 
         SpriteAPI sprite;
         if(percentReady >= .9999999999f){
-            sprite = Global.getSettings().getSprite("misc", "CoOp_Ready");
+            sprite = getSprite(READY);
         }
         else if(percentReady >= .75){
-            sprite = Global.getSettings().getSprite("misc", "CoOp_Almost");
+            sprite = getSprite(ALMOST);
         }
         else if(percentReady >= 0)
         {
-            sprite = Global.getSettings().getSprite("misc", "CoOp_NotReady");
+            sprite = getSprite(NOT_READY);
         }
         else
         {
-            sprite = Global.getSettings().getSprite("misc", "CoOp_Unavailable");
+            sprite = getSprite(UNAVAILABLE);
         }
 
         if(angle != 0){
             sprite.setAngle(angle);
         }
 
-        sprite.setSize(size*screen.getViewMult(), size*screen.getViewMult());
+        float scaledSize = size*screen.getViewMult();
+        sprite.setSize(scaledSize, scaledSize);
         sprite.renderAtCenter(anchor.x, anchor.y);
 
-        if(number > 5){
-            number = 5;
-        }
+        // no room for more than 1 glyph
+        number = Math.min(9, number);
 
-        if(number > 0){
-            sprite = Global.getSettings().getSprite("misc", "CoOp_"+number);
-            sprite.setSize(size*screen.getViewMult(), size*screen.getViewMult());
+        if(isDisabled){
+            sprite = Global.getSettings().getSprite("misc", "CoOp_Disabled");
+            sprite.setSize(scaledSize, scaledSize);
             sprite.renderAtCenter(anchor.x, anchor.y);
+        } else if(number > 9){
+            sprite = Global.getSettings().getSprite("misc", "CoOp_Plus");
+            sprite.setSize(scaledSize, scaledSize);
+            sprite.renderAtCenter(anchor.x, anchor.y);
+        } else if(number > 0){
+            sprite = Global.getSettings().getSprite("misc", "CoOp_"+number);
+            sprite.setSize(scaledSize, scaledSize);
+            sprite.renderAtCenter(anchor.x, anchor.y);
+        }
+    }
+
+    private static SpriteAPI getSprite(Color c){
+        SpriteAPI ret = Global.getSettings().getSprite("misc", "CoOp_White");
+        ret.setColor(c);
+
+        return ret;
+    }
+
+    private static Color colorFromSettingKey(String key){
+        try {
+            String rawColor = Global.getSettings().getString(key);
+            String[] color = rawColor.split(",", -1);
+
+            return new Color(Integer.parseInt(color[0]), Integer.parseInt(color[1]), Integer.parseInt(color[2]));
+        }
+        catch (Throwable t){
+            throw new RuntimeException("Unable to parse color for key: " + key, t);
         }
     }
 

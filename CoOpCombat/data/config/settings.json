@@ -1,10 +1,4 @@
 {
-  "CoOp_LoggingLevel" : "INFO",
-
-  #Make zoom out level higher so you can see both ships
-  "minCombatZoom":0.5, # zoomed in all the way
-  "maxCombatZoom":5.0, # zoomed out all the way
-
   "CoOp_Player2_TURN_LEFT" : "NUMPAD4",
   "CoOp_Player2_TURN_RIGHT" : "NUMPAD6",
   "CoOp_Player2_STRAFE_LEFT" : "NUMPAD7",
@@ -23,12 +17,20 @@
   "CoOp_Player2_USE_SYSTEM" : "DECIMAL",
   "CoOp_Player2_NEXT_TARGET" : "NUMPAD1",
 
+
+  "CoOp_ReadyColor": "20,223,73",
+  "CoOp_AlmostColor": "251,237,5",
+  "CoOp_NotReadyColor": "255,127,39",
+  "CoOp_UnavailableColor": "251,5,5",
+  "CoOp_UiColor": "155,255,0",
+  "CoOp_LoggingLevelColor" : "INFO",
+
+  #Make zoom out level higher so you can see both ships
+  "minCombatZoom":0.5, # zoomed in all the way
+  "maxCombatZoom":5.0, # zoomed out all the way
+
   "graphics": {
     "misc": {
-      "CoOp_Ready": "graphics/icon/green.png",
-      "CoOp_Almost": "graphics/icon/yellow.png",
-      "CoOp_NotReady": "graphics/icon/orange.png",
-      "CoOp_Unavailable": "graphics/icon/red.png",
       "CoOp_White": "graphics/icon/white.png",
 
       "CoOp_1": "graphics/icon/1.png",
@@ -41,8 +43,8 @@
       "CoOp_8": "graphics/icon/8.png",
       "CoOp_9": "graphics/icon/9.png",
       "CoOp_0": "graphics/icon/0.png",
-      "CoOp_x": "graphics/icon/x.png",
-      "CoOp_plus": "graphics/icon/plus.png"
+      "CoOp_Disabled": "graphics/icon/x.png",
+      "CoOp_Plus": "graphics/icon/plus.png"
     }
   },
   "plugins":{
