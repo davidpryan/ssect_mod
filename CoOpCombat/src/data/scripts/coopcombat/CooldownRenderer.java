@@ -13,11 +13,13 @@ public class CooldownRenderer {
     private static final Color ALMOST = colorFromSettingKey("CoOp_AlmostColor");
     private static final Color NOT_READY = colorFromSettingKey("CoOp_NotReadyColor");
     private static final Color UNAVAILABLE = colorFromSettingKey("CoOp_UnavailableColor");
+    private static final Color UI = colorFromSettingKey("CoOp_UiColor");  // same color as the green used in the UI
 
     public static void drawCooldownIndicator(Vector2f anchor, float percentReady, float angle, int number, int size, boolean isDisabled) {
         ViewportAPI screen = Global.getCombatEngine().getViewport();
 
         SpriteAPI sprite;
+        //todo percent ready means too many things, just pass in the color
         if(percentReady >= .9999999999f){
             sprite = getSprite(READY);
         }
@@ -28,9 +30,13 @@ public class CooldownRenderer {
         {
             sprite = getSprite(NOT_READY);
         }
-        else
+        else if(percentReady == 0)
         {
             sprite = getSprite(UNAVAILABLE);
+        }
+        else
+        {
+            sprite = getSprite(UI);
         }
 
         if(angle != 0){
@@ -40,9 +46,6 @@ public class CooldownRenderer {
         float scaledSize = size*screen.getViewMult();
         sprite.setSize(scaledSize, scaledSize);
         sprite.renderAtCenter(anchor.x, anchor.y);
-
-        // no room for more than 1 glyph
-        number = Math.min(9, number);
 
         if(isDisabled){
             sprite = Global.getSettings().getSprite("misc", "CoOp_Disabled");
