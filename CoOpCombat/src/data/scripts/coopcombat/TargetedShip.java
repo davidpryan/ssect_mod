@@ -16,7 +16,7 @@ import java.awt.*;
  * Given a ship, will draw a box around it indicating that the specific ship is "targeted" by a player
  * (missiles and beams will priority attack)
  */
-public class TargetedShip {
+public final class TargetedShip {
     private static float ALPHA = .6f;
     private static float THICKNESS = 1.5f;
 

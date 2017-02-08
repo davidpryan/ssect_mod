@@ -8,7 +8,7 @@ import org.lwjgl.util.vector.Vector2f;
 import java.awt.*;
 import java.util.List;
 
-public class CoOpEveryFrameCombatPlugin extends BaseEveryFrameCombatPlugin {
+public final class CoOpEveryFrameCombatPlugin extends BaseEveryFrameCombatPlugin {
     private static final int WG_SIZE = 25;
     private static final int W_SIZE = 18;
     private static final int SYSTEM_SIZE = 15;
@@ -127,7 +127,7 @@ public class CoOpEveryFrameCombatPlugin extends BaseEveryFrameCombatPlugin {
 //                }
             }
 
-            CooldownRenderer.drawCooldownIndicator(drawPos, isOutOfAmmo(w) ? -1f : cooldownPercent(w), 0, burstsRemaining, W_SIZE, w.isDisabled());
+            CooldownRenderer.drawCooldownIndicator(drawPos, isOutOfAmmo(w) ? 0f : cooldownPercent(w), 0, burstsRemaining, W_SIZE, w.isDisabled());
         }
     }
 

@@ -22,7 +22,7 @@ import java.util.List;
  *   * No visual indicator of cool downs - Spam press what ever action key you want triggered
  */
 @SuppressWarnings("ALL")
-public class CoOpShipAI implements ShipAIPlugin
+public final class CoOpShipAI implements ShipAIPlugin
 {
     // colors for players 2, 3 & 4
     private static final Color[] COLORS = new Color[]{
@@ -109,7 +109,7 @@ public class CoOpShipAI implements ShipAIPlugin
         // build the list of keys the user has defined to check for press
         List<KeyToCommand> keysToCommandList = new ArrayList<>();
         for(ShipCommand sc : ShipCommand.values()){
-            if(sc == ShipCommand.USE_SELECTED_GROUP){ // don't evaluate deprecated
+            if(sc.name().equals("USE_SELECTED_GROUP")){ // don't evaluate deprecated, use string here to avoid compilation warn
                 continue;
             }
 

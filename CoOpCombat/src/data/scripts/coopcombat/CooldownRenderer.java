@@ -7,7 +7,7 @@ import org.lwjgl.util.vector.Vector2f;
 
 import java.awt.*;
 
-public class CooldownRenderer {
+public final class CooldownRenderer {
     // color a white sprite with the colors specified in the config
     private static final Color READY = colorFromSettingKey("CoOp_ReadyColor");
     private static final Color ALMOST = colorFromSettingKey("CoOp_AlmostColor");

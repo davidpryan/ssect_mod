@@ -15,7 +15,7 @@ import org.apache.log4j.Logger;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
-public class CoOpCombatModPlugin extends BaseModPlugin {
+public final class CoOpCombatModPlugin extends BaseModPlugin {
     private static final Logger log = Global.getLogger(CoOpCombatModPlugin.class);
 
     // ship names that match this pattern will get the coop AI.  Any ship name that contains the word 'player' followed by a digit
