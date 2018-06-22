@@ -46,6 +46,8 @@ Some code related to rendering was taken from the excellent Leading Pip Mod, att
 
 
  Change Log:
+0.3
+ * Updated for 8.1a
 
 0.2 - UI elements for:
         * Selected weapon group

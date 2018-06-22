@@ -1,8 +1,8 @@
 <component name="libraryTable">
   <library name="lwjgl">
     <CLASSES>
-      <root url="jar://C:/Games/Starsector.72aCombatAnalytics/starsector-core/lwjgl.jar!/" />
-      <root url="jar://C:/Games/Starsector.72aCombatAnalytics/starsector-core/lwjgl_util.jar!/" />
+      <root url="jar://C:/dev/Starsector8.1a/starsector-core/lwjgl.jar!/" />
+      <root url="jar://C:/dev/Starsector8.1a/starsector-core/lwjgl_util.jar!/" />
     </CLASSES>
     <JAVADOC />
     <SOURCES />

@@ -1,0 +1,10 @@
+<component name="ArtifactManager">
+  <artifact build-on-make="true" name="ZipProject">
+    <output-path>$PROJECT_DIR$/CoOpCombat/out/artifacts</output-path>
+    <root id="root">
+      <element id="archive" name="CoCombat.zip">
+        <element id="dir-copy" path="C:/dev/Starsector8.1a/mods/CoOpCombat" />
+      </element>
+    </root>
+  </artifact>
+</component>

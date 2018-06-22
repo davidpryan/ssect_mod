@@ -347,7 +347,11 @@ public final class CoOpShipAI implements ShipAIPlugin
 		return new ShipwideAIFlags();
 	}
 
-	private String tryGetConfigKey(String key){
+    @Override
+    public void cancelCurrentManeuver() {
+    }
+
+    private String tryGetConfigKey(String key){
         try{
             String ret = Global.getSettings().getString(key);
             if(ret != null){
