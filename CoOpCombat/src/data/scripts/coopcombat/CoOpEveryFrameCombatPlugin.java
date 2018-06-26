@@ -60,39 +60,51 @@ public final class CoOpEveryFrameCombatPlugin extends BaseEveryFrameCombatPlugin
 
     private void renderCoOpAiSpecific(ShipAPI s, int weaponGroupIndex, Color playerColor){
         Vector2f shipData = new Vector2f(s.getLocation());
-        shipData.setX(shipData.x + s.getCollisionRadius() + WG_SIZE/2); // radius should be unaffected by scale, since it's absolute vs the ship
-        shipData.setY(shipData.y - 10);
+        shipData.setX(shipData.x + s.getCollisionRadius()/2 + WG_SIZE/2);
+        shipData.setY(shipData.y - 2 - WG_SIZE/2);
 
         // ship info
         renderShipData(s, weaponGroupIndex, shipData);
 
-
         // reticle
         renderReticle(s, weaponGroupIndex, playerColor);
-
 
         // targeted ship
         if(s.getShipTarget() != null){
             TargetedShip.drawTargetedShip(s.getShipTarget(), engine, playerColor);
         }
-
     }
 
     private void renderReticle(ShipAPI s, int weaponGroupIndex, Color playerColor){
-        List<WeaponGroupAPI> weaponGroupsCopy = s.getWeaponGroupsCopy();
-        List<WeaponAPI> activeWeapons = weaponGroupsCopy.get(weaponGroupIndex).getWeaponsCopy();
+        List<WeaponGroupAPI> weaponsGroup = s.getWeaponGroupsCopy();
+        if(weaponsGroup == null || weaponGroupIndex >= weaponsGroup.size()){
+            return;
+        }
+        List<WeaponAPI> activeWeapons = weaponsGroup.get(weaponGroupIndex).getWeaponsCopy();
 
         for(WeaponAPI w : activeWeapons){
+            boolean isMissile = w.getType() == WeaponAPI.WeaponType.MISSILE;
+
             float range = w.getRange();
-            if(w.getType() == WeaponAPI.WeaponType.MISSILE){
+            if(isMissile){
                 range = Math.min(1000, w.getRange());
             }
 
             // only get aiming pips if you can shoot
-            if(!isOutOfAmmo(w)) {
+            if(!isOutOfAmmo(w) &&
+                (frontFacingIsInArc(w, s.getFacing()) || isMissile)) // missiles can 'seek' don't need to point forward. Usually.
+            {
                 AimingReticle.drawAimingReticle(w.getLocation(), range, s.getFacing(), engine, playerColor);
             }
         }
+    }
+
+    private static boolean frontFacingIsInArc(WeaponAPI w, float shipFacing){
+        float tolerance = 1.5f;
+        float minArc = w.getArcFacing() - w.getArc()/2 - tolerance;
+        float maxArc = w.getArcFacing() + w.getArc()/2 + tolerance;
+
+        return 0f > minArc && 0f < maxArc;
     }
 
     private boolean isOutOfAmmo(WeaponAPI w){
@@ -100,31 +112,36 @@ public final class CoOpEveryFrameCombatPlugin extends BaseEveryFrameCombatPlugin
     }
 
     private void renderShipData(ShipAPI s, int weaponGroupIndex, Vector2f drawPos){
-        // weapon cool down & group
-        renderWeaponCoolDown(s, weaponGroupIndex, drawPos);
-
-        float offset = 50 *Global.getCombatEngine().getViewport().getViewMult();
-        drawPos.setY(drawPos.y + offset);
         // system cool down
         renderSystem(s, drawPos);
+
+        float offset = -30 *Global.getCombatEngine().getViewport().getViewMult();
+        drawPos.setY(drawPos.y + offset);
+
+        // weapon cool down & group
+        renderWeaponCoolDown(s, weaponGroupIndex, drawPos);
     }
 
-    private void renderWeaponCoolDown(ShipAPI ship, int weaponGroupIndex, Vector2f drawPos){
-        List<WeaponAPI> weapons = ship.getWeaponGroupsCopy().get(weaponGroupIndex).getWeaponsCopy();
+    private void renderWeaponCoolDown(ShipAPI s, int weaponGroupIndex, Vector2f drawPos){
+        List<WeaponGroupAPI> weaponsGroup = s.getWeaponGroupsCopy();
+        if(weaponsGroup == null || weaponGroupIndex >= weaponsGroup.size()){
+            return;
+        }
+
+        List<WeaponAPI> weapons = weaponsGroup.get(weaponGroupIndex).getWeaponsCopy();
         CooldownRenderer.drawCooldownIndicator(drawPos, -1f, 0, weaponGroupIndex+1, WG_SIZE, false);
 
         // render a cooldown for each individual weapon
         for(WeaponAPI w : weapons){
             drawPos = new Vector2f(drawPos);
-            drawPos.setX(drawPos.x + 2*W_SIZE * Global.getCombatEngine().getViewport().getViewMult());
+            drawPos.setX(drawPos.x + 1.75f*W_SIZE * Global.getCombatEngine().getViewport().getViewMult());
 
             int burstsRemaining = -1;
             if(w.usesAmmo()){
                 burstsRemaining = w.getAmmo();
-//todo uncomment in .8
-//                if(w.getSpec().getBurstSize() > 1){
-//                    burstsRemaining /= w.getSpec().getBurstSize();
-//                }
+                if(w.getSpec().getBurstSize() > 1){
+                    burstsRemaining /= w.getSpec().getBurstSize();
+                }
             }
 
             CooldownRenderer.drawCooldownIndicator(drawPos, isOutOfAmmo(w) ? 0f : cooldownPercent(w), 0, burstsRemaining, W_SIZE, w.isDisabled());

@@ -23,7 +23,7 @@
   "CoOp_NotReadyColor": "255,127,39",
   "CoOp_UnavailableColor": "251,5,5",
   "CoOp_UiColor": "155,255,0",
-  "CoOp_LoggingLevelColor" : "INFO",
+  "CoOp_LoggingLevel" : "INFO",
 
   #Make zoom out level higher so you can see both ships
   "minCombatZoom":0.5, # zoomed in all the way

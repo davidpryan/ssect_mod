@@ -177,37 +177,12 @@ public final class CoOpShipAI implements ShipAIPlugin
         if(Global.getCombatEngine() == null){
             return;
         }
+
         if(Global.getCombatEngine().isPaused()) return;
 
         long start = System.currentTimeMillis();
 
-        Vector2f inFront = getLocationInFront(1000, ship.getLocation(), ship.getFacing());
-
-        shieldCheckInterval.advance(amount);
-
-        // each frame, check all keys that are defined, see if they are pressed, if so perform that action.
-        // this is everything not explicitly handled below
-        for(KeyToCommand ktc : keysToCommand){
-            if(ktc.shouldGiveCommand()){
-                ship.giveCommand(ktc.shipCommand, inFront, weaponGroupIndex);
-            }
-        }
-
-        // watch for system activation
-        if(system != null && system.shouldGiveCommand()){
-            ship.useSystem();
-        }
-
-        // shields
-        if(shield != null && shield.shouldGiveCommand()) {
-            if(ship.getShield().isOff()){
-                ship.getShield().toggleOn();
-            }
-            else
-            {
-                ship.getShield().toggleOff();
-            }
-        }
+        // NOTE: Can't seem to give commands while game is paused, seems to be a limitation of ShipAPI.giveCommand
 
         // switching weapons group, we can't disable and enable autofire in different groups in the same frame
         // so break it up into entering & exiting
@@ -221,13 +196,15 @@ public final class CoOpShipAI implements ShipAIPlugin
             exitWeaponGroup(weaponGroupsCopy);
         }
 
-        // keep the active weapons pointed forward.
+        // keep the active weapons pointed forward.  If we have weapons.
         // Can't do this via setting the cursor since that messes with the shield facing
-        for(WeaponAPI w : weaponGroupsCopy.get(weaponGroupIndex).getWeaponsCopy()){
-            w.setCurrAngle(ship.getFacing());
+        if(weaponGroupsCopy != null && weaponGroupIndex < weaponGroupsCopy.size()) {
+            for (WeaponAPI w : weaponGroupsCopy.get(weaponGroupIndex).getWeaponsCopy()) {
+                w.setCurrAngle(ship.getFacing());
+            }
         }
 
-        // cycle through which ship is targeted.  Have to do this since there's not mouse to specify.
+        // cycle through which ship is targeted.  Have to do this since there's no mouse to specify.
         if(nextTarget != null && nextTarget.shouldGiveCommand()){
             List<ShipDistancePair> allEnemyShips = getEnemyShips(); // enemy ships sorted by distance
             List<ShipAPI> nearbyEnemyShips = new ArrayList<>(allEnemyShips.size());
@@ -256,6 +233,35 @@ public final class CoOpShipAI implements ShipAIPlugin
                 targetIndex++; // go to next ship
                 ship.setShipTarget(nearbyEnemyShips.get(targetIndex % nearbyEnemyShips.size()));
                 log.debug("Next ship index is: " + targetIndex + " Name: " + ship.getShipTarget().getName());
+            }
+        }
+
+
+        Vector2f inFront = getLocationInFront(1000, ship.getLocation(), ship.getFacing());
+
+        shieldCheckInterval.advance(amount);
+
+        // each frame, check all keys that are defined, see if they are pressed, if so perform that action.
+        // this is everything not explicitly handled below
+        for(KeyToCommand ktc : keysToCommand){
+            if(ktc.shouldGiveCommand()){
+                ship.giveCommand(ktc.shipCommand, inFront, weaponGroupIndex);
+            }
+        }
+
+        // watch for system activation
+        if(system != null && system.shouldGiveCommand()){
+            ship.useSystem();
+        }
+
+        // shields
+        if(shield != null && shield.shouldGiveCommand()) {
+            if(ship.getShield().isOff()){
+                ship.getShield().toggleOn();
+            }
+            else
+            {
+                ship.getShield().toggleOff();
             }
         }
 
@@ -289,6 +295,10 @@ public final class CoOpShipAI implements ShipAIPlugin
     }
 
     public void exitWeaponGroup(List<WeaponGroupAPI> weaponGroupsCopy){
+        if(weaponGroupsCopy == null || weaponGroupIndex >= weaponGroupsCopy.size()){
+            return;
+        }
+
         // reset the now old weapon group to it's last auto-fire state
         if(weaponGroupsCopy.get(weaponGroupIndex).isAutofiring() != isWeaponGroupDefaultAutoFire[weaponGroupIndex]){
             ship.giveCommand(ShipCommand.TOGGLE_AUTOFIRE, null, weaponGroupIndex);
@@ -300,11 +310,15 @@ public final class CoOpShipAI implements ShipAIPlugin
         }
         ship.giveCommand(selectWeaponGroup.shipCommand, null, weaponGroupIndex);
 
-        log.debug("PRESSED: " + selectWeaponGroup + " Current active weapon group is: " + weaponGroupIndex);
+        log.debug("PRESSED: " + selectWeaponGroup + " Current active weapon group is: " + weaponGroupIndex + " (indexed from 0)");
         enterWeaponGroup = true;
     }
 
     public void enterWeaponGroup(List<WeaponGroupAPI> weaponGroupsCopy){
+        if(weaponGroupsCopy == null || weaponGroupIndex >= weaponGroupsCopy.size()){
+            return;
+        }
+
         // when we select a new weapons group, we won't be able to fire the guns if auto-fire is enabled
         // so we need to disable it if it's enabled, but then when we leave the group, we need to reset it to its last state
         WeaponGroupAPI wg = weaponGroupsCopy.get(weaponGroupIndex);

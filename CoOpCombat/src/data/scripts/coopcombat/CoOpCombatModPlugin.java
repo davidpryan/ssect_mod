@@ -46,9 +46,12 @@ public final class CoOpCombatModPlugin extends BaseModPlugin {
         Matcher matcher = playerPattern.matcher(ship.getName());
         if(matcher.matches()){
             int playerNumber = Integer.parseInt(matcher.group(1));
-            log.info("Assigning coop AI to ship: '" + ship.getName() + "' Player: " + playerNumber);
+            if(playerNumber > 1) {
+                log.info("Assigning coop AI to ship: '" + ship.getName() + "' Player: " + playerNumber);
 
-            return new PluginPick<ShipAIPlugin>(new CoOpShipAI(ship, playerNumber), CampaignPlugin.PickPriority.MOD_SPECIFIC);
+                return new PluginPick<ShipAIPlugin>(new CoOpShipAI(ship, playerNumber), CampaignPlugin.PickPriority.MOD_SPECIFIC);
+            }
+            log.warn("Player number " + playerNumber + " is not valid, must be 2 or larger");
         }
         return null;
     }
