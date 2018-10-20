@@ -39,20 +39,41 @@ public final class CoOpCombatModPlugin extends BaseModPlugin {
 
     @Override
     public PluginPick<ShipAIPlugin> pickShipAI(FleetMemberAPI member, ShipAPI ship) {
-        if(ship == null || ship.getName() == null){
+        try {
+            Integer playerNumber = getPlayerIdFromShip(ship);
+            if (playerNumber != null) {
+                if (playerNumber > 1) {
+                    log.info("Assigning coop AI to ship: '" + ship.getName() + "' Player: " + playerNumber);
+
+                    return new PluginPick<ShipAIPlugin>(new CoOpShipAI(ship, playerNumber), CampaignPlugin.PickPriority.MOD_SPECIFIC);
+                }
+                log.warn("Player number " + playerNumber + " is not valid, must be 2 or larger");
+            }
+        } catch(Exception e){
+            log.warn("Error determining Player Number, reason: " + e.getMessage());
+        }
+        return null;
+    }
+
+    public static Integer getPlayerIdFromShip(ShipAPI ship){
+        if(ship == null){
             return null;
         }
 
-        Matcher matcher = playerPattern.matcher(ship.getName());
-        if(matcher.matches()){
-            int playerNumber = Integer.parseInt(matcher.group(1));
-            if(playerNumber > 1) {
-                log.info("Assigning coop AI to ship: '" + ship.getName() + "' Player: " + playerNumber);
-
-                return new PluginPick<ShipAIPlugin>(new CoOpShipAI(ship, playerNumber), CampaignPlugin.PickPriority.MOD_SPECIFIC);
+        if(ship.getName() != null) {
+            Matcher shipNameMatcher = playerPattern.matcher(ship.getName());
+            if (shipNameMatcher.matches()) {
+                return Integer.parseInt(shipNameMatcher.group(1));
             }
-            log.warn("Player number " + playerNumber + " is not valid, must be 2 or larger");
         }
+
+        if(ship.getVariant() != null && ship.getVariant().getDisplayName() != null) {
+            Matcher variantNameMatcher = playerPattern.matcher(ship.getVariant().getDisplayName());
+            if (variantNameMatcher.matches()) {
+                return Integer.parseInt(variantNameMatcher.group(1));
+            }
+        }
+
         return null;
     }
 
