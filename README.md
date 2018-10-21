@@ -13,8 +13,7 @@ A Cooperative AI replaces the standard ship AI for any ship that has a name whic
  * No mouse to control where a shield faces - Use an AI to "aim" the shield
  * No mouse to control where weapons aim - Weapons can only aim directly forward
  * No mouse to select targets for weapons -  A new "cycle targets" command
- * No visual indicator of which weapon groups are selected - Remember with your brain
- * No visual indicator of cool downs - Spam press what ever action key you want triggered
+ * No flux indicator
 
 Built using IntelliJ
   
