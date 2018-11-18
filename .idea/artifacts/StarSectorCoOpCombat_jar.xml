@@ -1,6 +1,6 @@
 <component name="ArtifactManager">
   <artifact type="jar" build-on-make="true" name="StarSectorCoOpCombat:jar">
-    <output-path>C:/dev/Starsector8.1a/mods/CoOpCombat/jars</output-path>
+    <output-path>C:/dev/Starsector/mods/CoOpCombat/jars</output-path>
     <root id="archive" name="StarSectorCoOpCombat.jar">
       <element id="module-output" name="CoOpCombat" />
     </root>

@@ -324,10 +324,6 @@ public class MockShip implements ShipAPI {
         return false;
     }
 
-    @Override
-    public void setRetreating(boolean b) {
-
-    }
 
     @Override
     public void abortLanding() {
@@ -838,6 +834,161 @@ public class MockShip implements ShipAPI {
     }
 
     @Override
+    public void setHullSize(HullSize hullSize) {
+
+    }
+
+    @Override
+    public void ensureClonedStationSlotSpec() {
+
+    }
+
+    @Override
+    public void setMaxHitpoints(float maxArmor) {
+
+    }
+
+    @Override
+    public void setDHullOverlay(String spriteName) {
+
+    }
+
+    @Override
+    public boolean isStation() {
+        return false;
+    }
+
+    @Override
+    public boolean isStationModule() {
+        return false;
+    }
+
+    @Override
+    public boolean areAnyEnemiesInRange() {
+        return false;
+    }
+
+    @Override
+    public void blockCommandForOneFrame(ShipCommand command) {
+
+    }
+
+    @Override
+    public float getMaxTurnRate() {
+        return 0;
+    }
+
+    @Override
+    public float getTurnAcceleration() {
+        return 0;
+    }
+
+    @Override
+    public float getTurnDeceleration() {
+        return 0;
+    }
+
+    @Override
+    public float getDeceleration() {
+        return 0;
+    }
+
+    @Override
+    public float getAcceleration() {
+        return 0;
+    }
+
+    @Override
+    public float getMaxSpeed() {
+        return 0;
+    }
+
+    @Override
+    public float getFluxLevel() {
+        return 0;
+    }
+
+    @Override
+    public float getCurrFlux() {
+        return 0;
+    }
+
+    @Override
+    public float getMaxFlux() {
+        return 0;
+    }
+
+    @Override
+    public float getMinFluxLevel() {
+        return 0;
+    }
+
+    @Override
+    public float getMinFlux() {
+        return 0;
+    }
+
+    @Override
+    public void setLightDHullOverlay() {
+
+    }
+
+    @Override
+    public void setMediumDHullOverlay() {
+
+    }
+
+    @Override
+    public void setHeavyDHullOverlay() {
+
+    }
+
+    @Override
+    public boolean isJitterShields() {
+        return false;
+    }
+
+    @Override
+    public void setJitterShields(boolean jitterShields) {
+
+    }
+
+    @Override
+    public boolean isInvalidTransferCommandTarget() {
+        return false;
+    }
+
+    @Override
+    public void setInvalidTransferCommandTarget(boolean invalidTransferCommandTarget) {
+
+    }
+
+    @Override
+    public void clearDamageDecals() {
+
+    }
+
+    @Override
+    public void syncWithArmorGridState() {
+
+    }
+
+    @Override
+    public void syncWeaponDecalsWithArmorDamage() {
+
+    }
+
+    @Override
+    public boolean isDirectRetreat() {
+        return false;
+    }
+
+    @Override
+    public void setRetreating(boolean retreating, boolean direct) {
+
+    }
+
+    @Override
     public Vector2f getLocation() {
         return null;
     }
@@ -930,5 +1081,10 @@ public class MockShip implements ShipAPI {
     @Override
     public void setCollisionRadius(float v) {
 
+    }
+
+    @Override
+    public Object getAI() {
+        return null;
     }
 }

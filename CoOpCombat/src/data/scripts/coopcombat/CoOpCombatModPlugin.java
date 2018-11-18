@@ -82,7 +82,7 @@ public final class CoOpCombatModPlugin extends BaseModPlugin {
 
         // transient so on mod disabled we aren't referenced
         // register our listener that gets notified when battles complete
-        Global.getSector().addTransientListener(new BaseCampaignEventListener(false) {
+        Global.getSector().getListenerManager().addListener(new BaseCampaignEventListener(false) {
             public void reportPlayerEngagement(EngagementResultAPI result) {
                 CoOpShipAI.clearRegisteredAis();
 
@@ -90,6 +90,6 @@ public final class CoOpCombatModPlugin extends BaseModPlugin {
                 CoOpShipAI.logAndReset();
                 CoOpEveryFrameCombatPlugin.logAndReset();
             }
-        });
+        }, true);
     }
 }

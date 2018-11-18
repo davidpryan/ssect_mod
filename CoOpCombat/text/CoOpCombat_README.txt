@@ -48,6 +48,8 @@ Some code related to rendering was taken from the excellent Leading Pip Mod, att
 
 
  Change Log:
+3.2
+ * Updated for .9a
 3.1
  * Add mission support, just edit the variant of a ship to be "player#" like you would with the ship name
  * Added experimental PvP mission (Doing anything more interesting would require work)

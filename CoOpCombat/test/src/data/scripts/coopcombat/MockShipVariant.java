@@ -213,16 +213,6 @@ public class MockShipVariant implements ShipVariantAPI {
     }
 
     @Override
-    public float getQuality() {
-        return 0;
-    }
-
-    @Override
-    public void setQuality(float v) {
-
-    }
-
-    @Override
     public WeaponSlotAPI getSlot(String s) {
         return null;
     }
@@ -410,5 +400,35 @@ public class MockShipVariant implements ShipVariantAPI {
     @Override
     public void clearTags() {
 
+    }
+
+    @Override
+    public void clear() {
+
+    }
+
+    @Override
+    public String getOriginalVariant() {
+        return "original";
+    }
+
+    @Override
+    public void setOriginalVariant(String targetVariant) {
+
+    }
+
+    @Override
+    public ShipVariantAPI getModuleVariant(String slotId) {
+        return null;
+    }
+
+    @Override
+    public void setModuleVariant(String slotId, ShipVariantAPI variant) {
+
+    }
+
+    @Override
+    public boolean isTransport() {
+        return false;
     }
 }

@@ -365,6 +365,12 @@ public final class CoOpShipAI implements ShipAIPlugin
     public void cancelCurrentManeuver() {
     }
 
+    @Override
+    public ShipAIConfig getConfig() {
+        ShipAIConfig ret = new ShipAIConfig();
+        return ret;
+    }
+
     private String tryGetConfigKey(String key){
         try{
             String ret = Global.getSettings().getString(key);

@@ -3,7 +3,7 @@
     <output-path>$PROJECT_DIR$/out/</output-path>
     <root id="root">
       <element id="archive" name="CoCombat.zip">
-        <element id="dir-copy" path="C:/dev/Starsector8.1a/mods/CoOpCombat" />
+        <element id="dir-copy" path="C:/dev/Starsector/mods/CoOpCombat" />
       </element>
     </root>
   </artifact>

@@ -1,1 +1,1 @@
-Compress-Archive -Path C:\dev\Starsector8.1a\mods\CoOpCombat -DestinationPath D:\dev\src\personal\starsectorcoopcombat\CoOpCombat.3.1.zip -CompressionLevel Optimal -Force
+Compress-Archive -Path C:\dev\Starsector\mods\CoOpCombat -DestinationPath D:\dev\src\personal\starsectorcoopcombat\CoOpCombat.3.2.zip -CompressionLevel Optimal -Force

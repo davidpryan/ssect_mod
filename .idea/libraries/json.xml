@@ -1,7 +1,7 @@
 <component name="libraryTable">
   <library name="json">
     <CLASSES>
-      <root url="jar://C:/dev/Starsector8.1a/starsector-core/json.jar!/" />
+      <root url="jar://C:/dev/Starsector/starsector-core/json.jar!/" />
     </CLASSES>
     <JAVADOC />
     <SOURCES />
