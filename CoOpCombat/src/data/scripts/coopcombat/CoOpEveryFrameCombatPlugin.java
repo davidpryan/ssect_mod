@@ -120,8 +120,6 @@ public final class CoOpEveryFrameCombatPlugin extends BaseEveryFrameCombatPlugin
 
         // weapon cool down & group
         renderWeaponCoolDown(s, weaponGroupIndex, drawPos);
-
-        //todo render flux level
     }
 
     private void renderWeaponCoolDown(ShipAPI s, int weaponGroupIndex, Vector2f drawPos){
