@@ -17,7 +17,7 @@ public final class CoOpCombatModPlugin extends BaseModPlugin {
     private static final Logger log = Global.getLogger(CoOpCombatModPlugin.class);
 
     // ship names that match this pattern will get the coop AI.  Any ship name that contains the word 'player' followed by a digit
-    private static final Pattern playerPattern = Pattern.compile(".*PLAYER(\\d).*", Pattern.CASE_INSENSITIVE);
+    private static final Pattern playerPattern = Pattern.compile(".*PLAYER\\s*(\\d).*", Pattern.CASE_INSENSITIVE);
 
     static{
         Level loggingLevel;

@@ -149,6 +149,7 @@ public class MockShip implements ShipAPI {
         return null;
     }
 
+    @SuppressWarnings("deprecation")
     @Override
     public List<ShipAPI> getWingMembers() {
         return null;

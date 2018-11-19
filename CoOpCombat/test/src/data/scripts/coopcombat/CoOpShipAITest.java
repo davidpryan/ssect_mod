@@ -44,6 +44,11 @@ public class CoOpShipAITest{
         ship.name = "Player3";
         ship.variant.displayName = "Player2";
         Assert.assertEquals(new Integer(3), CoOpCombatModPlugin.getPlayerIdFromShip(ship));
+
+        // test name
+        ship.name = "Player 2";
+        ship.variant.displayName = "standard";
+        Assert.assertEquals(new Integer(2), CoOpCombatModPlugin.getPlayerIdFromShip(ship));
     }
 
 }
