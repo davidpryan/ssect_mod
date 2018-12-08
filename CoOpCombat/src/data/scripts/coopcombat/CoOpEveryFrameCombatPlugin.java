@@ -36,22 +36,26 @@ public final class CoOpEveryFrameCombatPlugin extends BaseEveryFrameCombatPlugin
 
         long start = System.currentTimeMillis();
 
-        List<ShipAPI> ships = engine.getShips();
-        if(ships == null){
-            return;
-        }
-
-        for(ShipAPI s : ships) {
-            if(s == null || s.getName() == null || s.getShipAI() == null || s.getId() == null){
-                continue;
+        try {
+            List<ShipAPI> ships = engine.getShips();
+            if (ships == null) {
+                return;
             }
 
-            CoOpShipAI ai = CoOpShipAI.getAiForId(s.getId());    // do this because calling s.getShipAI() returns a wrapper we can't do anything with
-            if(ai == null){
-                continue;
-            }
+            for (ShipAPI s : ships) {
+                if (s == null || s.getName() == null || s.isShuttlePod() || s.getShipAI() == null || s.getId() == null) {
+                    continue;
+                }
 
-            renderCoOpAiSpecific(s, ai.getWeaponGroupIndex(), ai.getPlayerColor());
+                CoOpShipAI ai = CoOpShipAI.getAiForId(s.getId());    // do this because calling s.getShipAI() returns a wrapper we can't do anything with
+                if (ai == null) {
+                    continue;
+                }
+
+                renderCoOpAiSpecific(s, ai.getWeaponGroupIndex(), ai.getPlayerColor());
+            }
+        } catch (Exception e){
+            log.error("Error processing CoOpEveryFrameCombatPlugin.renderInWorldCoords  reason: " + e.getMessage(), e);
         }
 
         _elapsedTime += System.currentTimeMillis() - start;
