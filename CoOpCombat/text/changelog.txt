@@ -1,4 +1,7 @@
  Change Log:
+3.3
+ * Prevent exception that happens when transferring command
+
 3.2
  * Updated for .9a
  

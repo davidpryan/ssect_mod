@@ -2,7 +2,7 @@
 	"id":"CoOpCombat",
 	"name":"Cooperative Combat",
 	"author":"Nick XR",
-	"version":"3.2",
+	"version":"3.3",
 	"description":"Play with your friends",
 	"gameVersion":"0.9a",
 	"modPlugin":"data.scripts.coopcombat.CoOpCombatModPlugin",
