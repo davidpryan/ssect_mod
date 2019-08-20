@@ -2,6 +2,7 @@ package data.scripts.coopcombat;
 
 import com.fs.starfarer.api.Global;
 import com.fs.starfarer.api.combat.*;
+import data.scripts.coopcombat.util.Helpers;
 import org.apache.log4j.Logger;
 import org.lwjgl.util.vector.Vector2f;
 
@@ -56,6 +57,7 @@ public final class CoOpEveryFrameCombatPlugin extends BaseEveryFrameCombatPlugin
             }
         } catch (Exception e){
             log.error("Error processing CoOpEveryFrameCombatPlugin.renderInWorldCoords  reason: " + e.getMessage(), e);
+            Helpers.logCombatErrorMessage("Error while rendering coop combat mod UI, see log for details");
         }
 
         _elapsedTime += System.currentTimeMillis() - start;

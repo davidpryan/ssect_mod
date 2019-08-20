@@ -2,6 +2,7 @@ package data.scripts.coopcombat;
 
 import com.fs.starfarer.api.characters.PersonAPI;
 import com.fs.starfarer.api.combat.*;
+import com.fs.starfarer.api.fleet.FleetMemberAPI;
 import com.fs.starfarer.api.graphics.SpriteAPI;
 import com.fs.starfarer.api.loading.WeaponSlotAPI;
 import org.lwjgl.util.vector.Vector2f;
@@ -987,6 +988,31 @@ public class MockShip implements ShipAPI {
     @Override
     public void setRetreating(boolean retreating, boolean direct) {
 
+    }
+
+    @Override
+    public boolean isLiftingOff() {
+        return false;
+    }
+
+    @Override
+    public void setVariantForHullmodCheckOnly(ShipVariantAPI variant) {
+
+    }
+
+    @Override
+    public Vector2f getShieldCenterEvenIfNoShield() {
+        return null;
+    }
+
+    @Override
+    public float getShieldRadiusEvenIfNoShield() {
+        return 0;
+    }
+
+    @Override
+    public FleetMemberAPI getFleetMember() {
+        return null;
     }
 
     @Override

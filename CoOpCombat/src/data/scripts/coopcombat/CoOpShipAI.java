@@ -3,6 +3,7 @@ package data.scripts.coopcombat;
 import com.fs.starfarer.api.Global;
 import com.fs.starfarer.api.combat.*;
 import com.fs.starfarer.api.util.IntervalUtil;
+import data.scripts.coopcombat.util.Helpers;
 import org.apache.log4j.Logger;
 import org.lwjgl.input.Keyboard;
 import org.lwjgl.util.vector.Vector2f;
@@ -174,127 +175,109 @@ public final class CoOpShipAI implements ShipAIPlugin
     @Override
     public void advance(float amount)
     {
-        if(Global.getCombatEngine() == null){
-            return;
-        }
+        if (Global.getCombatEngine() == null) return;
+        if (Global.getCombatEngine().isPaused()) return;
+        if(ship == null) return;
 
-        if(Global.getCombatEngine().isPaused()) return;
+        try {
+            long start = System.currentTimeMillis();
 
-        long start = System.currentTimeMillis();
+            // NOTE: Can't seem to give commands while game is paused, seems to be a limitation of ShipAPI.giveCommand
 
-        // NOTE: Can't seem to give commands while game is paused, seems to be a limitation of ShipAPI.giveCommand
-
-        // switching weapons group, we can't disable and enable autofire in different groups in the same frame
-        // so break it up into entering & exiting
-        List<WeaponGroupAPI> weaponGroupsCopy = ship.getWeaponGroupsCopy();
-        if(enterWeaponGroup){
-            enterWeaponGroup(weaponGroupsCopy);
-            enterWeaponGroup = false;
-        }
-
-        if(selectWeaponGroup != null && selectWeaponGroup.shouldGiveCommand()) {
-            exitWeaponGroup(weaponGroupsCopy);
-        }
-
-        // keep the active weapons pointed forward.  If we have weapons.
-        // Can't do this via setting the cursor since that messes with the shield facing
-        if(weaponGroupsCopy != null && weaponGroupIndex < weaponGroupsCopy.size()) {
-            for (WeaponAPI w : weaponGroupsCopy.get(weaponGroupIndex).getWeaponsCopy()) {
-                w.setCurrAngle(ship.getFacing());
+            // switching weapons group, we can't disable and enable autofire in different groups in the same frame
+            // so break it up into entering & exiting
+            List<WeaponGroupAPI> weaponGroupsCopy = ship.getWeaponGroupsCopy();
+            if (enterWeaponGroup) {
+                enterWeaponGroup(weaponGroupsCopy);
+                enterWeaponGroup = false;
             }
-        }
 
-        // cycle through which ship is targeted.  Have to do this since there's no mouse to specify.
-        if(nextTarget != null && nextTarget.shouldGiveCommand()){
-            List<ShipDistancePair> allEnemyShips = getEnemyShips(); // enemy ships sorted by distance
-            List<ShipAPI> nearbyEnemyShips = new ArrayList<>(allEnemyShips.size());
+            if (selectWeaponGroup != null && selectWeaponGroup.shouldGiveCommand()) {
+                exitWeaponGroup(weaponGroupsCopy);
+            }
 
-            for(ShipDistancePair sdp : allEnemyShips){
-                // limit to the 10 closest, no one wants to cycle through more than that
-                if(nearbyEnemyShips.size() < 10 && sdp.distance < DISTANCE_TO_CARE){
-                    nearbyEnemyShips.add(sdp.ship);
-                }
-                else
-                {
-                    break;
+            // keep the active weapons pointed forward.  If we have weapons.
+            // Can't do this via setting the cursor since that messes with the shield facing
+            if (weaponGroupsCopy != null && weaponGroupIndex < weaponGroupsCopy.size()) {
+                for (WeaponAPI w : weaponGroupsCopy.get(weaponGroupIndex).getWeaponsCopy()) {
+                    w.setCurrAngle(ship.getFacing());
                 }
             }
 
-            log.debug("Nearby enemy ships: " + nearbyEnemyShips.size());
+            // cycle through which ship is targeted.  Have to do this since there's no mouse to specify.
+            if (nextTarget != null && nextTarget.shouldGiveCommand()) {
+                List<ShipDistancePair> allEnemyShips = getEnemyShips(); // enemy ships sorted by distance
+                List<ShipAPI> nearbyEnemyShips = new ArrayList<>(allEnemyShips.size());
 
-            if(nearbyEnemyShips.size() > 0){
-                Collections.sort(nearbyEnemyShips, new Comparator<ShipAPI>() {
-                    public int compare(ShipAPI s1, ShipAPI s2) {
-                        return s1.getId().compareTo(s2.getId()); // doesn't matter the order, just needs to be consistent
+                for (ShipDistancePair sdp : allEnemyShips) {
+                    // limit to the 10 closest, no one wants to cycle through more than that
+                    if (nearbyEnemyShips.size() < 10 && sdp.distance < DISTANCE_TO_CARE) {
+                        nearbyEnemyShips.add(sdp.ship);
+                    } else {
+                        break;
                     }
-                });
+                }
 
-                int targetIndex = nearbyEnemyShips.indexOf(ship.getShipTarget());
-                targetIndex++; // go to next ship
-                ship.setShipTarget(nearbyEnemyShips.get(targetIndex % nearbyEnemyShips.size()));
-                log.debug("Next ship index is: " + targetIndex + " Name: " + ship.getShipTarget().getName());
+                log.debug("Nearby enemy ships: " + nearbyEnemyShips.size());
+
+                if (nearbyEnemyShips.size() > 0) {
+                    Collections.sort(nearbyEnemyShips, new Comparator<ShipAPI>() {
+                        public int compare(ShipAPI s1, ShipAPI s2) {
+                            return s1.getId().compareTo(s2.getId()); // doesn't matter the order, just needs to be consistent
+                        }
+                    });
+
+                    int targetIndex = nearbyEnemyShips.indexOf(ship.getShipTarget());
+                    targetIndex++; // go to next ship
+                    ship.setShipTarget(nearbyEnemyShips.get(targetIndex % nearbyEnemyShips.size()));
+                    log.debug("Next ship index is: " + targetIndex + " Name: " + ship.getShipTarget().getName());
+                }
             }
+
+            Vector2f inFront = getLocationInFront(1000, ship.getLocation(), ship.getFacing());
+
+            shieldCheckInterval.advance(amount);
+
+            // each frame, check all keys that are defined, see if they are pressed, if so perform that action.
+            // this is everything not explicitly handled below
+            for (KeyToCommand ktc : keysToCommand) {
+                if (ktc.shouldGiveCommand()) {
+                    ship.giveCommand(ktc.shipCommand, inFront, weaponGroupIndex);
+                }
+            }
+
+            // watch for system activation
+            if (system != null && system.shouldGiveCommand()) {
+                ship.useSystem();
+            }
+
+            // shields or phase
+            if (shield != null && shield.shouldGiveCommand()) {
+                ship.giveCommand(ShipCommand.TOGGLE_SHIELD_OR_PHASE_CLOAK, null, 0);
+            }
+
+            // aim our shield
+            if (useShieldDirectionAi && ship.getShield().isOn() && shieldCheckInterval.intervalElapsed()) {
+                // get nearest threat
+                Vector2f threatLocation = getNearestPrimaryThreat(ship.getLocation());
+
+                // set shield facing
+                if (threatLocation == null) {
+                    ship.getMouseTarget().set(inFront.getX(), inFront.getY());
+                } else {
+                    ship.getMouseTarget().set(threatLocation.getX(), threatLocation.getY());
+                }
+            }
+
+            _elapsedTime += System.currentTimeMillis() - start;
+            _frameCount++;
+        } catch(Throwable t) {
+            log.error("Error processing frame", t);
+            Helpers.logCombatErrorMessage("Error in coop combat mod, please look for exception in log and post to forum");
         }
-
-
-        Vector2f inFront = getLocationInFront(1000, ship.getLocation(), ship.getFacing());
-
-        shieldCheckInterval.advance(amount);
-
-        // each frame, check all keys that are defined, see if they are pressed, if so perform that action.
-        // this is everything not explicitly handled below
-        for(KeyToCommand ktc : keysToCommand){
-            if(ktc.shouldGiveCommand()){
-                ship.giveCommand(ktc.shipCommand, inFront, weaponGroupIndex);
-            }
-        }
-
-        // watch for system activation
-        if(system != null && system.shouldGiveCommand()){
-            ship.useSystem();
-        }
-
-        // shields
-        if(shield != null && shield.shouldGiveCommand()) {
-            if(ship.getShield().isOff()){
-                ship.getShield().toggleOn();
-            }
-            else
-            {
-                ship.getShield().toggleOff();
-            }
-        }
-
-        // aim our shield
-        if(useShieldDirectionAi && ship.getShield().isOn() && shieldCheckInterval.intervalElapsed()){
-            // get nearest threat
-            Vector2f threatLocation = getNearestPrimaryThreat(ship.getLocation());
-
-            // set shield facing
-            if(threatLocation == null)
-            {
-                ship.getMouseTarget().set(inFront.getX(), inFront.getY());
-            }
-            else
-            {
-                ship.getMouseTarget().set(threatLocation.getX(), threatLocation.getY());
-            }
-        }
-
-        _elapsedTime += System.currentTimeMillis() - start;
-        _frameCount++;
-
-
-//        try{
-//            for(int i=1; i<10000; i++) {
-//              if(Keyboard.isKeyDown(i)){
-//                  log.debug("Pressed: " + Keyboard.getKeyName(i));
-//              }
-//            }
-//        } catch (Exception ignored){}
     }
 
-    public void exitWeaponGroup(List<WeaponGroupAPI> weaponGroupsCopy){
+    private void exitWeaponGroup(List<WeaponGroupAPI> weaponGroupsCopy){
         if(weaponGroupsCopy == null || weaponGroupIndex >= weaponGroupsCopy.size()){
             return;
         }
@@ -314,7 +297,7 @@ public final class CoOpShipAI implements ShipAIPlugin
         enterWeaponGroup = true;
     }
 
-    public void enterWeaponGroup(List<WeaponGroupAPI> weaponGroupsCopy){
+    private void enterWeaponGroup(List<WeaponGroupAPI> weaponGroupsCopy){
         if(weaponGroupsCopy == null || weaponGroupIndex >= weaponGroupsCopy.size()){
             return;
         }

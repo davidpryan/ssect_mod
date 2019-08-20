@@ -1,4 +1,7 @@
  Change Log:
+3.4
+ * Add ability to toggle phase-cloak
+
 3.3
  * Prevent exception that happens when transferring command
 

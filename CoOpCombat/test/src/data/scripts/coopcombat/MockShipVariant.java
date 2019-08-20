@@ -431,4 +431,9 @@ public class MockShipVariant implements ShipVariantAPI {
     public boolean isTransport() {
         return false;
     }
+
+    @Override
+    public String getVariantFilePath() {
+        return null;
+    }
 }
