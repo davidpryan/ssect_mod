@@ -38,6 +38,10 @@ public final class CoOpEveryFrameCombatPlugin extends BaseEveryFrameCombatPlugin
         long start = System.currentTimeMillis();
 
         try {
+            if(engine.isCombatOver()){
+                CoOpShipAI.resetWeaponGroupsAutoFire();
+            }
+
             List<ShipAPI> ships = engine.getShips();
             if (ships == null) {
                 return;

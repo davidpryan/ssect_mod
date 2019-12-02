@@ -4,9 +4,12 @@ import com.fs.starfarer.api.BaseModPlugin;
 import com.fs.starfarer.api.Global;
 import com.fs.starfarer.api.PluginPick;
 import com.fs.starfarer.api.campaign.BaseCampaignEventListener;
+import com.fs.starfarer.api.campaign.BattleAPI;
+import com.fs.starfarer.api.campaign.CampaignFleetAPI;
 import com.fs.starfarer.api.campaign.CampaignPlugin;
 import com.fs.starfarer.api.combat.*;
 import com.fs.starfarer.api.fleet.FleetMemberAPI;
+import data.scripts.coopcombat.util.Settings;
 import org.apache.log4j.Level;
 import org.apache.log4j.Logger;
 
@@ -22,8 +25,7 @@ public final class CoOpCombatModPlugin extends BaseModPlugin {
     static{
         Level loggingLevel;
         try {
-            String ret = Global.getSettings().getString("CoOp_LoggingLevel");
-            loggingLevel = Level.toLevel(ret, Level.INFO);
+            loggingLevel = Level.toLevel(Settings.LoggingLevel, Level.INFO);
         } catch (Exception ignored){
             loggingLevel = Level.INFO;
         }
@@ -80,6 +82,7 @@ public final class CoOpCombatModPlugin extends BaseModPlugin {
         // transient so on mod disabled we aren't referenced
         // register our listener that gets notified when battles complete
         Global.getSector().addTransientListener(new ReportPlayerEngagementCampaignEventListener());
+        Global.getSector().addTransientScript(new ConsoleCampaignListener());
     }
 
     private static class ReportPlayerEngagementCampaignEventListener extends BaseCampaignEventListener{
@@ -88,8 +91,22 @@ public final class CoOpCombatModPlugin extends BaseModPlugin {
         }
 
         @Override
+        public void reportBattleOccurred(CampaignFleetAPI primaryWinner, BattleAPI battle){
+            clearState();
+        }
+
+        @Override
+        public void reportBattleFinished(CampaignFleetAPI primaryWinner, BattleAPI battle){
+            clearState();
+        }
+
+        @Override
         public void reportPlayerEngagement(EngagementResultAPI result) {
-            getLogger().debug("reportPlayerEngagement " + result);
+            clearState();
+        }
+
+        private void clearState(){
+            log.debug("State Cleared");
             CoOpShipAI.clearRegisteredAis();
 
             // log performance stats

@@ -1,33 +1,8 @@
 {
-  "CoOp_Player2_TURN_LEFT" : "NUMPAD4",
-  "CoOp_Player2_TURN_RIGHT" : "NUMPAD6",
-  "CoOp_Player2_STRAFE_LEFT" : "NUMPAD7",
-  "CoOp_Player2_STRAFE_RIGHT" : "NUMPAD9",
-  "CoOp_Player2_ACCELERATE" : "NUMPAD8",
-  "CoOp_Player2_ACCELERATE_BACKWARDS" : "NUMPAD2",
-  "CoOp_Player2_DECELERATE" : "NUMPAD5",
-
-  "CoOp_Player2_FIRE" : "NUMPAD0",
-
-  "CoOp_Player2_SELECT_GROUP" : "RETURN",
-  "CoOp_Player2_TOGGLE_AUTOFIRE" : "MULTIPLY",
-  "CoOp_Player2_VENT_FLUX" : "DIVIDE",
-  "CoOp_Player2_TOGGLE_SHIELD_OR_PHASE_CLOAK" : "ADD",
-  "CoOp_Player2_HOLD_FIRE" : "SUBTRACT",
-  "CoOp_Player2_USE_SYSTEM" : "DECIMAL",
-  "CoOp_Player2_NEXT_TARGET" : "NUMPAD1",
-
-
-  "CoOp_ReadyColor": "20,223,73",
-  "CoOp_AlmostColor": "251,237,5",
-  "CoOp_NotReadyColor": "255,127,39",
-  "CoOp_UnavailableColor": "251,5,5",
-  "CoOp_UiColor": "155,255,0",
-  "CoOp_LoggingLevel" : "INFO",
-
-  #Make zoom out level higher so you can see both ships
   "minCombatZoom":0.5, # zoomed in all the way
-  "maxCombatZoom":5.0, # zoomed out all the way
+  "maxCombatZoom":5.0, # zoomed out all the way,
+  #Make zoom out level higher so you can see both ships
+
 
   "graphics": {
     "misc": {

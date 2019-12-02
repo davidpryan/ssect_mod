@@ -4,6 +4,7 @@ import com.fs.starfarer.api.Global;
 import com.fs.starfarer.api.combat.*;
 import com.fs.starfarer.api.util.IntervalUtil;
 import data.scripts.coopcombat.util.Helpers;
+import data.scripts.coopcombat.util.Settings;
 import org.apache.log4j.Logger;
 import org.lwjgl.input.Keyboard;
 import org.lwjgl.util.vector.Vector2f;
@@ -25,14 +26,6 @@ import java.util.List;
 @SuppressWarnings("ALL")
 public final class CoOpShipAI implements ShipAIPlugin
 {
-    // colors for players 2, 3 & 4
-    private static final Color[] COLORS = new Color[]{
-            // don't use red, doesn't stand out against black
-            new Color(0, 242, 240),
-            new Color(251, 196, 0),
-            new Color(240, 255, 3),
-    };
-
     private static final Set<String> COMMANDS_TO_TOGGLE = new HashSet<>(Arrays.asList(
             ShipCommand.SELECT_GROUP.name(),
             ShipCommand.TOGGLE_AUTOFIRE.name(),
@@ -40,13 +33,9 @@ public final class CoOpShipAI implements ShipAIPlugin
             ShipCommand.TOGGLE_SHIELD_OR_PHASE_CLOAK.name(),
             ShipCommand.HOLD_FIRE.name(),
             ShipCommand.USE_SYSTEM.name(),
+            ShipCommand.PULL_BACK_FIGHTERS.name(),
             "NEXT_TARGET"
     ));
-
-    // things beyond this distance aren't considered for our calculations that looks for enemies.
-    // all distances are squared
-    private static final float DISTANCE_TO_CARE = 2200 * 2200;
-
 
     private static Logger log = CoOpCombatModPlugin.getLogger();
     private static long _elapsedTime = 0;
@@ -60,6 +49,9 @@ public final class CoOpShipAI implements ShipAIPlugin
         _frameCount = 0;
     }
 
+    // things beyond this distance aren't considered for our calculations that looks for enemies.
+    // all distances are squared
+    private double distanceToCare = Math.pow(Settings.MaxCycleTargetRange, 2);
 
     private static Map<String, CoOpShipAI> shipIdToAi = new HashMap<>();
 
@@ -70,6 +62,17 @@ public final class CoOpShipAI implements ShipAIPlugin
     // clear registered AIs after battle
     public static void clearRegisteredAis(){
         shipIdToAi.clear();
+    }
+
+    // Reset our weapon groups to their default, there have been some odd bugs with weapon groups and auto fire
+    // that this hopefully prevents
+    public static void resetWeaponGroupsAutoFire(){
+        for(CoOpShipAI coOpShipAI : shipIdToAi.values()){
+            try {
+                coOpShipAI.resetWeaponGroups(coOpShipAI.ship.getWeaponGroupsCopy());
+            } catch (Exception e) {
+            }
+        }
     }
 
     private final ShipAPI ship;
@@ -85,9 +88,11 @@ public final class CoOpShipAI implements ShipAIPlugin
     private KeyToCommand selectWeaponGroup;
     private int weaponGroupIndex = 0;
     private final boolean[] isWeaponGroupDefaultAutoFire;
-    private boolean enterWeaponGroup = false;
+    private boolean enterWeaponGroup;
 
     private KeyToCommand nextTarget;
+
+    private LinkedList<Integer> autoFireCommandQueue = new LinkedList<>();
 
     private final int playerNumber;
 
@@ -105,7 +110,7 @@ public final class CoOpShipAI implements ShipAIPlugin
 
         this.ship = ship;
         this.playerNumber = playerNumber;
-        playerColor = COLORS[(playerNumber - 2) & COLORS.length];
+        playerColor = Settings.PlayerColors[(playerNumber - 2) & Settings.PlayerColors.length];
 
         // build the list of keys the user has defined to check for press
         List<KeyToCommand> keysToCommandList = new ArrayList<>();
@@ -116,7 +121,7 @@ public final class CoOpShipAI implements ShipAIPlugin
 
             try {
                 // look for all configs in settings.json that are ours
-                String configValue = tryGetConfigKey("CoOp_Player"+playerNumber +"_"+ sc.name());
+                String configValue = Settings.tryGetConfigKey("CoOp_Player"+playerNumber +"_"+ sc.name());
 
                 if (configValue != null) {
                     int keyIndex = Keyboard.getKeyIndex(configValue);  // get the key index to check
@@ -150,7 +155,7 @@ public final class CoOpShipAI implements ShipAIPlugin
         }
         keysToCommand = keysToCommandList.toArray(new KeyToCommand[0]);
 
-        String toggleKey = tryGetConfigKey("CoOp_Player"+playerNumber+"_NEXT_TARGET");
+        String toggleKey = Settings.tryGetConfigKey("CoOp_Player"+playerNumber+"_NEXT_TARGET");
         if(toggleKey != null) {
             int keyIndex = Keyboard.getKeyIndex(toggleKey);  // get the key index to check
             if (keyIndex > -1) {
@@ -167,6 +172,7 @@ public final class CoOpShipAI implements ShipAIPlugin
         for (int i=0; i<wg.size(); i++){
             isWeaponGroupDefaultAutoFire[i] = wg.get(i).isAutofiring();
         }
+        enterWeaponGroup = true; // true so we can activate our group 0
 
         // store this, it'll get removed at the end of a battle
         shipIdToAi.put(ship.getId(), this);
@@ -193,7 +199,9 @@ public final class CoOpShipAI implements ShipAIPlugin
             }
 
             if (selectWeaponGroup != null && selectWeaponGroup.shouldGiveCommand()) {
+                resetWeaponGroups(weaponGroupsCopy);
                 exitWeaponGroup(weaponGroupsCopy);
+                enterWeaponGroup = true;
             }
 
             // keep the active weapons pointed forward.  If we have weapons.
@@ -207,11 +215,11 @@ public final class CoOpShipAI implements ShipAIPlugin
             // cycle through which ship is targeted.  Have to do this since there's no mouse to specify.
             if (nextTarget != null && nextTarget.shouldGiveCommand()) {
                 List<ShipDistancePair> allEnemyShips = getEnemyShips(); // enemy ships sorted by distance
-                List<ShipAPI> nearbyEnemyShips = new ArrayList<>(allEnemyShips.size());
+                List<ShipAPI> nearbyEnemyShips = new ArrayList<>(Settings.MaxCycleTargets);
 
                 for (ShipDistancePair sdp : allEnemyShips) {
                     // limit to the 10 closest, no one wants to cycle through more than that
-                    if (nearbyEnemyShips.size() < 10 && sdp.distance < DISTANCE_TO_CARE) {
+                    if (nearbyEnemyShips.size() < Settings.MaxCycleTargets && sdp.distance < distanceToCare) {
                         nearbyEnemyShips.add(sdp.ship);
                     } else {
                         break;
@@ -269,6 +277,8 @@ public final class CoOpShipAI implements ShipAIPlugin
                 }
             }
 
+            executeNextAutoFireCommand();
+
             _elapsedTime += System.currentTimeMillis() - start;
             _frameCount++;
         } catch(Throwable t) {
@@ -277,14 +287,38 @@ public final class CoOpShipAI implements ShipAIPlugin
         }
     }
 
-    private void exitWeaponGroup(List<WeaponGroupAPI> weaponGroupsCopy){
-        if(weaponGroupsCopy == null || weaponGroupIndex >= weaponGroupsCopy.size()){
+    // reset the now old weapon group to it's default auto-fire state
+    // this should be done before altering auto-fire state based on issue described here: http://fractalsoftworks.com/forum/index.php?topic=11598.msg273015#msg273015
+    // reset them all, not just the one we're messing with out of defensiveness
+    private void resetWeaponGroups(List<WeaponGroupAPI> weaponGroupsCopy){
+        if(weaponGroupsCopy == null){
             return;
         }
 
-        // reset the now old weapon group to it's last auto-fire state
-        if(weaponGroupsCopy.get(weaponGroupIndex).isAutofiring() != isWeaponGroupDefaultAutoFire[weaponGroupIndex]){
-            ship.giveCommand(ShipCommand.TOGGLE_AUTOFIRE, null, weaponGroupIndex);
+        for(int i=0; i<weaponGroupsCopy.size(); i++){
+            if(weaponGroupsCopy.get(i).isAutofiring() != isWeaponGroupDefaultAutoFire[i]){
+                addAutoFireCommandQueue(i);
+            }
+        }
+    }
+
+    // Can only execute one auto-fire command per frame, so we have a queue to manage it
+    private void addAutoFireCommandQueue(int i){
+        if(!autoFireCommandQueue.contains(i)) { // no dupes, would cause thrashing
+            autoFireCommandQueue.addLast(i);
+        }
+    }
+
+    private void executeNextAutoFireCommand(){
+        if(autoFireCommandQueue.size() > 0) {
+            int group = autoFireCommandQueue.removeFirst();
+            ship.giveCommand(ShipCommand.TOGGLE_AUTOFIRE, null, group);
+        }
+    }
+
+    private void exitWeaponGroup(List<WeaponGroupAPI> weaponGroupsCopy){
+        if(weaponGroupsCopy == null || weaponGroupIndex >= weaponGroupsCopy.size()){
+            return;
         }
 
         weaponGroupIndex++;
@@ -294,7 +328,6 @@ public final class CoOpShipAI implements ShipAIPlugin
         ship.giveCommand(selectWeaponGroup.shipCommand, null, weaponGroupIndex);
 
         log.debug("PRESSED: " + selectWeaponGroup + " Current active weapon group is: " + weaponGroupIndex + " (indexed from 0)");
-        enterWeaponGroup = true;
     }
 
     private void enterWeaponGroup(List<WeaponGroupAPI> weaponGroupsCopy){
@@ -305,9 +338,8 @@ public final class CoOpShipAI implements ShipAIPlugin
         // when we select a new weapons group, we won't be able to fire the guns if auto-fire is enabled
         // so we need to disable it if it's enabled, but then when we leave the group, we need to reset it to its last state
         WeaponGroupAPI wg = weaponGroupsCopy.get(weaponGroupIndex);
-        isWeaponGroupDefaultAutoFire[weaponGroupIndex] = wg.isAutofiring();
         if(wg.isAutofiring()){
-            ship.giveCommand(ShipCommand.TOGGLE_AUTOFIRE, null, weaponGroupIndex);
+            addAutoFireCommandQueue(weaponGroupIndex);
         }
 
         for(WeaponAPI w : wg.getWeaponsCopy()){
@@ -354,20 +386,6 @@ public final class CoOpShipAI implements ShipAIPlugin
         return ret;
     }
 
-    private String tryGetConfigKey(String key){
-        try{
-            String ret = Global.getSettings().getString(key);
-            if(ret != null){
-                ret = ret.toUpperCase();
-            }
-
-            return ret;
-        }
-        catch (Exception ignored){
-            return null;
-        }
-    }
-
     public static Vector2f getLocationInFront(float distance, Vector2f location, double angle){
         double angleAsRadians = Math.toRadians(angle);
 //        log.debug("Location: " +location+ "Angle: " + angle + "  as radians: " + angleAsRadians);
@@ -406,7 +424,7 @@ public final class CoOpShipAI implements ShipAIPlugin
             }
         }
 
-        if(nearestShipDistance > DISTANCE_TO_CARE){
+        if(nearestShipDistance > distanceToCare){
             nearestShip = null;
         }
 

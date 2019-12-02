@@ -7,6 +7,7 @@
       <element id="file-copy" path="$PROJECT_DIR$/CoOpCombat/text/CoOpCombat_README.txt" />
       <element id="file-copy" path="$PROJECT_DIR$/CoOpCombat/text/license.txt" />
       <element id="file-copy" path="$PROJECT_DIR$/CoOpCombat/text/mod_info.json" />
+      <element id="file-copy" path="$PROJECT_DIR$/CoOpCombat/text/CoOpCombatSettings.json" />
     </root>
   </artifact>
 </component>

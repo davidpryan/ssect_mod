@@ -1,4 +1,11 @@
  Change Log:
+3.5
+ * Made many values configurable in the CoOpCombatSettings.json
+ * Increased lock-on range
+ * Added engage/regroup toggle for carriers
+ * Player 2+ aiming reticles are larger
+ * Attempts at fixing Auto-Fire issue.
+
 3.4
  * Add ability to toggle phase-cloak
 
