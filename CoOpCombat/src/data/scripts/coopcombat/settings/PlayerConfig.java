@@ -6,6 +6,7 @@ import org.lwjgl.input.Keyboard;
 import java.awt.Color;
 import java.util.*;
 
+// player level "PlayerConfig" object, found inside of CoOpCombatSettings.json
 public class PlayerConfig {
     // things that will be in the PlayerConfig JSON object that aren't command keybinds
     private static final HashSet<String> nonCommandConfig = new HashSet<>(Arrays.asList("PlayerId", "PlayerColor"));
@@ -27,9 +28,10 @@ public class PlayerConfig {
             throw new RuntimeException("CoOpCombat: Invalid PlayerId, must be an integer value, 2 or larger");
         }
 
+        // get our player color if specified
         playerColor = ConfigUtil.getColorSetting(rawPlayerConfig, "PlayerColor", playerColors[(playerId - 2) & playerColors.length]);
 
-        // setup keybinds
+        // setup & validate keybinds
         Iterator<String> keys = rawPlayerConfig.keys();
         while(keys.hasNext()) {
             String jsonKey = keys.next();

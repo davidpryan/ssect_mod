@@ -124,7 +124,7 @@ public final class CoOpShipAI implements ShipAIPlugin
         }
         enterWeaponGroup = true; // true so we can activate our group 0
 
-        resetWeaponGroups();
+        resetWeaponGroups(ship.getWeaponGroupsCopy()); // defensive
     }
 
     @Override
@@ -158,36 +158,6 @@ public final class CoOpShipAI implements ShipAIPlugin
             if (weaponGroupsCopy != null && weaponGroupIndex < weaponGroupsCopy.size()) {
                 for (WeaponAPI w : weaponGroupsCopy.get(weaponGroupIndex).getWeaponsCopy()) {
                     w.setCurrAngle(ship.getFacing());
-                }
-            }
-
-            // cycle through which ship is targeted.  Have to do this since there's no mouse to specify.
-            if (nextTarget != null && nextTarget.shouldGiveCommand()) {
-                List<ShipDistancePair> allEnemyShips = getEnemyShips(); // enemy ships sorted by distance
-                List<ShipAPI> nearbyEnemyShips = new ArrayList<>(CoOpConfig.MaxCycleTargets);
-
-                for (ShipDistancePair sdp : allEnemyShips) {
-                    // limit to the 10 closest, no one wants to cycle through more than that
-                    if (nearbyEnemyShips.size() < CoOpConfig.MaxCycleTargets && sdp.distance < distanceToCare) {
-                        nearbyEnemyShips.add(sdp.ship);
-                    } else {
-                        break;
-                    }
-                }
-
-                log.debug("Nearby enemy ships: " + nearbyEnemyShips.size());
-
-                if (nearbyEnemyShips.size() > 0) {
-                    Collections.sort(nearbyEnemyShips, new Comparator<ShipAPI>() {
-                        public int compare(ShipAPI s1, ShipAPI s2) {
-                            return s1.getId().compareTo(s2.getId()); // doesn't matter the order, just needs to be consistent
-                        }
-                    });
-
-                    int targetIndex = nearbyEnemyShips.indexOf(ship.getShipTarget());
-                    targetIndex++; // go to next ship
-                    ship.setShipTarget(nearbyEnemyShips.get(targetIndex % nearbyEnemyShips.size()));
-                    log.debug("Next ship index is: " + targetIndex + " Name: " + ship.getShipTarget().getName());
                 }
             }
 
@@ -249,10 +219,6 @@ public final class CoOpShipAI implements ShipAIPlugin
                 addAutoFireCommandQueue(i);
             }
         }
-    }
-
-    public void resetWeaponGroups(){
-        resetWeaponGroups(ship.getWeaponGroupsCopy());
     }
 
     // Can only execute one auto-fire command per frame, so we have a queue to manage it
@@ -356,7 +322,7 @@ public final class CoOpShipAI implements ShipAIPlugin
                 continue;
             }
 
-            float distance = getDistanceSquared(shipLocation, ship.getLocation());
+            float distance = Helpers.getDistanceSquared(shipLocation, ship.getLocation());
 
             if(ship.isFighter()){
                 if(distance < nearestFighterDistance){
@@ -387,45 +353,5 @@ public final class CoOpShipAI implements ShipAIPlugin
         }
 
         return nearestShip.getLocation();
-    }
-
-
-    private List<ShipDistancePair> getEnemyShips(){ // nearest to furthest
-        List<ShipDistancePair> shipsAndDistance = new ArrayList<>(20);
-        for(ShipAPI ship : Global.getCombatEngine().getShips()){
-            if(ship.getOwner() == this.ship.getOwner() || !ship.isAlive() || ship.isFighter() || ship.getId().equals(this.ship.getId())){
-                continue;
-            }
-
-            float distance = getDistanceSquared(this.ship.getLocation(), ship.getLocation());
-            shipsAndDistance.add(new ShipDistancePair(ship, distance));
-        }
-
-        Collections.sort(shipsAndDistance);
-
-        return shipsAndDistance;
-    }
-
-    // squared distance is good enough for ordering
-    private float getDistanceSquared(Vector2f v1, Vector2f v2){
-        float deltaX = v1.x - v2.x;
-        float deltaY = v1.y - v2.y;
-
-        return (deltaX * deltaX) + (deltaY * deltaY);
-    }
-
-    private static class ShipDistancePair implements Comparable<ShipDistancePair>{
-        public ShipAPI ship;
-        public float distance;
-
-        public ShipDistancePair(ShipAPI ship, float distance) {
-            this.ship = ship;
-            this.distance = distance;
-        }
-
-        @Override
-        public int compareTo(ShipDistancePair shipDistancePair) {
-            return Float.compare(this.distance, shipDistancePair.distance);
-        }
     }
 }

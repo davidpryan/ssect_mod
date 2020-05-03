@@ -3,6 +3,7 @@ package data.scripts.coopcombat.util;
 import com.fs.starfarer.api.combat.ShipCommand;
 import org.lwjgl.input.Keyboard;
 
+// simple wrapper simplifies checking for keypress events
 public class KeyToCommand{
     public final String key;
     public final int keyIndex;

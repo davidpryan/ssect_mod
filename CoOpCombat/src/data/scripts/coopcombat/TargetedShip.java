@@ -17,8 +17,8 @@ import java.awt.*;
  * (missiles and beams will priority attack)
  */
 public final class TargetedShip {
-    private static float ALPHA = .6f;
-    private static float THICKNESS = 1.5f;
+    private static final float ALPHA = .6f;
+    private static final float THICKNESS = 1.5f;
 
 
     private static void glColor(Color color, float alphaMult) {

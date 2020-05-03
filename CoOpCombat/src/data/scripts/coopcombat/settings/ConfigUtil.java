@@ -7,9 +7,6 @@ import org.json.JSONObject;
 
 import java.awt.*;
 
-/**
- * Represents data found in CoOpCombatSettings.json
- */
 class ConfigUtil {
 
     private static final Logger log = Global.getLogger(ConfigUtil.class);

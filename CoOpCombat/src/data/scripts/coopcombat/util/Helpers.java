@@ -4,9 +4,9 @@ import com.fs.starfarer.api.Global;
 import data.scripts.coopcombat.CoOpCombatModPlugin;
 import data.scripts.coopcombat.ConsoleCampaignListener;
 import org.apache.log4j.Logger;
-import org.lwjgl.input.Keyboard;
+import org.lwjgl.util.vector.Vector2f;
 
-import java.awt.*;
+import java.awt.Color;
 
 public class Helpers {
     private static Logger log = CoOpCombatModPlugin.getLogger();
@@ -31,13 +31,12 @@ public class Helpers {
         return null;
     }
 
-    public static int getKeyIndex(String value){
-        int keyIndex = Keyboard.getKeyIndex(value);  // get the key index to check
-        if (keyIndex < 0) {
-            log.warn("Unable to locate the value: '"+value + "' in Keyboard.  Verify that keybinding is correct.");
-        }
+    // squared distance is good enough for ordering
+    public static float getDistanceSquared(Vector2f v1, Vector2f v2){
+        float deltaX = v1.x - v2.x;
+        float deltaY = v1.y - v2.y;
 
-        return keyIndex;
+        return (deltaX * deltaX) + (deltaY * deltaY);
     }
 
 }

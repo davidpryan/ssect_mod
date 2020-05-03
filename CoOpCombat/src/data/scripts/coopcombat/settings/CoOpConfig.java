@@ -9,6 +9,7 @@ import java.awt.Color;
 import java.util.ArrayList;
 import java.util.List;
 
+// represents data found in CoOpCombatSettings.json
 public class CoOpConfig {
 
     private static JSONObject settingsJson;
