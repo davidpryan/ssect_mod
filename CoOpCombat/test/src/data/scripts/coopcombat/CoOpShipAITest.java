@@ -19,36 +19,4 @@ public class CoOpShipAITest{
         Assert.assertEquals(112f, v.getX(), .000001);
         Assert.assertEquals(13f, v.getY(), .000001);
     }
-
-    @Test
-    public void TestGetPlayerIdFromShip(){
-        MockShip ship = new MockShip();
-        ship.variant = new MockShipVariant();
-
-        // test nothing
-        ship.name = "ISS TestValue";
-        ship.variant.displayName = "standard";
-        Assert.assertEquals(null, CoOpCombatModPlugin.getPlayerIdFromShip(ship));
-
-        // test name
-        ship.name = "pLayER7";
-        ship.variant.displayName = "standard";
-        Assert.assertEquals(new Integer(7), CoOpCombatModPlugin.getPlayerIdFromShip(ship));
-
-        // test variant
-        ship.name = "ISS TestValue";
-        ship.variant.displayName = "Player2";
-        Assert.assertEquals(new Integer(2), CoOpCombatModPlugin.getPlayerIdFromShip(ship));
-
-        // name & variant
-        ship.name = "Player3";
-        ship.variant.displayName = "Player2";
-        Assert.assertEquals(new Integer(3), CoOpCombatModPlugin.getPlayerIdFromShip(ship));
-
-        // test name
-        ship.name = "Player 2";
-        ship.variant.displayName = "standard";
-        Assert.assertEquals(new Integer(2), CoOpCombatModPlugin.getPlayerIdFromShip(ship));
-    }
-
 }

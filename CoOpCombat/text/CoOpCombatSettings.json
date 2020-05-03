@@ -18,6 +18,7 @@
         "CoOp_Player2_USE_SYSTEM" : "DECIMAL",
         "CoOp_Player2_NEXT_TARGET" : "NUMPAD1",
         "CoOp_Player2_PULL_BACK_FIGHTERS" : "NUMPAD3",
+        "CoOp_Player2_SELECT_SHIP" : "INSERT",
 
         # General system configuration
         "CoOp_ReadyColor": "20,223,73",

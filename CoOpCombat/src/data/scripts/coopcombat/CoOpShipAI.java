@@ -53,28 +53,6 @@ public final class CoOpShipAI implements ShipAIPlugin
     // all distances are squared
     private double distanceToCare = Math.pow(Settings.MaxCycleTargetRange, 2);
 
-    private static Map<String, CoOpShipAI> shipIdToAi = new HashMap<>();
-
-    public static CoOpShipAI getAiForId(String shipId){
-        return shipIdToAi.get(shipId);
-    }
-
-    // clear registered AIs after battle
-    public static void clearRegisteredAis(){
-        shipIdToAi.clear();
-    }
-
-    // Reset our weapon groups to their default, there have been some odd bugs with weapon groups and auto fire
-    // that this hopefully prevents
-    public static void resetWeaponGroupsAutoFire(){
-        for(CoOpShipAI coOpShipAI : shipIdToAi.values()){
-            try {
-                coOpShipAI.resetWeaponGroups(coOpShipAI.ship.getWeaponGroupsCopy());
-            } catch (Exception e) {
-            }
-        }
-    }
-
     private final ShipAPI ship;
 
     private final KeyToCommand[] keysToCommand;
@@ -124,7 +102,7 @@ public final class CoOpShipAI implements ShipAIPlugin
                 String configValue = Settings.tryGetConfigKey("CoOp_Player"+playerNumber +"_"+ sc.name());
 
                 if (configValue != null) {
-                    int keyIndex = Keyboard.getKeyIndex(configValue);  // get the key index to check
+                    int keyIndex = Helpers.getKeyIndex(configValue); // get the key index to check
                     if (keyIndex > -1) {
                         KeyToCommand ktc = new KeyToCommand(configValue, keyIndex, sc, COMMANDS_TO_TOGGLE.contains(sc.name()));
 
@@ -139,10 +117,6 @@ public final class CoOpShipAI implements ShipAIPlugin
                         }
 
                         log.info(ktc);
-                    }
-                    else
-                    {
-                        log.warn("Unable to locate config value: '"+configValue + "' in Keyboard.  Verify that keybinding is correct.");
                     }
                 }
                 else
@@ -174,8 +148,7 @@ public final class CoOpShipAI implements ShipAIPlugin
         }
         enterWeaponGroup = true; // true so we can activate our group 0
 
-        // store this, it'll get removed at the end of a battle
-        shipIdToAi.put(ship.getId(), this);
+        resetWeaponGroups();
     }
 
     @Override
@@ -300,6 +273,10 @@ public final class CoOpShipAI implements ShipAIPlugin
                 addAutoFireCommandQueue(i);
             }
         }
+    }
+
+    public void resetWeaponGroups(){
+        resetWeaponGroups(ship.getWeaponGroupsCopy());
     }
 
     // Can only execute one auto-fire command per frame, so we have a queue to manage it
@@ -463,39 +440,6 @@ public final class CoOpShipAI implements ShipAIPlugin
         float deltaY = v1.y - v2.y;
 
         return (deltaX * deltaX) + (deltaY * deltaY);
-    }
-
-    private static class KeyToCommand{
-	    public final String key;
-	    public final int keyIndex;
-	    public final ShipCommand shipCommand;
-
-	    private boolean wasPressed;
-	    private final boolean toggleBehavior;
-
-        public KeyToCommand(String key, int keyIndex, ShipCommand shipCommand, boolean isToggle) {
-            this.key = key;
-            this.keyIndex = keyIndex;
-            this.shipCommand = shipCommand;
-            this.toggleBehavior = isToggle;
-        }
-
-        public String toString(){
-            return String.format("Key: '%1$s'  Command: '%2$s'", key, shipCommand == null ? "" : shipCommand.toString());
-        }
-
-        public boolean shouldGiveCommand(){
-           boolean keyDown = Keyboard.isKeyDown(keyIndex);
-           boolean ret = keyDown;
-
-           // toggle behavior means we only care the first time we see you pressed (you have to be depressed before you cna be active again)
-           if(toggleBehavior && keyDown && wasPressed){
-               ret = false;
-           }
-
-           wasPressed = keyDown;
-           return ret;
-        }
     }
 
     private static class ShipDistancePair implements Comparable<ShipDistancePair>{

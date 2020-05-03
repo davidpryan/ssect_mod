@@ -1,6 +1,7 @@
 package data.scripts.coopcombat.util;
 
 import com.fs.starfarer.api.Global;
+import com.fs.starfarer.api.combat.ShipAPI;
 import org.apache.log4j.Level;
 import org.apache.log4j.Logger;
 import org.json.JSONArray;
@@ -140,5 +141,11 @@ public class Settings {
         catch (Exception ignored){
             return null;
         }
+    }
+
+    public static boolean IsCoOpAiCandidate(ShipAPI s){
+        // if we ever want PvP back, just need to modify the below logic to allow players to select enemy ships
+        // Main player's ship has no AI
+        return s != null && s.getName() != null && !s.isShuttlePod() && s.getId() != null && !s.isFighter() && !s.isDrone() && s.isAlive() && s.getOwner() == 0 && s.getAI() != null;
     }
 }

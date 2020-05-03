@@ -2,11 +2,14 @@ package data.scripts.coopcombat;
 
 import com.fs.starfarer.api.Global;
 import com.fs.starfarer.api.combat.*;
+import com.fs.starfarer.combat.entities.Ship;
 import data.scripts.coopcombat.util.Helpers;
+import data.scripts.coopcombat.util.Settings;
 import org.apache.log4j.Logger;
 import org.lwjgl.util.vector.Vector2f;
 
 import java.awt.*;
+import java.util.*;
 import java.util.List;
 
 public final class CoOpEveryFrameCombatPlugin extends BaseEveryFrameCombatPlugin {
@@ -24,13 +27,27 @@ public final class CoOpEveryFrameCombatPlugin extends BaseEveryFrameCombatPlugin
         }
         _elapsedTime = 0;
         _frameCount = 0;
+
+        for(PlayerAiData aiData : _playerAiData) {
+            CoOpShipAI ai = getCoOpAi(aiData.currentShip);
+            if (ai != null) {
+                ai.resetWeaponGroups();
+            }
+
+            // save our last used ship for next battle
+            setLastUsedShipName(aiData.playerId, aiData.currentShip);
+        }
+
+        _playerAiData = new ArrayList<>();
     }
+
+    // what ships the current players are assigned
+    private static List<PlayerAiData> _playerAiData = new ArrayList<>();
 
     private CombatEngineAPI engine;
 
     @Override
     public void renderInWorldCoords(ViewportAPI viewport) {
-
         if(engine == null){
             return;
         }
@@ -38,26 +55,20 @@ public final class CoOpEveryFrameCombatPlugin extends BaseEveryFrameCombatPlugin
         long start = System.currentTimeMillis();
 
         try {
-            if(engine.isCombatOver()){
-                CoOpShipAI.resetWeaponGroupsAutoFire();
-            }
-
-            List<ShipAPI> ships = engine.getShips();
-            if (ships == null) {
+            List<ShipAPI> allShips = engine.getShips();
+            if (allShips == null || allShips.size() == 0) {
                 return;
             }
 
-            for (ShipAPI s : ships) {
-                if (s == null || s.getName() == null || s.isShuttlePod() || s.getShipAI() == null || s.getId() == null) {
-                    continue;
-                }
+            handleShipChange(allShips);
 
-                CoOpShipAI ai = CoOpShipAI.getAiForId(s.getId());    // do this because calling s.getShipAI() returns a wrapper we can't do anything with
+            for (PlayerAiData aiData : _playerAiData) {
+                CoOpShipAI ai = getCoOpAi(aiData.currentShip);
                 if (ai == null) {
                     continue;
                 }
 
-                renderCoOpAiSpecific(s, ai.getWeaponGroupIndex(), ai.getPlayerColor());
+                renderCoOpAiSpecific(aiData.currentShip, ai.getWeaponGroupIndex(), ai.getPlayerColor());
             }
         } catch (Exception e){
             log.error("Error processing CoOpEveryFrameCombatPlugin.renderInWorldCoords  reason: " + e.getMessage(), e);
@@ -68,10 +79,118 @@ public final class CoOpEveryFrameCombatPlugin extends BaseEveryFrameCombatPlugin
         _frameCount++;
     }
 
+    private static CoOpShipAI getCoOpAi(ShipAPI s){
+        if(s == null){
+            return null;
+        }
+
+        ShipAIPlugin pluginAi = s.getShipAI();
+
+        if(!(pluginAi instanceof Ship.ShipAIWrapper)){
+            return null;
+        }
+        return (CoOpShipAI)((Ship.ShipAIWrapper)s.getShipAI()).getAI();
+    }
+
+    //See if the players have requested to use a different ship than the one they currently have
+    private void handleShipChange(List<ShipAPI> allShips){
+        // get all our ships that could have a coop AI assigned to them
+        List<ShipAPI> ships = new ArrayList<>(allShips.size());
+        for (ShipAPI s : allShips) {
+            if(Settings.IsCoOpAiCandidate(s)){
+                ships.add(s);
+            }
+        }
+
+        for(PlayerAiData aiData : _playerAiData){
+            playerShipSelect(ships, aiData);
+        }
+    }
+
+    private void playerShipSelect(List<ShipAPI> ships, PlayerAiData aiData){
+        // if key is pressed, select the next ship that doesn't have an AI
+        if(aiData.selectShipCommand.shouldGiveCommand()) {
+            // sort ships so as we do this in different frames, the order is the same
+            Collections.sort(ships, new Comparator<ShipAPI>() {
+                @Override
+                public int compare(ShipAPI o1, ShipAPI o2) {
+                    return o1.getName().compareTo(o2.getName());
+                }
+            });
+
+            ShipAPI currentShip = aiData.currentShip;
+            ShipAPI newShip = getNextShip(ships, currentShip);
+            aiData.currentShip = newShip;
+            // reset the ship we're no longer in command of to its default state
+            if(currentShip != null){
+                currentShip.resetDefaultAI();
+                CoOpShipAI ai = getCoOpAi(currentShip);
+                if(ai != null){
+                    ai.resetWeaponGroups();
+                }
+            }
+
+            // enable new AI
+            if(newShip != null){
+                newShip.setShipAI(new CoOpShipAI(newShip, aiData.playerId));
+            }
+
+            Global.getSoundPlayer().playUISound("ui_button_pressed",1f, 0.5f);
+        }
+
+        // if the player doesn't have a ship, and it's near the beginning of battle, try to give them the last ship they had
+        else if(aiData.currentShip == null && aiData.lastBattleShipName != null &&
+                engine.getTotalElapsedTime(false) > 1 && engine.getTotalElapsedTime(false) < 2){
+            for (ShipAPI s : ships) {
+
+                // compare based on name, it's the only stable thing between combats
+                if (s.getName().equals(aiData.lastBattleShipName)){
+                    aiData.currentShip = s;
+                    s.setShipAI(new CoOpShipAI(s, aiData.playerId));
+                }
+            }
+        }
+    }
+
+    // gets the next "available" ship in our list of ships, can be null if we're at the end
+    private ShipAPI getNextShip(List<ShipAPI> ships, ShipAPI currentShip){
+        // get our currently selected ship index
+        int playerShipIndex = 0;
+        if(currentShip != null) {
+            for (; playerShipIndex < ships.size(); playerShipIndex++) {
+                ShipAPI current = ships.get(playerShipIndex);
+                if (current.getId().equals(currentShip.getId())) {
+                    break;
+                }
+            }
+        }
+
+        // our in-use shipIds, so we don't have two players trying to control the same ship
+        List<String> inUseShipIds = new ArrayList<>();
+        for(PlayerAiData aiData : _playerAiData){
+            if(aiData.currentShip == null){
+                continue;
+            }
+            inUseShipIds.add(aiData.currentShip.getId());
+        }
+
+        // get the next available ship
+        for(; playerShipIndex<ships.size(); playerShipIndex++){
+            ShipAPI current = ships.get(playerShipIndex);
+            if(inUseShipIds.contains(current.getId())){ // if this ship is already selected by a player
+                continue;
+            }
+
+            return current;
+        }
+
+        return null;
+    }
+
     private void renderCoOpAiSpecific(ShipAPI s, int weaponGroupIndex, Color playerColor){
         Vector2f shipData = new Vector2f(s.getLocation());
-        shipData.setX(shipData.x + s.getCollisionRadius()/2 + WG_SIZE/2);
-        shipData.setY(shipData.y - 2 - WG_SIZE/2);
+        shipData.setX(shipData.x + s.getCollisionRadius()/2 + WG_SIZE/2f);
+        shipData.setY(shipData.y - 2 - WG_SIZE/2f);
 
         // ship info
         renderShipData(s, weaponGroupIndex, shipData);
@@ -206,7 +325,65 @@ public final class CoOpEveryFrameCombatPlugin extends BaseEveryFrameCombatPlugin
     public void init(CombatEngineAPI engine) {
         this.engine = engine;
         log.info("CoOpEveryFrameCombatPlugin initialized");
-        _elapsedTime = 0;  // might not be zero from the simulator
+        _elapsedTime = 0;  // logAndReset not guarenteed to have been called from the simulator
         _frameCount = 0;
+        _playerAiData = new ArrayList<>();
+
+        try {
+            // setup our select ship commands
+            for (int playerId = 2; playerId < 10; playerId++) {
+                String configValue = Settings.tryGetConfigKey("CoOp_Player" + playerId + "_SELECT_SHIP");
+                if (configValue != null) {
+                    int keyIndex = Helpers.getKeyIndex(configValue);  // get the key index to check
+                    if (keyIndex > -1) {
+                        KeyToCommand ktc = new KeyToCommand(configValue, keyIndex, true);
+                        log.info(ktc);
+                        _playerAiData.add(new PlayerAiData(playerId, ktc, getLastUsedShipName(playerId)));
+                    }
+                }
+            }
+        } catch (Exception e){
+            log.error("Error in CoOpEveryFrameCombatPlugin.init  reason: " + e.getMessage(), e);
+            Helpers.logCombatErrorMessage("Error while configuring player `SELECT_SHIP` command. See log for details");
+        }
+
+        if(_playerAiData.size() == 0){
+            Helpers.logCombatErrorMessage("No valid Co-Op configs could be located.  See log for details.");
+        }
+    }
+
+    private static String getLastUsedShipName(int playerId){
+        return (String) Global.getSector().getPersistentData().get("CoOpShipPlayer" + playerId);
+    }
+
+    private static void setLastUsedShipName(int playerId, ShipAPI ship){
+        if(ship == null){
+            return;
+        }
+        // use name not Id, Id isn't stable
+        Global.getSector().getPersistentData().put("CoOpShipPlayer" + playerId, ship.getName());
+    }
+
+    private static class PlayerAiData {
+        public final int playerId;
+        public final KeyToCommand selectShipCommand;
+        public final String lastBattleShipName;
+        public ShipAPI currentShip;
+
+        public PlayerAiData(int playerId, KeyToCommand selectShipCommand, String lastBattleShipName){
+            this.playerId = playerId;
+            this.selectShipCommand = selectShipCommand;
+            this.lastBattleShipName = lastBattleShipName;
+        }
+
+        @Override
+        public String toString() {
+            return "PlayerAiData{" +
+                    "playerId=" + playerId +
+                    ", selectShipCommand=" + selectShipCommand +
+                    ", lastBattleShipName='" + lastBattleShipName + '\'' +
+                    ", currentShip=" + currentShip +
+                    '}';
+        }
     }
 }

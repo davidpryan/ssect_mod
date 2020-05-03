@@ -6,14 +6,14 @@ This mod allows any number of teammates to participate in combat with the main p
    
 How this mod works:
 
-A Cooperative AI replaces the standard ship AI for any ship that has a name which contains the string "Player#" where # is any digit.
+A Cooperative AI replaces the standard ship AI when a player presses the "select next ship" key.
   This AI has separate keys bound to control its actions (configured in settings.json).  Ships behave per usual with the 
   following exceptions and solutions: 
   
  * No mouse to control where a shield faces - Use an AI to "aim" the shield
  * No mouse to control where weapons aim - Weapons can only aim directly forward
  * No mouse to select targets for weapons -  A new "cycle targets" command
- * No flux indicator
+ 
 
 Built using IntelliJ
   

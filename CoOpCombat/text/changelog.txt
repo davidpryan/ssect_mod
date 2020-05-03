@@ -1,4 +1,8 @@
- Change Log:
+Change Log:
+3.6
+ * Players can now switch ships during battle ('Insert' key by default for player 2)
+ * Players can now retreat (order a retreat and switch ships until no one is controlling any retreating ships)
+
 3.5
  * Made many values configurable in the CoOpCombatSettings.json
  * Increased lock-on range
