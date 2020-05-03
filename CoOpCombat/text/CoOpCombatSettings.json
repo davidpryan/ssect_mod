@@ -1,24 +1,28 @@
 {
     "CoOpCombat": {
-        "CoOp_Player2_TURN_LEFT" : "NUMPAD4",
-        "CoOp_Player2_TURN_RIGHT" : "NUMPAD6",
-        "CoOp_Player2_STRAFE_LEFT" : "NUMPAD7",
-        "CoOp_Player2_STRAFE_RIGHT" : "NUMPAD9",
-        "CoOp_Player2_ACCELERATE" : "NUMPAD8",
-        "CoOp_Player2_ACCELERATE_BACKWARDS" : "NUMPAD2",
-        "CoOp_Player2_DECELERATE" : "NUMPAD5",
-
-        "CoOp_Player2_FIRE" : "NUMPAD0",
-
-        "CoOp_Player2_SELECT_GROUP" : "RETURN",
-        "CoOp_Player2_TOGGLE_AUTOFIRE" : "MULTIPLY",
-        "CoOp_Player2_VENT_FLUX" : "DIVIDE",
-        "CoOp_Player2_TOGGLE_SHIELD_OR_PHASE_CLOAK" : "ADD",
-        "CoOp_Player2_HOLD_FIRE" : "SUBTRACT",
-        "CoOp_Player2_USE_SYSTEM" : "DECIMAL",
-        "CoOp_Player2_NEXT_TARGET" : "NUMPAD1",
-        "CoOp_Player2_PULL_BACK_FIGHTERS" : "NUMPAD3",
-        "CoOp_Player2_SELECT_SHIP" : "INSERT",
+        #To get the names of keys to use, look at: http://legacy.lwjgl.org/javadoc/org/lwjgl/input/Keyboard.html. Just remove the 'KEY_' prefix.
+        "PlayerConfig": [
+            {
+                "PlayerId": 2,
+                "TURN_LEFT" : "NUMPAD4",
+                "TURN_RIGHT" : "NUMPAD6",
+                "STRAFE_LEFT" : "NUMPAD7",
+                "STRAFE_RIGHT" : "NUMPAD9",
+                "ACCELERATE" : "NUMPAD8",
+                "ACCELERATE_BACKWARDS" : "NUMPAD2",
+                "DECELERATE" : "NUMPAD5",
+                "FIRE" : "NUMPAD0",
+                "SELECT_GROUP" : "RETURN",
+                "TOGGLE_AUTOFIRE" : "MULTIPLY",
+                "VENT_FLUX" : "DIVIDE",
+                "TOGGLE_SHIELD_OR_PHASE_CLOAK" : "ADD",
+                "HOLD_FIRE" : "SUBTRACT",
+                "USE_SYSTEM" : "DECIMAL",
+                "NEXT_TARGET" : "NUMPAD1",
+                "PULL_BACK_FIGHTERS" : "NUMPAD3",
+                "SELECT_SHIP" : "INSERT"
+            }
+        ],
 
         # General system configuration
         "CoOp_ReadyColor": "20,223,73",
@@ -37,10 +41,5 @@
         # How large other player reticle pips are.  If you are having trouble seeing the pips, try making this larger
         # and using a different color.  Player 1 value is 3.3
         "CoOp_ReticleDotSize" : "6.0",
-
-        # colors for pips and targeting box
-        # don't use red, doesn't stand out against black,
-        # colors are in player order, first entry is Player 2, then 3 and so on
-        "CoOp_PlayerColors" : ["0, 242, 240","251, 196, 0","240, 255, 3"]
     }
 }

@@ -3,7 +3,7 @@ package data.scripts.coopcombat;
 import com.fs.starfarer.api.Global;
 import com.fs.starfarer.api.combat.CombatEngineAPI;
 import com.fs.starfarer.api.combat.ViewportAPI;
-import data.scripts.coopcombat.util.Settings;
+import data.scripts.coopcombat.settings.CoOpConfig;
 import org.lwjgl.opengl.Display;
 import org.lwjgl.opengl.GL11;
 import org.lwjgl.util.vector.Vector2f;
@@ -18,7 +18,7 @@ public final class AimingReticle {
     // length of our line, enough to create a boxy-dot approximation
     // bigger than the standard dot, since second player will often be viewing a stream that is slightly lower quality.
     // 3.3 is the normal dot size
-    private static float DOT_SIZE = Settings.ReticleDotSize;
+    private static float DOT_SIZE = CoOpConfig.ReticleDotSize;
 
     private static float HALF_DOT_SIZE = DOT_SIZE / 2;
 

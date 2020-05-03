@@ -1,4 +1,4 @@
-package data.scripts.coopcombat;
+package data.scripts.coopcombat.util;
 
 import com.fs.starfarer.api.combat.ShipCommand;
 import org.lwjgl.input.Keyboard;

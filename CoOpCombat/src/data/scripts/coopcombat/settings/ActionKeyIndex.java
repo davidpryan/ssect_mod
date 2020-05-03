@@ -1,0 +1,22 @@
+package data.scripts.coopcombat.settings;
+
+public class ActionKeyIndex {
+    public final String action;
+    public final String key;
+    public final int index;
+
+    public ActionKeyIndex(String action, String key, int index) {
+        this.action = action;
+        this.key = key;
+        this.index = index;
+    }
+
+    @Override
+    public String toString() {
+        return "ActionKeyIndex{" +
+                "action='" + action + '\'' +
+                ", key='" + key + '\'' +
+                ", index=" + index +
+                '}';
+    }
+}

@@ -2,19 +2,13 @@ package data.scripts.coopcombat;
 
 import com.fs.starfarer.api.BaseModPlugin;
 import com.fs.starfarer.api.Global;
-import com.fs.starfarer.api.PluginPick;
 import com.fs.starfarer.api.campaign.BaseCampaignEventListener;
 import com.fs.starfarer.api.campaign.BattleAPI;
 import com.fs.starfarer.api.campaign.CampaignFleetAPI;
-import com.fs.starfarer.api.campaign.CampaignPlugin;
 import com.fs.starfarer.api.combat.*;
-import com.fs.starfarer.api.fleet.FleetMemberAPI;
-import data.scripts.coopcombat.util.Settings;
+import data.scripts.coopcombat.settings.CoOpConfig;
 import org.apache.log4j.Level;
 import org.apache.log4j.Logger;
-
-import java.util.regex.Matcher;
-import java.util.regex.Pattern;
 
 public final class CoOpCombatModPlugin extends BaseModPlugin {
     private static final Logger log = Global.getLogger(CoOpCombatModPlugin.class);
@@ -22,7 +16,7 @@ public final class CoOpCombatModPlugin extends BaseModPlugin {
     static{
         Level loggingLevel;
         try {
-            loggingLevel = Level.toLevel(Settings.LoggingLevel, Level.INFO);
+            loggingLevel = Level.toLevel(CoOpConfig.LoggingLevel, Level.INFO);
         } catch (Exception ignored){
             loggingLevel = Level.INFO;
         }

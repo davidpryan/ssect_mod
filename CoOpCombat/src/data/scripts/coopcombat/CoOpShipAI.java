@@ -3,13 +3,15 @@ package data.scripts.coopcombat;
 import com.fs.starfarer.api.Global;
 import com.fs.starfarer.api.combat.*;
 import com.fs.starfarer.api.util.IntervalUtil;
+import data.scripts.coopcombat.settings.ActionKeyIndex;
+import data.scripts.coopcombat.settings.CoOpConfig;
+import data.scripts.coopcombat.settings.PlayerConfig;
 import data.scripts.coopcombat.util.Helpers;
-import data.scripts.coopcombat.util.Settings;
+import data.scripts.coopcombat.util.KeyToCommand;
 import org.apache.log4j.Logger;
 import org.lwjgl.input.Keyboard;
 import org.lwjgl.util.vector.Vector2f;
 
-import java.awt.*;
 import java.util.*;
 import java.util.List;
 
@@ -51,7 +53,7 @@ public final class CoOpShipAI implements ShipAIPlugin
 
     // things beyond this distance aren't considered for our calculations that looks for enemies.
     // all distances are squared
-    private double distanceToCare = Math.pow(Settings.MaxCycleTargetRange, 2);
+    private double distanceToCare = Math.pow(CoOpConfig.MaxCycleTargetRange, 2);
 
     private final ShipAPI ship;
 
@@ -72,23 +74,16 @@ public final class CoOpShipAI implements ShipAIPlugin
 
     private LinkedList<Integer> autoFireCommandQueue = new LinkedList<>();
 
-    private final int playerNumber;
-
-
-    private final Color playerColor;
-
     // use a shield AI to keep our shield pointed in the proper direction since we can't use the mouse
     private final boolean useShieldDirectionAi;
     private final IntervalUtil shieldCheckInterval = new IntervalUtil(0.1f, 0.25f);
 
-    public CoOpShipAI(ShipAPI ship, int playerNumber)
+    public CoOpShipAI(ShipAPI ship, PlayerConfig playerConfig)
     {
         _elapsedTime = 0;  // might not be zero from the simulator
         _frameCount = 0;
 
         this.ship = ship;
-        this.playerNumber = playerNumber;
-        playerColor = Settings.PlayerColors[(playerNumber - 2) & Settings.PlayerColors.length];
 
         // build the list of keys the user has defined to check for press
         List<KeyToCommand> keysToCommandList = new ArrayList<>();
@@ -97,46 +92,27 @@ public final class CoOpShipAI implements ShipAIPlugin
                 continue;
             }
 
-            try {
-                // look for all configs in settings.json that are ours
-                String configValue = Settings.tryGetConfigKey("CoOp_Player"+playerNumber +"_"+ sc.name());
+            // look for all configs in settings.json that are ours
+            ActionKeyIndex aki = playerConfig.getKeyForAction(sc.name());
+            KeyToCommand ktc = new KeyToCommand(aki.key, aki.index, sc, COMMANDS_TO_TOGGLE.contains(sc.name()));
 
-                if (configValue != null) {
-                    int keyIndex = Helpers.getKeyIndex(configValue); // get the key index to check
-                    if (keyIndex > -1) {
-                        KeyToCommand ktc = new KeyToCommand(configValue, keyIndex, sc, COMMANDS_TO_TOGGLE.contains(sc.name()));
-
-                        if(sc == ShipCommand.USE_SYSTEM){
-                            system = ktc;
-                        } else if(sc == ShipCommand.TOGGLE_SHIELD_OR_PHASE_CLOAK){
-                            shield = ktc;
-                        } else if(sc == ShipCommand.SELECT_GROUP){
-                            selectWeaponGroup = ktc;
-                        } else {
-                            keysToCommandList.add(ktc);
-                        }
-
-                        log.info(ktc);
-                    }
-                }
-                else
-                {
-                    log.warn("Unable to locate config for command: '"+sc.name());
-                }
-            } catch (Exception ignored){
-                log.warn("Exception parsing coop ship AI config: "+sc, ignored);
+            if(sc == ShipCommand.USE_SYSTEM){
+                system = ktc;
+            } else if(sc == ShipCommand.TOGGLE_SHIELD_OR_PHASE_CLOAK){
+                shield = ktc;
+            } else if(sc == ShipCommand.SELECT_GROUP){
+                selectWeaponGroup = ktc;
+            } else {
+                keysToCommandList.add(ktc);
             }
+
+            log.info(ktc);
         }
         keysToCommand = keysToCommandList.toArray(new KeyToCommand[0]);
 
-        String toggleKey = Settings.tryGetConfigKey("CoOp_Player"+playerNumber+"_NEXT_TARGET");
-        if(toggleKey != null) {
-            int keyIndex = Keyboard.getKeyIndex(toggleKey);  // get the key index to check
-            if (keyIndex > -1) {
-                nextTarget = new KeyToCommand(toggleKey, keyIndex, null, true);
-                log.info(String.format("Key: '%1$s'  Command: 'NEXT_TARGET'", toggleKey));
-            }
-        }
+        ActionKeyIndex nextTarget = playerConfig.getKeyForAction("NEXT_TARGET");
+        this.nextTarget = new KeyToCommand(nextTarget.key, nextTarget.index, null, true);
+        log.info(String.format("Key: '%1$s'  Command: 'NEXT_TARGET'", nextTarget));
 
         this.useShieldDirectionAi = ship.getShield() != null && ship.getShield().getType() == ShieldAPI.ShieldType.OMNI;
         log.info("Using shield direction AI: " + useShieldDirectionAi);
@@ -188,11 +164,11 @@ public final class CoOpShipAI implements ShipAIPlugin
             // cycle through which ship is targeted.  Have to do this since there's no mouse to specify.
             if (nextTarget != null && nextTarget.shouldGiveCommand()) {
                 List<ShipDistancePair> allEnemyShips = getEnemyShips(); // enemy ships sorted by distance
-                List<ShipAPI> nearbyEnemyShips = new ArrayList<>(Settings.MaxCycleTargets);
+                List<ShipAPI> nearbyEnemyShips = new ArrayList<>(CoOpConfig.MaxCycleTargets);
 
                 for (ShipDistancePair sdp : allEnemyShips) {
                     // limit to the 10 closest, no one wants to cycle through more than that
-                    if (nearbyEnemyShips.size() < Settings.MaxCycleTargets && sdp.distance < distanceToCare) {
+                    if (nearbyEnemyShips.size() < CoOpConfig.MaxCycleTargets && sdp.distance < distanceToCare) {
                         nearbyEnemyShips.add(sdp.ship);
                     } else {
                         break;
@@ -326,10 +302,6 @@ public final class CoOpShipAI implements ShipAIPlugin
 
     public int getWeaponGroupIndex(){
         return weaponGroupIndex;
-    }
-
-    public Color getPlayerColor(){
-        return playerColor;
     }
 
     //Can be called outside the AI

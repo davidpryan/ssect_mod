@@ -3,7 +3,7 @@ package data.scripts.coopcombat;
 import com.fs.starfarer.api.Global;
 import com.fs.starfarer.api.combat.ViewportAPI;
 import com.fs.starfarer.api.graphics.SpriteAPI;
-import data.scripts.coopcombat.util.Settings;
+import data.scripts.coopcombat.settings.CoOpConfig;
 import org.lwjgl.util.vector.Vector2f;
 
 import java.awt.*;
@@ -17,22 +17,22 @@ public final class CooldownRenderer {
         SpriteAPI sprite;
         //todo percent ready means too many things, just pass in the color
         if(percentReady >= .9999999999f){
-            sprite = getSprite(Settings.ReadyColor);
+            sprite = getSprite(CoOpConfig.ReadyColor);
         }
         else if(percentReady >= .75){
-            sprite = getSprite(Settings.AlmostColor);
+            sprite = getSprite(CoOpConfig.AlmostColor);
         }
         else if(percentReady >= 0)
         {
-            sprite = getSprite(Settings.NotReadyColor);
+            sprite = getSprite(CoOpConfig.NotReadyColor);
         }
         else if(percentReady == 0)
         {
-            sprite = getSprite(Settings.UnavailableColor);
+            sprite = getSprite(CoOpConfig.UnavailableColor);
         }
         else
         {
-            sprite = getSprite(Settings.UiColor);
+            sprite = getSprite(CoOpConfig.UiColor);
         }
 
         if(angle != 0){
