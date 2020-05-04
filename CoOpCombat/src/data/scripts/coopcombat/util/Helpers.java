@@ -1,16 +1,12 @@
 package data.scripts.coopcombat.util;
 
 import com.fs.starfarer.api.Global;
-import data.scripts.coopcombat.CoOpCombatModPlugin;
 import data.scripts.coopcombat.ConsoleCampaignListener;
-import org.apache.log4j.Logger;
 import org.lwjgl.util.vector.Vector2f;
 
 import java.awt.Color;
 
 public class Helpers {
-    private static Logger log = CoOpCombatModPlugin.getLogger();
-
     public static void logCombatErrorMessage(String message){
         Global.getCombatEngine().getCombatUI().addMessage(1, Color.RED, message);
     }

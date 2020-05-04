@@ -324,7 +324,7 @@ public final class CoOpShipAI implements ShipAIPlugin
 
             float distance = Helpers.getDistanceSquared(shipLocation, ship.getLocation());
 
-            if(ship.isFighter()){
+            if(ship.isFighter() || ship.isDrone()){
                 if(distance < nearestFighterDistance){
                     nearestFighter = ship;
                     nearestFighterDistance = distance;

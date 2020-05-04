@@ -22,11 +22,8 @@ public class PlayerConfig {
     public final Color playerColor;
     public final Map<String, ActionKeyIndex> actionToKey = new HashMap<>();
 
-    public PlayerConfig(JSONObject rawPlayerConfig) throws Exception {
-        playerId = ConfigUtil.getIntegerSetting(rawPlayerConfig, "PlayerId", -1);
-        if(playerId < 2){
-            throw new RuntimeException("CoOpCombat: Invalid PlayerId, must be an integer value, 2 or larger");
-        }
+    public PlayerConfig(int playerId, JSONObject rawPlayerConfig) throws Exception {
+        this.playerId = playerId;
 
         // get our player color if specified
         playerColor = ConfigUtil.getColorSetting(rawPlayerConfig, "PlayerColor", playerColors[(playerId - 2) & playerColors.length]);

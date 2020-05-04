@@ -3,15 +3,15 @@ Starsector CoOperative Combat
 Now your friends can help out in combat!
 
 Features
-* Experience combat with up to 3 additional friends
+* Experience combat with up to 3 friends
 * New UI elements for additional players
 
 How to use:
 1. Download & install this mod
 2. Make sure this mod is enabled
 3. When combat starts and ships are deployed, have your friend press the Select Ship key ('Insert' by default for player 2)
-4. During combat, have your friend use the keys specified in mods/CoOpCombat/CoOpCombatSettings.json to pilot their ship (if you change the settings, you'll need to restart Starsector)
-5. For each additional friend that is playing with you, copy all of the "Player2" config lines and change "Player2" to "Player#" where # is their player number, counting up from 2 (Player3, Player4, etc) and assign them new UNUSED keys
+4. During combat, have your friend use the keys specified in mods/CoOpCombat/Player2.json to pilot their ship (if you change the settings, you'll need to restart Starsector)
+5. If sharing a keyboard is hard (or awkward), use a second keyboard or a game pad that can emulate keys.
 6. When combat starts, zoom out more than usual so your friends show up on the screen
 7. -optional- Install the CombatAnalytics mod (http://fractalsoftworks.com/forum/index.php?topic=11551.0) so you can see who's better.
 
@@ -50,6 +50,7 @@ Change Log:
 3.6
  * Players can now switch ships during battle ('Insert' key by default for player 2)
  * Players can now retreat. Simply order a retreat and switch ships until no one is controlling any retreating ships.
+ * Changed how keys are configured to be a bit simpler to add additional players
  * Backwards compatible
 
 3.5

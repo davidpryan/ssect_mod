@@ -1,6 +1,6 @@
 <component name="ArtifactManager">
   <artifact build-on-make="true" name="CopyTextFiles">
-    <output-path>C:/dev/Starsector/mods/CoOpCombat/</output-path>
+    <output-path>$PROJECT_DIR$/../../Starsector/mods/CoOpCombat/</output-path>
     <root id="root">
       <element id="file-copy" path="$PROJECT_DIR$/CoOpCombat/text/changelog.txt" />
       <element id="file-copy" path="$PROJECT_DIR$/CoOpCombat/text/CoOpCombat.version" />
@@ -8,6 +8,8 @@
       <element id="file-copy" path="$PROJECT_DIR$/CoOpCombat/text/license.txt" />
       <element id="file-copy" path="$PROJECT_DIR$/CoOpCombat/text/mod_info.json" />
       <element id="file-copy" path="$PROJECT_DIR$/CoOpCombat/text/CoOpCombatSettings.json" />
+      <element id="file-copy" path="$PROJECT_DIR$/CoOpCombat/text/PlayerConfig2.json" />
+      <element id="file-copy" path="$PROJECT_DIR$/CoOpCombat/text/PlayerConfig3.json" />
     </root>
   </artifact>
 </component>

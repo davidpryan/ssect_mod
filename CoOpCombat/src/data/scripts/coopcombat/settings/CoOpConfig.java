@@ -17,17 +17,28 @@ public class CoOpConfig {
 
     static {
         try {
+            // main settings file contains general config
             JSONObject settings = Global.getSettings().loadJSON("CoOpCombatSettings.json");
             settingsJson = settings.getJSONObject("CoOpCombat");
-            JSONArray rawPlayerConfigs = settingsJson.getJSONArray("PlayerConfig");
 
+            // look for specific player configs.  We'll run out of keys to use by player 4 :/
             List<PlayerConfig> playerConfigList = new ArrayList<>();
-            for(int i=0; i<rawPlayerConfigs.length(); i++){
-                JSONObject rawPlayerConfig = (JSONObject)rawPlayerConfigs.get(i);
-                playerConfigList.add(new PlayerConfig(rawPlayerConfig));
+            for(int playerId=2; playerId<=6; playerId++){
+                JSONObject rawPlayerConfig = null;
+                try { // see if there's a config for this player, if not, oh well.
+                    rawPlayerConfig = Global.getSettings().loadJSON(String.format("PlayerConfig%s.json", Integer.toString(playerId)));
+                } catch(Throwable ignored){}
+
+                if(rawPlayerConfig != null) {
+                    playerConfigList.add(new PlayerConfig(playerId, rawPlayerConfig.getJSONObject("CoOpPlayerConfig")));
+                }
             }
 
             PlayerConfigs = playerConfigList.toArray(new PlayerConfig[0]);
+
+            if(PlayerConfigs.length == 0){
+                throw new Exception("At least one valid PlayerConfig must be specified");
+            }
 
             for(PlayerConfig playerConfig : PlayerConfigs){
                 playerConfig.validate();

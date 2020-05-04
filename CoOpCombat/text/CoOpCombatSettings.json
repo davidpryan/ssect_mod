@@ -1,29 +1,5 @@
 {
     "CoOpCombat": {
-        #To get the names of keys to use, look at: http://legacy.lwjgl.org/javadoc/org/lwjgl/input/Keyboard.html. Just remove the 'KEY_' prefix.
-        "PlayerConfig": [
-            {
-                "PlayerId": 2,
-                "TURN_LEFT" : "NUMPAD4",
-                "TURN_RIGHT" : "NUMPAD6",
-                "STRAFE_LEFT" : "NUMPAD7",
-                "STRAFE_RIGHT" : "NUMPAD9",
-                "ACCELERATE" : "NUMPAD8",
-                "ACCELERATE_BACKWARDS" : "NUMPAD2",
-                "DECELERATE" : "NUMPAD5",
-                "FIRE" : "NUMPAD0",
-                "SELECT_GROUP" : "RETURN",
-                "TOGGLE_AUTOFIRE" : "MULTIPLY",
-                "VENT_FLUX" : "DIVIDE",
-                "TOGGLE_SHIELD_OR_PHASE_CLOAK" : "ADD",
-                "HOLD_FIRE" : "SUBTRACT",
-                "USE_SYSTEM" : "DECIMAL",
-                "NEXT_TARGET" : "NUMPAD1",
-                "PULL_BACK_FIGHTERS" : "NUMPAD3",
-                "SELECT_SHIP" : "INSERT"
-            }
-        ],
-
         # General system configuration
         "CoOp_ReadyColor": "20,223,73",
         "CoOp_AlmostColor": "251,237,5",
