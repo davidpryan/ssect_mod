@@ -48,7 +48,7 @@ Some code related to rendering was taken from the excellent Leading Pip Mod, att
 
 Change Log:
 3.6
- * Players can now switch ships during battle ('Insert' key by default for player 2)
+ * Players can now change which ship they are controlling during battle ('Insert' key by default for player 2)
  * Players can now retreat. Simply order a retreat and switch ships until no one is controlling any retreating ships.
  * Changed how keys are configured to be a bit simpler to add additional players
  * Backwards compatible
