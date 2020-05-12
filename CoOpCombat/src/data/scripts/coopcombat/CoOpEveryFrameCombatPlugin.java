@@ -33,11 +33,16 @@ public final class CoOpEveryFrameCombatPlugin extends BaseEveryFrameCombatPlugin
         _elapsedTime = 0;
         _frameCount = 0;
 
-        for(PlayerAiData aiData : _playerAiData) {
-            aiData.currentShip.resetDefaultAI(); // defensive
+        if(_playerAiData != null) {
+            for (PlayerAiData aiData : _playerAiData) {
+                if (aiData == null || aiData.currentShip == null || aiData.playerConfig == null) {
+                    continue;
+                }
+                aiData.currentShip.resetDefaultAI(); // defensive
 
-            // save our last used ship for next battle
-            setLastUsedShipName(aiData.playerConfig.playerId, aiData.currentShip);
+                // save our last used ship for next battle
+                setLastUsedShipName(aiData.playerConfig.playerId, aiData.currentShip);
+            }
         }
 
         _playerAiData = new ArrayList<>();
