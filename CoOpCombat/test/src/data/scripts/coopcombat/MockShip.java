@@ -2,6 +2,7 @@ package data.scripts.coopcombat;
 
 import com.fs.starfarer.api.characters.PersonAPI;
 import com.fs.starfarer.api.combat.*;
+import com.fs.starfarer.api.combat.listeners.CombatListenerManagerAPI;
 import com.fs.starfarer.api.fleet.FleetMemberAPI;
 import com.fs.starfarer.api.graphics.SpriteAPI;
 import com.fs.starfarer.api.loading.WeaponSlotAPI;
@@ -10,6 +11,7 @@ import org.lwjgl.util.vector.Vector2f;
 import java.awt.*;
 import java.util.EnumSet;
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
 
 public class MockShip implements ShipAPI {
@@ -464,26 +466,6 @@ public class MockShip implements ShipAPI {
 
     @Override
     public Color getVentFringeColor() {
-        return null;
-    }
-
-    @Override
-    public void setVentCoreTexture(String s) {
-
-    }
-
-    @Override
-    public void setVentFringeTexture(String s) {
-
-    }
-
-    @Override
-    public String getVentFringeTexture() {
-        return null;
-    }
-
-    @Override
-    public String getVentCoreTexture() {
         return null;
     }
 
@@ -1016,6 +998,156 @@ public class MockShip implements ShipAPI {
     }
 
     @Override
+    public Vector2f getShieldTarget() {
+        return null;
+    }
+
+    @Override
+    public void setShieldTargetOverride(float x, float y) {
+
+    }
+
+    @Override
+    public CombatListenerManagerAPI getListenerManager() {
+        return null;
+    }
+
+    @Override
+    public void addListener(Object listener) {
+
+    }
+
+    @Override
+    public void removeListener(Object listener) {
+
+    }
+
+    @Override
+    public void removeListenerOfClass(Class<?> c) {
+
+    }
+
+    @Override
+    public boolean hasListener(Object listener) {
+        return false;
+    }
+
+    @Override
+    public boolean hasListenerOfClass(Class<?> c) {
+        return false;
+    }
+
+    @Override
+    public <T> List<T> getListeners(Class<T> c) {
+        return null;
+    }
+
+    @Override
+    public Object getParamAboutToApplyDamage() {
+        return null;
+    }
+
+    @Override
+    public void setParamAboutToApplyDamage(Object param) {
+
+    }
+
+    @Override
+    public float getFluxBasedEnergyWeaponDamageMultiplier() {
+        return 0;
+    }
+
+    @Override
+    public void setName(String name) {
+
+    }
+
+    @Override
+    public void setHulk(boolean isHulk) {
+
+    }
+
+    @Override
+    public void setCaptain(PersonAPI captain) {
+
+    }
+
+    @Override
+    public float getShipExplosionRadius() {
+        return 0;
+    }
+
+    @Override
+    public void setCircularJitter(boolean circular) {
+
+    }
+
+    @Override
+    public float getExtraAlphaMult() {
+        return 0;
+    }
+
+    @Override
+    public void setAlphaMult(float alphaMult) {
+
+    }
+
+    @Override
+    public float getAlphaMult() {
+        return 0;
+    }
+
+    @Override
+    public void setAnimatedLaunch() {
+
+    }
+
+    @Override
+    public void setLaunchingShip(ShipAPI launchingShip) {
+
+    }
+
+    @Override
+    public boolean isNonCombat(boolean considerOrders) {
+        return false;
+    }
+
+    @Override
+    public float findBestArmorInArc(float facing, float arc) {
+        return 0;
+    }
+
+    @Override
+    public float getAverageArmorInSlice(float direction, float arc) {
+        return 0;
+    }
+
+    @Override
+    public void setHoldFire(boolean holdFire) {
+
+    }
+
+    @Override
+    public void cloneVariant() {
+
+    }
+
+    @Override
+    public void setTimeDeployed(float timeDeployed) {
+
+    }
+
+    @Override
+    public void setFluxVentTextureSheet(String textureId) {
+
+    }
+
+    @Override
+    public String getFluxVentTextureSheet() {
+        return null;
+    }
+
+    @Override
     public Vector2f getLocation() {
         return null;
     }
@@ -1112,6 +1244,26 @@ public class MockShip implements ShipAPI {
 
     @Override
     public Object getAI() {
+        return null;
+    }
+
+    @Override
+    public boolean isExpired() {
+        return false;
+    }
+
+    @Override
+    public void setCustomData(String key, Object data) {
+
+    }
+
+    @Override
+    public void removeCustomData(String key) {
+
+    }
+
+    @Override
+    public Map<String, Object> getCustomData() {
         return null;
     }
 }

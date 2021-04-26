@@ -20,7 +20,7 @@ public final class CoOpEveryFrameCombatPlugin extends BaseEveryFrameCombatPlugin
     private static final int W_SIZE = 18;
     private static final int SYSTEM_SIZE = 15;
 
-    private static Logger log = CoOpCombatModPlugin.getLogger();
+    private static final Logger log = CoOpCombatModPlugin.getLogger();
     private static long _elapsedTime = 0;
     private static long _frameCount = 0;
 

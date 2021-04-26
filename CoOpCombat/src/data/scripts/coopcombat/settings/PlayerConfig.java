@@ -12,7 +12,7 @@ public class PlayerConfig {
     private static final HashSet<String> nonCommandConfig = new HashSet<>(Arrays.asList("PlayerId", "PlayerColor"));
 
     // default colors if none is specified
-    private static Color[] playerColors = new Color[]{
+    private static final Color[] playerColors = new Color[]{
             new Color(0, 242, 240),
             new Color(251, 196, 0),
             new Color(240, 255, 3),

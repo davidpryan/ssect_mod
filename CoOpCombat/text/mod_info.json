@@ -2,9 +2,9 @@
 	"id":"CoOpCombat",
 	"name":"Cooperative Combat",
 	"author":"Nick XR",
-	"version":"3.6",
+	"version":"3.7.0",
 	"description":"Play with your friends",
-	"gameVersion":"0.9.1a",
+	"gameVersion":"0.95a-RC12",
 	"modPlugin":"data.scripts.coopcombat.CoOpCombatModPlugin",
 	"jars":["jars/StarSectorCoOpCombat.jar"]
 }

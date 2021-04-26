@@ -278,6 +278,11 @@ public class MockShipVariant implements ShipVariantAPI {
     }
 
     @Override
+    public void addPermaMod(String modId, boolean isSMod) {
+
+    }
+
+    @Override
     public boolean isCarrier() {
         return false;
     }
@@ -435,5 +440,20 @@ public class MockShipVariant implements ShipVariantAPI {
     @Override
     public String getVariantFilePath() {
         return null;
+    }
+
+    @Override
+    public LinkedHashSet<String> getSMods() {
+        return null;
+    }
+
+    @Override
+    public String getFullDesignationWithHullNameForShip() {
+        return null;
+    }
+
+    @Override
+    public void refreshBuiltInWings() {
+
     }
 }

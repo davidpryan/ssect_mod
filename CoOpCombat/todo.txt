@@ -8,7 +8,7 @@ Features:
 
 Bugs:
 https://fractalsoftworks.com/forum/index.php?topic=11598.msg302196#msg302196
-* Set auto fire to the ship defaults when the player takes posession
+* Set auto fire to the ship defaults when the player takes possession
 * An issue where fighter wings assigned to ships with hangers in separate modules don't obey player2's target, they still obey attack/regroup, but attack whichever target they want.
 * Consider how to handle ships with custom AIs
 

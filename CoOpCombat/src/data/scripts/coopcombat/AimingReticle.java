@@ -18,9 +18,9 @@ public final class AimingReticle {
     // length of our line, enough to create a boxy-dot approximation
     // bigger than the standard dot, since second player will often be viewing a stream that is slightly lower quality.
     // 3.3 is the normal dot size
-    private static float DOT_SIZE = CoOpConfig.ReticleDotSize;
+    private static final float DOT_SIZE = CoOpConfig.ReticleDotSize;
 
-    private static float HALF_DOT_SIZE = DOT_SIZE / 2;
+    private static final float HALF_DOT_SIZE = DOT_SIZE / 2;
 
     private static void glColor(Color color, float alphaMult) {
         GL11.glColor4ub((byte) color.getRed(), (byte) color.getGreen(), (byte) color.getBlue(), (byte) (color.getAlpha() * alphaMult));
@@ -61,7 +61,7 @@ public final class AimingReticle {
 //        CoOpCombatModPlugin.getLogger().info("width: " + viewportScalar);
 
         // don't go too small, can't be seen
-        GL11.glLineWidth((float)Math.max(HALF_DOT_SIZE, viewportScalar));
+        GL11.glLineWidth(Math.max(HALF_DOT_SIZE, viewportScalar));
 
         glColor(color, .45f * (1f - Global.getCombatEngine().getCombatUI().getCommandUIOpacity()));
 

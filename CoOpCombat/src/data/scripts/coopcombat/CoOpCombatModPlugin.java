@@ -17,7 +17,7 @@ public final class CoOpCombatModPlugin extends BaseModPlugin {
         Level loggingLevel;
         try {
             loggingLevel = Level.toLevel(CoOpConfig.LoggingLevel, Level.INFO);
-        } catch (Exception ignored){
+        } catch (Throwable ignored){
             loggingLevel = Level.INFO;
         }
         log.setLevel(loggingLevel);

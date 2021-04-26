@@ -9,7 +9,6 @@ import data.scripts.coopcombat.settings.PlayerConfig;
 import data.scripts.coopcombat.util.Helpers;
 import data.scripts.coopcombat.util.KeyToCommand;
 import org.apache.log4j.Logger;
-import org.lwjgl.input.Keyboard;
 import org.lwjgl.util.vector.Vector2f;
 
 import java.util.*;
