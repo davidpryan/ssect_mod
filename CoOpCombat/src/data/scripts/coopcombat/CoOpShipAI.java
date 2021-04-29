@@ -35,7 +35,8 @@ public final class CoOpShipAI implements ShipAIPlugin
             ShipCommand.HOLD_FIRE.name(),
             ShipCommand.USE_SYSTEM.name(),
             ShipCommand.PULL_BACK_FIGHTERS.name(),
-            "NEXT_TARGET"
+            "NEXT_TARGET",
+            "PREV_TARGET"
     ));
 
     private static Logger log = CoOpCombatModPlugin.getLogger();
@@ -70,6 +71,7 @@ public final class CoOpShipAI implements ShipAIPlugin
     private boolean enterWeaponGroup;
 
     private KeyToCommand nextTarget;
+    private KeyToCommand prevTarget;
 
     private LinkedList<Integer> autoFireCommandQueue = new LinkedList<>();
 
@@ -112,6 +114,10 @@ public final class CoOpShipAI implements ShipAIPlugin
         ActionKeyIndex nextTarget = playerConfig.getKeyForAction("NEXT_TARGET");
         this.nextTarget = new KeyToCommand(nextTarget.key, nextTarget.index, null, true);
         log.info(String.format("Key: '%1$s'  Command: 'NEXT_TARGET'", nextTarget));
+
+        ActionKeyIndex prevTarget = playerConfig.getKeyForAction("PREV_TARGET");
+        this.prevTarget = new KeyToCommand(prevTarget.key, prevTarget.index, null, true);
+        log.info(String.format("Key: '%1$s'  Command: 'PREV_TARGET'", prevTarget));
 
         this.useShieldDirectionAi = ship.getShield() != null && ship.getShield().getType() == ShieldAPI.ShieldType.OMNI;
         log.info("Using shield direction AI: " + useShieldDirectionAi);

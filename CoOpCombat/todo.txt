@@ -1,6 +1,5 @@
 Features:
 * add player control blocks
-* A target previous button as a option, as cycling through 10+ frigates again to target the one you want if you accidentally go past it takes a bit.
 * A indicator for whether or not fighters are on Attack/Regroup, in the chaos of big fights it can be easy to forget what setting they are on or see what exactly they are doing at a glance.
 ??* A way to see flux/hull levels on player2's ship if possible would be cool too, since the base-game UI that shows that for allied ships can be hidden quite often, at least anything that would help show whether or not player2 is winning their flux battle with a enemy ship if the main player is too busy to mouse over them, as suddenly pausing to check can be disruptive for player2's gameplay flow, especially with the latency of playing over a stream.
 * A way to possibly control omni-shields, either manual rotation with keys, maybe bindable set facings, or some other form of additional control for omni shields, like locking to the target, as the shield AI likes to get distracted by practically harmless frigates often, instead of real threats.

@@ -1,5 +1,6 @@
 package data.scripts.coopcombat.settings;
 
+import data.scripts.coopcombat.ConsoleCampaignListener;
 import org.json.JSONObject;
 import org.lwjgl.input.Keyboard;
 
@@ -45,7 +46,12 @@ public class PlayerConfig {
     }
 
     public ActionKeyIndex getKeyForAction(String action){
-        return actionToKey.get(action);
+        ActionKeyIndex ret = actionToKey.get(action);
+        if(ret == null){
+            ConsoleCampaignListener.enqueueForLogging("No configured key for action: '"+action+"'", Color.yellow);
+        }
+
+        return ret;
     }
 
     public void validate() throws Exception {
@@ -65,6 +71,7 @@ public class PlayerConfig {
                 "HOLD_FIRE",
                 "USE_SYSTEM",
                 "NEXT_TARGET",
+                "PREV_TARGET",
                 "PULL_BACK_FIGHTERS",
                 "SELECT_SHIP"
         };

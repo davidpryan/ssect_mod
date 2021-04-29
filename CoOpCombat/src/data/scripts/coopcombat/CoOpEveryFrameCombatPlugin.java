@@ -198,8 +198,11 @@ public final class CoOpEveryFrameCombatPlugin extends BaseEveryFrameCombatPlugin
             return;
         }
 
+        boolean next = aiData.nextTargetCommand.shouldGiveCommand();
+        boolean prev = aiData.prevTargetCommand.shouldGiveCommand();
+
         // cycle through which ship is targeted.  Have to do this since there's no mouse to specify.
-        if (aiData.nextTargetCommand.shouldGiveCommand()) {
+        if (next || prev) {
             List<ShipDistancePair> allEnemyShips = getEnemyShips(aiData.currentShip); // enemy ships sorted by distance
             List<ShipAPI> nearbyEnemyShips = new ArrayList<>(CoOpConfig.MaxCycleTargets);
 
@@ -220,8 +223,19 @@ public final class CoOpEveryFrameCombatPlugin extends BaseEveryFrameCombatPlugin
                 });
 
                 int targetIndex = nearbyEnemyShips.indexOf(aiData.currentShip.getShipTarget());
-                targetIndex++; // go to next ship
-                if(targetIndex >= nearbyEnemyShips.size()){
+                if(next) {
+                    targetIndex++; // go to next ship
+                } else if(prev){
+                    targetIndex--;
+                }
+
+                if(aiData.currentShip.getShipTarget() == null){ // if we don't have anything set, start at the beginning or end
+                    if(next) {
+                        aiData.currentShip.setShipTarget(nearbyEnemyShips.get(0));
+                    } else if (prev){
+                        aiData.currentShip.setShipTarget(nearbyEnemyShips.get(nearbyEnemyShips.size() - 1));
+                    }
+                } else if (targetIndex >= nearbyEnemyShips.size() || targetIndex < 0) { // at the end, clear target
                     aiData.currentShip.setShipTarget(null);
                 } else {
                     aiData.currentShip.setShipTarget(nearbyEnemyShips.get(targetIndex));
@@ -397,7 +411,10 @@ public final class CoOpEveryFrameCombatPlugin extends BaseEveryFrameCombatPlugin
                 ActionKeyIndex nextTargetAction = playerConfig.getKeyForAction("NEXT_TARGET");
                 KeyToCommand nextTargetCommand = new KeyToCommand(nextTargetAction.key, nextTargetAction.index, true);
 
-                PlayerAiData aiData = new PlayerAiData(playerConfig, selectShipCommand, nextTargetCommand, getLastUsedShipName(playerConfig.playerId));
+                ActionKeyIndex prevTargetAction = playerConfig.getKeyForAction("PREV_TARGET");
+                KeyToCommand prevTargetCommand = new KeyToCommand(prevTargetAction.key, prevTargetAction.index, true);
+
+                PlayerAiData aiData = new PlayerAiData(playerConfig, selectShipCommand, nextTargetCommand, prevTargetCommand, getLastUsedShipName(playerConfig.playerId));
                 _playerAiData.add(aiData);
                 log.info(aiData);
             }
@@ -429,13 +446,15 @@ public final class CoOpEveryFrameCombatPlugin extends BaseEveryFrameCombatPlugin
         public final PlayerConfig playerConfig;
         public final KeyToCommand selectShipCommand;
         public final KeyToCommand nextTargetCommand;
+        public final KeyToCommand prevTargetCommand;
         public final String lastUsedShipName;
         public ShipAPI currentShip;
 
-        public PlayerAiData(PlayerConfig playerConfig, KeyToCommand selectShipCommand, KeyToCommand nextTargetCommand, String lastUsedShipName){
+        public PlayerAiData(PlayerConfig playerConfig, KeyToCommand selectShipCommand, KeyToCommand nextTargetCommand, KeyToCommand prevTargetCommand, String lastUsedShipName){
             this.playerConfig = playerConfig;
             this.selectShipCommand = selectShipCommand;
             this.nextTargetCommand = nextTargetCommand;
+            this.prevTargetCommand = prevTargetCommand;
             this.lastUsedShipName = lastUsedShipName;
         }
 
@@ -445,6 +464,7 @@ public final class CoOpEveryFrameCombatPlugin extends BaseEveryFrameCombatPlugin
                     "playerId=" + playerConfig.playerId +
                     ", selectShipCommand=" + selectShipCommand +
                     ", nextTargetCommand=" + nextTargetCommand +
+                    ", prevTargetCommand=" + prevTargetCommand +
                     ", lastUsedShipName='" + lastUsedShipName + '\'' +
                     ", currentShip=" + currentShip +
                     '}';

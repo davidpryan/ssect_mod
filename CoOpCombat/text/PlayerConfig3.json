@@ -15,6 +15,7 @@
         "HOLD_FIRE" : "MINUS",
         "USE_SYSTEM" : "AT",
         "NEXT_TARGET" : "COLON",
+        "PREV_TARGET" : "SEMICOLON",
         "PULL_BACK_FIGHTERS" : "APOSTROPHE",
         "SELECT_SHIP" : "DELETE"
     }

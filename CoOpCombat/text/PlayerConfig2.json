@@ -14,7 +14,8 @@
         "TOGGLE_SHIELD_OR_PHASE_CLOAK" : "ADD",
         "HOLD_FIRE" : "SUBTRACT",
         "USE_SYSTEM" : "DECIMAL",
-        "NEXT_TARGET" : "NUMPAD1",
+        "NEXT_TARGET" : "RBRACKET",
+        "PREV_TARGET" : "LBRACKET",
         "PULL_BACK_FIGHTERS" : "NUMPAD3",
         "SELECT_SHIP" : "INSERT"
     }

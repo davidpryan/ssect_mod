@@ -17,6 +17,27 @@
             </Attribute>
           </value>
         </entry>
+        <entry key="\CoOpCombat\src\data\scripts\coopcombat\CoOpShipAI.java">
+          <value>
+            <Attribute>
+              <option name="separator" value=";" />
+            </Attribute>
+          </value>
+        </entry>
+        <entry key="\CoOpCombat\src\data\scripts\coopcombat\settings\PlayerConfig.java">
+          <value>
+            <Attribute>
+              <option name="separator" value="," />
+            </Attribute>
+          </value>
+        </entry>
+        <entry key="\CoOpCombat\text\PlayerConfig2.json">
+          <value>
+            <Attribute>
+              <option name="separator" value=":" />
+            </Attribute>
+          </value>
+        </entry>
         <entry key="\CoOpCombat\todo.txt">
           <value>
             <Attribute>
