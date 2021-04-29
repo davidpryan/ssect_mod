@@ -2,7 +2,7 @@ if (-not (test-path "$env:ProgramFiles\7-Zip\7z.exe")) {throw "$env:ProgramFiles
 set-alias sz "$env:ProgramFiles\7-Zip\7z.exe"
 
 $Source = "C:\dev\Starsector\mods\CoOpCombat"
-$Target = "C:\dev\src\starsectorcoopcombat\CoOpCombat.3.6.zip"
+$Target = "C:\dev\src\starsectorcoopcombat\CoOpCombat.3.7.zip"
 
 del $Target
 

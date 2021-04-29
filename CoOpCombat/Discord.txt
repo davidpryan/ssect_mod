@@ -1,9 +1,8 @@
 
-**Cooperative Multiplayer Combat v3.6**
+**Cooperative Multiplayer Combat v3.7**
 ```
- - Players can now change which ship they are controlling during battle ('Insert' key by default for player 2)
- - Players can now retreat. Simply order a retreat and switch ships until no one is controlling any retreating ships.
- - Changed how keys are configured to be a bit simpler to add additional players
  - Backwards compatible
+ - Updated to .95a
+ - Added PREV_TARGET key, so it's not possible to cycle through targets both directions
  ```
  http://fractalsoftworks.com/forum/index.php?topic=11598.0
