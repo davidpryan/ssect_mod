@@ -456,4 +456,9 @@ public class MockShipVariant implements ShipVariantAPI {
     public void refreshBuiltInWings() {
 
     }
+
+    @Override
+    public boolean hasDMods() {
+        return false;
+    }
 }

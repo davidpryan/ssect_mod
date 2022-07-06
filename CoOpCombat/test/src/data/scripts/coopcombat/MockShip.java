@@ -1148,6 +1148,101 @@ public class MockShip implements ShipAPI {
     }
 
     @Override
+    public float getAimAccuracy() {
+        return 0;
+    }
+
+    @Override
+    public float getForceCarrierTargetTime() {
+        return 0;
+    }
+
+    @Override
+    public void setForceCarrierTargetTime(float forceCarrierTargetTime) {
+
+    }
+
+    @Override
+    public float getForceCarrierPullBackTime() {
+        return 0;
+    }
+
+    @Override
+    public void setForceCarrierPullBackTime(float forceCarrierPullBackTime) {
+
+    }
+
+    @Override
+    public ShipAPI getForceCarrierTarget() {
+        return null;
+    }
+
+    @Override
+    public void setForceCarrierTarget(ShipAPI forceCarrierTarget) {
+
+    }
+
+    @Override
+    public void setWing(FighterWingAPI wing) {
+
+    }
+
+    @Override
+    public float getExplosionScale() {
+        return 0;
+    }
+
+    @Override
+    public void setExplosionScale(float explosionScale) {
+
+    }
+
+    @Override
+    public Color getExplosionFlashColorOverride() {
+        return null;
+    }
+
+    @Override
+    public void setExplosionFlashColorOverride(Color explosionFlashColorOverride) {
+
+    }
+
+    @Override
+    public Vector2f getExplosionVelocityOverride() {
+        return null;
+    }
+
+    @Override
+    public void setExplosionVelocityOverride(Vector2f explosionVelocityOverride) {
+
+    }
+
+    @Override
+    public void setNextHitHullDamageThresholdMult(float threshold, float multBeyondThreshold) {
+
+    }
+
+    @Override
+    public boolean isEngineBoostActive() {
+        return false;
+    }
+
+    @Override
+    public void makeLookDisabled() {
+
+    }
+
+    @Override
+    public void setExtraAlphaMult2(float transparency) {
+
+    }
+
+    @Override
+    public float getExtraAlphaMult2() {
+        return 0;
+    }
+
+    @Override
     public Vector2f getLocation() {
         return null;
     }

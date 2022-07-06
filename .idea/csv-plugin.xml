@@ -3,6 +3,20 @@
   <component name="CsvFileAttributes">
     <option name="attributeMap">
       <map>
+        <entry key="C:\dev\Starsector\starsector-core\starfarer.api.zip!\com\fs\starfarer\api\combat\AutofireAIPlugin.java">
+          <value>
+            <Attribute>
+              <option name="separator" value="&#9;" />
+            </Attribute>
+          </value>
+        </entry>
+        <entry key="\CoOpCombat\data\config\version\version_files.csv">
+          <value>
+            <Attribute>
+              <option name="separator" value="," />
+            </Attribute>
+          </value>
+        </entry>
         <entry key="\CoOpCombat\src\data\scripts\coopcombat\CoOpCombatModPlugin.java">
           <value>
             <Attribute>
@@ -28,6 +42,13 @@
           <value>
             <Attribute>
               <option name="separator" value="," />
+            </Attribute>
+          </value>
+        </entry>
+        <entry key="\CoOpCombat\src\data\scripts\coopcombat\util\KeyToCommand.java">
+          <value>
+            <Attribute>
+              <option name="separator" value=";" />
             </Attribute>
           </value>
         </entry>
