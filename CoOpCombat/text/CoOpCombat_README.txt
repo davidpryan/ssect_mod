@@ -47,9 +47,9 @@ Some code related to rendering was taken from the excellent Leading Pip Mod, att
 
 
 Change Log:
-3.8
- * Updated for StarSector .96a
- * Now uses LunaLib for key configuration
+Version 3.8
+ Updated for StarSector .96a
+ Now uses LunaLib for key configuration
 
 3.7
  * Updated for StarSector .95a

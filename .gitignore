@@ -3,3 +3,4 @@ out/
 */META-INF/MANIFEST.MF
 todo.txt
 .idea/workspace.xml
+*.zip
