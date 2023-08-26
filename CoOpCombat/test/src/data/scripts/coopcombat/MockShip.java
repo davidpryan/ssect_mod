@@ -1243,6 +1243,61 @@ public class MockShip implements ShipAPI {
     }
 
     @Override
+    public void setDrone(boolean isDrone) {
+
+    }
+
+    @Override
+    public CombatEngineLayers getLayer() {
+        return null;
+    }
+
+    @Override
+    public void setLayer(CombatEngineLayers layer) {
+
+    }
+
+    @Override
+    public boolean isForceHideFFOverlay() {
+        return false;
+    }
+
+    @Override
+    public void setForceHideFFOverlay(boolean forceHideFFOverlay) {
+
+    }
+
+    @Override
+    public Set<String> getTags() {
+        return null;
+    }
+
+    @Override
+    public void addTag(String tag) {
+
+    }
+
+    @Override
+    public boolean hasTag(String tag) {
+        return false;
+    }
+
+    @Override
+    public void setSprite(SpriteAPI sprite) {
+
+    }
+
+    @Override
+    public float getPeakTimeRemaining() {
+        return 0;
+    }
+
+    @Override
+    public EnumSet<CombatEngineLayers> getActiveLayers() {
+        return null;
+    }
+
+    @Override
     public Vector2f getLocation() {
         return null;
     }

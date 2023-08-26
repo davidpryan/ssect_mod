@@ -53,7 +53,7 @@ public final class CoOpShipAI implements ShipAIPlugin
 
     // things beyond this distance aren't considered for our calculations that looks for enemies.
     // all distances are squared
-    private double distanceToCare = Math.pow(CoOpConfig.MaxCycleTargetRange, 2);
+    private double distanceToCare = Math.pow(CoOpConfig.getMaxCycleTargetRange(), 2);
 
     private final ShipAPI ship;
 
@@ -95,7 +95,7 @@ public final class CoOpShipAI implements ShipAIPlugin
 
             // look for all configs in settings.json that are ours
             ActionKeyIndex aki = playerConfig.getKeyForAction(sc.name());
-            KeyToCommand ktc = new KeyToCommand(aki.key, aki.index, sc, COMMANDS_TO_TOGGLE.contains(sc.name()));
+            KeyToCommand ktc = new KeyToCommand(aki.index, sc, COMMANDS_TO_TOGGLE.contains(sc.name()));
 
             if(sc == ShipCommand.USE_SYSTEM){
                 system = ktc;
@@ -112,11 +112,11 @@ public final class CoOpShipAI implements ShipAIPlugin
         keysToCommand = keysToCommandList.toArray(new KeyToCommand[0]);
 
         ActionKeyIndex nextTarget = playerConfig.getKeyForAction("NEXT_TARGET");
-        this.nextTarget = new KeyToCommand(nextTarget.key, nextTarget.index, null, true);
+        this.nextTarget = new KeyToCommand(nextTarget.index, null, true);
         log.info(String.format("Key: '%1$s'  Command: 'NEXT_TARGET'", nextTarget));
 
         ActionKeyIndex prevTarget = playerConfig.getKeyForAction("PREV_TARGET");
-        this.prevTarget = new KeyToCommand(prevTarget.key, prevTarget.index, null, true);
+        this.prevTarget = new KeyToCommand(prevTarget.index, null, true);
         log.info(String.format("Key: '%1$s'  Command: 'PREV_TARGET'", prevTarget));
 
         this.useShieldDirectionAi = ship.getShield() != null && ship.getShield().getType() == ShieldAPI.ShieldType.OMNI;

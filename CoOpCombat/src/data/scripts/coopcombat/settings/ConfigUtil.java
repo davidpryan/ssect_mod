@@ -2,6 +2,7 @@ package data.scripts.coopcombat.settings;
 
 import com.fs.starfarer.api.Global;
 import data.scripts.coopcombat.util.Helpers;
+import lunalib.lunaSettings.LunaSettings;
 import org.apache.log4j.Logger;
 import org.json.JSONObject;
 
@@ -10,6 +11,28 @@ import java.awt.*;
 class ConfigUtil {
 
     private static final Logger log = Global.getLogger(ConfigUtil.class);
+
+    public static int getLunaInt(String setting){
+        Integer ret = LunaSettings.getInt("CoOpCombat", setting);
+        if(ret == null){
+            String message = "Unable to locate the LunaConfig setting '"+setting+"'";
+            log.error(message);
+            throw new RuntimeException(message);
+        }
+
+        return (int)ret;
+    }
+
+    public static float getLunaFloat(String setting){
+        Double ret = LunaSettings.getDouble("CoOpCombat", setting);
+        if(ret == null){
+            String message = "Unable to locate the LunaConfig setting '"+setting+"'";
+            log.error(message);
+            throw new RuntimeException(message);
+        }
+
+        return (float)(double)ret;
+    }
 
     public static String getStringSetting(JSONObject settingsJson, String setting, String defaultValue){
         String ret = defaultValue;

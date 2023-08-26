@@ -5,29 +5,26 @@ import org.lwjgl.input.Keyboard;
 
 // simple wrapper simplifies checking for keypress events
 public class KeyToCommand{
-    public final String key;
     public final int keyIndex;
     public final ShipCommand shipCommand;
 
     private boolean wasPressed;
     private final boolean toggleBehavior;
 
-    public KeyToCommand(String key, int keyIndex, ShipCommand shipCommand, boolean isToggle) {
-        this.key = key;
+    public KeyToCommand(int keyIndex, ShipCommand shipCommand, boolean isToggle) {
         this.keyIndex = keyIndex;
         this.shipCommand = shipCommand;
         this.toggleBehavior = isToggle;
     }
 
-    public KeyToCommand(String key, int keyIndex, boolean isToggle) {
-        this.key = key;
+    public KeyToCommand(int keyIndex, boolean isToggle) {
         this.keyIndex = keyIndex;
         this.shipCommand = null;
         this.toggleBehavior = isToggle;
     }
 
     public String toString(){
-        return String.format("Key: '%1$s'  Command: '%2$s'", key, shipCommand == null ? "" : shipCommand.toString());
+        return String.format("Key: '%1$s'  Command: '%2$s'", keyIndex, shipCommand == null ? "" : shipCommand.toString());
     }
 
     public boolean shouldGiveCommand(){

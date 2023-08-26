@@ -6,16 +6,6 @@
         "CoOp_NotReadyColor": "255,127,39",
         "CoOp_UnavailableColor": "251,5,5",
         "CoOp_UiColor": "155,255,0",
-        "CoOp_LoggingLevel" : "INFO",
-
-        # How many targets we'll cycle through at a time
-        "CoOp_MaxCycleTargets" : "12",
-
-        # How far we'll look for targets to cycle through (We take the closest 'CoOp_MaxCycleTargets')
-        "CoOp_MaxCycleTargetRange" : "3500",
-
-        # How large other player reticle pips are.  If you are having trouble seeing the pips, try making this larger
-        # and using a different color.  Player 1 value is 3.3
-        "CoOp_ReticleDotSize" : "6.0",
+        "CoOp_LoggingLevel" : "INFO"
     }
 }

@@ -461,4 +461,9 @@ public class MockShipVariant implements ShipVariantAPI {
     public boolean hasDMods() {
         return false;
     }
+
+    @Override
+    public LinkedHashSet<String> getSModdedBuiltIns() {
+        return null;
+    }
 }

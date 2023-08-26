@@ -2,9 +2,16 @@
 	"id":"CoOpCombat",
 	"name":"Cooperative Combat",
 	"author":"Nick XR",
-	"version":"3.7.0",
+	"version":"3.8.0",
 	"description":"Play with your friends",
-	"gameVersion":"0.95a-RC12",
+	"gameVersion":"0.96a-RC10",
 	"modPlugin":"data.scripts.coopcombat.CoOpCombatModPlugin",
-	"jars":["jars/StarSectorCoOpCombat.jar"]
+	"source": "https://bitbucket.org/NickWWest/starsectorcoopcombat/",
+	"jars":["jars/StarSectorCoOpCombat.jar"],
+	"dependencies": [
+		{
+			"id": "lunalib",
+			"name": "LunaLib"
+		}
+	]
 }

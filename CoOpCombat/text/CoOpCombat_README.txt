@@ -23,7 +23,7 @@ Internet/Remote Play
 Install a game streaming app (like Parsec.tv), you'll need a decent internet connection to pull this off.
 
 Mod compatibility:
- Requires no extra mods/libs to function, should work with any mod that doesn't assign very high priority AIs.
+ Requires LunaLib, should work with any mod that doesn't assign very high priority AIs.
 
 Key Configuration:
  To get the names of keys to use, look at: http://legacy.lwjgl.org/javadoc/org/lwjgl/input/Keyboard.html
@@ -47,6 +47,10 @@ Some code related to rendering was taken from the excellent Leading Pip Mod, att
 
 
 Change Log:
+3.8
+ * Updated for StarSector .96a
+ * Now uses LunaLib for key configuration
+
 3.7
  * Updated for StarSector .95a
 

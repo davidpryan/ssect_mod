@@ -1,8 +1,8 @@
 
-**Cooperative Multiplayer Combat v3.7**
+**Cooperative Multiplayer Combat v3.8**
 ```
  - Backwards compatible
- - Updated to .95a
- - Added PREV_TARGET key, so it's not possible to cycle through targets both directions
+ - Updated to .96a
+ - Luna Lib integration
  ```
  http://fractalsoftworks.com/forum/index.php?topic=11598.0

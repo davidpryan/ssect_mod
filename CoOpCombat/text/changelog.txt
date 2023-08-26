@@ -1,8 +1,12 @@
 Change Log:
+3.8
+ * Updated for StarSector .96a
+ * Now uses LunaLib for key configuration
+
 3.7
  * Updated for StarSector .95a
  * Backwards compatible
- * Added PREV_TARGET key, so it's not possible to cycle through targets both directions
+ * Added PREV_TARGET key, so it's now possible to cycle through targets both directions
 
 3.6
  * Players can now change which ship they are controlling during battle ('Insert' key by default for player 2)

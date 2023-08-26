@@ -1,11 +1,11 @@
 {
-    "masterVersionFile":"https://bitbucket.org/NickWWest/starsectorcoopcombat/downloads/CoOpCombat.version",
+    "masterVersionFile":"https://raw.githubusercontent.com/Nickwwest/StarSectorMods/main/CoOpCombat.version",
     "modName":"Cooperative Combat",
     "modThreadId":11598,
     "modVersion":
     {
         "major":3,
-        "minor":7,
+        "minor":8,
         "patch":0
     }
 }

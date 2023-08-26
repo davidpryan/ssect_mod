@@ -18,7 +18,7 @@ public final class AimingReticle {
     // length of our line, enough to create a boxy-dot approximation
     // bigger than the standard dot, since second player will often be viewing a stream that is slightly lower quality.
     // 3.3 is the normal dot size
-    private static final float DOT_SIZE = CoOpConfig.ReticleDotSize;
+    private static final float DOT_SIZE = CoOpConfig.getReticleDotSize();
 
     private static final float HALF_DOT_SIZE = DOT_SIZE / 2;
 

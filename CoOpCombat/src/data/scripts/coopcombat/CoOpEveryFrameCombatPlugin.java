@@ -51,6 +51,9 @@ public final class CoOpEveryFrameCombatPlugin extends BaseEveryFrameCombatPlugin
     // what ships the current players are assigned
     private static List<PlayerAiData> _playerAiData = new ArrayList<>();
 
+    private final int _maxCycleTargets = CoOpConfig.getMaxCycleTargets();
+    private final int _maxCycleTargetRange = CoOpConfig.getMaxCycleTargetRange();
+
     private CombatEngineAPI engine;
 
     @Override
@@ -204,11 +207,11 @@ public final class CoOpEveryFrameCombatPlugin extends BaseEveryFrameCombatPlugin
         // cycle through which ship is targeted.  Have to do this since there's no mouse to specify.
         if (next || prev) {
             List<ShipDistancePair> allEnemyShips = getEnemyShips(aiData.currentShip); // enemy ships sorted by distance
-            List<ShipAPI> nearbyEnemyShips = new ArrayList<>(CoOpConfig.MaxCycleTargets);
+            List<ShipAPI> nearbyEnemyShips = new ArrayList<>(_maxCycleTargets);
 
             for (ShipDistancePair sdp : allEnemyShips) {
                 // limit to the 10 closest, no one wants to cycle through more than that
-                if (nearbyEnemyShips.size() < CoOpConfig.MaxCycleTargets && sdp.distance < Math.pow(CoOpConfig.MaxCycleTargetRange, 2)) {
+                if (nearbyEnemyShips.size() < _maxCycleTargets && sdp.distance < Math.pow(_maxCycleTargetRange, 2)) {
                     nearbyEnemyShips.add(sdp.ship);
                 } else {
                     break;
@@ -404,15 +407,15 @@ public final class CoOpEveryFrameCombatPlugin extends BaseEveryFrameCombatPlugin
 
         try {
             // setup our select ship commands
-            for(PlayerConfig playerConfig : CoOpConfig.PlayerConfigs){
+            for(PlayerConfig playerConfig : CoOpConfig.getPlayerConfigs()){
                 ActionKeyIndex selectShipAction = playerConfig.getKeyForAction("SELECT_SHIP");
-                KeyToCommand selectShipCommand = new KeyToCommand(selectShipAction.key, selectShipAction.index, true);
+                KeyToCommand selectShipCommand = new KeyToCommand(selectShipAction.index, true);
 
                 ActionKeyIndex nextTargetAction = playerConfig.getKeyForAction("NEXT_TARGET");
-                KeyToCommand nextTargetCommand = new KeyToCommand(nextTargetAction.key, nextTargetAction.index, true);
+                KeyToCommand nextTargetCommand = new KeyToCommand(nextTargetAction.index, true);
 
                 ActionKeyIndex prevTargetAction = playerConfig.getKeyForAction("PREV_TARGET");
-                KeyToCommand prevTargetCommand = new KeyToCommand(prevTargetAction.key, prevTargetAction.index, true);
+                KeyToCommand prevTargetCommand = new KeyToCommand(prevTargetAction.index, true);
 
                 PlayerAiData aiData = new PlayerAiData(playerConfig, selectShipCommand, nextTargetCommand, prevTargetCommand, getLastUsedShipName(playerConfig.playerId));
                 _playerAiData.add(aiData);
