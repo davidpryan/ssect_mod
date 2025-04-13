@@ -1298,6 +1298,271 @@ public class MockShip implements ShipAPI {
     }
 
     @Override
+    public boolean isShipSystemDisabled() {
+        return false;
+    }
+
+    @Override
+    public boolean isDoNotFlareEnginesWhenStrafingOrDecelerating() {
+        return false;
+    }
+
+    @Override
+    public void setDoNotFlareEnginesWhenStrafingOrDecelerating(boolean doNotFlare) {
+
+    }
+
+    @Override
+    public PersonAPI getFleetCommander() {
+        return null;
+    }
+
+    @Override
+    public boolean isDoNotRender() {
+        return false;
+    }
+
+    @Override
+    public void setDoNotRender(boolean doNotRender) {
+
+    }
+
+    @Override
+    public float getHulkChanceOverride() {
+        return 0;
+    }
+
+    @Override
+    public void setHulkChanceOverride(float hulkChanceOverride) {
+
+    }
+
+    @Override
+    public float getImpactVolumeMult() {
+        return 0;
+    }
+
+    @Override
+    public void setImpactVolumeMult(float impactVolumeMult) {
+
+    }
+
+    @Override
+    public Vector2f checkCollisionVsRay(Vector2f from, Vector2f to) {
+        return null;
+    }
+
+    @Override
+    public boolean isPointInBounds(Vector2f p) {
+        return false;
+    }
+
+    @Override
+    public boolean wasRemoved() {
+        return false;
+    }
+
+    @Override
+    public boolean isSpawnDebris() {
+        return false;
+    }
+
+    @Override
+    public void setSpawnDebris(boolean spawnDebris) {
+
+    }
+
+    @Override
+    public float getDHullOverlayAngleOffset() {
+        return 0;
+    }
+
+    @Override
+    public void setDHullOverlayAngleOffset(float dHullOverlayAngleOffset) {
+
+    }
+
+    @Override
+    public float getExtraOverlayAngleOffset() {
+        return 0;
+    }
+
+    @Override
+    public void setExtraOverlayAngleOffset(float extraOverlayAngleOffset) {
+
+    }
+
+    @Override
+    public void setExtraOverlay(String spriteName) {
+
+    }
+
+    @Override
+    public float getExtraOverlayShadowOpacity() {
+        return 0;
+    }
+
+    @Override
+    public void setExtraOverlayShadowOpacity(float extraOverlayOpacity) {
+
+    }
+
+    @Override
+    public boolean isExtraOverlayMatchHullColor() {
+        return false;
+    }
+
+    @Override
+    public void setExtraOverlayMatchHullColor(boolean extraOverlayMatchHullColor) {
+
+    }
+
+    @Override
+    public void resetSelectedGroup() {
+
+    }
+
+    @Override
+    public void removeTag(String tag) {
+
+    }
+
+    @Override
+    public boolean isSkipNextDamagedExplosion() {
+        return false;
+    }
+
+    @Override
+    public void setSkipNextDamagedExplosion(boolean skipNextDamagedExplosion) {
+
+    }
+
+    @Override
+    public void setDefaultAI(FleetMemberAPI member) {
+
+    }
+
+    @Override
+    public boolean isNoDamagedExplosions() {
+        return false;
+    }
+
+    @Override
+    public void setNoDamagedExplosions(boolean noDamagedExplosions) {
+
+    }
+
+    @Override
+    public boolean isDoNotRenderSprite() {
+        return false;
+    }
+
+    @Override
+    public void setDoNotRenderSprite(boolean doNotRenderSprite) {
+
+    }
+
+    @Override
+    public boolean isDoNotRenderShield() {
+        return false;
+    }
+
+    @Override
+    public void setDoNotRenderShield(boolean doNotRenderShield) {
+
+    }
+
+    @Override
+    public boolean isDoNotRenderWeapons() {
+        return false;
+    }
+
+    @Override
+    public void setDoNotRenderWeapons(boolean doNotRenderWeapons) {
+
+    }
+
+    @Override
+    public void setDoNotRenderVentingAnimation(boolean doNotRenderVentingAnimation) {
+
+    }
+
+    @Override
+    public boolean isDoNotRenderVentingAnimation() {
+        return false;
+    }
+
+    @Override
+    public String getShipCollisionSoundOverride() {
+        return "";
+    }
+
+    @Override
+    public void setShipCollisionSoundOverride(String shipCollisionSoundOverride) {
+
+    }
+
+    @Override
+    public String getAsteroidCollisionSoundOverride() {
+        return "";
+    }
+
+    @Override
+    public void setAsteroidCollisionSoundOverride(String asteroidCollisionSoundOverride) {
+
+    }
+
+    @Override
+    public String getParentPieceId() {
+        return "";
+    }
+
+    @Override
+    public void setParentPieceId(String parentPieceId) {
+
+    }
+
+    @Override
+    public void applyEffectsAfterShipAddedToCombatEngine() {
+
+    }
+
+    @Override
+    public float getSinceLastDamageTaken() {
+        return 0;
+    }
+
+    @Override
+    public boolean isNoMuzzleFlash() {
+        return false;
+    }
+
+    @Override
+    public void setNoMuzzleFlash(boolean noMuzzleFlash) {
+
+    }
+
+    @Override
+    public boolean isBeingIgnored() {
+        return false;
+    }
+
+    @Override
+    public void setBeingIgnored(boolean beingIgnored) {
+
+    }
+
+    @Override
+    public void setLowestHullLevelReached(float lowestHullLevelReached) {
+
+    }
+
+    @Override
+    public void setFleetMember(FleetMemberAPI member) {
+
+    }
+
+    @Override
     public Vector2f getLocation() {
         return null;
     }

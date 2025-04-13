@@ -1,3 +1,7 @@
+Version 3.9
+ Updated for StarSector .98a
+ Restored support for 3 players max (Good luck finding enough keys)
+
 Version 3.8
  Updated for StarSector .96a
  Now uses LunaLib for key configuration

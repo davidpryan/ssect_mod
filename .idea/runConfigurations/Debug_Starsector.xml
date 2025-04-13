@@ -1,5 +1,6 @@
 <component name="ProjectRunConfigurationManager">
   <configuration default="false" name="Debug Starsector" type="Remote">
+    <log_file alias="Starsector Log" path="$PROJECT_DIR$/../../Starsector/starsector-core/starsector.log" />
     <module name="CoOpCombat" />
     <option name="USE_SOCKET_TRANSPORT" value="true" />
     <option name="SERVER_MODE" value="false" />
@@ -11,6 +12,15 @@
       <option name="DEBUG_PORT" value="5005" />
       <option name="LOCAL" value="false" />
     </RunnerSettings>
-    <method v="2" />
+    <method v="2">
+      <option name="BuildArtifacts" enabled="true">
+        <artifact name="Copy Folders" />
+        <artifact name="Copy Graphics" />
+        <artifact name="CopyTextFiles" />
+        <artifact name="StarSectorCoOpCombat:jar" />
+        <artifact name="ZipProject" />
+      </option>
+      <option name="ToolBeforeRunTask" enabled="true" actionId="Tool_External Tools_Starsector" />
+    </method>
   </configuration>
 </component>

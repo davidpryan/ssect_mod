@@ -3,7 +3,7 @@ Starsector CoOperative Combat
 Now your friends can help out in combat!
 
 Features
-* Experience combat with up to 3 friends
+* Experience combat with up to 3 total players
 * New UI elements for additional players
 
 How to use:

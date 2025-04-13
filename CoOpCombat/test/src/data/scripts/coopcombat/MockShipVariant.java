@@ -6,6 +6,8 @@ import com.fs.starfarer.api.combat.ShipAPI;
 import com.fs.starfarer.api.combat.ShipHullSpecAPI;
 import com.fs.starfarer.api.combat.ShipVariantAPI;
 import com.fs.starfarer.api.loading.*;
+import org.json.JSONException;
+import org.json.JSONObject;
 
 import java.util.*;
 
@@ -464,6 +466,26 @@ public class MockShipVariant implements ShipVariantAPI {
 
     @Override
     public LinkedHashSet<String> getSModdedBuiltIns() {
+        return null;
+    }
+
+    @Override
+    public boolean isMayAutoAssignWeapons() {
+        return false;
+    }
+
+    @Override
+    public void setMayAutoAssignWeapons(boolean mayAutoAssign) {
+
+    }
+
+    @Override
+    public String getFullDesignationForShip() {
+        return "";
+    }
+
+    @Override
+    public JSONObject toJSONObject() throws JSONException {
         return null;
     }
 }

@@ -12,6 +12,7 @@ import java.util.List;
 public class CoOpConfig {
 
     private static final JSONObject settingsJson;
+    private static final int MaxPlayerCount = 3; // We'll run out of keys to use by player 4 :/
 
     static {
 
@@ -26,9 +27,9 @@ public class CoOpConfig {
 
     public static PlayerConfig[] getPlayerConfigs(){
         try {
-            // look for specific player configs.  We'll run out of keys to use by player 4 :/
+            // look for specific player configs.
             List<PlayerConfig> playerConfigList = new ArrayList<>();
-            for(int playerId=2; playerId<=2; playerId++){ // currently only support two players
+            for(int playerId=2; playerId<=MaxPlayerCount; playerId++){
                 playerConfigList.add(new PlayerConfig(playerId));
             }
 
