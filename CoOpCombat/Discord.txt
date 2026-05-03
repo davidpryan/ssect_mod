@@ -1,6 +1,6 @@
 Fight battles with your friends via couch coop or internet play with streaming
 
-**Cooperative Multiplayer Combat v3.9**
+**Cooperative Multiplayer Combat v3.10**
 ```
  - Backwards compatible
  - Updated to .98a
@@ -8,5 +8,5 @@ Fight battles with your friends via couch coop or internet play with streaming
  - Luna lib support
  ```
 
- Download: https://raw.githubusercontent.com/Nickwwest/StarSectorMods/main/mods/CoOpCombat.3.9.zip
+ Download: https://raw.githubusercontent.com/Nickwwest/StarSectorMods/main/mods/CoOpCombat.3.10.zip
  Forum Thread: http://fractalsoftworks.com/forum/index.php?topic=11598.0

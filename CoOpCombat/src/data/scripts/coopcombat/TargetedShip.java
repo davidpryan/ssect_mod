@@ -67,12 +67,18 @@ public final class TargetedShip {
         Vector2f center = ship.getLocation();
         float radius = ship.getCollisionRadius();
 
+        // draw a square around the targeted ship
         GL11.glBegin(GL11.GL_LINE_LOOP);
         GL11.glVertex2f(center.x - radius, center.y + radius);
         GL11.glVertex2f(center.x + radius, center.y + radius);
         GL11.glVertex2f(center.x + radius, center.y - radius);
         GL11.glVertex2f(center.x - radius, center.y - radius);
         GL11.glEnd();
+
+        float barH = PlayerShip.FLUX_BAR_HEIGHT * viewport.getViewMult();
+        float barW = PlayerShip.FLUX_BAR_WIDTH  * viewport.getViewMult();
+        Vector2f barPos = new Vector2f(center.x - radius, center.y + radius - barH / 2f);
+        PlayerShip.renderFluxBar(ship, barPos, barW, barH);
 
         GL11.glDisable(GL11.GL_BLEND);
 

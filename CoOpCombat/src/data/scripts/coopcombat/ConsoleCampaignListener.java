@@ -38,8 +38,8 @@ public class ConsoleCampaignListener implements EveryFrameScript {
         currentInterval += amount;
 
         if(currentInterval > PollInterval){
-            while(!toWrite.isEmpty()){
-                Pair<String, Color> logMe = toWrite.poll();
+            Pair<String, Color> logMe;
+            while((logMe = toWrite.poll()) != null){
                 Global.getSector().getCampaignUI().addMessage(logMe.one, logMe.two);
             }
 

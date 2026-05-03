@@ -70,21 +70,20 @@ public final class CoOpShipAI implements ShipAIPlugin
     private final boolean[] isWeaponGroupDefaultAutoFire;
     private boolean enterWeaponGroup;
 
-    private KeyToCommand nextTarget;
-    private KeyToCommand prevTarget;
-
+    // Can only execute one auto-fire command per frame, so we have a queue to manage it
     private LinkedList<Integer> autoFireCommandQueue = new LinkedList<>();
 
     // use a shield AI to keep our shield pointed in the proper direction since we can't use the mouse
     private final boolean useShieldDirectionAi;
     private final IntervalUtil shieldCheckInterval = new IntervalUtil(0.1f, 0.25f);
 
-    public CoOpShipAI(ShipAPI ship, PlayerConfig playerConfig)
+    public CoOpShipAI(ShipAPI ship, PlayerConfig playerConfig, boolean[] isWeaponGroupDefaultAutoFire)
     {
         _elapsedTime = 0;  // might not be zero from the simulator
         _frameCount = 0;
 
         this.ship = ship;
+        this.isWeaponGroupDefaultAutoFire = isWeaponGroupDefaultAutoFire;
 
         // build the list of keys the user has defined to check for press
         List<KeyToCommand> keysToCommandList = new ArrayList<>();
@@ -95,6 +94,7 @@ public final class CoOpShipAI implements ShipAIPlugin
 
             // look for all configs in settings.json that are ours
             ActionKeyIndex aki = playerConfig.getKeyForAction(sc.name());
+            if(aki == null) continue;
             KeyToCommand ktc = new KeyToCommand(aki.index, sc, COMMANDS_TO_TOGGLE.contains(sc.name()));
 
             if(sc == ShipCommand.USE_SYSTEM){
@@ -111,25 +111,15 @@ public final class CoOpShipAI implements ShipAIPlugin
         }
         keysToCommand = keysToCommandList.toArray(new KeyToCommand[0]);
 
-        ActionKeyIndex nextTarget = playerConfig.getKeyForAction("NEXT_TARGET");
-        this.nextTarget = new KeyToCommand(nextTarget.index, null, true);
-        log.info(String.format("Key: '%1$s'  Command: 'NEXT_TARGET'", nextTarget));
-
-        ActionKeyIndex prevTarget = playerConfig.getKeyForAction("PREV_TARGET");
-        this.prevTarget = new KeyToCommand(prevTarget.index, null, true);
-        log.info(String.format("Key: '%1$s'  Command: 'PREV_TARGET'", prevTarget));
-
         this.useShieldDirectionAi = ship.getShield() != null && ship.getShield().getType() == ShieldAPI.ShieldType.OMNI;
         log.info("Using shield direction AI: " + useShieldDirectionAi);
 
-        List<WeaponGroupAPI> wg = ship.getWeaponGroupsCopy();
-        isWeaponGroupDefaultAutoFire = new boolean[wg.size()];
-        for (int i=0; i<wg.size(); i++){
-            isWeaponGroupDefaultAutoFire[i] = wg.get(i).isAutofiring();
-        }
-        enterWeaponGroup = true; // true so we can activate our group 0
+        // we just took control, set the weapon groups to their default state
+        restoreDefaultAutofire();
 
-        resetWeaponGroups(ship.getWeaponGroupsCopy()); // defensive
+        // but no matter what the default state, no auto fire for group 0 when we take control
+        // don't defer it, or we'll end up writing to the queue twice and mucking things up
+        enterWeaponGroup(ship.getWeaponGroupsCopy());
     }
 
     @Override
@@ -153,7 +143,7 @@ public final class CoOpShipAI implements ShipAIPlugin
             }
 
             if (selectWeaponGroup != null && selectWeaponGroup.shouldGiveCommand()) {
-                resetWeaponGroups(weaponGroupsCopy);
+                restoreDefaultAutofire();
                 exitWeaponGroup(weaponGroupsCopy);
                 enterWeaponGroup = true;
             }
@@ -180,6 +170,8 @@ public final class CoOpShipAI implements ShipAIPlugin
 
             // watch for system activation
             if (system != null && system.shouldGiveCommand()) {
+                Vector2f systemTarget = ship.getShipTarget() != null ? ship.getShipTarget().getLocation() : inFront;
+                ship.getMouseTarget().set(systemTarget.getX(), systemTarget.getY());
                 ship.useSystem();
             }
 
@@ -189,7 +181,7 @@ public final class CoOpShipAI implements ShipAIPlugin
             }
 
             // aim our shield
-            if (useShieldDirectionAi && ship.getShield().isOn() && shieldCheckInterval.intervalElapsed()) {
+            if (useShieldDirectionAi && ship.getShield() != null && ship.getShield().isOn() && shieldCheckInterval.intervalElapsed()) {
                 // get nearest threat
                 Vector2f threatLocation = getNearestPrimaryThreat(ship.getLocation());
 
@@ -211,22 +203,8 @@ public final class CoOpShipAI implements ShipAIPlugin
         }
     }
 
-    // reset the now old weapon group to it's default auto-fire state
-    // this should be done before altering auto-fire state based on issue described here: http://fractalsoftworks.com/forum/index.php?topic=11598.msg273015#msg273015
-    // reset them all, not just the one we're messing with out of defensiveness
-    private void resetWeaponGroups(List<WeaponGroupAPI> weaponGroupsCopy){
-        if(weaponGroupsCopy == null){
-            return;
-        }
-
-        for(int i=0; i<weaponGroupsCopy.size(); i++){
-            if(weaponGroupsCopy.get(i).isAutofiring() != isWeaponGroupDefaultAutoFire[i]){
-                addAutoFireCommandQueue(i);
-            }
-        }
-    }
-
     // Can only execute one auto-fire command per frame, so we have a queue to manage it
+    // worth noting is if the AI is unassigned it wont get calls to advance() and this queue will never get processed
     private void addAutoFireCommandQueue(int i){
         if(!autoFireCommandQueue.contains(i)) { // no dupes, would cause thrashing
             autoFireCommandQueue.addLast(i);
@@ -237,6 +215,21 @@ public final class CoOpShipAI implements ShipAIPlugin
         if(autoFireCommandQueue.size() > 0) {
             int group = autoFireCommandQueue.removeFirst();
             ship.giveCommand(ShipCommand.TOGGLE_AUTOFIRE, null, group);
+        }
+    }
+
+    // this should be done before altering auto-fire state based on issue described here: http://fractalsoftworks.com/forum/index.php?topic=11598.msg273015#msg273015
+    // reset them all, not just the one we're messing with out of defensiveness
+    // Call before handing the ship back to the default AI.
+    // enterWeaponGroup() disables autofire on the active group so the player can fire manually;
+    public void restoreDefaultAutofire(){
+        autoFireCommandQueue.clear(); // pending queue is no longer relevant
+        List<WeaponGroupAPI> weaponGroups = ship.getWeaponGroupsCopy();
+        if(weaponGroups == null) return;
+        for(int i=0; i<weaponGroups.size() && i<isWeaponGroupDefaultAutoFire.length; i++){
+            if(weaponGroups.get(i).isAutofiring() != isWeaponGroupDefaultAutoFire[i]){
+                addAutoFireCommandQueue(i);
+            }
         }
     }
 

@@ -2,6 +2,8 @@ package data.scripts.coopcombat;
 
 import com.fs.starfarer.api.Global;
 import com.fs.starfarer.api.combat.*;
+import com.fs.starfarer.api.input.InputEventAPI;
+import com.fs.starfarer.api.util.IntervalUtil;
 import com.fs.starfarer.combat.entities.Ship;
 import data.scripts.coopcombat.settings.ActionKeyIndex;
 import data.scripts.coopcombat.settings.CoOpConfig;
@@ -11,14 +13,10 @@ import data.scripts.coopcombat.util.KeyToCommand;
 import org.apache.log4j.Logger;
 import org.lwjgl.util.vector.Vector2f;
 
-import java.awt.*;
 import java.util.*;
 import java.util.List;
 
 public final class CoOpEveryFrameCombatPlugin extends BaseEveryFrameCombatPlugin {
-    private static final int WG_SIZE = 25;
-    private static final int W_SIZE = 18;
-    private static final int SYSTEM_SIZE = 15;
 
     private static final Logger log = CoOpCombatModPlugin.getLogger();
     private static long _elapsedTime = 0;
@@ -46,14 +44,19 @@ public final class CoOpEveryFrameCombatPlugin extends BaseEveryFrameCombatPlugin
         }
 
         _playerAiData = new ArrayList<>();
+        _shipDefaultAutofire = new HashMap<>();
     }
 
     // what ships the current players are assigned
     private static List<PlayerAiData> _playerAiData = new ArrayList<>();
 
+    // default autofire state per weapon group, keyed by ship ID, captured the first time each ship is seen
+    private static Map<String, boolean[]> _shipDefaultAutofire = new HashMap<>();
+
     private final int _maxCycleTargets = CoOpConfig.getMaxCycleTargets();
     private final int _maxCycleTargetRange = CoOpConfig.getMaxCycleTargetRange();
 
+    private final IntervalUtil _shipScanInterval = new IntervalUtil(0.25f, 0.25f);
     private CombatEngineAPI engine;
 
     @Override
@@ -74,7 +77,7 @@ public final class CoOpEveryFrameCombatPlugin extends BaseEveryFrameCombatPlugin
                 }
 
                 handleCycleTarget(aiData);
-                renderCoOpAiSpecific(aiData.currentShip, ai.getWeaponGroupIndex(), aiData.playerConfig.playerColor);
+                PlayerShip.render(aiData.currentShip, ai.getWeaponGroupIndex(), aiData.playerConfig.playerColor, engine);
             }
         } catch (Exception e){
             log.error("Error processing CoOpEveryFrameCombatPlugin.renderInWorldCoords  reason: " + e.getMessage(), e);
@@ -83,6 +86,27 @@ public final class CoOpEveryFrameCombatPlugin extends BaseEveryFrameCombatPlugin
 
         _elapsedTime += System.currentTimeMillis() - start;
         _frameCount++;
+    }
+
+    @Override
+    public void advance(float amount, List<InputEventAPI> events) {
+        if (engine == null) return;
+        if (engine.isPaused()) return;
+
+        // scan all the ships on the battlefield, if we haven't seen that ship before it must be newly deployed
+        // so get its default weapon group autofire enablement
+        _shipScanInterval.advance(amount);
+        if (!_shipScanInterval.intervalElapsed()) return;
+
+        for (ShipAPI ship : engine.getShips()) {
+            if (ship == null || ship.getId() == null) continue;
+            if (ship.getOwner() != 0) continue; // only track our ships that are big enough
+            if (ship.getHullSize().ordinal() < ShipAPI.HullSize.FRIGATE.ordinal()) continue;
+            if (_shipDefaultAutofire.containsKey(ship.getId())) continue;
+
+            // this saves as a side effect
+            getDefaultAutoFireForShip(ship);
+        }
     }
 
     private static CoOpShipAI getCoOpAi(ShipAPI s){
@@ -111,14 +135,15 @@ public final class CoOpEveryFrameCombatPlugin extends BaseEveryFrameCombatPlugin
             ShipAPI currentShip = aiData.currentShip;
             ShipAPI newShip = getNextShip(getCoOpCapableShips(engine), currentShip);
             aiData.currentShip = newShip;
-            // reset the ship we're no longer in command of to its default state
+
+            // we don't restore the ship auto fire settings, the AI can set them to whatever it thinks make sense
             if(currentShip != null){
                 currentShip.resetDefaultAI();
             }
 
             // enable new AI
             if(newShip != null){
-                newShip.setShipAI(new CoOpShipAI(newShip, aiData.playerConfig));
+                newShip.setShipAI(new CoOpShipAI(aiData.currentShip, aiData.playerConfig, getDefaultAutoFireForShip(aiData.currentShip)));
             }
 
             Global.getSoundPlayer().playUISound("ui_button_pressed",1f, 0.5f);
@@ -132,10 +157,28 @@ public final class CoOpEveryFrameCombatPlugin extends BaseEveryFrameCombatPlugin
                 // compare based on name, it's the only stable thing between combats, and ensure no one else is somehow using it
                 if (s.getName().equals(aiData.lastUsedShipName) && getCoOpAi(s) == null){
                     aiData.currentShip = s;
-                    s.setShipAI(new CoOpShipAI(s, aiData.playerConfig));
+                    s.setShipAI(new CoOpShipAI(s, aiData.playerConfig, getDefaultAutoFireForShip(aiData.currentShip)));
                 }
             }
         }
+    }
+
+    // Gets the auto fire status for a ship from our cache if we have it.  If not we compute it and cache it.
+    private boolean[] getDefaultAutoFireForShip(ShipAPI ship){
+        boolean[] ret = _shipDefaultAutofire.get(ship.getId());
+        if(ret == null){
+            List<WeaponGroupAPI> groups = ship.getWeaponGroupsCopy();
+            if (groups == null) return new boolean[0];
+
+            ret = new boolean[groups.size()];
+            for (int i = 0; i < groups.size(); i++) {
+                ret[i] = groups.get(i).isAutofiring();
+            }
+
+            _shipDefaultAutofire.put(ship.getId(), ret);
+        }
+
+        return ret;
     }
 
     private List<ShipAPI> getCoOpCapableShips(CombatEngineAPI engine){
@@ -163,15 +206,17 @@ public final class CoOpEveryFrameCombatPlugin extends BaseEveryFrameCombatPlugin
 
     // gets the next "available" ship in our list of ships, can be null if we're at the end
     private ShipAPI getNextShip(List<ShipAPI> ships, ShipAPI currentShip){
-        // get our currently selected ship index
+        // get our currently selected ship index; if not found (e.g. ship died), start from 0
         int playerShipIndex = 0;
         if(currentShip != null) {
+            boolean found = false;
             for (; playerShipIndex < ships.size(); playerShipIndex++) {
-                ShipAPI current = ships.get(playerShipIndex);
-                if (current.getId().equals(currentShip.getId())) {
+                if (ships.get(playerShipIndex).getId().equals(currentShip.getId())) {
+                    found = true;
                     break;
                 }
             }
+            if (!found) playerShipIndex = 0;
         }
 
         // our in-use shipIds, so we don't have two players trying to control the same ship
@@ -263,140 +308,6 @@ public final class CoOpEveryFrameCombatPlugin extends BaseEveryFrameCombatPlugin
         return shipsAndDistance;
     }
 
-    private void renderCoOpAiSpecific(ShipAPI s, int weaponGroupIndex, Color playerColor){
-        Vector2f shipData = new Vector2f(s.getLocation());
-        shipData.setX(shipData.x + s.getCollisionRadius()/2 + WG_SIZE/2f);
-        shipData.setY(shipData.y - 2 - WG_SIZE/2f);
-
-        // ship info
-        renderShipData(s, weaponGroupIndex, shipData);
-
-        // reticle
-        renderReticle(s, weaponGroupIndex, playerColor);
-
-        // targeted ship
-        if(s.getShipTarget() != null){
-            TargetedShip.drawTargetedShip(s.getShipTarget(), engine, playerColor);
-        }
-    }
-
-    private void renderReticle(ShipAPI s, int weaponGroupIndex, Color playerColor){
-        List<WeaponGroupAPI> weaponsGroup = s.getWeaponGroupsCopy();
-        if(weaponsGroup == null || weaponGroupIndex >= weaponsGroup.size()){
-            return;
-        }
-        List<WeaponAPI> activeWeapons = weaponsGroup.get(weaponGroupIndex).getWeaponsCopy();
-
-        for(WeaponAPI w : activeWeapons){
-            boolean isMissile = w.getType() == WeaponAPI.WeaponType.MISSILE;
-
-            float range = w.getRange();
-            if(isMissile){
-                range = Math.min(1000, w.getRange());
-            }
-
-            // only get aiming pips if you can shoot
-            if(!isOutOfAmmo(w) &&
-                (frontFacingIsInArc(w, s.getFacing()) || isMissile)) // missiles can 'seek' don't need to point forward. Usually.
-            {
-                AimingReticle.drawAimingReticle(w.getLocation(), range, s.getFacing(), engine, playerColor);
-            }
-        }
-    }
-
-    private static boolean frontFacingIsInArc(WeaponAPI w, float shipFacing){
-        float tolerance = 1.5f;
-        float minArc = w.getArcFacing() - w.getArc()/2 - tolerance;
-        float maxArc = w.getArcFacing() + w.getArc()/2 + tolerance;
-
-        return 0f > minArc && 0f < maxArc;
-    }
-
-    private boolean isOutOfAmmo(WeaponAPI w){
-       return w.usesAmmo() && w.getAmmo() == 0 && w.getSpec().getAmmoPerSecond() == 0;
-    }
-
-    private void renderShipData(ShipAPI s, int weaponGroupIndex, Vector2f drawPos){
-        // system cool down
-        renderSystem(s, drawPos);
-
-        float offset = -30 *Global.getCombatEngine().getViewport().getViewMult();
-        drawPos.setY(drawPos.y + offset);
-
-        // weapon cool down & group
-        renderWeaponCoolDown(s, weaponGroupIndex, drawPos);
-    }
-
-    private void renderWeaponCoolDown(ShipAPI s, int weaponGroupIndex, Vector2f drawPos){
-        List<WeaponGroupAPI> weaponsGroup = s.getWeaponGroupsCopy();
-        if(weaponsGroup == null || weaponGroupIndex >= weaponsGroup.size()){
-            return;
-        }
-
-        List<WeaponAPI> weapons = weaponsGroup.get(weaponGroupIndex).getWeaponsCopy();
-        CooldownRenderer.drawCooldownIndicator(drawPos, -1f, 0, weaponGroupIndex+1, WG_SIZE, false);
-
-        // render a cooldown for each individual weapon
-        for(WeaponAPI w : weapons){
-            drawPos = new Vector2f(drawPos);
-            drawPos.setX(drawPos.x + 1.75f*W_SIZE * Global.getCombatEngine().getViewport().getViewMult());
-
-            int burstsRemaining = -1;
-            if(w.usesAmmo()){
-                burstsRemaining = w.getAmmo();
-                if(w.getSpec().getBurstSize() > 1){
-                    burstsRemaining /= w.getSpec().getBurstSize();
-                }
-            }
-
-            CooldownRenderer.drawCooldownIndicator(drawPos, isOutOfAmmo(w) ? 0f : cooldownPercent(w), 0, burstsRemaining, W_SIZE, w.isDisabled());
-        }
-    }
-
-    private void renderSystem(ShipAPI ship, Vector2f drawPos){
-        Vector2f loc = new Vector2f(drawPos);
-        ShipSystemAPI s = ship.getSystem();
-        if(s.getAmmo() == Integer.MAX_VALUE) {
-            CooldownRenderer.drawCooldownIndicator(loc, cooldownPercent(s.getCooldown(), s.getCooldownRemaining()), 45, -1, SYSTEM_SIZE, false);
-        }
-        else
-        {
-            float offset = 2 *SYSTEM_SIZE * Global.getCombatEngine().getViewport().getViewMult();
-            int i=0;
-            for(; i<s.getAmmo(); i++){
-                CooldownRenderer.drawCooldownIndicator(loc, 1, 45, -1, SYSTEM_SIZE, false);
-                loc.setX(loc.x + offset);
-            }
-            for(; i<s.getMaxAmmo(); i++){
-                CooldownRenderer.drawCooldownIndicator(loc, 0, 45, -1, SYSTEM_SIZE, false);
-                loc.setX(loc.x + offset);
-            }
-        }
-    }
-
-    private static float cooldownPercent(float coolDown, float cooldownRemaining){
-        if(cooldownRemaining == 0){
-            return 1f;
-        }
-        else
-        {
-            return (coolDown  - cooldownRemaining) / coolDown;
-        }
-    }
-
-    private static float cooldownPercent(WeaponAPI w){
-        if(w.isDisabled()){
-            return .25f;
-        }
-
-        // if we're out of ammo, we can't be ready to fire
-        if(w.usesAmmo() && w.getAmmo() == 0 && w.getSpec().getAmmoPerSecond() > 0){
-            return .25f;
-        } else {
-            return cooldownPercent(w.getCooldown(), w.getCooldownRemaining());
-        }
-    }
-
     @Override
     public void init(CombatEngineAPI engine) {
         this.engine = engine;
@@ -404,17 +315,21 @@ public final class CoOpEveryFrameCombatPlugin extends BaseEveryFrameCombatPlugin
         _elapsedTime = 0;  // logAndReset not guaranteed to have been called from the simulator
         _frameCount = 0;
         _playerAiData = new ArrayList<>();
+        _shipDefaultAutofire = new HashMap<>();
 
         try {
             // setup our select ship commands
             for(PlayerConfig playerConfig : CoOpConfig.getPlayerConfigs()){
                 ActionKeyIndex selectShipAction = playerConfig.getKeyForAction("SELECT_SHIP");
+                if(selectShipAction == null) continue;
                 KeyToCommand selectShipCommand = new KeyToCommand(selectShipAction.index, true);
 
                 ActionKeyIndex nextTargetAction = playerConfig.getKeyForAction("NEXT_TARGET");
+                if(nextTargetAction == null) continue;
                 KeyToCommand nextTargetCommand = new KeyToCommand(nextTargetAction.index, true);
 
                 ActionKeyIndex prevTargetAction = playerConfig.getKeyForAction("PREV_TARGET");
+                if(prevTargetAction == null) continue;
                 KeyToCommand prevTargetCommand = new KeyToCommand(prevTargetAction.index, true);
 
                 PlayerAiData aiData = new PlayerAiData(playerConfig, selectShipCommand, nextTargetCommand, prevTargetCommand, getLastUsedShipName(playerConfig.playerId));

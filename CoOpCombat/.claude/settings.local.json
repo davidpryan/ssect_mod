@@ -1,0 +1,30 @@
+{
+  "permissions": {
+    "allow": [
+      "Read(C:/dev/**)",
+      "Bash(jar tf *)",
+      "PowerShell(Add-Type -AssemblyName System.IO.Compression.FileSystem; $jar = [System.IO.Compression.ZipFile]::OpenRead\\(\"C:\\\\dev\\\\Starsector\\\\starsector-core\\\\starfarer.api.jar\"\\); $jar.Entries | Where-Object { $_.Name -match \"Ability\" } | Select-Object -ExpandProperty FullName | Sort-Object)",
+      "Bash(javac -version)",
+      "Bash(xargs grep *)",
+      "Bash(unzip -l starfarer.api.zip)",
+      "Bash(unzip -p starfarer.api.zip *)",
+      "Bash(unzip -p starfarer.api.zip \"com/fs/starfarer/api/campaign/ai/FleetAssignmentDataAPI.java\")",
+      "Bash(unzip -p starfarer.api.zip \"com/fs/starfarer/api/campaign/CampaignFleetAPI.java\")",
+      "Bash(unzip -p starfarer.api.zip \"com/fs/starfarer/api/campaign/FleetDataAPI.java\")",
+      "Bash(unzip -p starfarer.api.zip \"com/fs/starfarer/api/campaign/ai/CampaignFleetAIAPI.java\")",
+      "Bash(./gradlew compileJava)",
+      "Bash(unzip -p starfarer.api.zip \"com/fs/starfarer/api/campaign/FleetAssignment.java\")",
+      "Bash(grep -v \"^$\")",
+      "Bash(powershell -Command \"& { . .\\\\BuildRelease.ps1 -CompileOnly 2>&1 }\")",
+      "Bash(powershell *)",
+      "Bash(javac -cp \"C:/dev/Starsector/starsector-core/starfarer.api.jar;C:/dev/StarsectorModSources/LazyLib/jars/LazyLib.jar;C:/dev/StarsectorModSources/MagicLib/jars/MagicLib.jar;jars/EDShipyard.jar\" -sourcepath src src/data/scripts/edshipyard/shipsystems/ai/GravityGunShipSystemAI.java)",
+      "Bash(javac -cp 'C:/dev/Starsector/starsector-core/starfarer.api.jar;C:/dev/Starsector/mods/LazyLib/jars/LazyLib.jar;C:/dev/StarsectorModSources/MagicLib/jars/MagicLib.jar;C:/dev/Starsector/starsector-core/log4j-1.2.9.jar;C:/dev/Starsector/starsector-core/lwjgl.jar;C:/dev/Starsector/starsector-core/lwjgl_util.jar;jars/EDShipyard.jar' -sourcepath src src/data/scripts/edshipyard/shipsystems/ai/GravityGunShipSystemAI.java)",
+      "Bash(javac -cp 'C:/dev/Starsector/starsector-core/starfarer.api.jar;C:/dev/Starsector/mods/LazyLib/jars/LazyLib.jar;C:/dev/StarsectorModSources/MagicLib/jars/MagicLib.jar;C:/dev/Starsector/starsector-core/log4j-1.2.9.jar;C:/dev/Starsector/starsector-core/lwjgl.jar;C:/dev/Starsector/starsector-core/lwjgl_util.jar;C:/dev/Starsector/mods/GraphicsLib/jars/shaders.jar;jars/EDShipyard.jar' -sourcepath src src/data/scripts/edshipyard/shipsystems/GravityGunShipSystem.java)",
+      "Bash(javac -cp 'C:/dev/Starsector/starsector-core/starfarer.api.jar;C:/dev/Starsector/mods/LazyLib/jars/LazyLib.jar;C:/dev/StarsectorModSources/MagicLib/jars/MagicLib.jar;C:/dev/Starsector/starsector-core/log4j-1.2.9.jar;C:/dev/Starsector/starsector-core/lwjgl.jar;C:/dev/Starsector/starsector-core/lwjgl_util.jar;C:/dev/Starsector/mods/GraphicsLib/jars/Graphics.jar;jars/EDShipyard.jar' -sourcepath src src/data/scripts/edshipyard/shipsystems/GravityGunShipSystem.java)",
+      "Bash(grep -v \"//\")",
+      "Bash(javac -cp 'C:/dev/Starsector/starsector-core/starfarer.api.jar;C:/dev/Starsector/mods/LazyLib/jars/LazyLib.jar;C:/dev/Starsector/starsector-core/log4j-1.2.9.jar;C:/dev/Starsector/starsector-core/lwjgl.jar;jars/EDShipyard.jar' -sourcepath src src/data/scripts/edshipyard/shipsystems/ai/SteamDriveAI.java)",
+      "Bash(javac -cp 'C:/dev/Starsector/starsector-core/starfarer.api.jar;C:/dev/Starsector/mods/LazyLib/jars/LazyLib.jar;C:/dev/Starsector/starsector-core/log4j-1.2.9.jar;C:/dev/Starsector/starsector-core/lwjgl.jar;C:/dev/Starsector/starsector-core/lwjgl_util.jar;jars/EDShipyard.jar' -sourcepath src src/data/scripts/edshipyard/shipsystems/ai/SteamDriveAI.java)",
+      "Bash(javac *)"
+    ]
+  }
+}

@@ -46,7 +46,7 @@ public class PlayerConfig {
         this.playerId = playerId;
 
         // get our player color if specified
-        playerColor = playerColors[(playerId - 2) & playerColors.length];
+        playerColor = playerColors[(playerId - 2) % playerColors.length];
 
         // setup & validate keybinds
         for(String key : ConfiguredActions){

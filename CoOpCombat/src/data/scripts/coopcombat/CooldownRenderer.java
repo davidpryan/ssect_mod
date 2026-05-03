@@ -22,7 +22,7 @@ public final class CooldownRenderer {
         else if(percentReady >= .75){
             sprite = getSprite(CoOpConfig.AlmostColor);
         }
-        else if(percentReady >= 0)
+        else if(percentReady > 0)
         {
             sprite = getSprite(CoOpConfig.NotReadyColor);
         }

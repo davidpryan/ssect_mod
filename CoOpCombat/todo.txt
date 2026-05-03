@@ -1,4 +1,10 @@
 Features:
+
+Add instructions in the Luna Lib config area for how to get started with your ship (what key to press).  Have that key be first in the list.
+
+Hey sorry for the ping, me and my buddy were trying to play your mod, over internet VIA parsec, and Joy to key, However the game would not register Joystick Inputs period, any idea as to why? or if anyone else encountered this problem and how they fixed it.
+I think we discovered the issue, the "PlayerConfig#.json" file is nowhere to be seen, and thus the mod has no inputs to register, because we just tried with keyboard, instead of controller, and nothing was happening.
+
 * add player control blocks
 * A indicator for whether fighters are on Attack/Regroup, in the chaos of big fights it can be easy to forget what setting they are on or see what exactly they are doing at a glance.
 ??* A way to see flux/hull levels on player2's ship if possible would be cool too, since the base-game UI that shows that for allied ships can be hidden quite often, at least anything that would help show whether or not player2 is winning their flux battle with a enemy ship if the main player is too busy to mouse over them, as suddenly pausing to check can be disruptive for player2's gameplay flow, especially with the latency of playing over a stream.
@@ -7,8 +13,6 @@ Features:
 
 Bugs:
 https://fractalsoftworks.com/forum/index.php?topic=11598.msg302196#msg302196
-* On combat start, look at all ships, figure out what their auto fire settings are, save those off for the duration of combat.
-* Set auto fire to the ship defaults when the player takes possession
-* An issue where fighter wings assigned to ships with hangers in separate modules don't obey player2's target, they still obey attack/regroup, but attack whichever target they want.
-* Consider how to handle ships with custom AIs
+
+doom mines spawn in the center of the map
 

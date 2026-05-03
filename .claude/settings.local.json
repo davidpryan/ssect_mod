@@ -1,0 +1,32 @@
+{
+  "permissions": {
+    "allow": [
+      "Bash(Get-ChildItem -Path \"C:\\\\dev\\\\src\\\\coop\\\\CoOpCombat\" -Recurse -Force)",
+      "Bash(Select-Object FullName, PSIsContainer)",
+      "Bash(Sort-Object FullName)",
+      "Bash(Format-Table -AutoSize)",
+      "Bash(Get-ChildItem -Path \"C:\\\\dev\\\\Starsector\\\\starsector-core\" -Recurse -Filter \"*.jar\")",
+      "Bash(Select-Object -First 20)",
+      "Read(//c/dev/Starsector/starsector-core/**)",
+      "Bash(jar tf *)",
+      "Bash(unzip -l starfarer.api.jar)",
+      "Bash(unzip -p starfarer.api.jar com/fs/starfarer/api/combat/WeaponGroupAPI.class)",
+      "Bash(grep -rn \"\\\\\\\\.get\\\\|\\\\\\\\.is\\\\|\\\\\\\\.set\" /c/dev/StarsectorModSources --include=\"*.java\")",
+      "Bash(grep -v \"setAutofireOnByDefault\\\\|isAutofireOnByDefault\\\\|//.*autofire\")",
+      "Read(//mnt/c/dev/src/coop/**)",
+      "Bash(javac -cp 'C:/dev/Starsector/starsector-core/starfarer.api.jar:C:/dev/Starsector/starsector-core/log4j-1.2.9.jar:C:/dev/Starsector/starsector-core/lwjgl.jar:C:/dev/Starsector/starsector-core/lwjgl_util.jar:C:/dev/Starsector/mods/lunalib/jars/lunalib.jar' -sourcepath src -d /tmp/coop_out src/data/scripts/coopcombat/CoOpEveryFrameCombatPlugin.java)",
+      "PowerShell(cd C:\\\\dev\\\\src\\\\coop\\\\CoOpCombat; javac -cp 'C:/dev/Starsector/starsector-core/starfarer.api.jar;C:/dev/Starsector/starsector-core/log4j-1.2.9.jar;C:/dev/Starsector/starsector-core/lwjgl.jar;C:/dev/Starsector/starsector-core/lwjgl_util.jar;C:/dev/Starsector/mods/lunalib/jars/lunalib.jar' -sourcepath src -d $env:TEMP\\\\coop_out src/data/scripts/coopcombat/CoOpEveryFrameCombatPlugin.java 2>&1)",
+      "PowerShell(cd C:\\\\dev\\\\src\\\\coop\\\\CoOpCombat; $cp = 'C:/dev/Starsector/starsector-core/starfarer.api.jar;C:/dev/Starsector/starsector-core/starfarer_obf.jar;C:/dev/Starsector/starsector-core/fs.common_obf.jar;C:/dev/Starsector/starsector-core/log4j-1.2.9.jar;C:/dev/Starsector/starsector-core/lwjgl.jar;C:/dev/Starsector/starsector-core/lwjgl_util.jar;C:/dev/Starsector/starsector-core/json.jar;C:/dev/Starsector/mods/lunalib/jars/lunalib.jar'; javac -cp $cp -sourcepath src -d $env:TEMP\\\\coop_out src/data/scripts/coopcombat/CoOpEveryFrameCombatPlugin.java 2>&1)",
+      "Bash(Get-ChildItem C:\\\\dev\\\\Starsector\\\\starsector-core *)",
+      "PowerShell(Test-Path *)",
+      "PowerShell(cd C:\\\\dev\\\\src\\\\coop\\\\CoOpCombat; $cp = 'C:/dev/Starsector/starsector-core/starfarer.api.jar;C:/dev/Starsector/starsector-core/starfarer_obf.jar;C:/dev/Starsector/starsector-core/fs.common_obf.jar;C:/dev/Starsector/starsector-core/log4j-1.2.9.jar;C:/dev/Starsector/starsector-core/lwjgl.jar;C:/dev/Starsector/starsector-core/lwjgl_util.jar;C:/dev/Starsector/starsector-core/json.jar;C:/dev/Starsector/mods/lunalib/jars/lunalib.jar'; javac -cp $cp -sourcepath src -d $env:TEMP\\\\coop_out src/data/scripts/coopcombat/TargetedShip.java 2>&1)",
+      "PowerShell(cd C:\\\\dev\\\\src\\\\coop\\\\CoOpCombat; $cp = 'C:/dev/Starsector/starsector-core/starfarer.api.jar;C:/dev/Starsector/starsector-core/starfarer_obf.jar;C:/dev/Starsector/starsector-core/fs.common_obf.jar;C:/dev/Starsector/starsector-core/log4j-1.2.9.jar;C:/dev/Starsector/starsector-core/lwjgl.jar;C:/dev/Starsector/starsector-core/lwjgl_util.jar;C:/dev/Starsector/starsector-core/json.jar;C:/dev/Starsector/mods/lunalib/jars/lunalib.jar'; javac -cp $cp -sourcepath src -d $env:TEMP\\\\coop_out src/data/scripts/coopcombat/CoOpEveryFrameCombatPlugin.java src/data/scripts/coopcombat/PlayerShip.java 2>&1)",
+      "PowerShell(cd C:\\\\dev\\\\src\\\\coop\\\\CoOpCombat; $cp = 'C:/dev/Starsector/starsector-core/starfarer.api.jar;C:/dev/Starsector/starsector-core/starfarer_obf.jar;C:/dev/Starsector/starsector-core/fs.common_obf.jar;C:/dev/Starsector/starsector-core/log4j-1.2.9.jar;C:/dev/Starsector/starsector-core/lwjgl.jar;C:/dev/Starsector/starsector-core/lwjgl_util.jar;C:/dev/Starsector/starsector-core/json.jar;C:/dev/Starsector/mods/lunalib/jars/lunalib.jar'; javac -cp $cp -sourcepath src -d $env:TEMP\\\\coop_out src/data/scripts/coopcombat/TargetedShip.java src/data/scripts/coopcombat/PlayerShip.java 2>&1)",
+      "PowerShell(cd C:\\\\dev\\\\src\\\\coop\\\\CoOpCombat; $cp = 'C:/dev/Starsector/starsector-core/starfarer.api.jar;C:/dev/Starsector/starsector-core/starfarer_obf.jar;C:/dev/Starsector/starsector-core/fs.common_obf.jar;C:/dev/Starsector/starsector-core/log4j-1.2.9.jar;C:/dev/Starsector/starsector-core/lwjgl.jar;C:/dev/Starsector/starsector-core/lwjgl_util.jar;C:/dev/Starsector/starsector-core/json.jar;C:/dev/Starsector/mods/lunalib/jars/lunalib.jar'; javac -cp $cp -sourcepath src -d $env:TEMP\\\\coop_out src/data/scripts/coopcombat/PlayerShip.java 2>&1)",
+      "Bash(powershell -Command \"Get-ChildItem *.jar | Select-Object Name\")",
+      "PowerShell(cd C:\\\\dev\\\\src\\\\coop\\\\CoOpCombat; $cp = 'C:/dev/Starsector/starsector-core/starfarer.api.jar;C:/dev/Starsector/starsector-core/starfarer_obf.jar;C:/dev/Starsector/starsector-core/fs.common_obf.jar;C:/dev/Starsector/starsector-core/log4j-1.2.9.jar;C:/dev/Starsector/starsector-core/lwjgl.jar;C:/dev/Starsector/starsector-core/lwjgl_util.jar;C:/dev/Starsector/starsector-core/json.jar;C:/dev/Starsector/mods/lunalib/jars/lunalib.jar'; javac -cp $cp -sourcepath src -d $env:TEMP\\\\coop_out src/data/scripts/coopcombat/PlayerShip.java src/data/scripts/coopcombat/TargetedShip.java 2>&1)",
+      "PowerShell(cd C:\\\\dev\\\\src\\\\coop\\\\CoOpCombat; $cp = 'C:/dev/Starsector/starsector-core/starfarer.api.jar;C:/dev/Starsector/starsector-core/starfarer_obf.jar;C:/dev/Starsector/starsector-core/fs.common_obf.jar;C:/dev/Starsector/starsector-core/log4j-1.2.9.jar;C:/dev/Starsector/starsector-core/lwjgl.jar;C:/dev/Starsector/starsector-core/lwjgl_util.jar;C:/dev/Starsector/starsector-core/json.jar;C:/dev/Starsector/mods/lunalib/jars/lunalib.jar'; javac -cp $cp -sourcepath src -d $env:TEMP\\\\coop_out src/data/scripts/coopcombat/CoOpShipAI.java 2>&1)",
+      "Bash(javac -cp 'C:/dev/Starsector/starsector-core/starfarer.api.jar;C:/dev/Starsector/starsector-core/log4j-1.2.9.jar;C:/dev/Starsector/starsector-core/lwjgl.jar;C:/dev/Starsector/starsector-core/lwjgl_util.jar;C:/dev/Starsector/mods/lunalib/jars/lunalib.jar' -sourcepath src -d out/production src/data/scripts/coopcombat/CoOpCombatModPlugin.java)"
+    ]
+  }
+}
