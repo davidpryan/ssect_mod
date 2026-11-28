@@ -57,6 +57,7 @@ public final class CoopTestHarnessCombatPlugin extends BaseEveryFrameCombatPlugi
         } catch (RuntimeException | LinkageError ex) {
             CoopLog.warn(CoopTestHarnessCombatPlugin.class, "Coop agent bridge combat frame failed", ex);
         }
+        showRunnerNotice();
         CoopTestCombatScript script = CoopTestHarness.armedScript();
         if (script == null && !CoopSelfTest.recording()) {
             return;
@@ -127,6 +128,11 @@ public final class CoopTestHarnessCombatPlugin extends BaseEveryFrameCombatPlugi
                     + script.describe());
         }
         Census census = census(e);
+        if (script.unpauseNow(now, census.paused, census.deploymentDialog, e.isUIShowingDialog())) {
+            e.setPaused(false);
+            CoopLog.info(CoopTestHarnessCombatPlugin.class, "Coop harness combat unpaused the battle after the"
+                    + " deployment screen (the runner asked for unpause)");
+        }
         if (now >= nextCensusAt) {
             nextCensusAt = now + CENSUS_SECONDS;
             CoopLog.info(CoopTestHarnessCombatPlugin.class, "Coop harness combat census t="
@@ -173,6 +179,47 @@ public final class CoopTestHarnessCombatPlugin extends BaseEveryFrameCombatPlugi
                     CoopTestHarness.disarm("battle ended");
                 }
             }
+        }
+    }
+
+    /**
+     * The runner's battle screenshot, if the late plugin the verb added has not taken it within
+     * {@link CoopTestScreenshot#LATE_GRACE_MILLIS} (a shot armed in the campaign just as the battle
+     * opened has none). This plugin draws before later-added overlays, so it is the fallback only.
+     */
+    @Override
+    public void renderInUICoords(com.fs.starfarer.api.combat.ViewportAPI viewport) {
+        if (CoopTestScreenshot.isArmed()) {
+            CoopTestScreenshot.captureIfArmed("battle (early layer)", CoopTestScreenshot.LATE_GRACE_MILLIS);
+        }
+    }
+
+    private long noticeShown = -1L;
+
+    /**
+     * The test runner's line ({@link coop.ui.CoopTestRunNotice}) as a battle message, once per new
+     * line: the campaign HUD row does not draw in combat, and "deploy your ships" is said here.
+     * Free when no bridge is installed.
+     */
+    private void showRunnerNotice() {
+        if (!CoopAgentBridge.installed()) {
+            return;
+        }
+        long version = coop.ui.CoopTestRunNotice.version();
+        if (version == noticeShown) {
+            return;
+        }
+        noticeShown = version;
+        String line = coop.ui.CoopTestRunNotice.current(System.currentTimeMillis());
+        CombatEngineAPI e = engine != null ? engine : Global.getCombatEngine();
+        if (line.isEmpty() || e == null || e.getCombatUI() == null) {
+            return;
+        }
+        try {
+            e.getCombatUI().addMessage(1, coop.ui.CoopTestRunNotice.yourTurn() ? CoopTestDrive.TURN_COLOR
+                    : java.awt.Color.LIGHT_GRAY, line);
+        } catch (RuntimeException | LinkageError ex) {
+            // A message log that refuses costs the person one line, not the battle.
         }
     }
 

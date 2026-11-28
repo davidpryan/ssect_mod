@@ -7,14 +7,23 @@ can act (the deployment screen, flying), it says exactly what to do in which win
 soon as the game shows it was done.
 
 Every step is written to report.md and report.json as it finishes, so a run that stops halfway still
-leaves its evidence. Control never leaves the two Starsector games: the bridge is a loopback socket
-inside the mod, and the runner sends it only the verbs on the test list.
+leaves its evidence. Each game shows the run's current step on its own screen, and says "YOUR TURN" in
+the window that needs the person. Both games take screenshots of their own frame at every step and every
+few seconds of the battle (shots/, with shots/index.html to page through them), and the whole report
+folder is zipped at the end for sending. Control never leaves the two Starsector games: the bridge is a
+loopback socket inside the mod, the runner sends it only the verbs on the test list, and a screenshot is
+the game reading back its own picture, never the screen.
 """
 
+import base64
+import binascii
+import html
 import json
 import math
 import os
+import re
 import select
+import shutil
 import sys
 import time
 
@@ -26,6 +35,21 @@ PASS, FAIL, SKIP, WARN = "pass", "FAIL", "skipped", "warn"
 # Seconds the session step gives the shared wallet to settle after the lobby releases.
 SETTLE_SECONDS = 20.0
 STEP_ORDER = ["preflight", "games", "connect", "session", "teleport", "battle", "join", "fly", "after", "logs"]
+# What each game's screen says the run is doing.
+STEP_TITLES = {"preflight": "checking the setup", "games": "waiting for both campaigns",
+               "connect": "connecting the two games", "session": "checking the shared session",
+               "teleport": "Teleport to Partner", "battle": "a test battle on the host",
+               "join": "the guest joins the battle", "fly": "flying in the battle",
+               "after": "checks after the battle", "logs": "collecting the logs"}
+
+# How far the runner moves the guest fleet from the host's before the teleport check.
+MOVEAWAY_DISTANCE = 3000
+# Screenshots: the folder inside the report, how long a game gets to hand one over, and the default
+# seconds between two battle shots.
+SHOT_DIR = "shots"
+SHOT_WAIT_SECONDS = 8.0
+SHOT_EVERY_SECONDS = 5.0
+SHOT_WIDTH = 1280
 
 # Options of the join prompt that are not ships (JoinBattleDialog).
 JOIN_CONTROLS = ("More ships", "Not this battle", "Close", "Pick another ship", "Stop flying",
@@ -56,10 +80,9 @@ class Console:
         print(f"[{stamp}] {text}" if text else "", file=self.out, flush=True)
 
     def todo(self, window, text):
-        """A thing only the person can do, set apart so it is not missed."""
+        """A thing only the person can do, set apart so it is not missed: which window first, then what."""
         print("", file=self.out)
-        where = "BOTH WINDOWS" if window == "both" else f"{window.upper()} WINDOW"
-        print(f"  >>> YOUR TURN, {where}: {text}", file=self.out)
+        print(f"  >>> YOUR TURN {where_words(window)}: {text}", file=self.out)
         print("      (the run carries on by itself once the game shows it; type s + Enter to skip this step,"
               " q + Enter to stop)", file=self.out, flush=True)
 
@@ -80,7 +103,8 @@ class Console:
 class Run:
     def __init__(self, host, guest, out_dir, console=None, clock=time.monotonic, sleep=time.sleep,
                  fight_seconds=90.0, view="view", every=1.0, load_wait=900.0, connect_wait=180.0,
-                 teleport=True, collect=None, apps=None):
+                 teleport=True, collect=None, apps=None, shots=True, shot_every=SHOT_EVERY_SECONDS,
+                 shot_width=SHOT_WIDTH, zip_report=True):
         self.host = host
         self.guest = guest
         self.out_dir = out_dir
@@ -98,6 +122,20 @@ class Run:
         self.steps = []
         self.facts = {}
         self.started = time.strftime("%Y-%m-%d %H:%M:%S")
+        self.shots_on = bool(shots)
+        self.shot_every = max(1.0, float(shot_every))
+        self.shot_width = int(shot_width)
+        self.zip_on = bool(zip_report)
+        self.shots = []
+        self.zip_path = None
+        self.wanted = list(STEP_ORDER)
+        self._step = ""
+        self._step_line = ""
+        self._turn = None
+        self._no_shot = {}
+        self._no_notice = {}
+        self._periodic_from = None
+        self._next_periodic = None
 
     # ---- bookkeeping ------------------------------------------------------------------------------
 
@@ -116,7 +154,7 @@ class Run:
             return
         os.makedirs(self.out_dir, exist_ok=True)
         write_json(os.path.join(self.out_dir, "report.json"),
-                   {"started": self.started, "steps": self.steps, "facts": self.facts,
+                   {"started": self.started, "steps": self.steps, "facts": self.facts, "shots": self.shots,
                     "bridges": {"host": self.host.describe(), "guest": self.guest.describe()}})
         lines = [f"# Coop test run, {self.started}", "",
                  f"- host bridge: {self.host.describe()}", f"- guest bridge: {self.guest.describe()}", "",
@@ -124,8 +162,16 @@ class Run:
         for s in self.steps:
             detail = str(s["detail"]).replace("|", "/").replace("\n", " ")
             lines.append(f"| {s['step']} | {s['status']} | {detail} |")
+        if self.shots:
+            saved = [s for s in self.shots if s.get("file")]
+            lines += ["", f"## Screenshots ({len(saved)} saved, open {SHOT_DIR}/index.html to page through them)", ""]
+            for s in self.shots:
+                what = s.get("file") or f"not taken: {s.get('state')}, {s.get('error') or ''}".rstrip(", ")
+                lines.append(f"- {s['n']:03d} {s['window']} {s['label']} ({s['step']}, {s['at']}): {what}")
         with open(os.path.join(self.out_dir, "report.md"), "w", encoding="utf-8") as handle:
             handle.write("\n".join(lines) + "\n")
+        if self.shots:
+            write_shot_index(os.path.join(self.out_dir, SHOT_DIR), self.shots, self.started)
 
     def wait(self, check, timeout, describe=None):
         """Polls check() until it returns something truthy, the time runs out, or the person types s/q.
@@ -133,23 +179,145 @@ class Run:
         start = self.clock()
         shown = None
         value = None
+        try:
+            while True:
+                value = check()
+                if value:
+                    return value, "ok"
+                if describe is not None:
+                    text = describe()
+                    if text and text != shown:
+                        self.console.line("      " + text)
+                        shown = text
+                key = self.console.key()
+                if key == "q":
+                    raise Stop()
+                if key == "s":
+                    return value, "skip"
+                if self.clock() - start >= timeout:
+                    return value, "timeout"
+                self._periodic_shot()
+                self.sleep(self.every)
+        finally:
+            if self._turn is not None:
+                # Whatever the person was asked to do is done (or skipped): back to the step's line.
+                self._turn = None
+                self._show_step_line()
+
+    # ---- what the games show ----------------------------------------------------------------------
+
+    def bridges(self):
+        return (self.host, self.guest)
+
+    def todo(self, window, text, short=None):
+        """A thing only the person can do: in the Terminal, and on the screen of the window that needs it
+        ("YOUR TURN in this window"), with the other window saying what the run waits on."""
+        self.console.todo(window, text)
+        line = short or text
+        names = ("host", "guest") if window == "both" else (window,)
+        for b in self.bridges():
+            if b.name in names:
+                self._notice(b, f"YOUR TURN in this window: {line}", turn=True)
+            else:
+                self._notice(b, f"Waiting on {where_words(window, short=True)}: {line}")
+        self._turn = window
+
+    def _announce(self, name):
+        self._step = name
+        steps = [s for s in STEP_ORDER if s in self.wanted]
+        title = STEP_TITLES.get(name, name)
+        self._step_line = (f"Coop test run, step {steps.index(name) + 1} of {len(steps)}: {title}"
+                           if name in steps else f"Coop test run: {title}")
+        self._show_step_line()
+
+    def _show_step_line(self):
+        if self._step_line:
+            for b in self.bridges():
+                self._notice(b, self._step_line)
+
+    def _notice(self, b, text, turn=False, ttl=None):
+        """Best effort: a game on the title screen, or a build without the verb, simply shows nothing."""
+        if b.name in self._no_notice:
+            return
+        args = {"text": text, "yourTurn": bool(turn)}
+        if ttl:
+            args["ttl"] = ttl
+        data, why = b.poll("notice", timeout=min(b.timeout, 2.0), **args)
+        if data is None and _missing_verb(why):
+            self._no_notice[b.name] = why
+
+    # ---- screenshots ------------------------------------------------------------------------------
+
+    def shot(self, label, windows=("host", "guest")):
+        """Has each named game take one picture of its own frame and saves it under shots/. Both are asked
+        first and collected after, so the two pictures are of the same moment."""
+        if not self.shots_on or not self.out_dir:
+            return []
+        armed = []
+        for b in self.bridges():
+            if b.name not in windows or b.name in self._no_shot:
+                continue
+            data, why = b.poll("screenshot", timeout=min(b.timeout, 3.0), label=label, width=self.shot_width)
+            if data is None:
+                if _missing_verb(why):
+                    self._no_shot[b.name] = why
+                    self.console.line(f"      the {b.name} build takes no in-game screenshots ({why}); "
+                                      "carrying on without them")
+                continue
+            armed.append((b, data.get("id")))
+        return [self._collect_shot(b, shot_id, label) for b, shot_id in armed]
+
+    def _collect_shot(self, b, shot_id, label):
+        deadline = self.clock() + SHOT_WAIT_SECONDS
+        data, why = None, None
         while True:
-            value = check()
-            if value:
-                return value, "ok"
-            if describe is not None:
-                text = describe()
-                if text and text != shown:
-                    self.console.line("      " + text)
-                    shown = text
-            key = self.console.key()
-            if key == "q":
-                raise Stop()
-            if key == "s":
-                return value, "skip"
-            if self.clock() - start >= timeout:
-                return value, "timeout"
-            self.sleep(self.every)
+            data, why = b.poll("screenshotget", id=shot_id)
+            if data and data.get("state") != "pending":
+                break
+            if self.clock() >= deadline:
+                break
+            self.sleep(0.2)
+        data = data or {}
+        n = len(self.shots) + 1
+        entry = {"n": n, "window": b.name, "label": label, "step": self._step, "at": time.strftime("%H:%M:%S"),
+                 "state": data.get("state") or "no answer", "where": data.get("where") or ""}
+        raw = None
+        if entry["state"] == "ready":
+            try:
+                raw = base64.b64decode(data.get("jpegBase64") or "", validate=True)
+            except (ValueError, binascii.Error):
+                raw = None
+            if not raw:
+                entry["state"] = "unreadable"
+        if raw:
+            name = f"{n:03d}-{b.name}-{file_label(label)}.jpg"
+            folder = os.path.join(self.out_dir, SHOT_DIR)
+            os.makedirs(folder, exist_ok=True)
+            with open(os.path.join(folder, name), "wb") as handle:
+                handle.write(raw)
+            entry.update({"file": f"{SHOT_DIR}/{name}", "width": data.get("width"), "height": data.get("height"),
+                          "bytes": len(raw)})
+        else:
+            entry["error"] = data.get("error") or why or ""
+        self.shots.append(entry)
+        return entry
+
+    def _start_battle_shots(self):
+        self._periodic_from = self.clock()
+        self._next_periodic = self.clock() + self.shot_every
+
+    def _stop_battle_shots(self):
+        self._periodic_from = None
+        self._next_periodic = None
+
+    def _periodic_shot(self):
+        if self._periodic_from is None or not self.shots_on:
+            return
+        now = self.clock()
+        if now < self._next_periodic:
+            return
+        self._next_periodic = now + self.shot_every
+        self.shot(f"battle-{int(now - self._periodic_from):03d}s")
 
     # ---- the run ----------------------------------------------------------------------------------
 
@@ -161,6 +329,7 @@ class Run:
             for name in STEP_ORDER:
                 if name not in wanted:
                     continue
+                self._announce(name)
                 status = getattr(self, "step_" + name)()
                 if status == FAIL and name in ("preflight", "games", "connect"):
                     self.console.line("Stopping: the steps after this one need it to pass.")
@@ -169,18 +338,43 @@ class Run:
             self.record("stopped", SKIP, "stopped by you (q)")
         except KeyboardInterrupt:
             self.record("stopped", SKIP, "stopped by you (Ctrl+C)")
+        finally:
+            self._stop_battle_shots()
         if not any(s["step"] == "logs" for s in self.steps):
             try:
+                self._announce("logs")
                 self.step_logs()
             except Exception as ex:  # noqa: BLE001 - logs are best effort at the end
                 self.console.line(f"could not collect logs: {ex}")
         failed = [s for s in self.steps if s["status"] == FAIL]
+        passed = sum(s["status"] == PASS for s in self.steps)
         self.console.line("")
-        self.console.line(f"Done: {sum(s['status'] == PASS for s in self.steps)} pass, {len(failed)} fail, "
+        self.console.line(f"Done: {passed} pass, {len(failed)} fail, "
                           f"{sum(s['status'] in (SKIP, WARN) for s in self.steps)} skipped or warned.")
+        for b in self.bridges():
+            self._notice(b, f"Coop test run finished: {passed} pass, {len(failed)} fail. The report is in the "
+                            "runner's Terminal.", ttl=600)
         if self.out_dir:
             self.console.line(f"Report: {os.path.join(self.out_dir, 'report.md')}")
+            saved = sum(1 for s in self.shots if s.get("file"))
+            if saved:
+                self.console.line(f"Screenshots: {saved} in {os.path.join(self.out_dir, SHOT_DIR)} "
+                                  f"(open index.html there to page through them)")
+            self.zip_path = self.zip_report()
+            if self.zip_path:
+                self.console.line(f"Zipped for sending: {self.zip_path}")
         return 1 if failed else 0
+
+    def zip_report(self):
+        """The whole report folder (report, logs, screenshots) as one zip beside it; None if off or it failed."""
+        if not self.zip_on or not self.out_dir or not os.path.isdir(self.out_dir):
+            return None
+        parent, base = os.path.split(os.path.abspath(self.out_dir))
+        try:
+            return shutil.make_archive(os.path.join(parent, base), "zip", root_dir=parent, base_dir=base)
+        except OSError as ex:
+            self.console.line(f"could not zip the report folder: {ex}")
+            return None
 
     # 1 ------------------------------------------------------------------------------------------------
     def step_preflight(self):
@@ -221,7 +415,7 @@ class Run:
             return len(hello) == 2
 
         self.console.line("Waiting for both games to load the campaign.")
-        self.console.todo("both", "start both games (coop-mac.sh launch both). In the HOST window press Play, then "
+        self.todo("both", "start both games (coop-mac.sh launch both). In the HOST window press Play, then "
                           "Load Game and pick the co-op save (or New Game and the Continue option that says host). "
                           "Then do the same in the GUEST window (Continue says join). Click nothing else.")
         _, why = self.wait(check, self.load_wait, lambda: " | ".join(notes.get(n, "") for n in ("host", "guest")))
@@ -240,13 +434,14 @@ class Run:
         if idle:
             return self.record("games", WARN, "loaded, but " + ", ".join(idle) + " still idles when its window is in "
                                "the background (an old build?): click into that window if it stops answering", hello)
+        self.shot("campaign-loaded")
         return self.record("games", PASS, "both campaigns loaded, roles right, both keep running in the background",
                            hello)
 
     # 3 ------------------------------------------------------------------------------------------------
     def step_connect(self):
         state = {"host": None, "guest": None, "hostErr": "", "guestErr": "", "pressed": set(),
-                 "guestTcpSince": None, "hostSilentSince": None}
+                 "guestTcpSince": None, "hostSilentSince": None, "lobbyShot": False}
 
         def check():
             now = self.clock()
@@ -263,6 +458,9 @@ class Run:
             state["guestTcpSince"] = (state["guestTcpSince"] or now) if g_tcp else None
             if _past_lobby(h) and _past_lobby(g):
                 return True
+            if not state["lobbyShot"] and h and g and h.get("lobbyOpen") and g.get("lobbyOpen"):
+                state["lobbyShot"] = True
+                self.shot("lobby")
             if g and "ready" in (g.get("lobbyActions") or []) and "ready" not in state["pressed"]:
                 if self._press_lobby(self.guest, "ready"):
                     state["pressed"].add("ready")
@@ -285,6 +483,7 @@ class Run:
         _, why = self.wait(check, self.connect_wait, describe)
         evidence = {"host": state["host"], "guest": state["guest"]}
         if why == "ok":
+            self.shot("session-live")
             return self.record("connect", PASS, "both games are in one live session"
                                + (" (the runner pressed " + " and ".join(sorted(state["pressed"])) + ")"
                                   if state["pressed"] else ""), evidence)
@@ -397,16 +596,14 @@ class Run:
             return self.record("teleport", FAIL, "could not read both fleets' positions")
         if before["together"]:
             # A new game starts both fleets on the same spot (the first Mac run: 0 units apart), and a
-            # jump between fleets already together proves nothing. The person moves the guest away.
-            self.console.todo("guest", "the fleets are on the same spot, so a jump would prove nothing. Move "
-                              "your fleet away: click a spot on the map well away from the host's fleet. The "
-                              "runner presses Teleport to Partner once the fleets are apart")
-            apart, how = self.wait(lambda: (lambda p: p if p and not p["together"] else None)(self._positions()),
-                                   120.0, lambda: "waiting for the guest fleet to move away from the host")
+            # jump between fleets already together proves nothing. The guest game moves its own fleet
+            # away (moveaway); a build without that verb asks the person to.
+            apart, how = self._move_apart(before)
             if not apart:
                 return self.record("teleport", WARN if how == "timeout" else SKIP,
                                    "the fleets stayed together, so Teleport to Partner was not tested", before)
             before = apart
+        self.shot("teleport-before")
         ga, _ = self.guest.poll("archon")
         button = ((ga or {}).get("abilities") or {}).get("coop_teleport") or {}
         if ga and not button.get("present"):
@@ -421,12 +618,30 @@ class Run:
                                20.0, lambda: "waiting for the guest fleet to land beside the host")
         final = after or self._positions() or {}
         evidence = {"before": before, "after": final, "press": data}
+        self.shot("teleport-after")
         if final.get("together"):
             return self.record("teleport", PASS, f"the guest fleet is beside the host in {final.get('host', {}).get('locationId')} "
                                f"({final.get('distance'):.0f} units apart)", evidence)
         return self.record("teleport", FAIL if how == "timeout" else SKIP,
                            f"the guest fleet did not land beside the host (distance {final.get('distance')}); "
                            "look for 'Coop teleport' lines in both logs", evidence)
+
+    def _move_apart(self, before):
+        """(positions once apart, why): the guest moves itself, or the person does it on an older build."""
+        host_at = before.get("host") or {}
+        moved, why = self.guest.poll("moveaway", fromX=host_at.get("x") or 0, fromY=host_at.get("y") or 0,
+                                     distance=MOVEAWAY_DISTANCE)
+        if moved:
+            self.console.line(f"      moved the guest fleet {MOVEAWAY_DISTANCE} units away from the host "
+                              "(the fleets started on one spot)")
+        else:
+            self.console.line(f"      the guest could not move its fleet by itself: {why}")
+            self.todo("guest", "the fleets are on the same spot, so a jump would prove nothing. Move your fleet "
+                      "away: click a spot on the map well away from the host's fleet. The runner presses "
+                      "Teleport to Partner once the fleets are apart",
+                      short="click a spot on the map well away from the host's fleet")
+        return self.wait(lambda: (lambda p: p if p and not p["together"] else None)(self._positions()),
+                         20.0 if moved else 120.0, lambda: "waiting for the guest fleet to move away from the host")
 
     def _positions(self):
         hs, _ = self.host.poll("status")
@@ -444,7 +659,7 @@ class Run:
         self.host.poll("cleanup")
         kill = self.fight_seconds
         data, why = self.host.poll("battle", variants=["kite_Standard", "kite_Standard"],
-                                   killEnemiesAfter=kill, endAfter=kill + 10, killPartnerShips=0)
+                                   killEnemiesAfter=kill, endAfter=kill + 10, killPartnerShips=0, unpause=True)
         if data is None:
             if "open dialog" in (why or ""):
                 why += " (a dialog is open on the host: the lobby, an encounter or a market screen)"
@@ -452,20 +667,26 @@ class Run:
         self.facts["battle"] = data
         self.console.line(f"      spawned {data.get('fleetId')} beside the host; the test script destroys the "
                           f"enemies {kill:.0f} s into the battle and ends it at {kill + 10:.0f} s")
+        self.shot("encounter")
         pressed, how = self.wait(lambda: self._press_engage(), 20.0, lambda: "opening the encounter on the host")
         if not pressed:
-            self.console.todo("host", "press Engage (or Continue into battle) in the encounter dialog")
+            self.todo("host", "press Engage (or Continue into battle) in the encounter dialog",
+                      short="press Engage in the encounter dialog")
         in_combat, how = self.wait(lambda: (self.host.poll("combat")[0] or {}).get("inCombat"), 90.0,
                                    lambda: "waiting for the host's battle to start")
         if not in_combat:
             return self.record("battle", FAIL if how == "timeout" else SKIP,
                                "the host never entered the battle", data)
         self.facts["battleRan"] = True
-        self.console.todo("host", "deploy your ships: pick them on the deployment screen and press Done/Deploy. "
-                          "Leave the rest to the script")
+        self.shot("deployment")
+        self._start_battle_shots()
+        self.todo("host", "deploy your ships: pick them on the deployment screen and press Done/Deploy. The "
+                  "runner starts the battle by itself (no need to press Space) and leaves the rest to the script",
+                  short="deploy your ships and press Done; the battle then starts by itself")
         deployed, how = self.wait(self._deployed, 240.0, self._combat_line)
         report, _ = self.host.poll("combat")
         if deployed:
+            self.shot("battle-start")
             return self.record("battle", PASS, f"battle running on the host: {self._combat_line()}", report)
         return self.record("battle", FAIL if how == "timeout" else SKIP,
                            f"the host's ships were not deployed: {self._combat_line()}", report)
@@ -512,6 +733,7 @@ class Run:
         if not prompt:
             return self.record("join", FAIL if how == "timeout" else SKIP,
                                "the join prompt did not come up on the guest (look for 'Coop join' lines in both logs)")
+        self.shot("join-prompt")
         ships = [o for o in prompt.get("options", []) if not o.startswith("(disabled)")
                  and not o.startswith(JOIN_CONTROLS)]
         if not ships:
@@ -528,6 +750,7 @@ class Run:
         host_report, _ = self.host.poll("combat")
         p2 = (host_report or {}).get("player2ShipId") or ""
         evidence = {"picked": pick, "guestDialog": flying, "hostCombat": host_report}
+        self.shot("join-flying")
         if flying and p2:
             return self.record("join", PASS, f"the guest flies {pick.replace('Fly ', '', 1)}; the host's player 2 has "
                                f"ship {p2}", evidence)
@@ -557,6 +780,7 @@ class Run:
             self._open_view(VIEW_TEXT[self.view])
         ended, how = self.wait(lambda: not self._host_in_combat() and (self.host.poll("status")[0] is not None),
                                self.fight_seconds + 240.0, self._combat_line)
+        self._stop_battle_shots()
         if not ended:
             return self.record("fly", FAIL if how == "timeout" else SKIP,
                                f"the battle did not end in time: {self._combat_line()}")
@@ -577,18 +801,19 @@ class Run:
         if offered is not None and text not in offered:
             # A build without the battle view and stream: player 2 flies on the fighter's own screen.
             self.console.line(f"      this build has no '{text}' on the join prompt (no battle view or stream)")
-            self.console.todo("host", "player 2 flies on the host's screen in this build: click into the HOST "
-                              "window and fly with the player-2 keys the guest's join prompt names. The script "
-                              "ends the battle by itself")
+            self.todo("host", "player 2 flies on the host's screen in this build: click into the HOST window and "
+                      "fly with the player-2 keys the guest's join prompt names. The script ends the battle by itself",
+                      short="player 2 flies here: use the player-2 keys from the guest's join prompt")
             return
         data, why = self.guest.poll("press", text=text)
         if not data or not data.get("pressed"):
             self.record("fly", WARN, f"could not open '{text}' on the guest: {why or (data or {}).get('options')}")
             return
         self.console.line(f"      opened '{text}' in the guest window")
-        self.console.todo("guest", "fly the ship for a bit: W A S D to move, the mouse to aim, left button to "
-                          "fire, F for the ship system. Esc goes back to the list. The script ends the "
-                          "battle by itself")
+        self.shot("battle-view")
+        self.todo("guest", "fly the ship for a bit: W A S D to move, the mouse to aim, left button to fire, F for "
+                  "the ship system. Esc goes back to the list. The script ends the battle by itself",
+                  short="fly the ship: W A S D, mouse to aim, left button fires, F ship system")
 
     # 9 ------------------------------------------------------------------------------------------------
     def step_after(self):
@@ -600,16 +825,19 @@ class Run:
         if no_battle:
             self.console.line("      no battle ran, so there is no post-battle screen to close")
         else:
+            self.shot("post-battle")
             cleared, how = self.wait(self._close_host_encounter, 60.0,
                                      lambda: "closing the host's post-battle dialog")
         if not cleared:
-            self.console.todo("host", "finish the post-battle screens (Continue / Leave), skipping the loot if offered")
+            self.todo("host", "finish the post-battle screens (Continue / Leave), skipping the loot if offered",
+                      short="finish the post-battle screens (Continue / Leave)")
             cleared, how = self.wait(lambda: not (self.host.poll("dialog")[0] or {}).get("open"), 180.0,
                                      lambda: "waiting for the host's post-battle dialog to close")
         self.host.poll("cleanup")
         hs, herr = self.host.poll("status")
         gs, gerr = self.guest.poll("status")
         join_left = self._join_dialog()
+        self.shot("after")
         evidence = {"host": _brief_status(hs) if hs else herr, "guest": _brief_status(gs) if gs else gerr,
                     "guestJoinPromptStillOpen": bool(join_left)}
         problems = []
@@ -654,6 +882,56 @@ class Run:
         if problems:
             detail += "; problem lines: " + ", ".join(f"{k} {v}" for k, v in problems.items())
         return self.record("logs", PASS, detail, {"folder": folder, "problems": problems})
+
+
+def where_words(window, short=False):
+    """'in the GUEST window' / 'in BOTH windows' (short: 'the GUEST window' / 'both windows')."""
+    if window == "both":
+        return "both windows" if short else "in BOTH windows"
+    return f"the {window.upper()} window" if short else f"in the {window.upper()} window"
+
+
+def _missing_verb(why):
+    """The game's build does not have this verb (older than the runner), as opposed to a passing refusal."""
+    return bool(why) and ("unknown command" in why or "is not allowed here" in why)
+
+
+def file_label(label):
+    """A label as part of a file name: letters, digits, '-' and '_' only."""
+    return re.sub(r"[^A-Za-z0-9_-]+", "-", str(label)).strip("-")[:60] or "shot"
+
+
+def write_shot_index(folder, shots, started):
+    """shots/index.html: every screenshot in order, captioned, to page through in a browser."""
+    os.makedirs(folder, exist_ok=True)
+    rows = []
+    for s in shots:
+        caption = html.escape(f"{s['n']:03d} {s['window'].upper()} - {s['label']} - step {s['step']} - {s['at']}")
+        if s.get("file"):
+            name = html.escape(os.path.basename(s["file"]))
+            size = f"{s.get('width')}x{s.get('height')}" if s.get("width") else ""
+            rows.append(f'<figure id="s{s["n"]}"><a href="{name}"><img src="{name}" loading="lazy" alt="{caption}"></a>'
+                        f'<figcaption>{caption} <span>{html.escape(size)} {html.escape(s.get("where") or "")}</span>'
+                        f'</figcaption></figure>')
+        else:
+            why = html.escape(f"{s.get('state')}: {s.get('error') or ''}")
+            rows.append(f'<figure class="miss" id="s{s["n"]}"><div>not taken ({why})</div>'
+                        f'<figcaption>{caption}</figcaption></figure>')
+    page = ("<!doctype html><html lang=\"en\"><head><meta charset=\"utf-8\">"
+            "<meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">"
+            f"<title>Coop test screenshots</title><style>"
+            "body{margin:0;padding:16px;background:#111418;color:#d8dde3;font:14px -apple-system,Helvetica,Arial,sans-serif}"
+            "h1{font-size:18px;margin:0 0 12px}"
+            "main{display:grid;grid-template-columns:repeat(auto-fill,minmax(420px,1fr));gap:14px}"
+            "figure{margin:0;background:#1b2027;border-radius:6px;overflow:hidden}"
+            "img{display:block;width:100%;height:auto}"
+            "figcaption{padding:6px 8px;font-size:12px}figcaption span{color:#8a96a3}"
+            ".miss div{padding:40px 8px;color:#e0a060;text-align:center}"
+            "</style></head><body>"
+            f"<h1>Coop test run {html.escape(started)}: {sum(1 for s in shots if s.get('file'))} screenshots</h1>"
+            "<main>" + "".join(rows) + "</main></body></html>\n")
+    with open(os.path.join(folder, "index.html"), "w", encoding="utf-8") as handle:
+        handle.write(page)
 
 
 def _past_lobby(connect):

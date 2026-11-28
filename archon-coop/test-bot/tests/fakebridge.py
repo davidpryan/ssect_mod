@@ -6,13 +6,16 @@ same shapes as coop.debug.CoopTestDrive / CoopTestHarness / CoopAgentCommands, a
 (a wrong token, a non-combat verb during a battle).
 """
 
+import base64
 import json
 import socket
 import socketserver
 import threading
 
 TOKEN = {"host": "host-secret", "guest": "guest-secret"}
-COMBAT_VERBS = {"hello", "combat", "combatscript", "harness", "connect"}
+COMBAT_VERBS = {"hello", "combat", "combatscript", "harness", "connect", "notice", "screenshot", "screenshotget"}
+# The verbs this PR added; a build from before it refuses them the way the game does.
+NEW_VERBS = {"notice", "moveaway", "screenshot", "screenshotget"}
 
 
 class World:
@@ -20,7 +23,7 @@ class World:
 
     def __init__(self, host_idle=False, never_hand_over=False, deploy_after=3.0, old_stage=False,
                  start_together=False, guest_moves_after=None, wallet_lag=0.0, no_view=False,
-                 stream_only=False):
+                 stream_only=False, old_build=False, shots_fail=False):
         self.lock = threading.RLock()
         self.t = 0.0
         self.host_idle = host_idle            # the host stops answering once the guest connects (the old bug)
@@ -36,6 +39,14 @@ class World:
         self.no_view = no_view
         # A build with the battle stream ("Watch and fly") but not the battle view.
         self.stream_only = stream_only
+        # A build from before notice / moveaway / screenshot: they are refused as not allowed.
+        self.old_build = old_build
+        # Every screenshot comes back failed (a driver with no framebuffer blit).
+        self.shots_fail = shots_fail
+        self.notices = []                     # (game, text, yourTurn)
+        self.battle_args = None
+        self.shots = {}                       # id -> {"game", "label", "gets"}
+        self.next_shot = 1
         self.session_at = None
         self.guest_ready = False
         self.session = False
@@ -109,6 +120,9 @@ class World:
                 return None   # title screen: the bridge does not exist yet
             if name == "host" and self.host_idle and self.guest_tcp() and not self.session:
                 return "hang"
+            if self.old_build and cmd in NEW_VERBS:
+                return {"ok": False, "error": f"SecurityException: verb '{cmd}' is not allowed here "
+                                              "(coop.debug.bridge.verbs=test)"}
             combat = name == "host" and self.in_combat()
             if combat and cmd not in COMBAT_VERBS:
                 return {"ok": False, "error": "SecurityException: busy: a battle is on screen"}
@@ -178,6 +192,47 @@ class World:
                               "y": self.host_pos["y"]}
         return {"abilityId": args.get("abilityId"), "active": False}
 
+    def v_moveaway(self, name, args):
+        if not self.session:
+            raise ValueError("moveaway needs a session past the lobby")
+        pos = self.guest_pos if name == "guest" else self.host_pos
+        distance = float(args.get("distance", 3000))
+        fx, fy = float(args.get("fromX", pos["x"])), float(args.get("fromY", pos["y"]))
+        dx, dy = pos["x"] - fx, pos["y"] - fy
+        length = (dx * dx + dy * dy) ** 0.5
+        ux, uy = (dx / length, dy / length) if length > 1 else (1.0, 0.0)
+        pos.update({"x": pos["x"] + ux * distance, "y": pos["y"] + uy * distance})
+        return {"locationId": pos["locationId"], "x": round(pos["x"]), "y": round(pos["y"]), "distance": distance}
+
+    def v_notice(self, name, args):
+        text = " ".join(str(args.get("text", "")).split())[:160]
+        self.notices.append((name, text, bool(args.get("yourTurn"))))
+        return {"shown": text, "yourTurn": bool(args.get("yourTurn")) and bool(text), "messaged": False}
+
+    def v_screenshot(self, name, args):
+        shot_id = self.next_shot
+        self.next_shot += 1
+        self.shots[shot_id] = {"game": name, "label": str(args.get("label", "")), "gets": 0,
+                               "combat": name == "host" and self.in_combat()}
+        return {"id": shot_id, "label": args.get("label", ""), "state": "COMBAT" if self.shots[shot_id]["combat"]
+                else "CAMPAIGN", "width": args.get("width", 1280), "battleLayer": self.shots[shot_id]["combat"]}
+
+    def v_screenshotget(self, name, args):
+        shot = self.shots.get(args.get("id"))
+        if shot is None or shot["game"] != name:
+            return {"id": args.get("id"), "state": "unknown", "error": "no such shot"}
+        shot["gets"] += 1
+        where = "battle" if shot["combat"] else "campaign"
+        if shot["gets"] == 1:
+            return {"id": args.get("id"), "state": "pending", "label": shot["label"], "where": ""}
+        if self.shots_fail:
+            return {"id": args.get("id"), "state": "failed", "label": shot["label"], "where": where,
+                    "error": "this graphics driver has no framebuffer blit"}
+        jpeg = b"\xff\xd8\xff\xe0" + f"fake {name} {shot['label']}".encode() + b"\xff\xd9"
+        return {"id": args.get("id"), "state": "ready", "label": shot["label"], "where": where, "width": 1280,
+                "height": 800, "sourceWidth": 2560, "sourceHeight": 1600, "takenAt": 0,
+                "jpegBase64": base64.b64encode(jpeg).decode("ascii")}
+
     def v_cleanup(self, name, args):
         self.cleanups += 1
         return {"removed": 0}
@@ -188,6 +243,7 @@ class World:
         if not self.session or self.dialog is not None:
             raise ValueError("close the open dialog first")
         self.fight = float(args.get("killEnemiesAfter", 6))
+        self.battle_args = dict(args)
         self.dialog = "encounter"
         return {"fleetId": "fleet-1", "dialogShown": True}
 

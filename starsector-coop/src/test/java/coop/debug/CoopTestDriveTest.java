@@ -23,10 +23,31 @@ class CoopTestDriveTest {
     @Test
     void theDriveVerbsAreRegisteredAndInTheTestPreset() {
         Set<String> verbs = new CoopAgentCommands(CoopAgentCommands.liveHandlers(), CoopBridgeAccess.open()).verbs();
-        for (String verb : new String[]{"hello", "connect", "press", "combat"}) {
+        for (String verb : new String[]{"hello", "connect", "press", "combat", "notice", "moveaway", "screenshot",
+                "screenshotget"}) {
             assertTrue(verbs.contains(verb), verb);
             assertTrue(CoopBridgeAccess.TEST_VERBS.contains(verb), verb);
         }
+    }
+
+    @Test
+    void moveawayGoesStraightAwayFromThePartner() {
+        float[] to = CoopTestDrive.awayPoint(100f, 100f, 100d, -900d, 3000d);
+        assertEquals(100f, to[0], 0.01f);
+        assertEquals(3100f, to[1], 0.01f);
+        float[] diagonal = CoopTestDrive.awayPoint(0f, 0f, -3d, -4d, 500d);
+        assertEquals(300f, diagonal[0], 0.01f);
+        assertEquals(400f, diagonal[1], 0.01f);
+    }
+
+    @Test
+    void moveawayOnTopOfThePartnerOrWithoutOneGoesPlusX() {
+        // A new game starts both fleets on one spot (the first Mac run: 0 units apart).
+        float[] same = CoopTestDrive.awayPoint(50f, 60f, 50d, 60d, 3000d);
+        assertEquals(3050f, same[0], 0.01f);
+        assertEquals(60f, same[1], 0.01f);
+        float[] none = CoopTestDrive.awayPoint(50f, 60f, Double.NaN, Double.NaN, 3000d);
+        assertEquals(3050f, none[0], 0.01f);
     }
 
     @Test

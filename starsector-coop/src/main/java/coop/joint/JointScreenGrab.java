@@ -38,6 +38,7 @@ public final class JointScreenGrab {
     private static final int GL_PIXEL_PACK_BUFFER_BINDING = 0x88ED;
 
     private final boolean pboWanted;
+    private final String logName;
     private Api api;
     private boolean pboAvailable;
     private boolean checked;
@@ -72,7 +73,13 @@ public final class JointScreenGrab {
     private boolean loggedFirst;
 
     public JointScreenGrab(boolean pbo) {
+        this(pbo, "Coop battle stream");
+    }
+
+    /** {@code logName} leads this grab's log lines (the test runner's screenshots use their own). */
+    public JointScreenGrab(boolean pbo, String logName) {
         this.pboWanted = pbo;
+        this.logName = logName == null || logName.isBlank() ? "Coop battle stream" : logName;
     }
 
     /** Why grabbing stopped for this battle, or null while it works. */
@@ -176,7 +183,7 @@ public final class JointScreenGrab {
             grabPending = true;
             if (!loggedFirst) {
                 loggedFirst = true;
-                CoopLog.info(JointScreenGrab.class, "Coop battle stream: grabbing " + source[2] + "x" + source[3]
+                CoopLog.info(JointScreenGrab.class, logName + ": grabbing " + source[2] + "x" + source[3]
                         + " at " + source[0] + "," + source[1] + " (read framebuffer " + saved.readFbo + ", " + api
                         + (resolveFirst ? ", resolve first" : "") + (usePbo ? ", PBO" : "") + "; window "
                         + displaySize() + ") into " + w + "x" + h);
@@ -256,7 +263,7 @@ public final class JointScreenGrab {
                 GL15.glDeleteBuffers(pbo);
             }
         } catch (Throwable ex) {
-            CoopLog.warn(JointScreenGrab.class, "Coop battle stream could not free its GL objects", ex);
+            CoopLog.warn(JointScreenGrab.class, logName + " could not free its GL objects", ex);
         }
         smallFbo = smallRbo = bigFbo = bigRbo = pbo = 0;
         smallW = smallH = bigW = bigH = pboBytes = 0;
@@ -370,7 +377,7 @@ public final class JointScreenGrab {
                 return true;
             }
             resolveFirst = true;
-            CoopLog.info(JointScreenGrab.class, "Coop battle stream: scaled blit refused (GL error 0x"
+            CoopLog.info(JointScreenGrab.class, logName + ": scaled blit refused (GL error 0x"
                     + Integer.toHexString(error) + "); resolving at full size first from now on");
         }
         if (!ensureBig(src[2], src[3])) {
@@ -505,9 +512,9 @@ public final class JointScreenGrab {
         }
         failure = why;
         if (ex == null) {
-            CoopLog.warn(JointScreenGrab.class, "Coop battle stream stopped: " + why);
+            CoopLog.warn(JointScreenGrab.class, logName + " stopped: " + why);
         } else {
-            CoopLog.warn(JointScreenGrab.class, "Coop battle stream stopped: " + why, ex);
+            CoopLog.warn(JointScreenGrab.class, logName + " stopped: " + why, ex);
         }
     }
 
@@ -561,7 +568,7 @@ public final class JointScreenGrab {
                     GL11.glEnable(GL11.GL_SCISSOR_TEST);
                 }
             } catch (Throwable ex) {
-                CoopLog.warn(JointScreenGrab.class, "Coop battle stream could not restore GL state", ex);
+                CoopLog.warn(JointScreenGrab.class, "Coop screen grab could not restore GL state", ex);
             }
         }
     }

@@ -262,7 +262,8 @@ def cmd_drive(args):
     directory = _out(args, "drive")
     run = drive.Run(host, guest, directory, fight_seconds=args.fight_seconds, view=args.view,
                     load_wait=args.load_wait, connect_wait=args.connect_wait, teleport=not args.no_teleport,
-                    collect=_drive_collector(directory, args))
+                    collect=_drive_collector(directory, args), shots=not args.no_shots,
+                    shot_every=args.shot_every, zip_report=not args.no_zip)
     return run.run(steps)
 
 
@@ -307,6 +308,12 @@ def parser():
     p.add_argument("--load-wait", type=float, default=900.0, help="seconds to wait for both campaigns to load")
     p.add_argument("--connect-wait", type=float, default=180.0, help="seconds to wait for the session to start")
     p.add_argument("--no-teleport", action="store_true", help="skip the Teleport to Partner step")
+    p.add_argument("--no-shots", action="store_true",
+                   help="take no in-game screenshots (by default both games picture their own window at every "
+                        "step and every few seconds of the battle, into shots/ in the report)")
+    p.add_argument("--shot-every", type=float, default=drive.SHOT_EVERY_SECONDS,
+                   help=f"seconds between two battle screenshots (default {drive.SHOT_EVERY_SECONDS:g})")
+    p.add_argument("--no-zip", action="store_true", help="do not zip the report folder at the end")
     p.add_argument("--timeout", type=float, default=6.0, help="seconds a game has to answer one command")
     p.add_argument("--out", help="folder for the report (default ./coopbot-reports)")
     p.set_defaults(fn=cmd_drive)

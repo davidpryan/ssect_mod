@@ -70,6 +70,9 @@ public final class CoopLinkHud implements CampaignUIRenderingListener {
      */
     private static final Color NOTICE_COLOR = new Color(150, 200, 255);
 
+    /** The test runner's progress line ({@link CoopTestRunNotice}); its "your turn" lines use the runner's yellow. */
+    private static final Color RUN_COLOR = new Color(190, 200, 210);
+
     private final CoopNetPump pump;
     /**
      * Phase 28 milestone 3: no longer fixed at install. {@code coop.hudCorner} and
@@ -97,6 +100,9 @@ public final class CoopLinkHud implements CampaignUIRenderingListener {
     private String cachedNetFaultLine = "";
     /** The transient notice, or {@code ""}; read on the refresh tick like everything else here. */
     private String cachedNoticeLine = "";
+    /** The test runner's line, or {@code ""}; only a bridged test game ever sets one. */
+    private String cachedRunLine = "";
+    private boolean cachedRunTurn;
 
     private CoopLinkHud(CoopNetPump pump, CoopHudCorner corner) {
         this.pump = pump;
@@ -186,14 +192,29 @@ public final class CoopLinkHud implements CampaignUIRenderingListener {
         }
 
         refreshIfDue(sector);
-        if (hiddenByOption
-                || (cachedLine.isEmpty() && cachedNetFaultLine.isEmpty() && cachedNoticeLine.isEmpty())) {
+        // The runner's line shows even with the HUD hidden: a bridged test run asked for it, and the
+        // person following the run needs it more than the link readout.
+        boolean linkRows = !hiddenByOption
+                && !(cachedLine.isEmpty() && cachedNetFaultLine.isEmpty() && cachedNoticeLine.isEmpty());
+        if (!linkRows && cachedRunLine.isEmpty()) {
             return;
         }
 
         float screenWidth = Global.getSettings().getScreenWidth();
         float screenHeight = Global.getSettings().getScreenHeight();
         float lineHeight = font.lineHeight();
+        int row = linkRows ? drawLinkRows(screenWidth, screenHeight, lineHeight) : 0;
+        if (!cachedRunLine.isEmpty()) {
+            float runWidth = font.width(cachedRunLine);
+            HudAnchor runAnchor = anchor(corner, screenWidth, screenHeight, runWidth, lineHeight);
+            // Clamped: a long runner line on a narrow screen starts at the edge rather than off it.
+            font.draw(cachedRunLine, Math.max(SIDE_MARGIN, runAnchor.x()), rowY(corner, runAnchor.y(), lineHeight, row),
+                    cachedRunTurn ? CoopTestRunNotice.TURN_COLOR : RUN_COLOR);
+        }
+    }
+
+    /** The link line, the netfault countdown and the notice, stacked; returns the next free row. */
+    private int drawLinkRows(float screenWidth, float screenHeight, float lineHeight) {
         if (!cachedLine.isEmpty()) {
             float badgeWidth = font.width(cachedBadge);
             float totalWidth = font.width(cachedLine);
@@ -224,7 +245,9 @@ public final class CoopLinkHud implements CampaignUIRenderingListener {
             HudAnchor noticeAnchor = anchor(corner, screenWidth, screenHeight, noticeWidth, lineHeight);
             font.draw(cachedNoticeLine, noticeAnchor.x(),
                     rowY(corner, noticeAnchor.y(), lineHeight, row), NOTICE_COLOR);
+            row++;
         }
+        return row;
     }
 
     /**
@@ -296,6 +319,8 @@ public final class CoopLinkHud implements CampaignUIRenderingListener {
         cachedNetFaultLine = CoopHudState.formatNetFaultLine(state);
         // The notice expires on its own clock; the tick only decides how often the HUD asks.
         cachedNoticeLine = CoopHudNotice.current(now);
+        cachedRunLine = CoopTestRunNotice.current(now);
+        cachedRunTurn = !cachedRunLine.isEmpty() && CoopTestRunNotice.yourTurn();
     }
 
     /**

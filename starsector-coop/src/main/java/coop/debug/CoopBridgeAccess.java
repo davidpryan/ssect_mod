@@ -42,11 +42,11 @@ public final class CoopBridgeAccess {
     public static final Set<String> TEST_VERBS = Collections.unmodifiableSet(new TreeSet<>(Set.of(
             "hello", "connect", "status", "screen", "harness", "archon", "ships", "feed",
             "lobby", "dialog", "press", "battle", "combatscript", "cleanup", "combat",
-            "ability", "pause", "save", "mark")));
+            "ability", "pause", "save", "mark", "notice", "moveaway", "screenshot", "screenshotget")));
 
     /** Verbs a game answers while a battle is on screen; the campaign is not running then. */
     public static final Set<String> COMBAT_VERBS = Collections.unmodifiableSet(new TreeSet<>(Set.of(
-            "hello", "combat", "combatscript", "harness", "connect")));
+            "hello", "combat", "combatscript", "harness", "connect", "notice", "screenshot", "screenshotget")));
 
     private final String token;
     private final Set<String> allowed;

@@ -205,6 +205,8 @@ public final class CoopAgentBridge implements EveryFrameScript {
         sector.removeTransientScriptsOfClass(CoopAgentBridge.class);
         sector.addTransientScript(bridge);
         active = bridge;
+        // The runner's screenshots are read from the topmost campaign layer; bridged games only.
+        CoopTestScreenshotHook.install(sector);
         CoopLog.info(CoopAgentBridge.class, "Coop agent bridge armed on 127.0.0.1:" + bridge.port
                 + " (" + PORT_PROPERTY + "); dev tooling, read/diff/setup verbs only, up to "
                 + MAX_CLIENTS + " clients, " + bridge.commands.access().describe());
