@@ -152,7 +152,8 @@ set_role() {
 import re, sys
 path, flags = sys.argv[1], sys.argv[2]
 s = open(path, encoding='utf-8', errors='surrogateescape').read()
-s = re.sub(r' -Dcoop\.(hostPort|connectHost|connectPort|newGameSeed)=\S*', '', s)
+# Drop every earlier role flag, whatever whitespace (space, tab, newline) sits before it.
+s = re.sub(r'(?<=\s)-Dcoop\.(hostPort|connectHost|connectPort|newGameSeed)=\S*[ \t]*', '', s)
 if flags:
     s, n = re.subn(r'(\s)(-classpath|-cp)(\s)', lambda m: m.group(1) + flags + ' ' + m.group(2) + m.group(3), s, count=1)
     if n != 1:
