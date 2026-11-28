@@ -31,7 +31,7 @@ public class KeyToCommand{
 
     public boolean shouldGiveCommand(){
         boolean keyDown = Keyboard.isKeyDown(keyIndex);
-        // starsector-coop pairing: while its order modifier is held these keys give fleet orders,
+        // starsector-coop pairing: while one of its order modifiers is held these keys give fleet orders,
         // so the ship ignores them. Remembering the press keeps a toggle from firing on release.
         if (orderModifierHeld()) {
             wasPressed = keyDown;
@@ -54,8 +54,9 @@ public class KeyToCommand{
             if (engine == null) {
                 return false;
             }
-            return PartnerShips.orderModifierHeld(engine.getCustomData().get(PartnerShips.ORDER_MODIFIER_KEY),
-                    Keyboard::isKeyDown);
+            java.util.Map<String, Object> data = engine.getCustomData();
+            return PartnerShips.orderModifierHeld(data.get(PartnerShips.ORDER_MODIFIER_KEYS),
+                    data.get(PartnerShips.ORDER_MODIFIER_KEY), Keyboard::isKeyDown);
         } catch (Throwable t) {
             return false;
         }

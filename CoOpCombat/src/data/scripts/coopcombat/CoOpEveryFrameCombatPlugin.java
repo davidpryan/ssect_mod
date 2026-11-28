@@ -406,6 +406,9 @@ public final class CoOpEveryFrameCombatPlugin extends BaseEveryFrameCombatPlugin
                 PlayerAiData aiData = new PlayerAiData(playerConfig, selectShipCommand, nextTargetCommand, prevTargetCommand, getLastUsedShipName(playerConfig.playerId));
                 _playerAiData.add(aiData);
                 log.info(aiData);
+                log.info("Player " + playerConfig.playerId + " keys: "
+                        + (playerConfig.macKeys ? "Mac keys for any left at the PC defaults" : "as set") + " "
+                        + playerConfig.actionToKey.values());
                 publishKeysForStarsectorCoop(engine, playerConfig);
             }
         } catch (Exception e){

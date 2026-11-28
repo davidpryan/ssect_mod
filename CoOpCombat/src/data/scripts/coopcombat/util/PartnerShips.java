@@ -1,6 +1,7 @@
 package data.scripts.coopcombat.util;
 
 import java.util.ArrayList;
+import java.util.Collection;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
@@ -35,6 +36,13 @@ public final class PartnerShips {
     public static final String ORDER_MODIFIER_KEY = "coop.orderModifierKey";
 
     /**
+     * Engine custom data written by starsector-coop beside {@link #ORDER_MODIFIER_KEY}: every key that
+     * counts as the order modifier (a {@code List<Integer>}, Right Ctrl and Right Option by default,
+     * because a Mac keyboard has no Right Ctrl). While any of them is held this mod's keys pause.
+     */
+    public static final String ORDER_MODIFIER_KEYS = "coop.orderModifierKeys";
+
+    /**
      * Engine custom data this mod writes at combat start, one per configured player:
      * {@code "coop.ccKeys.p2"} is a {@code Map<String, Integer>} of action name to key code. Lets
      * starsector-coop put its order keys on whatever keys the player chose here.
@@ -51,6 +59,25 @@ public final class PartnerShips {
         }
         int code = (Integer) published;
         return code > 0 && keys.isDown(code);
+    }
+
+    /**
+     * Whether any order modifier is held this frame: one of {@code publishedList} (the value under
+     * {@link #ORDER_MODIFIER_KEYS}), or {@code publishedSingle} (under {@link #ORDER_MODIFIER_KEY},
+     * which an older starsector-coop writes alone).
+     */
+    public static boolean orderModifierHeld(Object publishedList, Object publishedSingle, KeyState keys) {
+        if (keys == null) {
+            return false;
+        }
+        if (publishedList instanceof Collection) {
+            for (Object code : (Collection<?>) publishedList) {
+                if (orderModifierHeld(code, keys)) {
+                    return true;
+                }
+            }
+        }
+        return orderModifierHeld(publishedSingle, keys);
     }
 
     /** Key state without LWJGL, for tests. */
