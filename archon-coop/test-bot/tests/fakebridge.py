@@ -18,16 +18,27 @@ COMBAT_VERBS = {"hello", "combat", "combatscript", "harness", "connect"}
 class World:
     """Both games' state on one fake clock."""
 
-    def __init__(self, host_idle=False, never_hand_over=False, deploy_after=3.0):
+    def __init__(self, host_idle=False, never_hand_over=False, deploy_after=3.0, old_stage=False,
+                 start_together=False, guest_moves_after=None, wallet_lag=0.0):
         self.lock = threading.RLock()
         self.t = 0.0
         self.host_idle = host_idle            # the host stops answering once the guest connects (the old bug)
         self.never_hand_over = never_hand_over
         self.deploy_after = deploy_after
+        # The first Mac build: `connect` said session_live at the handshake, with the lobby still open.
+        self.old_stage = old_stage
+        # A new game puts both fleets on the same spot; the "person" moves the guest away after a while.
+        self.guest_moves_after = guest_moves_after
+        # Seconds after the lobby releases before the guest's wallet takes the host's pot.
+        self.wallet_lag = wallet_lag
+        self.session_at = None
         self.guest_ready = False
         self.session = False
         self.guest_pos = {"locationId": "system:askonia", "x": 9000.0, "y": 0.0}
         self.host_pos = {"locationId": "system:corvus", "x": 100.0, "y": 100.0}
+        if start_together:
+            self.guest_pos = dict(self.host_pos)
+        self.asked_to_move_at = None
         self.dialog = None                    # host encounter: None, "encounter", "after"
         self.combat_at = None
         self.engaged_at = None
@@ -41,6 +52,13 @@ class World:
     def advance(self, seconds):
         with self.lock:
             self.t += seconds
+            if (self.guest_moves_after is not None and self.session
+                    and self.guest_pos["locationId"] == self.host_pos["locationId"]
+                    and abs(self.guest_pos["x"] - self.host_pos["x"]) < 1500):
+                self.asked_to_move_at = self.asked_to_move_at if self.asked_to_move_at is not None else self.t
+                if self.t - self.asked_to_move_at >= self.guest_moves_after:
+                    self.guest_pos = {"locationId": self.host_pos["locationId"], "x": self.host_pos["x"] + 6000,
+                                      "y": self.host_pos["y"]}
 
     # ---- derived state -----------------------------------------------------------------------------
     def loaded(self, name):
@@ -100,11 +118,12 @@ class World:
     # ---- verbs -------------------------------------------------------------------------------------
     def v_hello(self, name, args):
         return {"campaignLoaded": True, "role": name.upper(), "player": name.title(), "sessionActive": self.session,
+                "handshakeDone": self.guest_tcp(),
                 "keepsRunningInBackground": True, "state": "COMBAT" if self.in_combat() and name == "host" else "CAMPAIGN",
                 "driveVersion": 1}
 
     def v_connect(self, name, args):
-        if self.session:
+        if self.session or (self.old_stage and self.guest_tcp()):
             stage = "session_live"
         elif name == "host":
             stage = "lobby" if self.guest_tcp() else "host_waiting"
@@ -119,7 +138,8 @@ class World:
         link = {"tcpConnected": self.guest_tcp(), "listening": name == "host",
                 "connectHost": "127.0.0.1", "connectPort": 7777}
         return {"stage": stage, "lobbyActions": actions, "lobbyOpen": not self.session, "link": link,
-                "hint": "fake", "role": name.upper(), "sessionActive": self.session}
+                "hint": "fake", "role": name.upper(), "handshakeDone": self.guest_tcp(),
+                "sessionActive": self.session or (self.old_stage and self.guest_tcp())}
 
     def v_lobby(self, name, args):
         press = args.get("press")
@@ -128,16 +148,22 @@ class World:
             return {"open": True, "pressed": True}
         if press == "start" and name == "host" and self.guest_ready:
             self.session = True
+            self.session_at = self.t
             return {"open": True, "pressed": True}
         return {"open": not self.session, "pressed": False}
 
     def v_status(self, name, args):
         pos = self.host_pos if name == "host" else self.guest_pos
-        return {"role": name.upper(), "sessionActive": self.session, "sessionId": "S1" if self.session else "",
+        # As CoopAgentCommands.status: sessionActive turns true at the handshake, sessionPlaying at the release.
+        handshake = self.guest_tcp()
+        return {"role": name.upper(), "sessionActive": handshake, "sessionPlaying": self.session,
+                "sessionId": "S1" if handshake else "",
                 "paused": False, "clock": {"date": "c206.03.01"}, "playerFleet": dict(pos)}
 
     def v_archon(self, name, args):
-        return {"inForce": {"coop.archonMode": True, "coop.sharedTreasury": True}, "credits": 5000,
+        settled = self.session and (self.session_at is None or self.t - self.session_at >= self.wallet_lag)
+        credits = 64000 if name == "host" or settled else 32000
+        return {"inForce": {"coop.archonMode": True, "coop.sharedTreasury": True}, "credits": credits,
                 "jointMode": "CO_ADMIRALS",
                 "abilities": {"coop_teleport": {"present": True, "usable": True}}}
 
@@ -154,11 +180,22 @@ class World:
     def v_battle(self, name, args):
         if name != "host":
             raise ValueError("battle is host-side")
+        if not self.session or self.dialog is not None:
+            raise ValueError("close the open dialog first")
         self.fight = float(args.get("killEnemiesAfter", 6))
         self.dialog = "encounter"
         return {"fleetId": "fleet-1", "dialogShown": True}
 
     def v_dialog(self, name, args):
+        if not self.session:
+            # The co-op lobby is an interaction dialog with no fleet-encounter options.
+            if args.get("select"):
+                raise ValueError("no option " + str(args.get("select")))
+            return {"open": True, "options": []}
+        if name == "host" and self.dialog == "stuck":
+            if args.get("select"):
+                raise ValueError("no option " + str(args.get("select")))
+            return {"open": True, "options": []}
         if name != "host" or self.dialog is None:
             if args.get("select"):
                 raise ValueError("no interaction dialog open")

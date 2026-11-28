@@ -49,9 +49,13 @@ Then follow the runner:
 1. **Load the campaign in both windows.** Host first: Play, then Load Game and the co-op save (or New
    Game and the Continue option that says host). Then the same in the guest window (Continue says
    join). Click nothing else; the runner presses Ready and Start in the lobby.
-2. **Connect** and **session** run by themselves: both games in one session, same date, same rules,
-   matching wallets.
+2. **Connect** and **session** run by themselves. In the lobby you see the guest turn Ready and the
+   host's Start get pressed; the step passes only once the lobby has closed in both windows. Then it
+   checks one session, same date, same rules and matching wallets (it gives the shared wallet 20
+   seconds to settle).
 3. **Teleport:** the runner presses Teleport to Partner on the guest and checks it lands beside the host.
+   A new game starts both fleets on the same spot, so it first asks you (`YOUR TURN, GUEST WINDOW`) to
+   click somewhere on the map well away from the host's fleet.
 4. **Battle:** the runner spawns two pirate Kites beside the host and presses Engage. When it says
    `YOUR TURN, HOST WINDOW`, deploy your ships on the deployment screen.
 5. **Join:** the runner picks the guest's own ship on the join prompt and checks the host handed it
@@ -63,8 +67,8 @@ Then follow the runner:
    finish it), checks both games are still in the session and the join prompt is gone.
 8. **Logs:** both logs and recordings are copied next to the report.
 
-At the end it prints `Done: N pass, N fail` and the report's path
-(`coopbot-reports/drive-<time>/report.md`, with the logs in `logs/` beside it). Send that folder (or
+At the end it prints `Done: N pass, N fail` and the report's path: `coopbot-reports/drive-<time>/report.md`
+in the folder you ran it from (so `~/ssect_mod/coopbot-reports/...`), with the logs in `logs/` beside it. Send that folder (or
 the zip from `./archon-coop/mac/coop-mac.sh logs`) back if anything failed.
 
 While a step waits for you, type `s` and Enter to skip it or `q` and Enter to stop. When you are done
@@ -94,10 +98,10 @@ and any verb on the test list, such as `status`, `screen`, `press`, `combat`).
 | --- | --- | --- |
 | preflight | a copy has no token, or both use one port | run `coop-mac.sh bridge both on` again |
 | games | a window never loaded a campaign, or the roles are swapped | `coop-mac.sh check` on both copies |
-| connect | no session within 3 minutes. The detail names the stage each game reached (host waiting, guest connecting, lobby) and, if a window stopped running, says so | `Coop TCP channel active`, `Coop lobby accepted` in both logs |
+| connect | no session past the lobby within 3 minutes. The detail names the stage each game reached (host waiting, guest connecting, lobby) and, if a window stopped running, says so | `Coop TCP channel active`, `Coop lobby accepted`, `Coop lobby released` in both logs |
 | session | session ids, rules or wallets differ | `Coop desync` lines |
-| teleport | the guest did not land beside the host in 20 seconds | `Coop teleport` lines in both logs |
-| battle | the host never entered the battle or never deployed | the host window |
+| teleport | the guest did not land beside the host in 20 seconds (a warning, not a fail, when the fleets never moved apart) | `Coop teleport` lines in both logs |
+| battle | the host could not start the battle (`close the open dialog first`: a dialog was open on the host), never entered it or never deployed | the host window |
 | join | no join prompt, no ship offered, or the host never handed the ship over | `Coop join` lines in both logs |
 | fly | the battle did not end | `Coop harness combat` lines in the host log |
 | after | a game left the session, or the join prompt stayed open | both logs |

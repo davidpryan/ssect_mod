@@ -66,6 +66,57 @@ class DriveTest(unittest.TestCase):
         self.assertEqual([s["step"] for s in saved["steps"]], drive.STEP_ORDER)
         self.assertTrue(os.path.isfile(os.path.join(self.out, "report.md")))
 
+    def test_an_open_lobby_is_not_a_live_session_even_when_the_game_says_so(self):
+        # The first Mac run (2026-11-28): the build said session_live at the handshake while the lobby
+        # still waited, the runner never pressed Ready or Start, and every later step hit the lobby.
+        world, games = self.start(old_stage=True)
+        code, run, text = _run(world, games, self.out, fight_seconds=20)
+        statuses = _statuses(run)
+        self.assertEqual(0, code, text)
+        self.assertIn("pressed ready in the guest lobby", text)
+        self.assertIn("pressed start in the host lobby", text)
+        self.assertEqual(drive.PASS, statuses["battle"], text)
+
+    def test_the_shared_wallet_gets_time_to_settle_after_the_lobby(self):
+        world, games = self.start(wallet_lag=8.0)
+        code, run, text = _run(world, games, self.out, steps=["games", "connect", "session"])
+        self.assertEqual(drive.PASS, _statuses(run)["session"], text)
+        self.assertIn("wallets match (64000)", next(s for s in run.steps if s["step"] == "session")["detail"])
+
+    def test_a_wallet_that_never_settles_fails_the_session(self):
+        world, games = self.start(wallet_lag=10_000.0)
+        code, run, text = _run(world, games, self.out, steps=["games", "connect", "session"])
+        session = next(s for s in run.steps if s["step"] == "session")
+        self.assertEqual(drive.FAIL, session["status"], text)
+        self.assertIn("wallets differ: host 64000, guest 32000", session["detail"])
+
+    def test_fleets_on_one_spot_are_moved_apart_before_the_teleport(self):
+        world, games = self.start(start_together=True, guest_moves_after=5.0)
+        code, run, text = _run(world, games, self.out, steps=["games", "connect", "teleport"])
+        self.assertIn("YOUR TURN, GUEST WINDOW: the fleets are on the same spot", text)
+        self.assertEqual(drive.PASS, _statuses(run)["teleport"], text)
+
+    def test_fleets_that_stay_on_one_spot_leave_the_teleport_untested(self):
+        world, games = self.start(start_together=True)
+        code, run, text = _run(world, games, self.out, steps=["games", "connect", "teleport"])
+        teleport = next(s for s in run.steps if s["step"] == "teleport")
+        self.assertEqual(drive.WARN, teleport["status"], text)
+        self.assertIn("not tested", teleport["detail"])
+
+    def test_without_a_battle_the_after_step_asks_for_no_post_battle_screen(self):
+        world, games = self.start()
+        world.t = 5
+        world.guest_ready = True
+        world.session = True
+        world.dialog = "stuck"
+        code, run, text = _run(world, games, self.out, steps=["battle", "after"])
+        statuses = _statuses(run)
+        self.assertEqual(drive.FAIL, statuses["battle"])
+        self.assertIn("close the open dialog first", next(s for s in run.steps if s["step"] == "battle")["detail"])
+        self.assertEqual(drive.WARN, statuses["after"], text)
+        self.assertNotIn("finish the post-battle screens", text)
+        self.assertLess(world.t, 30, "the after step waited on a dialog no battle opened")
+
     def test_the_runner_only_sends_test_list_verbs(self):
         world, games = self.start()
         _run(world, games, self.out, fight_seconds=10)

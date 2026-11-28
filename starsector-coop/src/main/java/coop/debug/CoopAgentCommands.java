@@ -1285,6 +1285,8 @@ public final class CoopAgentCommands {
         JSONObject out = new JSONObject();
         out.put("role", roleOf(pump).name());
         out.put("sessionActive", pump != null && pump.gameplaySessionActiveForBridge());
+        // sessionActive turns true at the handshake; sessionPlaying only once the lobby has released.
+        out.put("sessionPlaying", pump != null && pump.sessionPlayableForBridge());
         out.put("paused", sector.isPaused());
 
         CoopSessionState session = pump == null ? null : pump.sessionStateForBridge();

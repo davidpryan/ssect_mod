@@ -65,7 +65,8 @@ public final class CoopTestDrive {
         out.put("campaignLoaded", sector != null);
         CoopNetPump pump = "COMBAT".equals(state) ? null : context.pump();
         out.put("role", roleName(pump));
-        out.put("sessionActive", pump != null && pump.gameplaySessionActiveForBridge());
+        out.put("handshakeDone", pump != null && pump.gameplaySessionActiveForBridge());
+        out.put("sessionActive", pump != null && pump.sessionPlayableForBridge());
         out.put("player", playerName(sector));
         out.put("bridgePort", CoopAgentBridge.activePort());
         out.put("idleWhileWindowNotVisible", idleSetting());
@@ -104,7 +105,10 @@ public final class CoopTestDrive {
         CoopNetPump pump = "COMBAT".equals(state) ? null : context.pump();
         SectorAPI sector = "COMBAT".equals(state) ? null : safeSector(context);
         String role = roleName(pump);
-        boolean session = pump != null && pump.gameplaySessionActiveForBridge();
+        // Past the lobby, not just past the handshake: the handshake finishes while the lobby still
+        // waits for Ready and Start, and a runner that took it for a live session never pressed them.
+        boolean handshake = pump != null && pump.gameplaySessionActiveForBridge();
+        boolean session = pump != null && pump.sessionPlayableForBridge();
         CoopNetService service = pump == null ? null : pump.netServiceForBridge();
         Map<String, Object> link = service == null ? null : service.bridgeLinkSummary();
         InteractionDialogPlugin plugin = dialogPlugin(sector);
@@ -112,6 +116,7 @@ public final class CoopTestDrive {
 
         out.put("state", state);
         out.put("role", role);
+        out.put("handshakeDone", handshake);
         out.put("sessionActive", session);
         out.put("lobbyOpen", lobbyOpen);
         out.put("lobbyActions", lobbyOpen ? new JSONArray(((CoopLobbyDialog) plugin).harnessAvailable()) : new JSONArray());
@@ -134,8 +139,9 @@ public final class CoopTestDrive {
         HOST_WAITING("The host is listening and no guest has connected yet. Load the campaign in the guest window."),
         GUEST_CONNECTING("The guest is trying to reach the host; it retries until the host listens."),
         LOBBY("Both games are connected and in the lobby: the guest presses Ready, then the host presses Start."),
-        HANDSHAKE("Connected and past the lobby; the session is starting (seed check, first snapshot)."),
-        SESSION_LIVE("The session is live.");
+        HANDSHAKE("Connected, and no lobby on screen: it has not opened yet (seed check, first snapshot) or has"
+                + " just closed and the session is starting."),
+        SESSION_LIVE("The session is live: past the lobby and playing.");
 
         final String hint;
 
@@ -144,9 +150,12 @@ public final class CoopTestDrive {
         }
     }
 
-    /** Pure, so every branch is unit-tested without a game. */
+    /**
+     * Pure, so every branch is unit-tested without a game. {@code session} is "past the lobby"
+     * ({@link CoopNetPump#sessionPlayableForBridge()}); an open lobby is never a live session.
+     */
     static Stage stageOf(String state, String role, boolean session, boolean lobbyOpen, Map<String, Object> link) {
-        if (session) {
+        if (session && !lobbyOpen) {
             return Stage.SESSION_LIVE;
         }
         if (!"CAMPAIGN".equals(state)) {

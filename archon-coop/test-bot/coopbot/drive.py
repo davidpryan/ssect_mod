@@ -23,6 +23,8 @@ from coopbot.util import say, write_json
 
 PASS, FAIL, SKIP, WARN = "pass", "FAIL", "skipped", "warn"
 
+# Seconds the session step gives the shared wallet to settle after the lobby releases.
+SETTLE_SECONDS = 20.0
 STEP_ORDER = ["preflight", "games", "connect", "session", "teleport", "battle", "join", "fly", "after", "logs"]
 
 # Options of the join prompt that are not ships (JoinBattleDialog).
@@ -153,6 +155,7 @@ class Run:
 
     def run(self, steps=None):
         wanted = steps or STEP_ORDER
+        self.wanted = list(wanted)
         self.console.line(f"Coop test run. Report: {os.path.join(self.out_dir, 'report.md') if self.out_dir else '-'}")
         try:
             for name in STEP_ORDER:
@@ -258,7 +261,7 @@ class Run:
                 state["hostSilentSince"] = None
             g_tcp = bool(g and (g.get("link") or {}).get("tcpConnected"))
             state["guestTcpSince"] = (state["guestTcpSince"] or now) if g_tcp else None
-            if h and g and h.get("stage") == "session_live" and g.get("stage") == "session_live":
+            if _past_lobby(h) and _past_lobby(g):
                 return True
             if g and "ready" in (g.get("lobbyActions") or []) and "ready" not in state["pressed"]:
                 if self._press_lobby(self.guest, "ready"):
@@ -272,7 +275,10 @@ class Run:
             parts = []
             for name in ("host", "guest"):
                 d = state[name]
-                parts.append(f"{name}: {d.get('stage') if d else 'no answer'}")
+                stage = (d.get("stage") if d else "no answer") or "?"
+                if d and d.get("lobbyOpen") and stage != "lobby":
+                    stage += ", lobby still open"
+                parts.append(f"{name}: {stage}")
             stall = self._connect_stall(state)
             return " | ".join(parts) + (f"  <- {stall}" if stall else "")
 
@@ -325,18 +331,42 @@ class Run:
 
     # 4 ------------------------------------------------------------------------------------------------
     def step_session(self):
+        # The shared wallet settles a few seconds after the lobby releases (the guest resyncs to the
+        # host's pot; on the first Mac run that took 14 s), so a mismatch gets SETTLE_SECONDS to clear.
+        seen = {}
+
+        def check():
+            seen.update(zip(("problems", "evidence", "summary"), self._session_view()))
+            return not seen["problems"]
+
+        _, how = self.wait(check, SETTLE_SECONDS,
+                           lambda: ("waiting for: " + "; ".join(seen["problems"])) if seen.get("problems") else "")
+        problems, evidence = seen.get("problems") or [], seen.get("evidence") or {}
+        self.facts["session"] = evidence
+        if how == "skip":
+            return self.record("session", SKIP, "skipped by you", evidence)
+        if problems:
+            return self.record("session", WARN if len(problems) == 1 and "clocks" in problems[0] else FAIL,
+                               "; ".join(problems), evidence)
+        return self.record("session", PASS, seen["summary"], evidence)
+
+    def _session_view(self):
+        """(problems, evidence, summary) from both games' status and archon answers, read once."""
         hs, herr = self.host.poll("status")
         gs, gerr = self.guest.poll("status")
         if hs is None or gs is None:
-            return self.record("session", FAIL, f"status did not answer: {herr or gerr}")
+            return [f"status did not answer: {herr or gerr}"], {}, ""
         ha, _ = self.host.poll("archon")
         ga, _ = self.guest.poll("archon")
         evidence = {"host": _brief_status(hs), "guest": _brief_status(gs),
                     "hostArchon": ha, "guestArchon": ga}
-        self.facts["session"] = evidence
         problems = []
         if not hs.get("sessionActive") or not gs.get("sessionActive"):
             problems.append("a side does not report the session as active")
+        still_lobby = [n for n, st in (("host", hs), ("guest", gs)) if st.get("sessionPlaying") is False]
+        if still_lobby:
+            problems.append("the lobby has not released on " + " and ".join(still_lobby)
+                            + " (Ready and Start not pressed yet)")
         if hs.get("sessionId") and gs.get("sessionId") and hs.get("sessionId") != gs.get("sessionId"):
             problems.append(f"session ids differ ({hs.get('sessionId')} / {gs.get('sessionId')})")
         hd = (hs.get("clock") or {}).get("date")
@@ -351,14 +381,12 @@ class Run:
         shared = h_force.get("coop.sharedTreasury")
         if ha and ga and shared and abs((ha.get("credits") or 0) - (ga.get("credits") or 0)) > 1:
             problems.append(f"shared treasury on but wallets differ: host {ha.get('credits')}, guest {ga.get('credits')}")
-        if problems:
-            return self.record("session", WARN if len(problems) == 1 and "clocks" in problems[0] else FAIL,
-                               "; ".join(problems), evidence)
         mode = h_force.get("coop.archonMode")
-        return self.record("session", PASS, f"same session {hs.get('sessionId') or '?'}, date {hd}"
-                           + (f", Archon mode {'on' if mode else 'off'}" if mode is not None else "")
-                           + (f", joint command {ha.get('jointMode')}" if ha and ha.get('jointMode') else "")
-                           + (", wallets match" if shared else ""), evidence)
+        summary = (f"same session {hs.get('sessionId') or '?'}, date {hd}"
+                   + (f", Archon mode {'on' if mode else 'off'}" if mode is not None else "")
+                   + (f", joint command {ha.get('jointMode')}" if ha and ha.get('jointMode') else "")
+                   + (f", wallets match ({ha.get('credits')})" if shared else ""))
+        return problems, evidence, summary
 
     # 5 ------------------------------------------------------------------------------------------------
     def step_teleport(self):
@@ -368,8 +396,17 @@ class Run:
         if before is None:
             return self.record("teleport", FAIL, "could not read both fleets' positions")
         if before["together"]:
-            self.console.line("      the fleets are already together; pressing Teleport to Partner anyway"
-                              " (the host may refuse an already-beside jump, which counts as a pass)")
+            # A new game starts both fleets on the same spot (the first Mac run: 0 units apart), and a
+            # jump between fleets already together proves nothing. The person moves the guest away.
+            self.console.todo("guest", "the fleets are on the same spot, so a jump would prove nothing. Move "
+                              "your fleet away: click a spot on the map well away from the host's fleet. The "
+                              "runner presses Teleport to Partner once the fleets are apart")
+            apart, how = self.wait(lambda: (lambda p: p if p and not p["together"] else None)(self._positions()),
+                                   120.0, lambda: "waiting for the guest fleet to move away from the host")
+            if not apart:
+                return self.record("teleport", WARN if how == "timeout" else SKIP,
+                                   "the fleets stayed together, so Teleport to Partner was not tested", before)
+            before = apart
         ga, _ = self.guest.poll("archon")
         button = ((ga or {}).get("abilities") or {}).get("coop_teleport") or {}
         if ga and not button.get("present"):
@@ -409,6 +446,8 @@ class Run:
         data, why = self.host.poll("battle", variants=["kite_Standard", "kite_Standard"],
                                    killEnemiesAfter=kill, endAfter=kill + 10, killPartnerShips=0)
         if data is None:
+            if "open dialog" in (why or ""):
+                why += " (a dialog is open on the host: the lobby, an encounter or a market screen)"
             return self.record("battle", FAIL, f"the host could not start the test battle: {why}")
         self.facts["battle"] = data
         self.console.line(f"      spawned {data.get('fleetId')} beside the host; the test script destroys the "
@@ -421,6 +460,7 @@ class Run:
         if not in_combat:
             return self.record("battle", FAIL if how == "timeout" else SKIP,
                                "the host never entered the battle", data)
+        self.facts["battleRan"] = True
         self.console.todo("host", "deploy your ships: pick them on the deployment screen and press Done/Deploy. "
                           "Leave the rest to the script")
         deployed, how = self.wait(self._deployed, 240.0, self._combat_line)
@@ -534,8 +574,16 @@ class Run:
 
     # 9 ------------------------------------------------------------------------------------------------
     def step_after(self):
-        cleared, how = self.wait(self._close_host_encounter, 60.0,
-                                 lambda: "closing the host's post-battle dialog")
+        # Only after a battle this run started: with none, any open dialog is something else (the
+        # lobby, a market), and asking the person to close "post-battle screens" sends them looking
+        # for one that is not there.
+        no_battle = "battle" in getattr(self, "wanted", STEP_ORDER) and not self.facts.get("battleRan")
+        cleared = True
+        if no_battle:
+            self.console.line("      no battle ran, so there is no post-battle screen to close")
+        else:
+            cleared, how = self.wait(self._close_host_encounter, 60.0,
+                                     lambda: "closing the host's post-battle dialog")
         if not cleared:
             self.console.todo("host", "finish the post-battle screens (Continue / Leave), skipping the loot if offered")
             cleared, how = self.wait(lambda: not (self.host.poll("dialog")[0] or {}).get("open"), 180.0,
@@ -557,6 +605,8 @@ class Run:
             problems.append("the host's post-battle dialog was left open")
         if problems:
             return self.record("after", FAIL, "; ".join(problems), evidence)
+        if no_battle:
+            return self.record("after", WARN, "no battle ran; both games are still in the session", evidence)
         return self.record("after", PASS, "after the battle both games are still in the session and the guest's "
                            "join prompt is gone", evidence)
 
@@ -586,6 +636,15 @@ class Run:
         if problems:
             detail += "; problem lines: " + ", ".join(f"{k} {v}" for k, v in problems.items())
         return self.record("logs", PASS, detail, {"folder": folder, "problems": problems})
+
+
+def _past_lobby(connect):
+    """A side's `connect` answer says the session is playing: live stage and no lobby on screen.
+
+    The lobby check is not redundant. The first Mac run's build called the session live at the
+    handshake, while the lobby still waited for Ready and Start, so the runner never pressed them.
+    """
+    return bool(connect and connect.get("stage") == "session_live" and not connect.get("lobbyOpen"))
 
 
 def choose_ship(ships):

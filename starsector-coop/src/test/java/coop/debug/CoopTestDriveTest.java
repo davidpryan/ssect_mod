@@ -36,6 +36,16 @@ class CoopTestDriveTest {
     }
 
     @Test
+    void anOpenLobbyIsNeverALiveSession() {
+        // William's first bridge run (2026-11-28): the handshake was done, the lobby still waited for
+        // Ready and Start, and the old stage said session_live, so the runner never pressed them.
+        assertEquals(CoopTestDrive.Stage.LOBBY,
+                CoopTestDrive.stageOf("CAMPAIGN", "HOST", true, true, link(true, true)));
+        assertEquals(CoopTestDrive.Stage.LOBBY,
+                CoopTestDrive.stageOf("CAMPAIGN", "GUEST", true, true, link(false, true)));
+    }
+
+    @Test
     void outsideTheCampaignTheAnswerIsLoadTheSave() {
         assertEquals(CoopTestDrive.Stage.NOT_IN_CAMPAIGN,
                 CoopTestDrive.stageOf("TITLE", "GUEST", false, false, null));
