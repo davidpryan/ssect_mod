@@ -29,8 +29,12 @@ Every command:
                               and put coop-forks.jar first on the game's classpath (vmparams)
   setup host|guest [ADDRESS]  install, then role. Add --password PW and --name NAME to set those too
   enable                      tick the host's mod list again, without copying anything
-  role host|guest|off [ADDRESS]   host on 7777, join ADDRESS:7777, or neither (normal play);
-                              both roles get the same fixed sector seed as the Mac script
+  role host|guest|off [ADDRESS]   host on 7777, join ADDRESS:7777, or neither (normal play).
+                              The role keeps this PC's sector seed, else takes the pack's, else
+                              rolls a fresh one
+  seed show|new|MN-DIGITS     the sector seed a New Game uses; host and guest need the same one.
+                              new rolls a fresh one (the host, before a new campaign) and prints the
+                              line to run on the other computer; MN-DIGITS takes the partner's
   password PASSWORD|off [NAME]    the session password (the same on both PCs), and your player name
   name NAME                   your player name only
   address                     this PC's addresses, to give your partner when you host
@@ -47,11 +51,10 @@ Options, anywhere on the line:
   --pack FOLDER|ZIP    the unzipped pack (default: the folder this script is in), or the zip itself
   --launch-file FILE   a .bat that starts the game instead of vmparams (modded Java setups)
 
-Quit Starsector before install, setup, role, password, bridge, stream or undo.
+Quit Starsector before install, setup, role, seed, password, bridge, stream or undo.
 '@
 
 # The same values as coop-mac.sh. Change them there and here together.
-$Script:Seed = 'MN-1234567890123456789'
 $Script:GamePort = '7777'
 $Script:ForksEntry = '..\mods\coop\jars\coop-forks.jar'
 $Script:Latin1 = [System.Text.Encoding]::GetEncoding(28591)
@@ -332,14 +335,81 @@ function Get-PlaysAs {
     return 'single player (no role; set one with: coop-win.bat role host, or role guest ADDRESS)'
 }
 
-function Set-Role([string]$role, [string]$address) {
+# ---- the sector seed ----------------------------------------------------------------------------
+
+# Whether $seed is a seed the game takes: MN- and digits that fit a signed 64-bit long, the same rule
+# as coop.net.CoopNetStartupConfig.validateNewGameSeed. Anything else crashes vanilla's New Game.
+function Test-Seed([string]$seed) {
+    if ($seed -cnotmatch '^MN-[0-9]+$') { return $false }
+    $parsed = 0L
+    return [long]::TryParse($seed.Substring(3), [ref]$parsed)
+}
+
+# A fresh MN-<non-negative long>, the shape the mod's launcher (CoopSeeds) and coop-mac.sh make.
+function New-Seed {
+    $bytes = New-Object byte[] 8
+    $rng = [System.Security.Cryptography.RandomNumberGenerator]::Create()
+    $rng.GetBytes($bytes)
+    $value = [System.BitConverter]::ToInt64($bytes, 0) -band [long]::MaxValue
+    return 'MN-' + $value.ToString([System.Globalization.CultureInfo]::InvariantCulture)
+}
+
+# The seed a pack carries (the host copy's, written by coop-mac.sh pack), or $null.
+function Get-PackSeed($info) {
+    $seed = Get-InfoField $info 'seed'
+    if ($seed -and (Test-Seed ([string]$seed))) { return [string]$seed }
+    return $null
+}
+
+function Test-RoleSet { return [bool]((Get-Flag 'hostPort') -or (Get-Flag 'connectHost')) }
+
+# The seed a role gets: the one already on the launch line, else the installed pack's, else fresh.
+function Get-RoleSeed {
+    $seed = Get-Flag 'newGameSeed'
+    if ($seed -and (Test-Seed $seed)) { return $seed }
+    $seed = Get-PackSeed (Get-StatePackInfo)
+    if ($seed) { return $seed }
+    return (New-Seed)
+}
+
+# Rewrites only -Dcoop.newGameSeed; the role and every other flag stay as they are.
+function Set-SeedFlag([string]$seed) {
+    Set-LaunchFlags '-Dcoop\.newGameSeed' "-Dcoop.newGameSeed=$seed"
+}
+
+function Show-SeedLines([string]$seed) {
+    Say "Seed:         $seed (only a New Game uses it; a loaded save keeps its own sector)"
+    Say 'The other computer needs the same seed. There, run:'
+    Say "  Mac:        coop-mac.sh seed $seed"
+    Say "  Windows:    coop-win.bat seed $seed"
+}
+
+function Invoke-Seed([string]$what) {
+    if (-not $what -or $what -eq 'show') {
+        $seed = Get-Flag 'newGameSeed'
+        if (-not $seed) { Say 'Seed:         none (no role is set; role host or role guest ADDRESS puts one on)'; return }
+        Show-SeedLines $seed
+        return
+    }
+    if (-not (Test-RoleSet)) { Stop-Coop 'set a role first (coop-win.bat role host, or role guest ADDRESS); the seed goes on with it' }
+    $seed = $what
+    if ($what -ieq 'new') { $seed = New-Seed }
+    elseif (-not (Test-Seed $what)) { Stop-Coop "'$what' is not a seed: it must be MN- followed by digits that fit a signed 64-bit number, for example MN-1234567890123456789" }
+    Assert-GameClosed
+    Set-SeedFlag $seed
+    Show-SeedLines $seed
+}
+
+# $seed: the seed to use; empty keeps the launch line's own (see Get-RoleSeed).
+function Set-Role([string]$role, [string]$address, [string]$seed) {
     $flags = ''
+    if ($role -ne 'off' -and -not $seed) { $seed = Get-RoleSeed }
     if ($role -eq 'host') {
-        $flags = "-Dcoop.hostPort=$Script:GamePort -Dcoop.newGameSeed=$Script:Seed"
+        $flags = "-Dcoop.hostPort=$Script:GamePort -Dcoop.newGameSeed=$seed"
     } elseif ($role -eq 'guest') {
         if (-not $address) { Stop-Coop "say the host's address: coop-win.bat role guest 100.x.y.z (coop-win.bat help explains where to find it)" }
         if ($address -notmatch '^[A-Za-z0-9.:-]+$') { Stop-Coop "'$address' is not an address" }
-        $flags = "-Dcoop.connectHost=$address -Dcoop.connectPort=$Script:GamePort -Dcoop.newGameSeed=$Script:Seed"
+        $flags = "-Dcoop.connectHost=$address -Dcoop.connectPort=$Script:GamePort -Dcoop.newGameSeed=$seed"
     } elseif ($role -ne 'off') {
         Stop-Coop 'role must be host, guest or off'
     }
@@ -561,6 +631,12 @@ function Install-Pack {
     if (Test-Path -LiteralPath $pj) { Copy-Item -LiteralPath $pj -Destination (Join-Path $Script:State 'pack.json') -Force }
     Set-EnabledMods @(Get-PackEnabled)
     Set-ForksFirst
+    # A new pack can carry the host's seed for a new campaign; a role already set here takes it.
+    $packSeed = Get-PackSeed $Script:PackInfo
+    if ($packSeed -and (Test-RoleSet)) {
+        Set-SeedFlag $packSeed
+        Say "Seed:         $packSeed (the host's, from the pack)"
+    }
 }
 
 # Ticks exactly $want: the connect check refuses any difference between the two mod lists. The list
@@ -675,6 +751,9 @@ function Get-Report {
         $flags = @([regex]::Matches((Read-Launch), '-Dcoop\.[A-Za-z.]*=[^\s"'']*') | ForEach-Object { $_.Value -replace '(bridge\.token=).*', '$1(set)' })
         $r.Add('Coop flags:   ' + ($flags -join ' '))
         $r.Add('Plays as:     ' + (Get-PlaysAs))
+        $seed = Get-Flag 'newGameSeed'
+        if (-not $seed) { $seed = 'none' }
+        $r.Add("Seed:         $seed")
         $bp = Get-Flag 'debug.bridge'
         if ($bp) {
             $tok = 'NO token'; if (Get-Flag 'debug.bridge.token') { $tok = 'token set' }
@@ -703,12 +782,14 @@ function Show-HowToConnect {
         Say "  New Game, make your character, and pick the last option, Continue (host coop game on port $Script:GamePort),"
         Say '  or Load Game and pick the co-op save from the campaign you both play.'
         Say 'The co-op lobby opens. When your partner presses Ready, press Start session.'
+        Say ("A New Game uses the seed " + (Get-Flag 'newGameSeed') + '; your partner needs the same one (coop-win.bat seed show).')
     } elseif (Get-Flag 'connectHost') {
         $addr = Get-Flag 'connectHost'
         Say 'You join. Wait until the host is in the co-op lobby. Then press Play, then either'
         Say "  New Game, make your character, and pick the last option, Continue (join coop host ${addr}:$Script:GamePort),"
         Say '  or Load Game and pick your co-op save from the campaign you both play.'
         Say 'In the lobby press Ready. The host then presses Start session.'
+        Say ("A New Game uses the seed " + (Get-Flag 'newGameSeed') + "; it must be the host's (the host's seed show prints it).")
     } else {
         Say 'No role is set, so this plays as single player. Set one with: coop-win.bat role host, or role guest ADDRESS'
     }
@@ -935,12 +1016,17 @@ function Invoke-Setup([string[]]$words) {
     if ($role -ne 'host' -and $role -ne 'guest') { Stop-Coop 'say host or guest: coop-win.bat setup host, or setup guest ADDRESS' }
     if ($role -eq 'guest' -and -not $address) { Stop-Coop "say the host's address: coop-win.bat setup guest 100.x.y.z" }
     Install-Pack
-    Set-Role $role $address
+    Set-Role $role $address (Get-PackSeed $Script:PackInfo)
     if ($Script:Opt['password'] -or $Script:Opt['name']) { Set-Options $Script:Opt['password'] $Script:Opt['name'] }
     Say ''
     Show-Report
     Say ''
     Say "Done. This PC plays as $(Get-PlaysAs)."
+    if (-not (Get-PackSeed $Script:PackInfo)) {
+        Say ''
+        Say 'The pack carried no seed, so this PC keeps or rolls its own. Before a New Game, use one seed on both:'
+        Show-SeedLines (Get-Flag 'newGameSeed')
+    }
     Say 'Next: coop-win.bat launch (or start Starsector the usual way). In its launcher the mod list'
     Say 'should show Starsector Coop V1, Cooperative Combat, LunaLib and LazyLib ticked.'
 }
@@ -962,9 +1048,10 @@ function Invoke-CoopCommand([string[]]$words) {
     # Always an array: under strict mode, Windows PowerShell 5.1 has no .Count on a single string.
     $rest = @($words | Select-Object -Skip 1)
     $writes = @('install', 'setup', 'enable', 'role', 'password', 'name', 'bridge', 'stream', 'undo')
+    if ($cmd -eq 'seed' -and $rest.Count -gt 0 -and $rest[0] -ne 'show') { $writes += 'seed' }
     if ($cmd -eq 'help') { Say $Script:Usage; return }
     if ($cmd -eq 'address') { Show-Addresses; return }
-    if (@('check', 'install', 'setup', 'enable', 'role', 'password', 'name', 'launch', 'logs', 'bridge', 'stream', 'undo') -notcontains $cmd) {
+    if (@('check', 'install', 'setup', 'enable', 'role', 'seed', 'password', 'name', 'launch', 'logs', 'bridge', 'stream', 'undo') -notcontains $cmd) {
         Stop-Coop "unknown command '$cmd'. Run: coop-win.bat help"
     }
     Resolve-Game
@@ -1020,6 +1107,11 @@ function Invoke-CoopCommand([string[]]$words) {
         $extras = @($rest | Select-Object -Skip 1)
         Assert-GameClosed
         Set-Stream $preset $extras
+    }
+    elseif ($cmd -eq 'seed') {
+        $what = ''
+        if ($rest.Count -gt 0) { $what = $rest[0] }
+        Invoke-Seed $what
     }
     elseif ($cmd -eq 'undo') { Invoke-Undo }
 }
