@@ -1,6 +1,6 @@
 # Codebase Map
 
-Orientation map for the Starsector co-op mod. Last checked against the tree on 2026-11-28 (0.2.2 RC9 port plus the Archon-track branch, Follow Partner smoothing).
+Orientation map for the Starsector co-op mod. Last checked against the tree on 2026-11-28 (0.2.2 RC9 port plus the Archon-track branch, Follow Partner smoothing, Teleport to Partner).
 
 P26 remains PARTIAL. M1/M2, shared wrecks and M3 are accepted within their recorded scope. M4/M5 have bounded MCP execution, lifecycle and travel evidence; native visual acceptance remains open. Guest-proximity encounter triggering remains unbuilt. Decisions and deferred gates live in [the plan](COOP_MP_IMPLEMENTATION_PLAN_V1.md#phase-26-hyperspace-ambient-world-replication-post-v1--slipstreams--abyssal-encounters); dated M3, M4 and M4/M5 acceptance reports retain the run history.
 
@@ -202,7 +202,7 @@ Owns: every wire type, since the enum lives here.
   `CoopMotionSpeedProbe`. Owns `FLEET_SNAPSHOT`, `FLEET_ROSTER`,
   `FLEET_ROSTER_REQUEST`, `NPC_FLEET_SET`, `NPC_FLEET_MOTION`, `RESPAWN_PLAYER`.
 
-### `coop.campaign` (41 classes) - shared world state
+### `coop.campaign` (68 classes) - shared world state
 
 - `CoopCampaignReplicator` - the hub; the pump calls its `tickWorldDeltas`, `tickOrbitSync`,
   `tickPlayerRepSync`, `tickBarAcceptance`, `tickBarPool`, `tickColony*`, `tickExpeditionWarnings`,
@@ -340,7 +340,9 @@ Owns: every wire type, since the enum lives here.
   paused.
 - **Archon track, outside `coop.joint`.** `coop.config.CoopArchonMode` (the one switch);
   `coop.campaign.CoopSharedTreasury` (wallet, `xp:` and `sp:` counters), `CoopFreeRespec`, `CoopGift`
-  and `CoopExchangeAbility` (`COOP_GIFT`), `CoopFollowPartnerAbility`; `coop.fleet.CoopMirrorRefits`
+  and `CoopExchangeAbility` (`COOP_GIFT`), `CoopFollowPartnerAbility`, `CoopTeleportAbility` /
+  `CoopTeleport` / `CoopTeleportLive` (`TELEPORT_REQUEST` guest to host, `TELEPORT_RESULT` back; the
+  host approves every jump and picks the spot); `coop.fleet.CoopMirrorRefits`
   (`FLEET_REFIT`, the partner's real loadouts on their mirror); `coop.combat.CoopPartnerRecovery`,
   `CoopPartnerOfficerXp`; `coop.handshake.CoopContentFingerprint` (loaded-content hash in the
   manifest). Design and live checks in `docs/ARCHON_TRACK.md`.
@@ -437,7 +439,7 @@ Owns: every wire type, since the enum lives here.
 
 ## Wire Protocol
 
-Types are declared in `coop/net/CoopMessages.java` as `CoopMessages.Type`: **90 constants**. The
+Types are declared in `coop/net/CoopMessages.java` as `CoopMessages.Type`: **100 constants**. The
 envelope is flat JSON with six fields. Structured payloads travel as primitive text using their
 record codec, including delimiter or length-prefixed formats:
 

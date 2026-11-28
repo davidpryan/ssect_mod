@@ -88,7 +88,7 @@ public final class CoopTestHarness {
     /** Memory flag on every fleet {@code battle} spawns, so {@code cleanup} can find them. */
     public static final String SPAWNED_FLAG = "$coopTestBotFleet";
 
-    static final String[] ARCHON_ABILITIES = {"coop_ally", "coop_follow", "coop_exchange"};
+    static final String[] ARCHON_ABILITIES = {"coop_ally", "coop_follow", "coop_exchange", "coop_teleport"};
 
     static final String[] SEEDED_KEYS = {
             "coop.sharedTreasury.seeded", "coop.sharedXp.seeded", "coop.sharedStoryPoints.seeded",

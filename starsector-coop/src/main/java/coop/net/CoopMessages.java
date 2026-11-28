@@ -380,7 +380,14 @@ public final class CoopMessages {
          * Archon track joint command: a guest's edit of the shared doctrine, guest to host, the whole
          * {@code JD1} line. Latest wins; the host's options snapshot carries the result back.
          */
-        JOINT_DOCTRINE
+        JOINT_DOCTRINE,
+        /**
+         * Archon track: a guest asks the host to jump its fleet beside the host's
+         * ({@code coop.campaign.CoopTeleport}). The guest waits a few seconds for the answer.
+         */
+        TELEPORT_REQUEST,
+        /** The host's answer to one {@link #TELEPORT_REQUEST}: a landing spot, or the reason not. */
+        TELEPORT_RESULT
     }
 
     /**
@@ -474,6 +481,10 @@ public final class CoopMessages {
                  FLEET_REFIT,
                  // Whole state, latest wins, and the options snapshot is the durable copy.
                  JOINT_DOCTRINE,
+                 // Archon track: a request and its answer with a local timeout, like MISSION_CLAIM_*.
+                 // A request replayed after the guest gave up would move nobody, and a replayed
+                 // answer is ignored by id, so a resend only costs the host a log line.
+                 TELEPORT_REQUEST, TELEPORT_RESULT,
                  PING, PONG, UDP_PROBE, PATH_PROBE -> false;
         };
     }

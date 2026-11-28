@@ -980,6 +980,10 @@ public class CoopNetPump implements EveryFrameScript {
         this.npcFleetSuppressor.setKeeper(questFleets::keepLocal);
         this.campaignReplicator = new CoopCampaignReplicator(service, sessionState, clockMillis);
         this.battleBridge = new CoopBattleBridge(service, sessionState, clockMillis, pauseCoordinator);
+        // Archon track: Teleport to Partner asks the bridge whether the partner is fighting and, on the
+        // host, the pause coordinator whether the guest has a dialog or menu open.
+        this.campaignReplicator.setTeleportPartnerState(battleBridge::isRemoteBattleActive,
+                () -> service.role() == CoopConnectionRole.HOST && pauseCoordinator.guestScreenPauseIntent());
         installJointHooks();
         // S5-A: a PING answered across a battle times a stopped pump, not the link. The bridge is the
         // only thing that knows a battle is open on either side, so it supplies that state here rather
@@ -4793,6 +4797,9 @@ public class CoopNetPump implements EveryFrameScript {
                  READY_STATE, FLEET_ROSTER_REQUEST, LINK_STATUS,
                  // Archon track joint command: about a battle and a map that the drop ended.
                  JOINT_ORDER, JOINT_ORDER_ACK, JOINT_TACTICAL, JOINT_FLEET_REQUEST, JOINT_FLEET_REPLY,
+                 // Archon track: the guest's wait for an answer has timed out by the time a resume
+                 // lands, and a late answer is ignored by id anyway.
+                 TELEPORT_REQUEST, TELEPORT_RESULT,
                  PING, PONG, UDP_PROBE, PATH_PROBE -> false;
         };
     }
@@ -5527,6 +5534,11 @@ public class CoopNetPump implements EveryFrameScript {
             case COOP_GIFT -> {
                 if (isGameplaySessionActive()) {
                     campaignReplicator.handleGift(message);
+                }
+            }
+            case TELEPORT_REQUEST, TELEPORT_RESULT -> {
+                if (isGameplaySessionActive()) {
+                    campaignReplicator.handleTeleport(message);
                 }
             }
             case GUEST_SNAPSHOT -> handleGuestSnapshot(message);
@@ -9497,6 +9509,7 @@ public class CoopNetPump implements EveryFrameScript {
             coop.combat.CoopPartnerRecovery.tick();
             tickRefitBroadcast();
             campaignReplicator.tickGifts();
+            campaignReplicator.tickTeleport();
             coop.combat.CoopAllyBattleOutcome outcome = fleetMirror.takeAllyBattleOutcome();
             if (outcome != null) {
                 sendAllyBattleResult(outcome);

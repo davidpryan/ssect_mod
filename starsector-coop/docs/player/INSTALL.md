@@ -432,9 +432,14 @@ on the Coop Options page, and the guest sees the host's value there.
   survive a reload.
 - **Partner Exchange**, an ability bar button. Give one of your ships (not your flagship or your
   last ship) or some of your cargo straight to your partner. The ship arrives with its fit, D-mods and
-  damage. Its officer stays with you. Your partner has to be connected. Fight Alongside, Follow
-  Partner and Partner Exchange always go on the first ability bar; when it is full, its last game
-  ability moves to bar 2 and the message feed names it.
+  damage. Its officer stays with you. Your partner has to be connected.
+- **Teleport to Partner**, an ability bar button. Your fleet jumps straight to your partner's fleet,
+  in the same system, in another one or out in hyperspace, and lands just beside it (behind it if
+  it is moving). It is free: no fuel, supplies or combat readiness. It does not work while either of
+  you is in a battle, a dialog or a menu, and the message feed says why. After a jump it needs a day
+  to recharge; a jump that does not happen costs nothing. The host's game approves each jump.
+  Fight Alongside, Follow Partner, Partner Exchange and Teleport to Partner always go on the first
+  ability bar; when it is full, its last game ability moves to bar 2 and the message feed names it.
 - **Shared doctrine**, its own block on the Coop Options page, which both of you can change. It
   sets rules your ships follow in every joint battle without anyone giving an order: retreat ships
   below a hull line (20 to 50%) or a combat-readiness line (20 to 40%), a combat stance (steady,

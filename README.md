@@ -12,7 +12,7 @@ untouched upstream in a Linux container.
 
 | Folder | What it is | Upstream and licence |
 | --- | --- | --- |
-| `starsector-coop/` | The co-op mod with the Archon track: shared treasury, XP and story points, free respec, ship recovery, Partner Exchange, Follow Partner, joint fleet command and the partner's tactical map, real loadouts in joint battles, content fingerprint, Nexerelin support | [AyoKeito/starsector-coop](https://github.com/AyoKeito/starsector-coop), on the community RC9 port in its pull request #7 (`22f8ef5`), CC BY-NC 4.0 (`starsector-coop/LICENSE`). Non-commercial, with credit to AyoKeito |
+| `starsector-coop/` | The co-op mod with the Archon track: shared treasury, XP and story points, free respec, ship recovery, Partner Exchange, Follow Partner, Teleport to Partner, joint fleet command and the partner's tactical map, real loadouts in joint battles, content fingerprint, Nexerelin support | [AyoKeito/starsector-coop](https://github.com/AyoKeito/starsector-coop), on the community RC9 port in its pull request #7 (`22f8ef5`), CC BY-NC 4.0 (`starsector-coop/LICENSE`). Non-commercial, with credit to AyoKeito |
 | `cooperative-combat/` | Fork of Cooperative Combat that pairs with the mod: partner-ships-only, auto-pilot flagship, fleet orders on Right Ctrl plus your own keys | [NickWWest/starsectorcoopcombat](https://bitbucket.org/NickWWest/starsectorcoopcombat) at `734daac`, MIT, by Nick XR |
 | `archon-coop/` | Install and test plan, API and mod-compatibility research, joint-command design and decisions, review findings, and the three Claude skills used to build this | written for this project |
 
