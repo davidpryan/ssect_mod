@@ -152,6 +152,8 @@ class CoopDialogControllerTest {
         assertTrue(CoopDialogArbiter.DESYNC.outranks(CoopDialogArbiter.LOBBY));
         assertTrue(CoopDialogArbiter.LOBBY.outranks(CoopDialogArbiter.CONNECTING));
         assertFalse(CoopDialogArbiter.CONNECTING.outranks(CoopDialogArbiter.LOBBY));
+        assertTrue(CoopDialogArbiter.MARK.outranks(CoopDialogArbiter.JOINT_MAP));
+        assertFalse(CoopDialogArbiter.mayRequest(CoopDialogArbiter.JOINT_MAP, CoopDialogArbiter.RECONNECT));
 
         assertFalse(CoopDialogArbiter.mayRequest(CoopDialogArbiter.LOBBY, CoopDialogArbiter.RECONNECT));
         assertFalse(CoopDialogArbiter.mayRequest(CoopDialogArbiter.CONNECTING, CoopDialogArbiter.LOBBY));

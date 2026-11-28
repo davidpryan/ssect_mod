@@ -33,7 +33,6 @@ class JointCommandSettingsTest {
         v.put(JointCommandSettings.KEY_TRANSFER, "block");
         v.put(JointCommandSettings.KEY_SHARED_RETREAT, "yes");
         v.put(JointCommandSettings.KEY_QUIET_ADMIRAL, "on");
-        v.put(JointCommandSettings.KEY_REMOTE_MAP, "true");
         JointCommandSettings s = JointCommandSettings.fromMap(v);
         assertEquals(JointCommandMode.PARTNER_ADMIRAL, s.mode());
         assertEquals(JointCpMode.MOD_LEDGER, s.cpMode());
@@ -44,7 +43,6 @@ class JointCommandSettingsTest {
         assertEquals(JointTransferRule.BLOCK, s.transferRule());
         assertTrue(s.sharedFullRetreat());
         assertTrue(s.quietAllyAdmiral());
-        assertTrue(s.remoteMap());
     }
 
     @Test

@@ -11,7 +11,7 @@ class JointCommandPointsTest {
     private static JointCommandPoints ledger(boolean shared) {
         JointCommandSettings d = JointCommandSettings.DEFAULTS;
         return new JointCommandPoints(new JointCommandSettings(JointCommandMode.OWN_SHIPS, JointCpMode.MOD_LEDGER,
-                2, 10f, shared, 4, d.transferRule(), false, false, false));
+                2, 10f, shared, 4, d.transferRule(), false, false));
     }
 
     @Test

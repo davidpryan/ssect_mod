@@ -20,7 +20,7 @@ until host policy `coop.joint.mode` is set, and inert in any battle without the 
 | --- | --- | --- | --- |
 | Wingman hotkeys: escort me, engage my target, rally on me, defend nearest objective, cancel, retreat damaged, all-out attack, cycle stance | the partner over Parsec (keys arrive as local keys), optionally the fighter | ally task manager for partner ships, player manager for the fighter's | none |
 | Deploy-next hotkey (Left arrow): flagship first, then combat ships in fleet order, then civilians, within side 0's deployment points, 2 s apart | the partner over Parsec | `spawnFleetMember` on the real mirror member, tagged for Cooperative Combat | none |
-| Remote tactical map: the partner draws the live battle on their own machine (enemies under side 0's fog only, as the fighter sees them), selects ships, right-click orders or armed orders, with accepted/refused feedback | the partner, in their paused campaign | same | `JOINT_ORDER` drained during combat, `JOINT_ORDER_ACK`, `JOINT_TACTICAL` |
+| Remote tactical map: offered once per battle in a small dialog on the partner's machine. It draws the live battle, showing enemies only where side 0's fog reveals them, as the fighter sees them. The partner selects ships and gives right-click or armed orders, with accepted or refused feedback | the partner, in their paused campaign | same | `JOINT_ORDER` drained during combat, `JOINT_ORDER_ACK`, `JOINT_TACTICAL` |
 | Command modes: own ships, co-admirals, fighter admiral, partner admiral | host policy | `JointCommandMode.canCommand` | none |
 | Command points: free, vanilla pools, or a mod ledger (shared pot or one each) | host policy | `useCommandPoint` flag, or `JointCommandPoints` | none |
 | Shared doctrine: automatic retreat under a hull or CR line, a fleet stance, for either or both fleets | host policy `coop.joint.doctrine` | retreat orders; `ShipAIConfig.personalityOverride` | none |
@@ -72,7 +72,7 @@ starts with `Coop joint probe` in `starsector.log`.
 | # | Question | Log line that answers it | Changes |
 | --- | --- | --- | --- |
 | 1 | Is there an allied admiral on side 0, and of what class? | `side-0 admiral <class>` | whether quiet-admiral works |
-| 2 | Do combat plugins advance while paused? | `advance runs while combat is paused` | orders while paused |
+| 2 | Do combat plugins advance while paused? | `advance runs while combat is paused`. A no shows as `Coop combat plugins are not advanced while combat is paused` | whether the render-pass fallback is ever used |
 | 3 | Ally command-point pool at frame 1, and whether it is a separate object | `frame 1 CP player ..., ally ..., same manager object false` | default CP mode |
 | 4 | Which ally flags partner ships carry, and which manager reports their assignment | `ship p:... ship.isAlly=... member.isAlly=... dfm.isAlly=... playerMgr=... allyMgr=...` | routing |
 | 5 | Does an ally-manager ENGAGE stick against the allied admiral? | `order read-back after 2s` and `after 5s` still `allyMgr=ENGAGE` | whether to quiet the admiral |
@@ -92,6 +92,17 @@ Then, with `-Dcoop.joint.mode=OWN_SHIPS` (no other wiring needed, the defaults r
 | Press Page Down | wingmen back on the allied admiral's orders | refused |
 | Battle with no partner fleet | `Coop joint command idle: no partner fleet here`, keys do nothing | anything else |
 
+Then the partner's map. It needs the `JOINT_*` messages on the wire (HOOKS step 4):
+
+| Do this | Pass | Fail |
+| --- | --- | --- |
+| Joint command on. The partner's fleet joins the other player's battle | the partner's machine shows "Open tactical map" or "Close", and the log has `Coop joint map will be offered for this battle` | no dialog |
+| Open tactical map | the battle draws with own, partner and visible enemy ships, and `Coop joint map opened WxH` is logged | blank panel, or the game errors out |
+| Select own ships, right-click an enemy | `Coop joint order PARTNER ENGAGE ... applied to N` on the fighter's log, and "accepted" on the map's status line | `refused`, or no answer within 3 s |
+| Fighter pauses combat for a minute while the partner gives orders | the orders still apply, and no `no BATTLE_STATUS for` warning appears on the partner's log | the partner's world unfreezes or shows a battle-over banner |
+| Esc twice, then Close | the map closes, then the dialog closes, and no second offer comes this battle | it reopens |
+| Battle ends with the map open | the map and dialog close by themselves | they stay up |
+
 ## Known limits
 
 - The hotkey defaults (Home, End, Page Up, Page Down, Delete, arrow keys) are believed unbound in
@@ -100,6 +111,8 @@ Then, with `-Dcoop.joint.mode=OWN_SHIPS` (no other wiring needed, the defaults r
   (Phase 22's inbound gap). Until then, use the hotkeys.
 - Stance writes `ShipAIConfig.personalityOverride` and asks for a re-evaluation; whether the ship
   AI reads it live is unverified. Stances are restored at combat end.
-- The tactical map panel is plain GL11 and has never been drawn; mouse button numbering for middle
-  drag is assumed.
+- The tactical map panel is plain GL11 and has never been drawn. The mouse button number for middle
+  drag is assumed. Its dialog has not been opened in game either. The log shows
+  `Coop joint map opened WxH` when it does.
+- After "Close", the map is not offered again until the next battle.
 - Follow uses `setMoveDestination`, so a click always wins; it pauses six seconds and resumes.

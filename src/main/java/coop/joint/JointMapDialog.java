@@ -1,0 +1,307 @@
+package coop.joint;
+
+import com.fs.starfarer.api.Global;
+import com.fs.starfarer.api.campaign.CustomUIPanelPlugin;
+import com.fs.starfarer.api.campaign.CustomVisualDialogDelegate;
+import com.fs.starfarer.api.campaign.InteractionDialogAPI;
+import com.fs.starfarer.api.campaign.InteractionDialogPlugin;
+import com.fs.starfarer.api.campaign.rules.MemoryAPI;
+import com.fs.starfarer.api.combat.EngagementResultAPI;
+import com.fs.starfarer.api.ui.CustomPanelAPI;
+import com.fs.starfarer.api.ui.LabelAPI;
+import com.fs.starfarer.api.ui.PositionAPI;
+import com.fs.starfarer.api.ui.TooltipMakerAPI;
+import coop.ui.CoopDismissableDialog;
+import coop.util.CoopLog;
+
+import java.util.Map;
+
+/**
+ * The partner's way into the live tactical map while their fleet fights in the other player's
+ * battle. A small interaction dialog ("Open tactical map" / "Close") that opens the map as a large
+ * custom visual dialog, the way vanilla shows its duel panel ({@code DuelDialogDelegate}).
+ *
+ * <p>Driven by {@link JointMapController} through the main mod's {@code CoopDialogController}, so it
+ * never steals the slot from another dialog and every other coop dialog outranks it. Esc in the map
+ * (with no order armed) closes the map and returns here; Esc or Close here ends it for this battle.
+ * The controller takes it down when the battle ends.
+ *
+ * <p>Opening an interaction dialog pauses the campaign by itself, and the partner's campaign is
+ * already held by the shared combat pause, so nothing here touches the clock.
+ */
+public final class JointMapDialog implements InteractionDialogPlugin, CoopDismissableDialog {
+
+    private static final Object OPTION_OPEN = new Object();
+    private static final Object OPTION_CLOSE = new Object();
+
+    static final String TEXT_OPEN = "Open tactical map";
+    static final String TEXT_REOPEN = "Reopen tactical map";
+    static final String TEXT_CLOSE = "Close";
+
+    /** Margin kept around the map so the dialog never covers the whole screen. */
+    static final float SCREEN_MARGIN = 80f;
+    static final float MAX_WIDTH = 1600f;
+    static final float MAX_HEIGHT = 1000f;
+    static final float STATUS_HEIGHT = 26f;
+    private static final float STATUS_REFRESH_SECONDS = 0.25f;
+
+    private final String pilotName;
+    private final Runnable onClosedByPlayer;
+    private final JointTacticalMapPanel mapPanel;
+
+    private InteractionDialogAPI dialog;
+    private CustomVisualDialogDelegate.DialogCallbacks mapCallbacks;
+    private boolean mapOpen;
+    private boolean closed;
+    private boolean warned;
+
+    /**
+     * @param pilotName        who is fighting the battle, for the text
+     * @param mode             the joint-command mode, from {@code JointHooks.settings()}
+     * @param onClosedByPlayer called once when the player ends the dialog (not when the pump does)
+     */
+    public JointMapDialog(String pilotName, JointCommandMode mode, Runnable onClosedByPlayer) {
+        this.pilotName = pilotName == null || pilotName.isBlank() ? "your partner" : pilotName.trim();
+        this.onClosedByPlayer = onClosedByPlayer == null ? () -> { } : onClosedByPlayer;
+        this.mapPanel = new JointTacticalMapPanel(new JointRemoteMapSession(mode));
+        this.mapPanel.setOnEscape(this::closeMap);
+    }
+
+    /** The map panel, for tests and the agent bridge. */
+    public JointTacticalMapPanel mapPanel() {
+        return mapPanel;
+    }
+
+    public boolean isMapOpen() {
+        return mapOpen;
+    }
+
+    @Override
+    public String bridgeTitle() {
+        return "Joint tactical map" + (mapOpen ? " (open)" : "");
+    }
+
+    @Override
+    public void init(InteractionDialogAPI dialog) {
+        this.dialog = dialog;
+        try {
+            dialog.getTextPanel().addParagraph("Your fleet is fighting alongside " + pilotName + ". The"
+                    + " battle runs on " + pilotName + "'s machine. Open the tactical map to watch it and"
+                    + " give your ships orders.");
+            dialog.getTextPanel().addParagraph("In the map: select ships with the left mouse button,"
+                    + " right-click to give the obvious order, and use E, S, D, C, G, R, X, A and F to"
+                    + " choose an order first. Esc closes the map.");
+        } catch (Throwable ex) {
+            warnOnce("could not write its text", ex);
+        }
+        try {
+            dialog.hideVisualPanel();
+        } catch (Throwable ignored) {
+            // Cosmetic.
+        }
+        renderOptions(TEXT_OPEN);
+        try {
+            dialog.setOptionOnEscape(TEXT_CLOSE, OPTION_CLOSE);
+        } catch (Throwable ex) {
+            warnOnce("could not bind Esc to Close", ex);
+        }
+    }
+
+    @Override
+    public void optionSelected(String optionText, Object optionData) {
+        if (optionData == OPTION_OPEN) {
+            openMap();
+            return;
+        }
+        if (optionData == OPTION_CLOSE) {
+            closeByPlayer();
+            return;
+        }
+        renderOptions(TEXT_OPEN);
+    }
+
+    @Override
+    public void optionMousedOver(String optionText, Object optionData) {
+    }
+
+    @Override
+    public void advance(float amount) {
+    }
+
+    @Override
+    public void backFromEngagement(EngagementResultAPI battleResult) {
+    }
+
+    @Override
+    public Object getContext() {
+        return null;
+    }
+
+    @Override
+    public Map<String, MemoryAPI> getMemoryMap() {
+        return null;
+    }
+
+    /** Takes the whole dialog down; called by the pump. Idempotent and never throws. */
+    @Override
+    public void close() {
+        if (closed) {
+            return;
+        }
+        closed = true;
+        closeMap();
+        InteractionDialogAPI open = dialog;
+        dialog = null;
+        if (open == null) {
+            return;
+        }
+        try {
+            open.dismiss();
+        } catch (Throwable ex) {
+            CoopLog.warn(JointMapDialog.class, "Coop joint map dialog could not be dismissed", ex);
+        }
+    }
+
+    private void closeByPlayer() {
+        if (closed) {
+            return;
+        }
+        try {
+            onClosedByPlayer.run();
+        } catch (RuntimeException | LinkageError ex) {
+            CoopLog.warn(JointMapDialog.class, "Coop joint map close callback failed", ex);
+        }
+        close();
+    }
+
+    private void openMap() {
+        if (mapOpen || dialog == null) {
+            return;
+        }
+        float[] size = mapSize(screenWidth(), screenHeight());
+        try {
+            dialog.showCustomVisualDialog(size[0], size[1], new MapDelegate());
+            mapOpen = true;
+            CoopLog.info(JointMapDialog.class, "Coop joint map opened " + (int) size[0] + "x" + (int) size[1]);
+        } catch (Throwable ex) {
+            warnOnce("could not open the map", ex);
+            renderOptions(TEXT_OPEN);
+        }
+    }
+
+    private void closeMap() {
+        CustomVisualDialogDelegate.DialogCallbacks callbacks = mapCallbacks;
+        mapCallbacks = null;
+        if (callbacks == null) {
+            return;
+        }
+        try {
+            callbacks.dismissDialog();
+        } catch (Throwable ex) {
+            CoopLog.warn(JointMapDialog.class, "Coop joint map could not be closed", ex);
+        }
+    }
+
+    /** Width and height for the map: the screen less a margin, capped. Package-private for tests. */
+    static float[] mapSize(float screenWidth, float screenHeight) {
+        float w = Float.isFinite(screenWidth) && screenWidth > 0f ? screenWidth - SCREEN_MARGIN : 1024f;
+        float h = Float.isFinite(screenHeight) && screenHeight > 0f ? screenHeight - SCREEN_MARGIN : 700f;
+        return new float[]{Math.max(400f, Math.min(MAX_WIDTH, w)), Math.max(300f, Math.min(MAX_HEIGHT, h))};
+    }
+
+    private static float screenWidth() {
+        try {
+            return Global.getSettings().getScreenWidth();
+        } catch (Throwable ex) {
+            return 0f;
+        }
+    }
+
+    private static float screenHeight() {
+        try {
+            return Global.getSettings().getScreenHeight();
+        } catch (Throwable ex) {
+            return 0f;
+        }
+    }
+
+    private void renderOptions(String openText) {
+        if (dialog == null) {
+            return;
+        }
+        try {
+            dialog.getOptionPanel().clearOptions();
+            dialog.getOptionPanel().addOption(openText, OPTION_OPEN);
+            dialog.getOptionPanel().addOption(TEXT_CLOSE, OPTION_CLOSE);
+        } catch (Throwable ex) {
+            warnOnce("could not build its options", ex);
+        }
+    }
+
+    private void warnOnce(String what, Throwable ex) {
+        if (warned) {
+            return;
+        }
+        warned = true;
+        CoopLog.warn(JointMapDialog.class, "Coop joint map dialog " + what, ex);
+    }
+
+    /** The large map itself: vanilla's custom visual dialog with the panel and a status line. */
+    private final class MapDelegate implements CustomVisualDialogDelegate {
+
+        private LabelAPI status;
+        private float refresh;
+
+        @Override
+        public void init(CustomPanelAPI panel, DialogCallbacks callbacks) {
+            mapCallbacks = callbacks;
+            try {
+                PositionAPI at = panel.getPosition();
+                float width = at == null ? 600f : at.getWidth();
+                TooltipMakerAPI line = panel.createUIElement(width - 16f, STATUS_HEIGHT, false);
+                status = line.addPara(mapPanel.statusLine(), 0f);
+                PositionAPI placed = panel.addUIElement(line);
+                if (placed != null) {
+                    placed.inTL(8f, 4f);
+                }
+            } catch (Throwable ex) {
+                status = null;
+                warnOnce("could not add its status line", ex);
+            }
+        }
+
+        @Override
+        public CustomUIPanelPlugin getCustomPanelPlugin() {
+            return mapPanel;
+        }
+
+        @Override
+        public float getNoiseAlpha() {
+            return 0f;
+        }
+
+        @Override
+        public void advance(float amount) {
+            refresh -= amount;
+            if (refresh > 0f || status == null) {
+                return;
+            }
+            refresh = STATUS_REFRESH_SECONDS;
+            try {
+                status.setText(mapPanel.statusLine() + "   (Esc closes the map)");
+            } catch (Throwable ex) {
+                status = null;
+                warnOnce("could not update its status line", ex);
+            }
+        }
+
+        @Override
+        public void reportDismissed(int option) {
+            mapOpen = false;
+            mapCallbacks = null;
+            if (!closed) {
+                renderOptions(TEXT_REOPEN);
+            }
+        }
+    }
+}

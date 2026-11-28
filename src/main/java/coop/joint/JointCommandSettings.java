@@ -18,13 +18,14 @@ import java.util.Map;
  * @param transferRule        transfer of command into a partner ship
  * @param sharedFullRetreat   the fighter's full retreat also retreats the partner's ships
  * @param quietAllyAdmiral    silence the allied admiral once the partner gives an order
- * @param remoteMap           stream the tactical snapshot so the partner's own machine can draw a map
+ *
+ * <p>The tactical snapshot for the partner's map streams whenever joint command is on; there is no
+ * separate switch.
  */
 public record JointCommandSettings(JointCommandMode mode, JointCpMode cpMode, int ledgerMax,
                                    float ledgerSecondsPerPoint, boolean ledgerShared,
                                    int maxOrdersPerSecond, JointTransferRule transferRule,
-                                   boolean sharedFullRetreat, boolean quietAllyAdmiral,
-                                   boolean remoteMap) {
+                                   boolean sharedFullRetreat, boolean quietAllyAdmiral) {
 
     public static final String KEY_MODE = "coop.joint.mode";
     public static final String KEY_CP = "coop.joint.cp";
@@ -35,10 +36,9 @@ public record JointCommandSettings(JointCommandMode mode, JointCpMode cpMode, in
     public static final String KEY_TRANSFER = "coop.joint.transferIntoPartner";
     public static final String KEY_SHARED_RETREAT = "coop.joint.sharedFullRetreat";
     public static final String KEY_QUIET_ADMIRAL = "coop.joint.quietAllyAdmiral";
-    public static final String KEY_REMOTE_MAP = "coop.joint.remoteMap";
 
     public static final JointCommandSettings DEFAULTS = new JointCommandSettings(JointCommandMode.OFF,
-            JointCpMode.FREE, 6, 20f, true, 4, JointTransferRule.WARN, false, false, false);
+            JointCpMode.FREE, 6, 20f, true, 4, JointTransferRule.WARN, false, false);
 
     public JointCommandSettings {
         mode = mode == null ? JointCommandMode.OFF : mode;
@@ -69,8 +69,7 @@ public record JointCommandSettings(JointCommandMode mode, JointCpMode cpMode, in
                 parseInt(values.get(KEY_MAX_ORDERS), d.maxOrdersPerSecond()),
                 JointTransferRule.parse(values.get(KEY_TRANSFER), d.transferRule()),
                 parseBool(values.get(KEY_SHARED_RETREAT), d.sharedFullRetreat()),
-                parseBool(values.get(KEY_QUIET_ADMIRAL), d.quietAllyAdmiral()),
-                parseBool(values.get(KEY_REMOTE_MAP), d.remoteMap()));
+                parseBool(values.get(KEY_QUIET_ADMIRAL), d.quietAllyAdmiral()));
     }
 
     static int parseInt(String text, int fallback) {

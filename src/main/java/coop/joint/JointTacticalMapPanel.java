@@ -11,13 +11,13 @@ import java.util.List;
 /**
  * The partner's live tactical map: a {@link CustomUIPanelPlugin} that draws a
  * {@link JointRemoteMapSession} and forwards mouse and keys to its model. The main mod shows it
- * inside an interaction dialog through its {@code CoopDialogController} (see HOOKS.md), opt-in and
- * dismissable; status text goes to the dialog's text panel via {@link #statusLine()}.
+ * inside {@link JointMapDialog}, opt-in and dismissable; the dialog shows {@link #statusLine()} above
+ * the map.
  *
  * <p>Controls: left click or drag selects your ships, shift adds; right click gives the obvious
  * order; keys arm an order then left click its target: E engage, S escort, D defend, C capture,
- * G rally, R retreat, X cancel, A full assault, F full retreat; Ctrl+A selects all; Esc disarms;
- * mouse wheel zooms; middle drag pans; Home fits the map.
+ * G rally, R retreat, X cancel, A full assault, F full retreat; Ctrl+A selects all; Esc disarms,
+ * then closes the map; mouse wheel zooms; middle drag pans; Home fits the map.
  *
  * <p>Drawing is plain GL11 like {@code CoopBitmapFont}: untested in game, so the first live check
  * is just "does it draw" (see the probe checklist in HOOKS.md).
@@ -32,9 +32,15 @@ public class JointTacticalMapPanel implements CustomUIPanelPlugin {
     private float dragY;
     private float mouseX;
     private float mouseY;
+    private Runnable onEscape;
 
     public JointTacticalMapPanel(JointRemoteMapSession session) {
         this.session = session;
+    }
+
+    /** What Esc does when no order is armed (the host dialog closes the map with it). */
+    public void setOnEscape(Runnable onEscape) {
+        this.onEscape = onEscape;
     }
 
     public JointRemoteMapSession session() {
@@ -210,9 +216,16 @@ public class JointTacticalMapPanel implements CustomUIPanelPlugin {
             m.selectAll();
             return true;
         }
-        if (key == Keyboard.KEY_ESCAPE && m.armed() != null) {
-            m.cancelArm();
-            return true; // the first Esc disarms; the next one reaches the dialog and closes it
+        if (key == Keyboard.KEY_ESCAPE) {
+            if (m.armed() != null) {
+                m.cancelArm();
+                return true; // the first Esc disarms; the next one closes the map
+            }
+            if (onEscape != null) {
+                onEscape.run();
+                return true;
+            }
+            return false;
         }
         if (key == Keyboard.KEY_HOME) {
             m.fitToMap();

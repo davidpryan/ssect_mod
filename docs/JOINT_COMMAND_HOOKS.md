@@ -34,7 +34,6 @@ Host policy, `Tier.POLICY`, read through `effective()` so the guest follows the 
 | `coop.joint.transferIntoPartner` | `ALLOW`, `WARN`, `BLOCK` | `WARN` |
 | `coop.joint.sharedFullRetreat` | bool | false |
 | `coop.joint.quietAllyAdmiral` | bool | false |
-| `coop.joint.remoteMap` | bool | false |
 | `coop.joint.doctrine` | `JointDoctrine.encode()` text, e.g. `JD1|30|0|steady|1|1` | empty (none) |
 
 Client preferences, `Tier.CLIENT`: `coop.joint.partnerKeys` and `coop.joint.fighterKeys`
@@ -89,21 +88,25 @@ combat frame, and dispatch a whitelist (`JOINT_ORDER`, `PING`, `PONG`) from
 from the combat frame already works through the battle bridge flush. Everything else is dispatched
 by the campaign pump on the partner's side, which is running (paused) during the battle.
 
-## 5. Partner's map (opt-in, needs step 4)
+## 5. Partner's map (built; needs step 4 to carry data)
 
-When `coop.joint.remoteMap` is on and an `ALLY_BATTLE_JOIN` or `BATTLE_BEGIN` for a battle with the
-partner's fleet lands, offer "Open tactical map" in the existing spectator dialog. On yes, through
-`CoopDialogController`:
+Wired in `CoopNetPump` by three calls to `coop.joint.JointMapController`:
+- `onPartnerBattleJoined(pilot)` in `handleAllyBattleJoin`.
+- `tick(battleBridge.isRemoteBattleActive(), anyOtherCoopDialogRequested)` after `tickMarkDialog`.
+- `dialogs()` in `coopDialogsForBridge`.
 
-```java
-JointRemoteMapSession session = new JointRemoteMapSession(JointHooks.settings().mode());
-JointTacticalMapPanel panel = new JointTacticalMapPanel(session);
-dialog.getVisualPanel().showCustomPanel(width, height, panel);
-// once a second: dialog.getTextPanel() shows panel.statusLine()
-```
+When joint command is on, the partner gets a small dialog once per battle: "Open tactical map" or
+"Close". The map opens as a large custom visual dialog (vanilla's duel-panel route) with a status
+line on top. Esc closes the map, and Close ends it for that battle. The dialog ranks last in
+`CoopDialogArbiter` (`JOINT_MAP`): it closes for any other coop dialog and comes back when the slot
+is free. It also comes down by itself when the battle ends.
 
-It must be dismissable at any time, and a reconnect dialog wins the slot. Fix Phase 22's latent
-`maybeExpireRemoteBattle` 30 s timeout first, or a paused fight will be declared over under the map.
+The fighter's snapshot streams whenever joint command is on. There is no separate switch.
+
+The 30 s expiry (`maybeExpireRemoteBattle`) is covered on the fighter's side. If the engine stops
+calling `advance` while combat is paused, `CoopBattleStatusCombatPlugin` and
+`JointCommandCombatPlugin` keep `BATTLE_STATUS`, remote orders and the map stream going from
+`renderInUICoords` (`coop.combat.CoopStalledAdvance`). The first time that happens, each logs it once.
 
 ## 6. Campaign controls (Coop Options page or intel)
 

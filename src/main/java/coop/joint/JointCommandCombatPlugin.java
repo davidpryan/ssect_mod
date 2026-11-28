@@ -12,9 +12,11 @@ import com.fs.starfarer.api.combat.CombatTaskManagerAPI;
 import com.fs.starfarer.api.combat.DeployedFleetMemberAPI;
 import com.fs.starfarer.api.combat.FogOfWarAPI;
 import com.fs.starfarer.api.combat.ShipAPI;
+import com.fs.starfarer.api.combat.ViewportAPI;
 import com.fs.starfarer.api.fleet.FleetMemberAPI;
 import com.fs.starfarer.api.input.InputEventAPI;
 import coop.combat.CoopPartnerPilot;
+import coop.combat.CoopStalledAdvance;
 import coop.util.CoopLog;
 import org.lwjgl.util.vector.Vector2f;
 
@@ -78,6 +80,10 @@ public class JointCommandCombatPlugin extends BaseEveryFrameCombatPlugin {
     private ShipAPI lastFighterShip;
     private boolean finished;
     private int failures;
+    private final CoopStalledAdvance stall = new CoopStalledAdvance();
+    private long standInTacticalAtMillis;
+    /** Combat clock at the last {@code advance}, so the render stand-in's clock keeps moving. */
+    private float lastAdvanceNow;
 
     @Override
     public void init(CombatEngineAPI engine) {
@@ -109,6 +115,7 @@ public class JointCommandCombatPlugin extends BaseEveryFrameCombatPlugin {
         if (finished || engine == null || settings == null || !settings.enabled() || authority == null) {
             return;
         }
+        stall.onAdvance(System.currentTimeMillis());
         try {
             if (!engine.isInCampaign() || engine.isInCampaignSim() || engine.isSimulation()) {
                 return;
@@ -126,6 +133,7 @@ public class JointCommandCombatPlugin extends BaseEveryFrameCombatPlugin {
                 return;
             }
             float now = engine.getTotalElapsedTime(true);
+            lastAdvanceNow = now;
             boolean paused = engine.isPaused();
             if (!paused) {
                 authority.points().advance(amount);
@@ -145,13 +153,53 @@ public class JointCommandCombatPlugin extends BaseEveryFrameCombatPlugin {
             }
             guardTransfer();
             maybeQuietAdmiral();
-            if (settings.remoteMap() && now - tacticalAt >= TACTICAL_INTERVAL) {
+            if (now - tacticalAt >= TACTICAL_INTERVAL) {
                 tacticalAt = now;
                 sendTactical();
             }
         } catch (RuntimeException | LinkageError ex) {
             if (failures++ < 5) {
                 CoopLog.warn(JointCommandCombatPlugin.class, "Coop joint command frame failed", ex);
+            }
+        }
+    }
+
+    /**
+     * Stands in for {@link #advance} if the engine stops calling it while combat is paused (see
+     * {@link CoopStalledAdvance}): the partner's map orders still apply and its snapshot still
+     * streams, which is exactly when the partner is most likely to be using the map.
+     */
+    @Override
+    public void renderInUICoords(ViewportAPI viewport) {
+        if (finished || engine == null || settings == null || !settings.enabled() || authority == null
+                || !Boolean.TRUE.equals(partnerInBattle)) {
+            return;
+        }
+        long nowMillis = System.currentTimeMillis();
+        if (!stall.renderShouldStandIn(nowMillis)) {
+            return;
+        }
+        try {
+            if (stall.firstStandIn()) {
+                CoopLog.info(JointCommandCombatPlugin.class, "Coop joint command: advance stopped while"
+                        + " paused; remote orders and the map stream continue from the render pass");
+            }
+            // The engine clock may stand still with advance; the rate limit and ack timing must not.
+            float now = Math.max(engine.getTotalElapsedTime(true),
+                    lastAdvanceNow + stall.sinceAdvanceMillis(nowMillis) / 1000f);
+            for (String body : JointHooks.drainRemoteOrders()) {
+                JointOrder order = JointOrderCodec.decode(body);
+                if (order != null) {
+                    process(order, now, true);
+                }
+            }
+            if (nowMillis - standInTacticalAtMillis >= (long) (TACTICAL_INTERVAL * 1000f)) {
+                standInTacticalAtMillis = nowMillis;
+                sendTactical();
+            }
+        } catch (RuntimeException | LinkageError ex) {
+            if (failures++ < 5) {
+                CoopLog.warn(JointCommandCombatPlugin.class, "Coop joint command paused frame failed", ex);
             }
         }
     }
@@ -327,6 +375,9 @@ public class JointCommandCombatPlugin extends BaseEveryFrameCombatPlugin {
         lastDeployAt = now;
         rosterAt = -1f;
         if (ship != null) {
+            // Vanilla's own deploy path takes the member out of reserves; spawnFleetMember may not,
+            // and the admiral could then deploy it a second time.
+            side0.removeFromReserves(member);
             ship.setCustomData(CoopPartnerPilot.PARTNER_SHIP_KEY, Boolean.TRUE);
             if (pick.reserve().flagship()) {
                 ship.setCustomData(CoopPartnerPilot.PARTNER_FLAGSHIP_KEY, Boolean.TRUE);

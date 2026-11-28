@@ -67,6 +67,6 @@ final class JointTestShips {
 
     static JointCommandSettings settings(JointCommandMode mode, JointCpMode cp) {
         JointCommandSettings d = JointCommandSettings.DEFAULTS;
-        return new JointCommandSettings(mode, cp, 3, 10f, true, 4, d.transferRule(), false, false, true);
+        return new JointCommandSettings(mode, cp, 3, 10f, true, 4, d.transferRule(), false, false);
     }
 }
