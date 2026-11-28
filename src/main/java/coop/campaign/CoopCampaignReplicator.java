@@ -438,6 +438,14 @@ public final class CoopCampaignReplicator
             // Archon track: a discarded treasury delta is re-sent, never refunded. The gift
             // transfer above already skips it, because the id is not in its sent set.
             noteTreasuryDiscard(message, cause);
+            // Archon track: an undelivered ship or cargo gift goes back into the giver's fleet.
+            if (message != null && message.type() == CoopMessages.Type.COOP_GIFT) {
+                try {
+                    gift.onDiscarded(CoopMessages.parseBody(message), cause);
+                } catch (RuntimeException | LinkageError ex) {
+                    CoopLog.warn(CoopCampaignReplicator.class, "Coop could not take back a discarded gift", ex);
+                }
+            }
         });
     }
 
@@ -7256,7 +7264,7 @@ public final class CoopCampaignReplicator
 
     // ---- Archon track: give ship / send cargo -----------------------------------------------------
 
-    private final CoopGift gift = new CoopGift(new GiftEngine(), new CoopGift.Link() {
+    private final CoopGift.Link giftLink = new CoopGift.Link() {
         @Override
         public boolean canSend() {
             return new GrantLink().canSend();
@@ -7272,10 +7280,28 @@ public final class CoopCampaignReplicator
             CoopCampaignReplicator.this.send(CoopMessages.bodyMessage(CoopMessages.Type.COOP_GIFT,
                     session.sessionId(), service.nextSeq(), now(), body));
         }
-    });
+    };
+
+    private CoopGift gift = new CoopGift(new GiftEngine(), giftLink);
 
     {
         CoopGift.install(gift);
+    }
+
+    /** Per campaign frame in a live session: retries gifts that could not be added yet. */
+    public void tickGifts() {
+        try {
+            gift.tick();
+        } catch (RuntimeException | LinkageError ex) {
+            CoopLog.warn(CoopCampaignReplicator.class, "Coop gift retry failed", ex);
+        }
+    }
+
+    /** Test seam: the gift exchange over a fake fleet, with this replicator's real wire. */
+    CoopGift replaceGiftEngineForTest(CoopGift.Engine engine) {
+        gift = new CoopGift(engine, giftLink);
+        CoopGift.install(gift);
+        return gift;
     }
 
     /** Inbound {@code COOP_GIFT}; the pump gates it on a live session. */

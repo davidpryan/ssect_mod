@@ -134,4 +134,20 @@ class CoopCampaignReplicatorCreditsTest {
         assertEquals(1, engine.intel.size(), engine.intel.toString());
         assertTrue(engine.intel.get(0).contains("500 credits"), engine.intel.toString());
     }
+    @Test
+    void anUndeliveredGiftReachesTheGiftExchangeAndComesBack() {
+        // Archon review: the discard listener only knew credit grants, so a ship gift the
+        // transport threw away at session end was simply gone.
+        RecordingNetService service = new RecordingNetService(CoopConnectionRole.GUEST);
+        CoopCampaignReplicator replicator =
+                new CoopCampaignReplicator(service, activeGuestSession(), () -> 4242L);
+        CoopGiftTest.Fleet fleet = new CoopGiftTest.Fleet();
+        CoopGift gift = replicator.replaceGiftEngineForTest(fleet);
+        assertTrue(gift.giveShip("ship-a", () -> { }));
+        CoopMessages.Message sent = service.lastOfType(CoopMessages.Type.COOP_GIFT);
+
+        service.reportOutboundDiscardForTest(sent, "session-end");
+
+        assertEquals(java.util.List.of("ship-a"), fleet.ships);
+    }
 }

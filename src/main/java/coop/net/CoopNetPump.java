@@ -9444,6 +9444,7 @@ public class CoopNetPump implements EveryFrameScript {
             campaignReplicator.tickPartnerOfficerXp(fleetMirror::ownerMemberIdFor);
             coop.combat.CoopPartnerRecovery.tick();
             tickRefitBroadcast();
+            campaignReplicator.tickGifts();
             coop.combat.CoopAllyBattleOutcome outcome = fleetMirror.takeAllyBattleOutcome();
             if (outcome != null) {
                 sendAllyBattleResult(outcome);
