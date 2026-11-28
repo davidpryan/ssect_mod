@@ -145,6 +145,16 @@ public final class CoopNpcFleetSuppressor {
      */
     static final long SWEEP_INTERVAL_MILLIS = 250L;
 
+    /**
+     * Archon track ({@code coop.guestQuests}): the one exception to the sweep, asked only about a
+     * fleet the rules above would remove. True keeps it: a quest or bounty fleet the guest's own game
+     * made for the guest (see {@code coop.compat.quests.CoopGuestQuestFleets}).
+     */
+    public interface Keeper {
+        boolean keep(CampaignFleetAPI fleet, CampaignFleetAPI player);
+    }
+
+    private Keeper keeper;
     private boolean spawnersSuppressed;
     /**
      * Archon track ({@code coop.nexerelinCompat}): whether this session's Nexerelin pass has run. Its
@@ -219,6 +229,11 @@ public final class CoopNpcFleetSuppressor {
      * the first tick of a new session culls whatever the previous one left behind immediately rather
      * than up to an interval later.
      */
+    /** Archon track: the sweep's exception, or null for none (the default, and the policy-off case). */
+    public void setKeeper(Keeper keeper) {
+        this.keeper = keeper;
+    }
+
     public void reset() {
         spawnersSuppressed = false;
         nexPassDone = false;
@@ -436,7 +451,23 @@ public final class CoopNpcFleetSuppressor {
         MemoryAPI memory = fleet.getMemoryWithoutUpdate();
         boolean playerMirror = memory != null && memory.getBoolean(PLAYER_MIRROR_TAG);
         boolean npcMirror = memory != null && memory.contains(NPC_MIRROR_TAG);
-        return shouldRemoveFleet(fleet == player, fleet.isStationMode(), playerMirror, npcMirror);
+        if (!shouldRemoveFleet(fleet == player, fleet.isStationMode(), playerMirror, npcMirror)) {
+            return false;
+        }
+        return !keptByException(fleet, player);
+    }
+
+    private boolean keptByException(CampaignFleetAPI fleet, CampaignFleetAPI player) {
+        Keeper current = keeper;
+        if (current == null) {
+            return false;
+        }
+        try {
+            return current.keep(fleet, player);
+        } catch (RuntimeException | LinkageError ex) {
+            // A failing exception never keeps a fleet: the sweep's old rule is the safe default.
+            return false;
+        }
     }
 
     // ---- Pure decision functions (unit-tested) ----------------------------------------------

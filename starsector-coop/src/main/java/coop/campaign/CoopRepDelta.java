@@ -27,7 +27,14 @@ public record CoopRepDelta(TargetType targetType, String targetId, float delta, 
 
     public enum TargetType {
         FACTION,
-        PERSON
+        PERSON,
+        /**
+         * Archon track ({@code coop.guestFactionActions}): guest to host only, on
+         * {@code GUEST_REP_DELTA}. Two NPC factions' relation, {@code targetId} the
+         * {@link CoopFactionRelations#pairKey} of the pair. The host answers with
+         * {@code FACTION_REL_DELTA}.
+         */
+        FACTION_PAIR
     }
 
     public CoopRepDelta {

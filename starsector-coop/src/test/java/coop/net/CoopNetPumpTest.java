@@ -10454,4 +10454,74 @@ class CoopNetPumpTest {
     private static boolean intelEventContaining(String fragment) {
         return intelEvents().stream().anyMatch(line -> line.contains(fragment));
     }
+
+    // ---- Archon track: the guest's own quest fleets (coop.guestQuests) -----------------------
+
+    /** A host fed this set mirrors the guest's prefixed quest fleet and never touches its own registry. */
+    @Test
+    void theHostShowsTheGuestsQuestFleetsAndNothingElseFromAnNpcFleetSet() {
+        RecordingNetService service = new RecordingNetService(CoopConnectionRole.HOST);
+        AtomicLong now = new AtomicLong(1_000L);
+        Global.setSector(new RecordingSector(false).proxy());
+        CoopNetPump pump = activeHostPump(service, now::get);
+        List<String> mirrored = new ArrayList<>();
+        coop.compat.quests.CoopGuestQuestFleetSync quests = guestQuestFleetsOver(pump, mirrored, now);
+        pump.advance(0f);
+        assertTrue(pump.optionsPolicy().set(coop.config.CoopOptionsRegistry.GUEST_QUESTS, "true"));
+        int hostRegistryBefore = pump.npcFleetRegistryForTest().size();
+
+        service.inbound.add(CoopMessages.npcFleetSet("session-a", 9L, now.get(), 12_000L,
+                coop.fleet.CoopNpcFleetSetSnapshot.create(List.of(
+                        questSnapshot("guest:quest-1"), questSnapshot("hegemony-patrol-3"))).encode()));
+        pump.advance(0f);
+
+        assertEquals(1, quests.hostMirrorCountForTest());
+        assertEquals(List.of("guest:quest-1"), mirrored);
+        assertEquals(hostRegistryBefore, pump.npcFleetRegistryForTest().size(),
+                "the guest's set never reaches the fleets the host simulates");
+    }
+
+    @Test
+    void policyOffTheHostIgnoresTheGuestsQuestFleets() {
+        RecordingNetService service = new RecordingNetService(CoopConnectionRole.HOST);
+        AtomicLong now = new AtomicLong(1_000L);
+        Global.setSector(new RecordingSector(false).proxy());
+        CoopNetPump pump = activeHostPump(service, now::get);
+        List<String> mirrored = new ArrayList<>();
+        coop.compat.quests.CoopGuestQuestFleetSync quests = guestQuestFleetsOver(pump, mirrored, now);
+        pump.advance(0f);
+
+        service.inbound.add(CoopMessages.npcFleetSet("session-a", 9L, now.get(), 12_000L,
+                coop.fleet.CoopNpcFleetSetSnapshot.create(List.of(questSnapshot("guest:quest-1"))).encode()));
+        pump.advance(0f);
+
+        assertEquals(0, quests.hostMirrorCountForTest());
+        assertTrue(mirrored.isEmpty());
+    }
+
+    private static coop.compat.quests.CoopGuestQuestFleetSync guestQuestFleetsOver(
+            CoopNetPump pump, List<String> mirrored, AtomicLong now) {
+        coop.compat.quests.CoopGuestQuestFleetSync quests = new coop.compat.quests.CoopGuestQuestFleetSync(
+                () -> new coop.fleet.CoopNpcMirror() {
+                    @Override
+                    public void applySnapshot(coop.fleet.CoopNpcFleetSnapshot snapshot, double sampleTimeSeconds) {
+                        mirrored.add(snapshot.coopFleetId());
+                    }
+
+                    @Override
+                    public void applyMotion(coop.fleet.CoopNpcFleetMotion motion, double sampleTimeSeconds) {
+                    }
+
+                    @Override
+                    public void dispose() {
+                    }
+                }, now::get);
+        pump.installGuestQuestFleetsForTest(quests);
+        return quests;
+    }
+
+    private static coop.fleet.CoopNpcFleetSnapshot questSnapshot(String coopFleetId) {
+        return coop.fleet.CoopNpcFleetSnapshot.create(coopFleetId, "pirates", "Bounty", "loc-a",
+                1f, 2f, 0f, 0f, false, coop.fleet.CoopSensorSync.Profile.UNKNOWN, "", List.of());
+    }
 }

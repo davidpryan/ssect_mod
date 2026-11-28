@@ -26,7 +26,7 @@ P26 remains PARTIAL. M1/M2, shared wrecks and M3 are accepted within their recor
 
 ```text
 K:\Starsector\mods\coop
-|-- src/main/java/coop/   the mod: 24 packages + CoopModPlugin
+|-- src/main/java/coop/   the mod: 25 packages + CoopModPlugin
 |-- src/launcher/java/    coop.launcher, the FlatLaf desktop launcher (no Starsector API on its classpath)
 |-- src/test/java/coop/   JUnit 5 suite, mirrors the main packages + coop/launcher + coop/testing
 |-- forks/                pinned vanilla classpath-shadow copies -> coop-forks.jar
@@ -202,7 +202,7 @@ Owns: every wire type, since the enum lives here.
   `CoopMotionSpeedProbe`. Owns `FLEET_SNAPSHOT`, `FLEET_ROSTER`,
   `FLEET_ROSTER_REQUEST`, `NPC_FLEET_SET`, `NPC_FLEET_MOTION`, `RESPAWN_PLAYER`.
 
-### `coop.campaign` (40 classes) - shared world state
+### `coop.campaign` (41 classes) - shared world state
 
 - `CoopCampaignReplicator` - the hub; the pump calls its `tickWorldDeltas`, `tickOrbitSync`,
   `tickPlayerRepSync`, `tickBarAcceptance`, `tickBarPool`, `tickColony*`, `tickExpeditionWarnings`,
@@ -351,6 +351,14 @@ Owns: every wire type, since the enum lives here.
   `CoopMirrorBattleGuard`, ticked by `CoopNetPump.tickNexCompat`, puts pulled-in mirrors back out of
   the local battle. `CoopNexBridge` is the one `MethodHandles` call into Nexerelin
   (`SectorManager.transferMarket`).
+- **`coop.compat.quests`** (2) - Archon track, the guest's own quests and bounties, host policy
+  `coop.guestQuests`. `CoopGuestQuestFleets` (pure rules: which guest fleets are the guest's, send
+  cadence, the host's `guest:` filter) + `CoopGuestQuestFleetSync` (the sweep's exception through
+  `CoopNpcFleetSuppressor.setKeeper`, the guest's `NPC_FLEET_SET` going the other way, and the host's
+  second mirror registry). Ticked by `CoopNetPump.tickGuestQuestFleets`; the host's
+  `handleNpcFleetSet` routes the guest's set to it. Its sibling for faction relations is
+  `coop.campaign.CoopGuestRelationWatcher` (host policy `coop.guestFactionActions`,
+  `GUEST_REP_DELTA` target type `FACTION_PAIR`, ticked by `CoopCampaignReplicator.tickGuestRelations`).
 - **`coop.time`** (4) - shared clock. `CoopTimeLock` captures the host clock for `TIME_SNAPSHOT` and
   installs the input listeners; `CoopSharedPauseCoordinator` computes the effective pause;
   `CoopFastForwardLock` owns every `MethodHandles` touch of the engine's fast-forward state;
@@ -704,6 +712,7 @@ Most important first.
 | Touching pause or time | `coop/time/CoopSharedPauseCoordinator.java`; `coop/time/CoopTimeLock.java`; `coop/time/CoopClockReconciler.java`; `coop/time/CoopFastForwardLock.java`; `coop/input/CoopCampaignInputBlocker.java`; `CoopNetPump.syncSharedPause` / `syncGuestInputBlocker` / `tickClockReconciler` |
 | Guest-side mirror behaviour | `coop/fleet/CoopFleetMirror.java`; `coop/fleet/CoopNpcMirror.java`; `coop/fleet/CoopFleetMirrorRegistry.java`; `coop/fleet/CoopMotionInterpolator.java` + `CoopMotionTimeline.java`; `coop/fleet/CoopNpcFleetSuppressor.java`; `coop/fleet/CoopMirrorTags.java` |
 | Market or storage sync | `coop/campaign/CoopMarketSync.java`; `coop/campaign/CoopMarketSyncGate.java`; `coop/campaign/CoopStorageUnlockSync.java`; `coop/campaign/CoopMarketIds.java` + `CoopMemberIds.java`; `coop/campaign/CoopShipDetail.java` + `CoopPersonDetail.java` |
+| The guest's own quests, bounties and faction moves | `coop/compat/quests/CoopGuestQuestFleets.java`; `coop/compat/quests/CoopGuestQuestFleetSync.java`; `coop/campaign/CoopGuestRelationWatcher.java`; `coop/fleet/CoopNpcFleetSuppressor.java` (`shouldRemove`); `docs/ARCHON_TRACK.md` "Guest parity design" |
 | Content mods, Nexerelin | `coop/compat/nex/CoopMarketOwnershipSync.java`; `coop/compat/nex/CoopNexGuestScripts.java`; `coop/fleet/CoopNpcFleetSuppressor.java`; `coop/seed/CoopSectorFingerprint.java` (what a reconnect checks); `docs/ARCHON_TRACK.md` "Nexerelin support design" |
 | Colony sync | `coop/colony/CoopColonySync.java`; `coop/colony/CoopColonyManagement.java`; `coop/colony/CoopColonyIncome.java`; `coop/rewards/CoopRewardSplitter.java`; `coop/colony/CoopExpeditionWarningSync.java`; `CoopCampaignReplicator.tickColony*` |
 | Launcher setting | `coop/config/CoopOptionsRegistry.java` (add the key to the schema first); `src/launcher/java/coop/launcher/CoopLauncherConfig.java`; `src/launcher/java/coop/launcher/CoopLauncherApp.java`; `coop/CoopModPlugin.java` (`publishLauncherProperties`, `oneShotConsentKeys`); `docs/player/INSTALL.md` |
