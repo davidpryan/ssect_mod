@@ -134,3 +134,29 @@ def _load(folder, run_id, paths):
     roles = [s.get("role") for s in timeline.samples if s.get("role") not in (None, "", "NONE")]
     timeline.role = roles[-1] if roles else (chunks[-1][1].get("role") if chunks else "")
     return timeline
+
+
+def overlap(a, b):
+    """Milliseconds two recordings ran at the same time (negative: the gap between them)."""
+    if not a.samples or not b.samples:
+        return float("-inf")
+    return min(a.end, b.end) - max(a.start, b.start)
+
+
+def pair(host_path, guest_path, host_run=None, guest_run=None):
+    """(host, guest) recordings of one session. The host is its newest HOST run (or host_run); the
+    guest is the GUEST run that overlaps it most (or guest_run). A guest copy made with cp -R also
+    holds the host's older runs; those say HOST inside and are never taken as the guest's."""
+    host = load(host_path, run_id=host_run, role=None if host_run else "HOST")
+    if host is None and host_run is None:
+        host = load(host_path)
+    if guest_run is not None:
+        return host, load(guest_path, run_id=guest_run)
+    guests = [t for t in load_all(guest_path) if t.role == "GUEST"] if guest_path else []
+    if host is not None:
+        guests = [t for t in guests if not (t.folder == host.folder and t.run_id == host.run_id)]
+    if not guests:
+        return host, None
+    if host is None or not host.samples:
+        return host, guests[-1]
+    return host, max(guests, key=lambda t: (overlap(host, t), int(t.run_id)))

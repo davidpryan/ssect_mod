@@ -23,13 +23,14 @@ folder of files someone sent you.
 
 ## 1. The mod side
 
-The recorder is part of starsector-coop (already in `starsector-coop/` in this repo).
-`coop-mac.sh install` builds it like the rest of the mod. Without `-Dcoop.selftest` on the launch line it does nothing: no file,
+The recorder is part of starsector-coop: two commits on top of `archon/rc9` (42ddc35), in
+`starsector-coop-test-bot.bundle` and `patches/` next to this README. `coop-mac.sh install` builds
+it like the rest of the mod. Without `-Dcoop.selftest` on the launch line it does nothing: no file,
 no log line, no cost.
 
 ## 2. Turning the recorder on
 
-Set it on each copy with `coop-mac.sh selftest <app> record` (or `script`), and `off` to remove it:
+Add one flag to each copy's launch line, next to the role flags:
 
 - `-Dcoop.selftest=record` records only. Use it for any test evening.
 - `-Dcoop.selftest=script` records and also runs a six-minute script, starting 20 seconds after the
@@ -38,13 +39,9 @@ Set it on each copy with `coop-mac.sh selftest <app> record` (or `script`), and 
   and the guest adds Reinforced Bulkheads to one non-flagship ship. Then the wallet and the rules are
   put back. XP, story points, supplies and the refit stay. **Use a throwaway campaign.**
 
-```sh
-./archon-coop/mac/coop-mac.sh selftest /Applications/Starsector.app record
-./archon-coop/mac/coop-mac.sh selftest ~/Applications/Starsector-Guest.app record
-```
-
-`sh coopbot.sh doctor` prints each copy's start file and whether the flag is there. `coop-mac.sh role`
-leaves the flag alone. Set it to `off` when you are done.
+Set it on each copy with `coop-mac.sh selftest APP record` (or `script`), and take it off again with
+`coop-mac.sh selftest APP off` when you are done. `coop-mac.sh role` leaves the flag alone.
+`sh coopbot.sh doctor` shows whether each copy has it.
 
 Each copy writes `saves/common/coop_selftest_<run>_<n>.json.data` inside its own app (one run per
 campaign load, a new file every ten minutes or at 600 KB, whichever comes first) and logs one line saying so.
@@ -55,7 +52,11 @@ campaign load, a new file every ten minutes or at 600 KB, whichever comes first)
 2. Start both games yourself, host the lobby in one, join from the other.
 3. Play. With `script`, leave both games running for seven minutes after the session goes live.
 4. `sh coopbot.sh analyze`. It prints one line per check and the report's path. Exit code 0 means
-   nothing failed.
+   nothing failed. It finds each copy's `saves/common` from what is on disk (on a Mac,
+   `<App>/saves/common`). If it finds nothing it lists every folder it tried, any recordings elsewhere
+   in the app, and what the log says; `--host` and `--guest` also take a `saves/common` folder, with
+   `--host-log` and `--guest-log` for the logs. It pairs the host's newest recording with the guest
+   recording that ran at the same time.
 5. For the full plan, `sh coopbot.sh checklist` (or `--rows 2,3,8-10` for some rows). Results are
    saved after every row, so you can stop with `q` and pick up later with `--rows`.
 
@@ -68,7 +69,7 @@ Anyone can then run `sh coopbot.sh analyze --host <folder>/host --guest <folder>
 | --- | --- | --- |
 | session | setup | Both copies recorded the same live session, as host and guest |
 | rules | 15 | Every rule change on the host reached the guest within 20 s; under Archon mode every covered rule is on and joint mode reads `CO_ADMIRALS` |
-| treasury | 2, 3 | Wallets never differed for longer than 20 s; each scripted purchase reached the other copy, the exact amount |
+| treasury | 2, 3 | Wallets never differed by more than a credit (rounding) for longer than 20 s; each scripted purchase reached the other copy, the exact amount |
 | xp | 6, 7 | Levels match; each scripted XP gain reached the other side once (not twice) |
 | storypoints | 16 | Pools match; a point gained or spent counts once on both sides |
 | follow | 8 | With Follow Partner on, the guest stayed within 700 units of a moving host 90% of the time |
@@ -106,8 +107,10 @@ than passing.
 
 - The timing checks assume both copies share one clock, which is true on one Mac. On two Macs they
   can be off by the gap between the clocks.
-- Files are written every 15 seconds, so `analyze` sees up to 15 seconds less than you did, and
+- Files are written every 15 seconds, and as a battle starts and every 15 seconds during it, so
+  `analyze` sees up to 15 seconds less than you did (quitting loses the last few seconds), and
   `checklist` waits up to 20 seconds after each row for fresh files.
+- A partner quitting to the menu on purpose is expected: the disconnect after it is not counted.
 - A log is cut to the recording's own launch by the recorder's log line. Starsector rolls its log
   over when it grows large, so an old session's lines may be gone.
 - The checks read numbers, not the screen. A wallet that matches in both recordings but shows wrong
@@ -127,7 +130,9 @@ than passing.
 
 ## Tests
 
-`python3 -m unittest discover -s tests -t .` runs 35 tests: made-up healthy and broken sessions
+`python3 -m unittest discover -s tests -t .` runs 43 tests: made-up healthy and broken sessions
 (lost purchase, double XP, stuck rules, a guest that falls behind, no allies, stock fit, wrong market
 owner, lost supplies, failed step, early quit, story point counted twice), the checklist with scripted
-answers, the doctor on fake app bundles, and the commands end to end.
+answers, the doctor on fake app bundles, the commands end to end, and cases from the first real Mac
+session (saves outside Contents, a copied host run inside the guest app, a one-credit rounding gap, a
+partner quitting mid-battle, Java 9 stack traces).

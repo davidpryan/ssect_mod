@@ -33,6 +33,7 @@ class Copy:
     mod_ids: dict = field(default_factory=dict)
     enabled: list = field(default_factory=list)
     common: str = None     # saves/common, or the folder of sent files that holds the recordings
+    looked: list = field(default_factory=list)   # every saves/common folder considered
     findings: list = field(default_factory=list)
 
     def add(self, status, what, detail=""):
@@ -53,20 +54,65 @@ def locate(name, path, log=None):
             if candidate and os.path.isdir(candidate):
                 copy.mods = candidate
                 break
-        copy.saves = copy.install.default_dir("saves")
-        copy.common = os.path.join(copy.saves, "common")
+        launch_saves = copy.install.default_dir("saves")
+        saves = [launch_saves, os.path.join(path, "saves")]
+        if copy.mods:
+            saves.append(os.path.join(os.path.dirname(copy.mods), "saves"))
+        saves += [os.path.join(path, "Contents", "saves"), os.path.join(os.path.dirname(path), "saves")]
+        copy.looked = _unique(os.path.join(s, "common") for s in saves)
+        copy.common = _best_common(copy.looked) or os.path.join(launch_saves, "common")
+        copy.saves = os.path.dirname(copy.common)
         logs = copy.install.default_dir("logs")
-        candidates = [os.path.join(logs, "starsector.log")]
+        candidates = _unique(os.path.join(d, "starsector.log") for d in
+                             [logs, os.path.join(path, "logs"), copy.install.launch.cwd, copy.install.core, path]
+                             + ([os.path.join(os.path.dirname(copy.mods), "logs")] if copy.mods else []))
     else:
         # A folder of files: saves/common contents and a starsector.log, as `collect` writes them.
         copy.common = selftest.common_folder(path)
         copy.saves = os.path.dirname(copy.common) if os.path.basename(copy.common) == "common" else None
         candidates = [os.path.join(path, "starsector.log")] if os.path.isdir(path) else [path]
-    found = [c for c in candidates if os.path.isfile(c)]
+    found = sorted((c for c in candidates if os.path.isfile(c)), key=os.path.getmtime, reverse=True)
     if not found and os.path.isdir(path):
         found = _find(path, "starsector.log", depth=6)
     copy.log = log or (found[0] if found else candidates[0])
     return copy
+
+
+def _unique(items):
+    out = []
+    for item in items:
+        item = os.path.normpath(item)
+        if item not in out:
+            out.append(item)
+    return out
+
+
+def _best_common(folders):
+    """The saves/common folder the game really writes: one with recordings, else one with the
+    mod's options file or any .data file, else the first that exists."""
+    existing = [f for f in folders if os.path.isdir(f)]
+    for test in (lambda f: selftest.runs(f),
+                 lambda f: os.path.isfile(os.path.join(f, "coop_options.json.data")),
+                 lambda f: any(n.endswith(".data") for n in os.listdir(f))):
+        for folder in existing:
+            if test(folder):
+                return folder
+    return existing[0] if existing else None
+
+
+def find_recordings(root, depth=6, limit=20):
+    """Self-test files anywhere under root (mods and graphics skipped), for when none are where expected."""
+    out = []
+    if not root or not os.path.isdir(root):
+        return out
+    for folder, dirs, files in os.walk(root):
+        if folder[len(root):].count(os.sep) >= depth:
+            dirs[:] = []
+        dirs[:] = [d for d in dirs if d not in ("mods", "graphics", "sounds", "data", "Home", "native")]
+        out += [os.path.join(folder, n) for n in files if selftest.FILE.search(n)]
+        if len(out) >= limit:
+            break
+    return sorted(out)[:limit]
 
 
 def _find(root, name, depth):

@@ -175,7 +175,33 @@ def inspect_mac_app(app):
     core = find_core(app, spec.cwd)
     if core is None:
         return None
+    spec.cwd = fit_cwd(spec, [spec.cwd, core, macos_dir, os.path.join(app, "Contents", "Resources"),
+                              os.path.join(app, "Contents"), app])
     return GameInstall(root=app, layout=spec.layout, core=core, launch=spec)
+
+
+def fit_cwd(spec, candidates):
+    """The working folder in which the launch line's relative classpath entries exist.
+
+    A launch script can reach its folder in ways the parser does not follow; the game itself runs
+    where its jars resolve, so that folder wins. Keeps the parsed folder on a tie.
+    """
+    classpath = []
+    for flag in ("-classpath", "-cp"):
+        if flag in spec.args and spec.args.index(flag) + 1 < len(spec.args):
+            classpath = spec.args[spec.args.index(flag) + 1].split(":")
+            break
+    relative = [e for e in classpath if e and not os.path.isabs(e)]
+    if not relative:
+        return spec.cwd
+
+    def score(folder):
+        return sum(os.path.isfile(os.path.normpath(os.path.join(folder, e))) for e in relative)
+    best, best_score = spec.cwd, score(spec.cwd)
+    for folder in candidates:
+        if folder and os.path.isdir(folder) and score(folder) > best_score:
+            best, best_score = folder, score(folder)
+    return best
 
 
 def inspect_linux(root):

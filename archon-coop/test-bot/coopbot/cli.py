@@ -70,11 +70,32 @@ def log_for_run(lines, run_id):
     return lines[begin:end]
 
 
-def _timeline(copy, role, run_id=None):
-    if not copy.common or not os.path.isdir(copy.common):
-        return None
-    timeline = selftest.load(copy.common, run_id=run_id, role=None if run_id else role)
-    return timeline
+def not_found(missing):
+    """Why analyze has nothing to read: where it looked, what it found nearby, what the log says."""
+    out = []
+    for name, copy in missing:
+        out.append(f"No {name} recording. Looked in:")
+        out += [f"  {folder}{'' if os.path.isdir(folder) else ' (no such folder)'}"
+                for folder in (copy.looked or [copy.common or copy.path])]
+        nearby = doctor.find_recordings(copy.path) if copy.path and os.path.isdir(copy.path) else []
+        nearby = [p for p in nearby if os.path.dirname(p) not in (copy.looked or [copy.common])]
+        if nearby:
+            out.append(f"  Recordings elsewhere in {copy.path}:")
+            out += [f"    {p}" for p in nearby[:6]]
+            out.append(f"  Analyze those with --{name} {os.path.dirname(nearby[0])}")
+        lines = _read_lines(copy.log)
+        if lines is None:
+            out.append(f"  No log at {copy.log} (pass --{name}-log)")
+        else:
+            said = [line.strip() for line in lines if "Coop selftest " in line][-3:]
+            out += [f"  log: {line[:200]}" for line in said] or [
+                f"  {copy.log} has no 'Coop selftest' line: was -Dcoop.selftest on the launch line "
+                "(coop-mac.sh selftest APP record), was a campaign loaded, and was the mod reinstalled "
+                "after the recorder was added (coop-mac.sh install)?"]
+    out.append("Turn the recorder on with coop-mac.sh selftest APP record (it adds -Dcoop.selftest=record), "
+               "load a campaign in both copies, play, then run analyze again. Or point --host and --guest at "
+               "the folders that hold the coop_selftest files.")
+    return "\n".join(out)
 
 
 # ---- commands -----------------------------------------------------------------------------------
@@ -92,16 +113,16 @@ def cmd_doctor(args):
 def cmd_analyze(args):
     host_copy = doctor.locate("host", args.host, args.host_log)
     guest_copy = doctor.locate("guest", args.guest, args.guest_log)
-    host = _timeline(host_copy, "HOST", args.host_run)
-    guest = _timeline(guest_copy, "GUEST", args.guest_run)
-    if host and guest and host.folder == guest.folder and host.run_id == guest.run_id:
-        guest = None
-    missing = [name for name, t, c in (("host", host, host_copy), ("guest", guest, guest_copy)) if t is None]
+    host, guest = None, None
+    host_dir = host_copy.common if host_copy.common and os.path.isdir(host_copy.common) else None
+    guest_dir = guest_copy.common if guest_copy.common and os.path.isdir(guest_copy.common) else None
+    if host_dir:
+        host, guest = selftest.pair(host_dir, guest_dir, args.host_run, args.guest_run)
+    elif guest_dir:
+        guest = selftest.load(guest_dir, run_id=args.guest_run, role=None if args.guest_run else "GUEST")
+    missing = [(name, c) for name, t, c in (("host", host, host_copy), ("guest", guest, guest_copy)) if t is None]
     if missing:
-        where = "; ".join(f"{name}: {c.common or c.path}" for name, t, c in
-                          (("host", host, host_copy), ("guest", guest, guest_copy)) if t is None)
-        raise BotError(f"No self-test recording from the {' and '.join(missing)} ({where}). Start both copies with "
-                       "-Dcoop.selftest=record on the launch line (README), play, then run analyze again.")
+        raise BotError(not_found(missing))
     host_lines = log_for_run(_read_lines(host_copy.log), host.run_id)
     guest_lines = log_for_run(_read_lines(guest_copy.log), guest.run_id)
     host_runs = [t for t in selftest.load_all(host.folder) if t.role in ("HOST", "")]
