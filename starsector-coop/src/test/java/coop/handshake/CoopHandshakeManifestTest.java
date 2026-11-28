@@ -83,6 +83,31 @@ class CoopHandshakeManifestTest {
     }
 
     @Test
+    void aMacGuestsTrailingSeparatorAndAWindowsHostsBackslashesAreOneFolder() {
+        CoopHandshakeManifest host = manifestWithPath("C:\\Games\\Starsector\\starsector-core\\..\\mods\\coop");
+        CoopHandshakeManifest guest = manifestWithPath("../../../mods/coop/");
+
+        CoopHandshakeDiff diff = CoopHandshakeDiff.compare(host, guest);
+
+        assertTrue(diff.isEmpty(), diff.toDisplayString());
+        assertEquals("mods/coop", guest.enabledMods().get(0).path());
+    }
+
+    @Test
+    void aFolderNameThatDiffersOnlyInCaseStillConnects() {
+        CoopHandshakeDiff diff = CoopHandshakeDiff.compare(
+                manifestWithPath("K:/Starsector/mods/Coop"), manifestWithPath("/Applications/Starsector.app/mods/coop"));
+        assertTrue(diff.isEmpty(), diff.toDisplayString());
+    }
+
+    @Test
+    void aDifferentFolderNameIsStillRefused() {
+        CoopHandshakeDiff diff = CoopHandshakeDiff.compare(
+                manifestWithPath("K:/Starsector/mods/coop"), manifestWithPath("/Applications/Starsector.app/mods/coop 2"));
+        assertEquals(List.of("mod coop.path: host=mods/coop guest=mods/coop 2"), diff.lines());
+    }
+
+    @Test
     void manifestJsonRoundTripsDeterministically() {
         CoopHandshakeManifest manifest = manifestWithMod("0.98a-RC8", "utility", "Utility Mod", "1.0.0",
                 Map.of("mod_info.json", "abc123", "jars/utility.jar", "def456"));

@@ -284,9 +284,10 @@ public class JointCommandCombatPlugin extends BaseEveryFrameCombatPlugin {
     }
 
     /**
-     * Design J4: the partner's keys are the modifier plus their Cooperative Combat keys, which the
+     * Design J4: the partner's keys are a modifier plus their Cooperative Combat keys, which the
      * fork publishes in its {@code init}; that has run by the first {@code advance}. Publishing the
-     * modifier tells the fork to ignore its keys while it is held.
+     * modifiers tells the fork to ignore its keys while one is held. Either modifier works on every
+     * computer; the platform only orders them (the first is the one an older fork is told about).
      */
     private void resolveKeys() {
         try {
@@ -299,14 +300,22 @@ public class JointCommandCombatPlugin extends BaseEveryFrameCombatPlugin {
                     }
                 }
             }
-            partnerKeys = JointHooks.partnerKeys(JointKeyBindings.fromCoopCombat(ccKeys, JointKeyBindings.RIGHT_CTRL));
+            JointPlatform platform = JointPlatform.current();
+            partnerKeys = JointHooks.partnerKeys(JointKeyBindings.fromCoopCombat(ccKeys,
+                    JointKeyBindings.modifiersFor(platform)));
             if (partnerKeys.modifier() > 0) {
                 engine.getCustomData().put(CoopPartnerPilot.ORDER_MODIFIER_KEY, partnerKeys.modifier());
+                engine.getCustomData().put(CoopPartnerPilot.ORDER_MODIFIER_KEYS, partnerKeys.modifiers());
             }
-            CoopLog.info(JointCommandCombatPlugin.class, "Coop joint keys: partner " + partnerKeys.asMap().size()
-                    + " on " + (ccKeys.isEmpty() ? "Cooperative Combat's default" : "their own Cooperative Combat")
-                    + " keys, modifier " + partnerKeys.modifier() + "; fighter " + fighterKeys.asMap().size()
-                    + ", modifier " + fighterKeys.modifier());
+            JointKeyBindings fighterOnly = fighterKeys.without(partnerKeys.asMap().keySet());
+            int dropped = fighterKeys.asMap().size() - fighterOnly.asMap().size();
+            fighterKeys = fighterOnly;
+            CoopLog.info(JointCommandCombatPlugin.class, "Coop joint keys (" + platform + "): partner "
+                    + partnerKeys.asMap().size() + " on "
+                    + (ccKeys.isEmpty() ? "Cooperative Combat's default" : "their own Cooperative Combat")
+                    + " keys, modifier " + partnerKeys.modifiers() + "; fighter " + fighterKeys.asMap().size()
+                    + ", modifier " + fighterKeys.modifiers()
+                    + (dropped > 0 ? "; " + dropped + " fighter keys left to the partner, who uses them" : ""));
         } catch (RuntimeException | LinkageError ex) {
             CoopLog.warn(JointCommandCombatPlugin.class, "Coop joint command could not read the order keys", ex);
         }
@@ -327,8 +336,8 @@ public class JointCommandCombatPlugin extends BaseEveryFrameCombatPlugin {
         if (events == null || events.isEmpty()) {
             return;
         }
-        boolean partnerModifier = held(partnerKeys.modifier());
-        boolean fighterModifier = held(fighterKeys.modifier());
+        boolean partnerModifier = partnerKeys.modifierHeld(JointCommandCombatPlugin::held);
+        boolean fighterModifier = fighterKeys.modifierHeld(JointCommandCombatPlugin::held);
         for (InputEventAPI event : events) {
             if (event == null || event.isConsumed() || !event.isKeyDownEvent() || event.isRepeat()) {
                 continue;

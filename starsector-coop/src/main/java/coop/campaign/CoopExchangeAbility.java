@@ -78,6 +78,23 @@ public class CoopExchangeAbility extends BaseDurationAbility {
         return out;
     }
 
+    /**
+     * The captain stays with the giver, as when a ship is stored: an officer stays on the books,
+     * unassigned; an AI core goes back into the cargo hold, as vanilla's refit screen does when
+     * a core is taken out. Before this, the core left with the ship's member object and was gone.
+     */
+    static void releaseCaptainForGift(FleetMemberAPI member, CargoAPI giverCargo) {
+        com.fs.starfarer.api.characters.PersonAPI captain = member.getCaptain();
+        if (captain == null || captain.isDefault() || captain.isPlayer()) {
+            return;
+        }
+        String coreId = captain.isAICore() ? captain.getAICoreId() : null;
+        member.setCaptain(Global.getFactory().createPerson());
+        if (coreId != null && !coreId.isEmpty() && giverCargo != null) {
+            giverCargo.addCommodity(coreId, 1f);
+        }
+    }
+
     private static final class ExchangeDialog implements InteractionDialogPlugin {
         private static final Object SHIP = "coop.exchange.ship";
         private static final Object CARGO = "coop.exchange.cargo";
@@ -148,10 +165,7 @@ public class CoopExchangeAbility extends BaseDurationAbility {
                 return;
             }
             boolean sent = gift.giveShip(detail, () -> {
-                if (member.getCaptain() != null && !member.getCaptain().isDefault()) {
-                    // The officer stays with this player, unassigned, as when a ship is stored.
-                    member.setCaptain(Global.getFactory().createPerson());
-                }
+                releaseCaptainForGift(member, fleet.getCargo());
                 fleet.getFleetData().removeFleetMember(member);
                 fleet.getFleetData().setSyncNeeded();
             });
@@ -193,15 +207,19 @@ public class CoopExchangeAbility extends BaseDurationAbility {
 
         private void sendCargo(final CampaignFleetAPI fleet, final CargoAPI picked) {
             List<CoopGift.Stack> stacks = new ArrayList<>();
+            final List<CargoStackAPI> going = new ArrayList<>();
             for (CargoStackAPI stack : picked.getStacksCopy()) {
                 CoopGift.Stack wire = toWire(stack);
                 if (wire != null) {
                     stacks.add(wire);
+                    going.add(stack);
                 }
             }
             CoopGift gift = CoopGift.active();
+            // Only what went on the wire leaves the hold: a stack toWire cannot name stays here
+            // rather than being removed with nothing sent for it.
             boolean sent = gift != null && !stacks.isEmpty() && gift.giveCargo(stacks, () -> {
-                for (CargoStackAPI stack : picked.getStacksCopy()) {
+                for (CargoStackAPI stack : going) {
                     fleet.getCargo().removeItems(stack.getType(), stack.getData(), stack.getSize());
                 }
             });

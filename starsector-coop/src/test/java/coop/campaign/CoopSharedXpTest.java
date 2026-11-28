@@ -167,4 +167,52 @@ class CoopSharedXpTest {
         pair.settle();
         assertEquals(3_000, pair.guestXp.credits);
     }
+    @Test
+    void aRaiseLiftsAPlayerWhoReloadedAnOlderSave() {
+        // Seeded long ago; the guest crashed and reloaded a save 3,000 XP behind. The once-per-
+        // campaign seed never runs again, so only the periodic raise heals it.
+        Pair pair = new Pair(80_000, 77_000, true);
+        pair.settle();
+        pair.hostWire.now += CoopSharedTreasury.SYNC_QUIET_MILLIS + 1;
+        pair.guestWire.now += CoopSharedTreasury.SYNC_QUIET_MILLIS + 1;
+        assertTrue(pair.host.sendRaise());
+        assertTrue(pair.guest.sendRaise());
+        pair.deliver();
+        pair.settle();
+        assertEquals(80_000, pair.hostXp.credits, "the one ahead is never lowered");
+        assertEquals(80_000, pair.guestXp.credits);
+    }
+
+    @Test
+    void aRaiseInsideTheQuietWindowWaitsForTheNextOne() {
+        Pair pair = new Pair(80_000, 77_000, true);
+        pair.settle();
+        pair.guestXp.credits += 100;
+        pair.guest.tick();                  // gain sent; the guest's quiet window starts
+        pair.hostWire.now += CoopSharedTreasury.SYNC_QUIET_MILLIS + 1;
+        assertTrue(pair.host.sendRaise());  // 80,000, taken before the guest's 100 arrived
+        Grant raise = pair.hostWire.queue.remove(0);
+        assertFalse(pair.guest.receive(raise.ledgerId(), raise.amount(), raise.reason()));
+        assertTrue(pair.guest.hasSettled(raise.ledgerId()));
+        assertEquals(77_100, pair.guestXp.credits);
+        pair.settle();
+        assertEquals(80_100, pair.hostXp.credits);
+        pair.hostWire.now += CoopSharedTreasury.SYNC_QUIET_MILLIS + 1;
+        pair.guestWire.now += CoopSharedTreasury.SYNC_QUIET_MILLIS + 1;
+        assertTrue(pair.host.sendRaise());
+        pair.deliver();
+        pair.settle();
+        assertEquals(80_100, pair.guestXp.credits);
+        assertEquals(80_100, pair.hostXp.credits);
+    }
+
+    @Test
+    void aRaiseIsNotAcceptedByASumCounter() {
+        Wallet w = new Wallet(100, true);
+        Wire wire = new Wire("g");
+        CoopSharedTreasury t = new CoopSharedTreasury(w, wire);
+        t.tick();
+        assertFalse(t.receive("x-1", 1, "treasury:raise:900"));
+        assertEquals(100, w.credits);
+    }
 }

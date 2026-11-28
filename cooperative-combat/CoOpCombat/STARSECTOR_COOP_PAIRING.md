@@ -18,11 +18,46 @@ only on it picks only a partner ship, and with auto-pilot on it waits until the 
 has run. Ships flown by another mod's AI (AI-swap mods, ship packs) are not mistaken for this
 mod's player AI.
 
-Fleet orders on your own keys: with starsector-coop's joint command on, holding **Right Ctrl** and
-pressing one of your player 2 keys gives your AI ships an order instead of flying your ship (for
-example Right Ctrl + your Fire key sends your ships at your target, Right Ctrl + Pilot Next Ship
-deploys your next ship). While Right Ctrl is held this mod ignores every player's keys, so the ship
-you fly does not also fire, turn or vent. In a battle without starsector-coop nothing changes.
+Fleet orders on your own keys: with starsector-coop's joint command on, holding **Right Ctrl or
+Right Option** (Right Alt on a PC; either one works on every computer, because a Mac keyboard has no
+Right Ctrl) and pressing one of your player 2 keys gives your AI ships an order instead of flying
+your ship (for example the modifier + your Fire key sends your ships at your target, the modifier +
+Pilot Next Ship deploys your next ship). While the modifier is held this mod ignores every player's
+keys, so the ship you fly does not also fire, turn or vent. In a battle without starsector-coop
+nothing changes.
+
+Mac keyboards: player 2's shipped keys are on the numpad and Insert, which a Mac keyboard lacks. The
+per-player LunaLib choice **Keyboard layout** (`pN_KEY_LAYOUT`) decides what keys still at those
+defaults mean:
+
+| Choice | Keys still at the PC defaults |
+| --- | --- |
+| Automatic (default) | the Mac keys below when the game runs on a Mac, the PC keys otherwise |
+| PC | always the PC keys (a PC keyboard plugged into a Mac) |
+| Mac | the Mac keys on any computer (a partner typing on a Mac keyboard over Parsec into a PC) |
+
+A key you change in LunaLib is always used as you set it, and a Mac key that one of your changed keys
+already uses stays where it is. The Mac keys (none is a vanilla combat key in the game's manual; the
+first Mac battle confirms it):
+
+| Action | PC (shipped) | Mac |
+| --- | --- | --- |
+| Accelerate, Accelerate Backwards | Numpad 8, Numpad 2 | I, K |
+| Turn Left, Turn Right | Numpad 4, Numpad 6 | J, L |
+| Strafe Left, Strafe Right | Numpad 7, Numpad 9 | H, ' |
+| Decelerate | Numpad 5 | M |
+| Fire | Numpad 0 | ; |
+| Pilot Next Ship | Insert | N |
+| Toggle Shield or Phase Cloak | Numpad + | , |
+| Use System | Numpad . | . |
+| Vent Flux | Numpad / | / |
+| Hold Fire | Numpad - | - |
+| Toggle Autofire | Numpad * | = |
+| Toggle Fighter Behavior | Numpad 3 | P |
+| Next Weapon Group, Next Target, Previous Target | Enter, ], [ | the same |
+
+The battle log line `Player 2 keys: Mac keys for any left at the PC defaults [...]` (or `as set`)
+says which keys a battle uses.
 
 The contract is engine and ship custom data only. Neither mod depends on the other at compile time.
 
@@ -30,11 +65,12 @@ The contract is engine and ship custom data only. Neither mod depends on the oth
 | --- | --- | --- |
 | `coop.partnerShip`, `coop.partnerFlagship` (ship custom data, `Boolean.TRUE`) | starsector-coop | the partner's ships and flagship |
 | `coop.ccKeys.p2`, `coop.ccKeys.p3` (engine custom data, `Map<String, Integer>`) | this mod, at combat start | each player's bindings, action name to LWJGL key code, so starsector-coop's orders follow them |
-| `coop.orderModifierKey` (engine custom data, `Integer`) | starsector-coop, when its order keys are live | the key that, while held, pauses this mod's keys |
+| `coop.orderModifierKeys` (engine custom data, `List<Integer>`) | starsector-coop, when its order keys are live | every key that, while held, pauses this mod's keys (Right Ctrl and Right Option by default) |
+| `coop.orderModifierKey` (engine custom data, `Integer`) | starsector-coop, beside the list | the first of them, for an older fork that reads one key |
 
-Changed files: `util/PartnerShips.java` (new), `util/KeyToCommand.java`, `settings/PlayerConfig.java`,
-`CoOpEveryFrameCombatPlugin.java`, `data/config/LunaSettings.csv`, and the test
-`PartnerShipsTest.java`.
+Changed files: `util/PartnerShips.java` (new), `util/MacKeys.java` (new), `util/KeyToCommand.java`, `settings/PlayerConfig.java`,
+`CoOpEveryFrameCombatPlugin.java`, `data/config/LunaSettings.csv`, and the tests
+`PartnerShipsTest.java` and `MacKeysTest.java`.
 
 Build as before (IntelliJ module, classpath: `starfarer.api.jar`, `lwjgl.jar`, `lwjgl_util.jar`,
 `log4j-1.2.9.jar` from `starsector-core`, plus LunaLib's jar). Output: `jars/StarSectorCoOpCombat.jar`.

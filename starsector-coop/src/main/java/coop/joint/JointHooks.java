@@ -207,7 +207,7 @@ public final class JointHooks {
         return partnerKeys(JointKeyBindings.partnerDefaults());
     }
 
-    /** The partner's keys over {@code base} (Right Ctrl plus the keys Cooperative Combat published). */
+    /** The partner's keys over {@code base} (the modifiers plus the keys Cooperative Combat published). */
     public static JointKeyBindings partnerKeys(JointKeyBindings base) {
         return JointKeyBindings.parse(rawSettings().get(JointKeyBindings.KEY_PARTNER), base);
     }
