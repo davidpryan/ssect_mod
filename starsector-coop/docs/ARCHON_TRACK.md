@@ -34,6 +34,7 @@ of Nick XR's Cooperative Combat (MIT, https://bitbucket.org/NickWWest/starsector
 | Player 2 gets their flagship automatically | Cooperative Combat fork, LunaLib `p2_AUTO_PILOT_PARTNER_FLAGSHIP` | off |
 | Shared doctrine (auto-retreat lines, stance, which fleets), set by either player on the Coop Options page | host policy `coop.joint.doctrine`; a guest's edit travels as `JOINT_DOCTRINE` | none set |
 | Fleet orders on Right Ctrl or Right Option plus your Cooperative Combat keys (Mac keys on a Mac); the fighting player orders the partner's ships on the modifier plus the navigation block (plus 8, 9, 0, backslash and delete on a Mac) | `coop.joint` (`JointKeyBindings`, `JointPlatform`) and the fork, which publishes `coop.ccKeys.p2` and ignores its keys while one of `coop.orderModifierKeys` is held | on with joint command |
+| Battle stream ("Watch and fly", beta): the partner sees the fighting player's screen inside their own game and flies their ship as Cooperative Combat player 2 | `coop.joint` (`JointStreamCombatPlugin` on the fighting machine, `JointStreamPanel` in the partner's joint dialog), `JOINT_FRAME`, settings `coop.joint.stream.*`; steps in `archon-coop/BATTLE_STREAM.md` | on with joint command (Archon mode); frames flow only while the partner's view is open |
 | Nexerelin support: market owners, sizes and new NPC colonies copied from the host; the guest stops running Nexerelin's world sims; mirrors Nexerelin's battle dialog pulls in are put back out | `coop.compat.nex`, host policy `coop.nexerelinCompat` | on (Archon mode) |
 | The guest's own quests and bounties: fleets its own missions spawn are kept and fought on the guest, and shown to the host as unengageable mirrors | `coop.compat.quests`, host policy `coop.guestQuests` | on (Archon mode) |
 | Shared host bounties: the host's person bounties show on the guest's intel screen, and the guest's kill of a target pays (the shared wallet, or the guest's own with separate wallets) | `coop.campaign.CoopBountyAuthority` / `CoopBountySync` / `CoopPersonBountyIntel`, `BOUNTY_SET`, host policy `coop.guestQuests` | on (Archon mode) |
@@ -387,10 +388,12 @@ or not their own fleet is there.
    The fork hands that ship to player 2 in its render pass (so also while combat is paused), answers
    in `coop.pilotResult.p2`, and publishes `coop.pilotedShip.p<N>` every frame. The fighting player
    is not asked; their screen says "<name> now flies <ship>".
-4. The joiner flies it on the fighting player's screen over Parsec or Steam Remote Play, or at the
-   same keyboard, or (with joint command on) from their own screen: Fly it from here (battle view)
-   opens the battle view, which their own keys and mouse fly (`archon-coop/features/battle-view`).
-   The prompt then offers Pick another ship, Stop flying (the AI takes it back) and Close. If their ship is lost, the list comes back. Not this battle or Close puts it away until the
+4. The joiner flies it from their own game, with joint command on: Watch and fly (the battle stream,
+   the fighting player's screen as video) or Fly it from here (the battle view, the battle drawn from
+   streamed state with their own camera, `archon-coop/features/battle-view`). Or they fly it on the
+   fighting player's screen over Parsec or Steam Remote Play, or at the same keyboard. The prompt
+   then offers both of those, Pick another ship, Stop flying (the AI takes it back) and Close. If
+   their ship is lost, the list comes back. Not this battle or Close puts it away until the
    next battle; Cooperative Combat's own Pilot Next Ship key still works over the stream.
 
 Pausing needed no change. The host holds both clocks while either side's battle runs
@@ -412,6 +415,7 @@ joiner's log says why once. The contract gains `coop.ccPilotRequests`, `coop.pil
 | # | Check | Pass looks like |
 | --- | --- | --- |
 | 1 | Full `gradlew clean test build` on a machine with the game | green, including the two new test classes |
+| 1a | Two windows on one Mac: host opens its lobby, then click only in the guest window and press Continue there; do not touch the host window | the guest reaches the lobby within a few seconds; the host's roster shows the guest without being clicked; both logs have `Coop keeps this game running while its window is in the background` |
 | 2 | Treasury: host and guest each buy and sell, then compare wallets | identical after each trade; one `running` log line per side |
 | 3 | Treasury first merge, then save, quit and reload both | sum after the first session; no second merge after reload |
 | 3a | Treasury: the guest reloads a save from before its first merge, then connects | host log `refused a second first-session merge`; within 15 s the guest's wallet equals the host's, not the host's plus the guest's old balance |
@@ -471,6 +475,12 @@ joiner's log says why once. The contract gains `coop.ccPilotRequests`, `coop.pil
 | 53 | Both in hyperspace far apart; the host presses it | the host's fleet appears beside the guest's at once and stays put; the guest sees the host's fleet arrive within a second |
 | 54 | One player in a market dialog, or in a battle; the other presses it | refused with "Your partner is in a dialog or menu" or "is in a battle"; nothing moves; the button is ready again at once |
 | 55 | Guest presses it while the host is mid-jump through a jump point | refused with "in the middle of a jump"; pressed again after the host arrives, it works |
+| 56 | Session on a clean link (same machine or LAN), wait a minute on the campaign map | after 30 s each feed shows `Co-op: state stream 20 Hz - clean 30 s` and the status line ends in `20 Hz`; within about a minute `Coop interpolation delay ->` lands near 110 ms; the partner's icon still glides, no stutter |
+| 57 | Same session, a sector with a few hundred NPC fleets (late game or Nexerelin) | no hitch every 6 to 10 s on the guest; the host's log has no `Coop TCP outbound NPC_FLEET_SET frame is` warning; NPC fleets on both maps agree |
+| 58 | Joint command on, partner opens the tactical map during a fight with ships moving | ships glide on the partner's map; pausing combat stops them dead; a ship that warps or phases far jumps at once rather than sliding |
+| 59 | Battle view: the partner picks their flagship on the join prompt, then Fly it from here (battle view) | within a second the battle shows with real sprites, centred on their ship; the top line reads `Flying: <ship>` and about `20/s, 100 ms behind` (full list: `archon-coop/features/battle-view/README.md`) |
+| 60 | Same view: W, A, S, D, the mouse and both buttons | the ship moves within about 0.2 s; turrets follow the mouse and fire at it; the fighter's screen shows the cyan aim ring; Esc returns to the prompt and the ship stops what it was doing |
+| 61 | Battle view with no partner fleet in the battle (Fight Alongside off, pick one of the fighter's ships) | the same picture and control; the fighter's log says `idle: no partner fleet here` and then `Coop battle view open on the partner's side` |
 
 Unverified until checks 26 to 33 run: that vanilla, MagicLib and the common faction mods mark
 their quest targets `$missionImportant` or listen to them from an intel at the moment the fleet joins
@@ -526,3 +536,11 @@ click that switches the toggle on is not taken as the player steering. Verified 
 cleared after each movement step, so the destination persists after following lets go. Unit-tested
 against a model of that steering; not yet run in the game. In the same pass the interpolation delay
 now narrows only after 30 s without a wider ask (`CoopNetPump.INTERP_DELAY_NARROW_CALM_MILLIS`).
+
+View-lag pass (2026-11-28). How far one player's view trails the other's, cut in four places; the
+ledger is the Phase 29 entry in `docs/COOP_MP_IMPLEMENTATION_PLAN_V1.md`. A clean link now climbs to
+20 Hz (a user decision) and the interpolation floor is 100 ms, so a clean link buffers about 110 ms
+instead of 210 to 250; 10 Hz behaves as before. The streams send at their real rate (10 Hz had been
+running at about 8.5). A large `NPC_FLEET_SET` travels deflated at about a third of its size, so the
+whole-sector resync no longer holds up everything behind it on TCP. The partner's tactical map moves
+ships on between snapshots and blends corrections in (`JointTacticalMotion`). Live checks 56 to 58.

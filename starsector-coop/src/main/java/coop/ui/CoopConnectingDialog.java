@@ -248,8 +248,12 @@ public final class CoopConnectingDialog implements InteractionDialogPlugin, Coop
                     ? "The host's own words are below. This keeps retrying every 5 seconds; Cancel to stop."
                     : "The host's own words are below. Nothing here retries on its own -"
                             + " fix it and relaunch.";
+            // Still connected, and an answer that lands later still gets in: telling the player to
+            // "try again" is what made them Cancel the one connection the host was about to answer.
             case TIMED_OUT -> "Nothing arrived in " + (CONNECT_TIMEOUT_MILLIS / 1000L)
-                    + " seconds. Check that the host is still on the lobby screen, then try again.";
+                    + " seconds. This keeps waiting for the host; Cancel to stop. Check that the host"
+                    + " is on the lobby screen. With both games on one computer, click once in the"
+                    + " host's window.";
         };
     }
 

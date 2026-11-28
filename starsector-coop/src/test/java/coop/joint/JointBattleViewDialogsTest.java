@@ -5,11 +5,14 @@ import com.fs.starfarer.api.campaign.InteractionDialogAPI;
 import com.fs.starfarer.api.campaign.OptionPanelAPI;
 import com.fs.starfarer.api.campaign.TextPanelAPI;
 import com.fs.starfarer.api.combat.CombatEngineAPI;
+import com.fs.starfarer.api.input.InputEventAPI;
+import com.fs.starfarer.api.ui.PositionAPI;
 import coop.combat.CoopBattleStatus;
 import coop.combat.CoopStalledAdvance;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.lwjgl.input.Keyboard;
 
 import java.lang.reflect.Method;
 import java.lang.reflect.Proxy;
@@ -269,6 +272,59 @@ class JointBattleViewDialogsTest {
         assertFalse(map.isViewOpen());
         assertNull(map.viewPanel());
         assertEquals(Boolean.FALSE, viewSignals().get(viewSignals().size() - 1));
+    }
+
+    private static InputEventAPI keyDown(int key) {
+        boolean[] consumed = {false};
+        return proxy(InputEventAPI.class, (m, a) -> switch (m.getName()) {
+            case "isKeyDownEvent", "isKeyboardEvent" -> true;
+            case "getEventValue" -> key;
+            case "isConsumed" -> consumed[0];
+            case "consume" -> {
+                consumed[0] = true;
+                yield null;
+            }
+            default -> null;
+        });
+    }
+
+    private static PositionAPI box() {
+        return proxy(PositionAPI.class, (m, a) -> switch (m.getName()) {
+            case "getWidth" -> 800f;
+            case "getHeight" -> 600f;
+            default -> null;
+        });
+    }
+
+    @Test
+    void tabGoesBetweenTheMapAndTheViewYouFlyIn() {
+        long[] now = {1_000L};
+        FakeDialog dialog = new FakeDialog();
+        JointMapDialog map = new JointMapDialog("Sam", JointCommandMode.CO_ADMIRALS, null, () -> now[0]);
+        map.init(dialog.api);
+        assertNotNull(dialog.options.get(JointMapDialog.TEXT_VIEW), "the battle view is offered");
+        assertNotNull(dialog.options.get(JointMapDialog.TEXT_STREAM), "and so is the stream");
+
+        map.optionSelected(JointMapDialog.TEXT_OPEN, dialog.options.get(JointMapDialog.TEXT_OPEN));
+        assertEquals(JointMapDialog.View.MAP, map.showing());
+        map.mapPanel().positionChanged(box());
+        map.mapPanel().processInput(List.of(keyDown(Keyboard.KEY_TAB)));
+        now[0] += 10L;
+        map.tickWatch();
+        assertEquals(JointMapDialog.View.BATTLE, map.showing(), "Tab from the map opens the battle view first");
+        assertTrue(map.isViewOpen());
+
+        map.viewPanel().positionChanged(box());
+        map.viewPanel().processInput(List.of(keyDown(Keyboard.KEY_TAB)));
+        assertFalse(map.isViewOpen());
+        now[0] += 10L;
+        map.tickWatch();
+        assertEquals(JointMapDialog.View.MAP, map.showing(), "and Tab there comes back to the map");
+        assertTrue(map.bridgeTitle().endsWith("(open)"));
+        assertEquals(Boolean.FALSE, viewSignals().get(viewSignals().size() - 1), "the view's stream stopped");
+
+        map.close();
+        assertEquals(JointMapDialog.View.NONE, map.showing());
     }
 
     /** A campaign battle with no partner fleet in it (no sector here, so no mirror is found). */

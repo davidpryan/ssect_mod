@@ -27,7 +27,7 @@ public final class JointRemoteMapSession {
         clock += Math.max(0f, amount);
         String body = JointHooks.takeTactical();
         if (body != null) {
-            model.offerSnapshot(JointTacticalSnapshot.decode(body));
+            model.offerSnapshot(JointTacticalSnapshot.decode(body), clock);
         }
         for (String ack : JointHooks.drainOrderAcks()) {
             model.onAck(JointOrderCodec.decodeAck(ack), clock);

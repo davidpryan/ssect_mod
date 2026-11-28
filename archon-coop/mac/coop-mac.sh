@@ -15,6 +15,8 @@
 #   coop-mac.sh setup   [APP]          install, then make the guest copy if there is none, then set the
 #                                      host and guest roles
 #   coop-mac.sh selftest APP record|script|off   the test bot's recorder flag (see archon-coop/test-bot)
+#   coop-mac.sh stream  APP low|medium|high|off|default [thread] [pbo]   battle stream quality on this
+#                                      copy (it only matters on the machine that fights the battle)
 #   coop-mac.sh enable  [APP]          tick the mods (and their libraries) without rebuilding
 #   coop-mac.sh test    [APP]          run the starsector-coop unit tests against this game's jars
 #   coop-mac.sh guest-copy [APP] [COPY]  copy the app for a second window (default ~/Applications/Starsector-Guest.app);
@@ -112,7 +114,7 @@ show() {
   if [ -n "$LAUNCH" ]; then
     if grep -q "$FORKS_MARK" "$LAUNCH"; then say "Classpath:    coop-forks.jar is on it"
     else say "Classpath:    coop-forks.jar is NOT on it yet"; fi
-    say "Coop flags:   $(grep -o -- '-Dcoop\.[A-Za-z]*=[^ ]*' "$LAUNCH" | tr '\n' ' ' || true)"
+    say "Coop flags:   $(grep -o -- '-Dcoop\.[A-Za-z.]*=[^ ]*' "$LAUNCH" | tr '\n' ' ' || true)"
     say "Plays as:     $(plays_as)"
     say "Self-test:    $(flag_value selftest || echo off)"
   fi
@@ -227,6 +229,44 @@ if flag:
 open(path, 'w', encoding='utf-8', errors='surrogateescape').write(s)
 PY
   say "Self-test:    $mode"
+}
+
+# Sets the battle stream's -Dcoop.joint.stream* flags on this copy's launch line (see
+# archon-coop/BATTLE_STREAM.md). low/medium/high pick a preset, off turns the stream off on this
+# machine, default removes every stream flag. "thread" encodes on a worker thread, "pbo" reads the
+# screen back without stalling the frame. Same edit as set_selftest; other flags are left alone.
+set_stream() {
+  local preset="$1"; shift || true
+  local flags=""
+  case "$preset" in
+    low|medium|high) flags="-Dcoop.joint.stream.preset=$preset" ;;
+    off)     flags="-Dcoop.joint.stream=false" ;;
+    default) flags="" ;;
+    *) die "stream quality must be low, medium, high, off or default" ;;
+  esac
+  local extra
+  for extra in "$@"; do
+    case "$extra" in
+      thread) flags="$flags -Dcoop.joint.stream.thread=true" ;;
+      pbo)    flags="$flags -Dcoop.joint.stream.pbo=true" ;;
+      "") ;;
+      *) die "unknown stream option '$extra' (thread, pbo)" ;;
+    esac
+  done
+  [ -n "$LAUNCH" ] || die "could not find the file that starts the game"
+  [ -f "$LAUNCH.coop-backup" ] || cp "$LAUNCH" "$LAUNCH.coop-backup"
+  python3 - "$LAUNCH" "$flags" <<'PY2'
+import re, sys
+path, flags = sys.argv[1], sys.argv[2].strip()
+s = open(path, encoding='utf-8', errors='surrogateescape').read()
+s = re.sub(r'(?<=\s)-Dcoop\.joint\.stream(\.[A-Za-z]+)?=\S*[ \t]*', '', s)
+if flags:
+    s, n = re.subn(r'(\s)(-classpath|-cp)(\s)', lambda m: m.group(1) + flags + ' ' + m.group(2) + m.group(3), s, count=1)
+    if n != 1:
+        sys.exit('STOP: no -classpath or -cp found in ' + path)
+open(path, 'w', encoding='utf-8', errors='surrogateescape').write(s)
+PY2
+  say "Stream:       ${flags:-defaults (medium, on)}"
 }
 
 enable_mods() {
@@ -406,6 +446,7 @@ case "$cmd" in
            esac ;;
   role)    resolve_app "${1:-}"; set_role "${2:-}" "${3:-}"; show ;;
   selftest) resolve_app "${1:-}"; set_selftest "${2:-}"; show ;;
+  stream)  resolve_app "${1:-}"; shift || true; set_stream "${1:-}" "${@:2}"; show ;;
   doctor)  [ -f "$BOT" ] || die "the test bot is missing from this checkout ($BOT). Run git pull"
            sh "$BOT" doctor --host "$HOST_APP" --guest "$GUEST_APP" "$@" ;;
   logs)    collect_logs "${1:-}" "${2:-}" ;;

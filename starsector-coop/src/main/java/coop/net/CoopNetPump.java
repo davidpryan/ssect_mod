@@ -4002,6 +4002,9 @@ public class CoopNetPump implements EveryFrameScript {
         lobbyHelloSent = false;
         handshakeManifestSent = false;
         seedLockRequestSent = false;
+        // The lobby holds the campaign paused, and vanilla stops a paused game whose window is not
+        // active: without this the window without focus never accepts, answers or reads anything.
+        coop.ui.CoopBackgroundRun.keepRunningInBackground("took the " + role + " role");
     }
 
     /**
@@ -4817,6 +4820,8 @@ public class CoopNetPump implements EveryFrameScript {
                  // Archon track: the guest's wait for an answer has timed out by the time a resume
                  // lands, and a late answer is ignored by id anyway.
                  TELEPORT_REQUEST, TELEPORT_RESULT,
+                 // Archon track battle view and stream: a picture of a moment the drop already ended.
+                 JOINT_FRAME,
                  PING, PONG, UDP_PROBE, PATH_PROBE -> false;
         };
     }
@@ -5610,7 +5615,7 @@ public class CoopNetPump implements EveryFrameScript {
             case ALLY_BATTLE_JOIN -> handleAllyBattleJoin(message);
             case ALLY_BATTLE_RESULT -> handleAllyBattleResult(message);
             case JOINT_ORDER, JOINT_ORDER_ACK, JOINT_TACTICAL, JOINT_VIEW, JOINT_FLEET_REQUEST, JOINT_FLEET_REPLY,
-                 JOINT_DOCTRINE -> {
+                 JOINT_DOCTRINE, JOINT_FRAME -> {
                 if (isGameplaySessionActive()) {
                     offerJoint(message);
                 }
@@ -8082,7 +8087,7 @@ public class CoopNetPump implements EveryFrameScript {
         try {
             // One payload parse for both fields — the set blob is large and this path is profiled.
             java.util.Map<String, Object> payload = CoopMessages.decodePayload(message);
-            String encoded = String.valueOf(payload.getOrDefault("set", ""));
+            String encoded = CoopMessages.npcFleetSetBody(payload);
             // The sender's stream-time stamp (Phase 29 M1) so set-fed positions land in the same
             // interpolation buffers the UDP motion sections fill. Validated exactly as the datagram
             // sections' stamps are (red-team A8) - same field, same failure, different wire.
@@ -8118,7 +8123,7 @@ public class CoopNetPump implements EveryFrameScript {
             if (stampMillis < 0L) {
                 return;
             }
-            questFleets.applyFromGuest(String.valueOf(payload.getOrDefault("set", "")), stampMillis / 1000.0);
+            questFleets.applyFromGuest(CoopMessages.npcFleetSetBody(payload), stampMillis / 1000.0);
         } catch (RuntimeException | LinkageError ex) {
             CoopLog.warn(CoopNetPump.class, "Failed to apply the guest's quest fleets", ex);
         }
@@ -9230,6 +9235,13 @@ public class CoopNetPump implements EveryFrameScript {
                 // does for BATTLE_STATUS, on the same game thread.
                 service.flushOutbound();
             });
+            // Battle stream: a video frame can outgrow the socket buffer, so the stream plugin
+            // flushes again on later combat frames until the rest of it is written.
+            coop.joint.JointHooks.setFlush(() -> {
+                if (isGameplaySessionActive()) {
+                    service.flushOutbound();
+                }
+            });
             // Design J8: the host's policy keeps the shared doctrine; a guest's edit arrives as
             // JOINT_DOCTRINE and is written here. A guest holds no copy, so it ignores one.
             coop.joint.JointHooks.setDoctrineWriter(() -> service.role() != CoopConnectionRole.GUEST, line -> {
@@ -9263,6 +9275,7 @@ public class CoopNetPump implements EveryFrameScript {
             case JOINT_ORDER_ACK -> coop.joint.JointHooks.offerOrderAck(body);
             case JOINT_TACTICAL -> coop.joint.JointHooks.offerTactical(body);
             case JOINT_VIEW -> coop.joint.JointHooks.offerView(body);
+            case JOINT_FRAME -> coop.joint.JointHooks.offerFrame(body);
             case JOINT_FLEET_REQUEST -> coop.joint.JointHooks.offerFleetRequest(body);
             case JOINT_FLEET_REPLY -> coop.joint.JointHooks.offerFleetReply(body);
             // Only the host owns the policy; JointHooks.offerDoctrine also refuses on a guest.
@@ -10763,6 +10776,7 @@ public class CoopNetPump implements EveryFrameScript {
      * from the nearest reachable neighbour and pinned there.
      */
     private void tickInterpolationDelay(long now) {
+        motionTimeline.setSampleIntervalSeconds(peerCadenceTier.intervalMillis() / 1000.0);
         applyInterpolationDelayTarget(now, interpolationDelayTargetMillis(
                 peerCadenceTier.intervalMillis(), linkQuality.jitterStdDevMillis()));
     }
@@ -11113,6 +11127,7 @@ public class CoopNetPump implements EveryFrameScript {
                 || type == CoopMessages.Type.STREAM_ADD
                 || type == CoopMessages.Type.BATTLE_STATUS
                 || type == CoopMessages.Type.JOINT_TACTICAL
-                || type == CoopMessages.Type.JOINT_VIEW;
+                || type == CoopMessages.Type.JOINT_VIEW
+                || type == CoopMessages.Type.JOINT_FRAME;
     }
 }

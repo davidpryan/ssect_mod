@@ -13,6 +13,7 @@ import java.util.concurrent.atomic.AtomicLong;
 import java.util.concurrent.atomic.AtomicReference;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
@@ -77,6 +78,20 @@ class CoopConnectingDialogTest {
                 CoopConnectingDialog.failureHeadline(CoopConnectingDialog.Failure.TIMED_OUT)).size());
         assertTrue(CoopConnectingDialog.failureRemedy(CoopConnectingDialog.Failure.TIMED_OUT, true)
                 .contains(String.valueOf(CoopConnectingDialog.CONNECT_TIMEOUT_MILLIS / 1000L)));
+    }
+
+    /**
+     * The guest is still connected when the 30 seconds run out, and a late LOBBY_ACCEPT still takes it
+     * into the lobby. The old "then try again" is what made a tester press Cancel on the one
+     * connection a host in the background was about to answer.
+     */
+    @Test
+    void aTimeoutSaysTheJoinIsStillWaitingRatherThanAskingForARetry() {
+        String remedy = CoopConnectingDialog.failureRemedy(CoopConnectingDialog.Failure.TIMED_OUT, true);
+
+        assertTrue(remedy.contains("keeps waiting"), remedy);
+        assertTrue(remedy.contains("Cancel to stop"), remedy);
+        assertFalse(remedy.contains("try again"), remedy);
     }
 
     /**

@@ -27,6 +27,8 @@ final class JointBattleViewWindow {
     private JointBattleViewPanel panel;
     private Runnable onDismissed;
     private boolean open;
+    /** Asked the engine to dismiss the view and not yet told it has gone. */
+    private boolean dismissAsked;
 
     /** @param owner the dialog that holds it, for log lines */
     JointBattleViewWindow(String owner) {
@@ -35,6 +37,14 @@ final class JointBattleViewWindow {
 
     boolean isOpen() {
         return open;
+    }
+
+    /**
+     * True between asking the engine to dismiss the view and its report that it has gone, so an owner
+     * can wait before opening another large dialog in its place.
+     */
+    boolean awaitingDismiss() {
+        return dismissAsked;
     }
 
     /** The open view's panel, or null. */
@@ -98,9 +108,11 @@ final class JointBattleViewWindow {
         CustomVisualDialogDelegate.DialogCallbacks dismiss = callbacks;
         callbacks = null;
         if (dismiss != null) {
+            dismissAsked = true;
             try {
                 dismiss.dismissDialog();
             } catch (Throwable ex) {
+                dismissAsked = false;
                 CoopLog.warn(JointBattleViewWindow.class, "Coop battle view could not be closed", ex);
             }
         }
@@ -170,6 +182,7 @@ final class JointBattleViewWindow {
         @Override
         public void reportDismissed(int option) {
             callbacks = null;
+            dismissAsked = false;
             if (session != null) {
                 session.close();
             }

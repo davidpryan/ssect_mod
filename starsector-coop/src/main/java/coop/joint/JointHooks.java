@@ -48,6 +48,11 @@ public final class JointHooks {
     /** Battle view frames: a few are kept, because the view plays back between consecutive ones. */
     private static final Deque<String> views = new ArrayDeque<>();
     public static final int MAX_QUEUED_VIEWS = 8;
+    /** Battle stream: the partner's {@link JointStreamWatch} lines, split off the order queue. */
+    private static final Deque<String> streamSignals = new ArrayDeque<>();
+    /** Battle stream: the newest {@link JointWire#JOINT_FRAME} body on the partner's machine. */
+    private static String latestFrame;
+    private static Runnable flush = () -> { };
 
     private JointHooks() {
     }
@@ -118,9 +123,31 @@ public final class JointHooks {
     /**
      * A {@link JointWire#JOINT_ORDER} body arrived on the fighting machine. A join request goes to its
      * own queue, because the battle bridge reads it whether or not joint command runs in this battle.
+     * A battle-stream line ({@link JointStreamWatch}) goes to its own queue too, so the stream's acks
+     * never crowd orders out of the bounded order queue and the joint-command plugin never sees them.
      */
     public static void offerRemoteOrder(String body) {
+        if (JointStreamWatch.isLine(body)) {
+            offer(streamSignals, body);
+            return;
+        }
         offer(JoinBattleWire.isRequest(body) ? pilotRequests : remoteOrders, body);
+    }
+
+    /** A {@link JointWire#JOINT_FRAME} body arrived on the partner's machine; only the latest is kept. */
+    public static void offerFrame(String body) {
+        if (body != null && !body.isEmpty()) {
+            latestFrame = body;
+        }
+    }
+
+    /**
+     * How joint command pushes queued messages onto the wire right now: in combat the campaign pump
+     * is stopped, and a video frame bigger than the socket buffer needs more than the one flush
+     * {@link #send} does. Default does nothing.
+     */
+    public static void setFlush(Runnable flushNow) {
+        flush = flushNow == null ? () -> { } : flushNow;
     }
 
     /** A {@link JointWire#JOINT_ORDER_ACK} body arrived on the partner's machine. */
@@ -273,6 +300,27 @@ public final class JointHooks {
         return drain(remoteOrders);
     }
 
+    /** Battle stream, fighting machine: the partner's watch and ack lines since the last call. */
+    public static List<String> drainStreamSignals() {
+        return drain(streamSignals);
+    }
+
+    /** Battle stream, partner's machine: the newest frame body, or null if none came since the last call. */
+    public static String takeFrame() {
+        String body = latestFrame;
+        latestFrame = null;
+        return body;
+    }
+
+    /** Writes whatever is queued for the partner; never throws. */
+    public static void flush() {
+        try {
+            flush.run();
+        } catch (RuntimeException ex) {
+            // the transport belongs to the main mod; never let it break a battle frame
+        }
+    }
+
     /** Join requests from the other player, oldest first ({@link JoinBattleHost}). */
     public static List<String> drainPilotRequests() {
         return drain(pilotRequests);
@@ -317,6 +365,9 @@ public final class JointHooks {
         fleetReplies.clear();
         latestTactical = null;
         views.clear();
+        streamSignals.clear();
+        latestFrame = null;
+        flush = () -> { };
     }
 
     private static void offer(Deque<String> queue, String body) {

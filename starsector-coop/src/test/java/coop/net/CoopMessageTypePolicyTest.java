@@ -82,7 +82,8 @@ class CoopMessageTypePolicyTest {
             // Archon track Teleport to Partner: a request and answer with a local timeout. In no
             // table below: not coalesced, not connection-scoped, not reliable, not allowed during
             // the grace window, and dropped at the drop edge (the guest has given up by then).
-            CoopMessages.Type.TELEPORT_REQUEST, CoopMessages.Type.TELEPORT_RESULT);
+            CoopMessages.Type.TELEPORT_REQUEST, CoopMessages.Type.TELEPORT_RESULT,
+            CoopMessages.Type.JOINT_FRAME);
 
     // ---- table: CoopNetService.coalesceKey(Message) ------------------------------------------
     // Whitelist of whole-state snapshots that may supersede a queued copy of themselves; every
@@ -95,7 +96,9 @@ class CoopMessageTypePolicyTest {
             CoopMessages.Type.LINK_STATUS,
             // Archon track: the partner's tactical map wants the latest picture only.
             CoopMessages.Type.JOINT_TACTICAL, CoopMessages.Type.JOINT_VIEW, CoopMessages.Type.FLEET_REFIT,
-            CoopMessages.Type.JOINT_DOCTRINE);
+            CoopMessages.Type.JOINT_DOCTRINE,
+            // Archon track battle stream: only the newest video frame is worth sending.
+            CoopMessages.Type.JOINT_FRAME);
 
     // ---- table: CoopNetService.isConnectionScopedControl(Type) -------------------------------
     // The lobby round and the verdicts that end it: meaning is scoped to the TCP connection that
@@ -258,7 +261,8 @@ class CoopMessageTypePolicyTest {
             CoopMessages.Type.FLEET_SNAPSHOT, CoopMessages.Type.NPC_FLEET_MOTION,
             CoopMessages.Type.STORM_GRID, CoopMessages.Type.STORM_CONTROL,
             CoopMessages.Type.STREAM_ADD,
-            CoopMessages.Type.BATTLE_STATUS, CoopMessages.Type.JOINT_TACTICAL, CoopMessages.Type.JOINT_VIEW);
+            CoopMessages.Type.BATTLE_STATUS, CoopMessages.Type.JOINT_TACTICAL, CoopMessages.Type.JOINT_VIEW,
+            CoopMessages.Type.JOINT_FRAME);
 
     private static CoopMessages.Message message(CoopMessages.Type type) {
         return new CoopMessages.Message(type, "session-a", 1L, 0L, "{}");

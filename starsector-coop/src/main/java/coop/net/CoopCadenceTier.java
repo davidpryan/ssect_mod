@@ -10,12 +10,12 @@ package coop.net;
  * clock, so under fast-forward the wall-clock send rate rises with the FF factor and the receiver's
  * interpolation buffer keeps the same depth in game seconds.
  *
- * <p><b>{@link #TOP} is defined but dark.</b> {@link #TOP_TIER_ENABLED} is {@code false} and the
- * ladder {@link #upshift()} climbs stops at {@link #DEFAULT}. Doubling the rate doubles chunk volume,
- * and the plan's rule is that 20 Hz ships only after a shaped-matrix certification pass taken at that
- * doubled volume shows MTU headroom (Phase 20.1's datagram-size histogram is the instrument). The
- * enum member exists so the wire field, the parser and the HUD already speak the value when that
- * certification happens; nothing selects it today.
+ * <p><b>{@link #TOP} is enabled since 2026-11-28</b> (user decision, to cut the lag between the two
+ * players' views). The plan had held it back for a shaped-matrix pass showing MTU headroom at the
+ * doubled volume. The rate does not change a datagram's size, and the 2026-09-02 histogram had every
+ * composed datagram at 920 B or less against the 1,200 B budget; what doubles is the packet count.
+ * The controller still has to see 30 s of clean link before it climbs, and any loss, latency or
+ * backlog trigger drops it straight back, so a link that cannot carry 20 Hz never keeps it.
  */
 public enum CoopCadenceTier {
 
@@ -23,11 +23,11 @@ public enum CoopCadenceTier {
     FLOOR(5),
     /** 10 Hz. What a healthy link runs at, and the rate every pre-M2 build ran at unconditionally. */
     DEFAULT(10),
-    /** 20 Hz. Defined, parsed, displayable — and never selected; see the class doc. */
+    /** 20 Hz. A clean link climbs here after 30 s; see the class doc. */
     TOP(20);
 
-    /** Whether {@link #TOP} may be climbed to. False until the shaped matrix certifies it. */
-    public static final boolean TOP_TIER_ENABLED = false;
+    /** Whether {@link #TOP} may be climbed to (and accepted from a peer's announcement). */
+    public static final boolean TOP_TIER_ENABLED = true;
 
     private final int hz;
     private final long intervalMillis;
@@ -69,8 +69,8 @@ public enum CoopCadenceTier {
      * token — becomes {@link #DEFAULT} rather than throwing. A cadence is a performance hint; a link
      * report is not worth dropping over one, and 10 Hz is what every build before M2 sent at.
      *
-     * <p>{@link #TOP} is likewise refused while it is dark: a peer must not be able to talk this side
-     * into an uncertified rate by announcing it.
+     * <p>{@link #TOP} would likewise be refused if it were switched off again: a peer must not be able
+     * to talk this side into a rate this build does not run.
      */
     public static CoopCadenceTier fromHz(int hz) {
         for (CoopCadenceTier tier : values()) {
