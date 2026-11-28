@@ -407,16 +407,17 @@ the reconnect grace.
 
 ### Archon track: shared wallet, joint command, following
 
-These session rules and ability bar buttons let you play as one faction with two fleets. All of
-them are off until someone turns them on.
+These session rules and ability bar buttons let you play as one faction with two fleets. Archon
+mode is on in a new campaign, so all of them start on. The host turns it off under **Session rules**
+on the Coop Options page, and the guest sees the host's value there.
 
-- **Archon mode**, a session rule. One switch for all of the shared rules below (wallet,
-  experience, story points, free respec, ship recovery), plus joint command with both players able
-  to order every ship. Each rule's own switch still works on its own.
+- **Archon mode**, a session rule, on by default. One switch for all of the shared rules below
+  (wallet, experience, story points, free respec, ship recovery), plus joint command with both
+  players able to order every ship. With it off, each rule's own switch still works on its own.
 
 - **Shared treasury (one wallet)**, a session rule. Both players spend from and earn into one
   balance. The first session with it on adds your two balances together, once. While it is on, the
-  send-credits row refuses, because there is nothing to send.
+  Send credits block is replaced by a note, because there is nothing to send.
 - **Shared experience (level up together)**, a session rule. Every experience gain either of you
   makes is added to the other, so you level up together. The first session brings whoever is behind
   up to the one ahead, once. When your ships fight in your partner's battle, your officers also get
@@ -431,7 +432,9 @@ them are off until someone turns them on.
   survive a reload.
 - **Partner Exchange**, an ability bar button. Give one of your ships (not your flagship or your
   last ship) or some of your cargo straight to your partner. The ship arrives with its fit, D-mods and
-  damage. Its officer stays with you. Your partner has to be connected.
+  damage. Its officer stays with you. Your partner has to be connected. Fight Alongside, Follow
+  Partner and Partner Exchange always go on the first ability bar; when it is full, its last game
+  ability moves to bar 2 and the message feed names it.
 - **Shared doctrine**, its own block on the Coop Options page, which both of you can change. It
   sets rules your ships follow in every joint battle without anyone giving an order: retreat ships
   below a hull line (20 to 50%) or a combat-readiness line (20 to 40%), a combat stance (steady,

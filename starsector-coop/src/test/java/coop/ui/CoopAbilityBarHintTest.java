@@ -7,15 +7,14 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 class CoopAbilityBarHintTest {
 
     @Test
-    void messageNamesTheAbilityAndTheBar() {
-        assertEquals("Partner Exchange is on ability bar 2. Switch bars with the buttons at the left end"
-                + " of the ability bar.", CoopAbilityBarHint.message("Partner Exchange", 2));
+    void movedMessageNamesBothAbilitiesAndTheBar() {
+        assertEquals("Partner Exchange is on ability bar 1. To make room, Scavenge moved to ability bar 2"
+                + " (switch bars with the buttons at the left end of the ability bar).",
+                CoopAbilityBarHint.movedMessage("Partner Exchange", "Scavenge", 2));
     }
 
     @Test
-    void firstBarAndNullSectorInstallNothing() {
-        // No sector: returns quietly rather than throwing, whatever the bar.
-        CoopAbilityBarHint.install(null, "Partner Exchange", 2);
-        CoopAbilityBarHint.install(null, "Partner Exchange", 1);
+    void noSectorInstallsNothing() {
+        CoopAbilityBarHint.installMoved(null, "Partner Exchange", "Scavenge", 2);
     }
 }
