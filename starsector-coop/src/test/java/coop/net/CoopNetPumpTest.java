@@ -7154,6 +7154,32 @@ class CoopNetPumpTest {
         assertEquals(2L, stats.fleetsDestroyedTeam());
     }
 
+    /**
+     * Archon track, shared host bounties: a guest's battle result reaches the bounty payout before the
+     * reconcile (which would despawn the target and end the bounty unpaid), and a resend of the same
+     * battle is not looked at again.
+     */
+    @Test
+    void theHostChecksAGuestBattleForBountyKillsOnceAndBeforeTheReconcile() {
+        RecordingNetService service = new RecordingNetService(CoopConnectionRole.HOST);
+        CoopSessionState session = activeHostSession();
+        CoopNetPump pump = livePump(service, session, () -> 1000L);
+        pump.advance(0f);
+        List<String> seen = new ArrayList<>();
+        pump.installPartnerBountyCreditForTest(result -> seen.add(result.battleId()
+                + (pump.sessionStatsForTest().player("guest-player").battlesFought() == 0 ? " before" : " after")));
+
+        CoopBattleResult result = new CoopBattleResult("battle-9", "guest-player", "WIN", 5,
+                List.of("npc-1"), List.of());
+        for (long seq = 7L; seq <= 8L; seq++) {
+            service.inbound.add(CoopMessages.battleResult("session-a", seq, 1000L, result.battleId(),
+                    result.engagingPlayerId(), result.outcome(), result.engagingFleetSize(),
+                    result.encodeBody()));
+            pump.advance(0f);
+        }
+        assertEquals(List.of("battle-9 before"), seen);
+    }
+
     @Test
     void aGuestMarketTransactionJoinsTheHostsMarketsTradedWithSet() {
         RecordingNetService service = new RecordingNetService(CoopConnectionRole.HOST);

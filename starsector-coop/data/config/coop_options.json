@@ -184,7 +184,9 @@
 
 	# Archon track. true lets the guest take quests and bounties on its own game: fleets its own
 	# missions spawn are kept and fought on the guest, and the host sees them as fleets it cannot
-	# engage. false sweeps every fleet the host did not send.
+	# engage. The host's person bounties also show on the guest, and a guest kill pays the bounty
+	# (into shared credits, or on to the guest when credits are not shared). false sweeps every
+	# fleet the host did not send and keeps the host's bounties to the host.
 	# true|false | applies: immediately | Archon track
 	"coop.guestQuests":false,
 
