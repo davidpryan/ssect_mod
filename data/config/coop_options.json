@@ -133,7 +133,8 @@
 	"coop.guestColonizationConsent":false,
 
 	# Archon track. true turns on every shared-faction rule at once (treasury, experience, story
-	# points, recovery, partner hotkey command). Each rule's own switch still works on its own.
+	# points, free respec, recovery, joint command as CO_ADMIRALS). Each rule's own switch still
+	# works on its own.
 	# true|false | applies: immediately | Archon track
 	"coop.archonMode":false,
 

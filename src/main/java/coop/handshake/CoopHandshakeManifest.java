@@ -20,7 +20,8 @@ public record CoopHandshakeManifest(
         String coopBuildVersion,
         String coopGitCommit,
         String coopForksBuild,
-        List<ModEntry> enabledMods
+        List<ModEntry> enabledMods,
+        String contentFingerprint
 ) {
     /** What {@link #coopForksBuild()} says when coop-forks.jar carries no build stamp at all. */
     public static final String FORKS_BUILD_ABSENT = "absent";
@@ -33,6 +34,7 @@ public record CoopHandshakeManifest(
         coopBuildVersion = normalize(coopBuildVersion, "dev");
         coopGitCommit = normalize(coopGitCommit, "dev-uncommitted");
         coopForksBuild = normalize(coopForksBuild, FORKS_BUILD_ABSENT);
+        contentFingerprint = normalize(contentFingerprint, CoopContentFingerprint.NOT_REPORTED);
         enabledMods = enabledMods == null ? List.of() : enabledMods.stream()
                 .sorted(Comparator.comparing(ModEntry::id))
                 .toList();
@@ -50,13 +52,20 @@ public record CoopHandshakeManifest(
         this(gameVersion, coopBuildVersion, coopGitCommit, FORKS_BUILD_ABSENT, enabledMods);
     }
 
+    /** The shape before {@code contentFingerprint} (Archon track) existed. */
+    public CoopHandshakeManifest(String gameVersion, String coopBuildVersion, String coopGitCommit,
+                                 String coopForksBuild, List<ModEntry> enabledMods) {
+        this(gameVersion, coopBuildVersion, coopGitCommit, coopForksBuild, enabledMods,
+                CoopContentFingerprint.NOT_REPORTED);
+    }
+
     public static CoopHandshakeManifest capture() {
         String gameVersion = Global.getSettings().getGameVersion();
         List<ModEntry> mods = Global.getSettings().getModManager().getEnabledModsCopy().stream()
                 .map(CoopHandshakeManifest::fromModSpec)
                 .toList();
         return new CoopHandshakeManifest(gameVersion, captureBuildVersion(), captureGitCommit(),
-                captureForksBuild(), mods);
+                captureForksBuild(), mods, CoopContentFingerprint.capture());
     }
 
     public String toJson() {
@@ -69,6 +78,8 @@ public record CoopHandshakeManifest(
         appendField(json, "coopGitCommit", coopGitCommit);
         json.append(',');
         appendField(json, "coopForksBuild", coopForksBuild);
+        json.append(',');
+        appendField(json, "contentFingerprint", contentFingerprint);
         json.append(",\"enabledMods\":[");
         for (int i = 0; i < enabledMods.size(); i++) {
             if (i > 0) {
@@ -112,13 +123,16 @@ public record CoopHandshakeManifest(
         // key, and refusing to parse it would turn "your partner is on an older build" into "the
         // handshake is broken". The placeholder makes it a diff line instead, which says so.
         Object forksBuild = object.get("coopForksBuild");
+        Object content = object.get("contentFingerprint");
         return new CoopHandshakeManifest(
                 requireString(object.get("gameVersion"), "gameVersion"),
                 requireString(object.get("coopBuildVersion"), "coopBuildVersion"),
                 requireString(object.get("coopGitCommit"), "coopGitCommit"),
                 forksBuild == null ? FORKS_BUILD_NOT_REPORTED
                         : requireString(forksBuild, "coopForksBuild"),
-                mods);
+                mods,
+                content == null ? CoopContentFingerprint.NOT_REPORTED
+                        : requireString(content, "contentFingerprint"));
     }
 
     private static ModEntry fromModSpec(ModSpecAPI spec) {

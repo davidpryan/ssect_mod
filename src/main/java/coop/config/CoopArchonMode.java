@@ -23,7 +23,7 @@ public final class CoopArchonMode {
             CoopOptionsRegistry.ALLY_RECOVERY);
 
     /** What {@code coop.joint.mode} reads as under Archon mode when its own value is OFF. */
-    public static final String ARCHON_JOINT_MODE = "OWN_SHIPS";
+    public static final String ARCHON_JOINT_MODE = "CO_ADMIRALS";
 
     /** Whether a boolean rule is in force. */
     public static boolean on(CoopOptionsPolicy policy, String key) {

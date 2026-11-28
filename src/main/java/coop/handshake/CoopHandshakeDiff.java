@@ -23,6 +23,8 @@ public record CoopHandshakeDiff(List<String> lines) {
         // Same rule as the commit above: identical coop.jar builds with different forked engine
         // classes desync the world and leave nothing in either log to explain it.
         compareField(lines, "coopForksBuild", host.coopForksBuild(), guest.coopForksBuild());
+        // Archon track: same mod list, different loaded content (an edited CSV, a patched jar).
+        lines.addAll(CoopContentFingerprint.diff(host.contentFingerprint(), guest.contentFingerprint()));
 
         Map<String, CoopHandshakeManifest.ModEntry> hostMods = byId(host.enabledMods());
         Map<String, CoopHandshakeManifest.ModEntry> guestMods = byId(guest.enabledMods());

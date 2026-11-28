@@ -394,8 +394,9 @@ public final class CoopOptionsRegistry {
         options.add(boolOption(ARCHON_MODE, Tier.POLICY, "false", "Archon track",
                 "immediately", ApplyBoundary.IMMEDIATE,
                 "true turns on every shared-faction rule at once: shared treasury, shared experience,"
-                        + " shared story points, recovery of ships lost alongside the partner, and"
-                        + " partner hotkey command (coop.joint.mode OWN_SHIPS unless set otherwise)."
+                        + " shared story points, free skill respec, recovery of ships lost alongside"
+                        + " the partner, and joint command (coop.joint.mode CO_ADMIRALS unless set"
+                        + " otherwise)."
                         + " Each rule's own switch still works on its own. Experimental joint command"
                         + " is not included."));
         options.add(boolOption(SHARED_TREASURY, Tier.POLICY, "false", "Archon track",
