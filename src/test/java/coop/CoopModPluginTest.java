@@ -113,6 +113,28 @@ class CoopModPluginTest {
         assertNull(CoopPresenceRegistry.get());
     }
 
+    // ---- Archon track: the ship recovery offer -------------------------------------------------
+
+    @Test
+    void loadingAnotherGameDropsTheUnansweredRecoveryOffer() {
+        com.fs.starfarer.api.fleet.FleetMemberAPI member = (com.fs.starfarer.api.fleet.FleetMemberAPI)
+                java.lang.reflect.Proxy.newProxyInstance(getClass().getClassLoader(),
+                        new Class<?>[]{com.fs.starfarer.api.fleet.FleetMemberAPI.class},
+                        (proxy, method, args) -> switch (method.getName()) {
+                            case "hashCode" -> System.identityHashCode(proxy);
+                            case "equals" -> proxy == args[0];
+                            default -> coop.testing.ProxyDefaults.defaultValue(method.getReturnType());
+                        });
+        coop.combat.CoopPartnerRecoveryTestSupport.hold(member, "partner");
+        assertEquals(1, coop.combat.CoopPartnerRecovery.heldCount());
+
+        CoopModPlugin.clearPreviousGameStatics();
+
+        // Pre-fix the pen was a JVM static nothing cleared: the offer came up in the next save
+        // loaded, and recovering there added the previous campaign's ships to it.
+        assertEquals(0, coop.combat.CoopPartnerRecovery.heldCount());
+    }
+
     // ---- the shared new-game/load prologue -----------------------------------------------------
 
     @Test
