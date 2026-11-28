@@ -54,6 +54,10 @@ the partner's remote keys and aim), and refreshes the guest copy too if you made
 two-window setup on one Mac, run `./archon-coop/mac/coop-mac.sh setup` instead, as in
 `MAC_QUICKSTART.md` section 4.
 
+The commands here name `/Applications/Starsector.app`. If you test on copies somewhere else, use
+their paths instead, or set `COOP_HOST_APP` and `COOP_GUEST_APP` once, as for every `coop-mac.sh`
+command.
+
 **Pass:** `install` ends with `Done.`, and the game's mod list shows Starsector Coop V1,
 Cooperative Combat, LunaLib and LazyLib ticked.
 
