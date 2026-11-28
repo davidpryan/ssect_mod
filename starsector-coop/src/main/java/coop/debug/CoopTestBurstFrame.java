@@ -15,7 +15,9 @@ import org.lwjgl.util.vector.Vector2f;
 /**
  * What every frame of a burst ({@link CoopTestBurst}) records about the screen itself, from the
  * render hooks: this game's own fleet or ship, the camera, whether the window has focus, and on
- * the campaign the partner's mirror fleet exactly where it is drawn this frame. The code that moves
+ * the campaign the partner's mirror fleet exactly where it is drawn this frame, and in a battle the
+ * ship player 2 flies as this (the fighting) game draws it, the reference the guest's battle view is
+ * measured against. The code that moves
  * things notes the rest (the motion timeline, the mirror's samples, the battle view's clock).
  * Only called while a burst records.
  */
@@ -26,6 +28,8 @@ final class CoopTestBurstFrame {
 
     private static SectorEntityToken partner;
     private static int sincePartnerCheck = PARTNER_RECHECK_FRAMES;
+    private static ShipAPI player2;
+    private static String player2Id = "";
 
     private CoopTestBurstFrame() {
     }
@@ -75,6 +79,16 @@ final class CoopTestBurstFrame {
                         CoopTestBurst.note("own.vy", own.getVelocity().y);
                     }
                 }
+                ShipAPI p2 = player2(engine);
+                if (p2 != null && p2.getLocation() != null) {
+                    CoopTestBurst.note("p2.x", p2.getLocation().x);
+                    CoopTestBurst.note("p2.y", p2.getLocation().y);
+                    CoopTestBurst.note("p2.facing", p2.getFacing());
+                    if (p2.getVelocity() != null) {
+                        CoopTestBurst.note("p2.vx", p2.getVelocity().x);
+                        CoopTestBurst.note("p2.vy", p2.getVelocity().y);
+                    }
+                }
                 camera(engine.getViewport() != null ? engine.getViewport() : viewport);
             }
             CoopTestBurst.note("focus", focused() ? 1 : 0);
@@ -88,6 +102,34 @@ final class CoopTestBurstFrame {
     static void reset() {
         partner = null;
         sincePartnerCheck = PARTNER_RECHECK_FRAMES;
+        player2 = null;
+        player2Id = "";
+    }
+
+    /**
+     * The ship Cooperative Combat's player 2 flies in this battle, by the engine id the fork publishes
+     * (the same key the {@code combat} verb reads); looked up again only when that id changes.
+     */
+    private static ShipAPI player2(CombatEngineAPI engine) {
+        Object raw = engine.getCustomData() == null ? null
+                : engine.getCustomData().get(coop.joint.JoinBattleWire.PILOTED_SHIP_PREFIX + "2");
+        String id = raw == null ? "" : String.valueOf(raw);
+        if (id.isEmpty()) {
+            player2 = null;
+            player2Id = "";
+            return null;
+        }
+        if (!id.equals(player2Id) || player2 == null || !engine.isEntityInPlay(player2)) {
+            player2 = null;
+            player2Id = id;
+            for (ShipAPI ship : engine.getShips()) {
+                if (id.equals(ship.getId())) {
+                    player2 = ship;
+                    break;
+                }
+            }
+        }
+        return player2;
     }
 
     private static void entity(String prefix, SectorEntityToken e) {

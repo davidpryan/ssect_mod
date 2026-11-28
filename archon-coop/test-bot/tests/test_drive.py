@@ -172,6 +172,10 @@ class DriveTest(unittest.TestCase):
         self.assertIn("partner fleet", run.steps[[s["step"] for s in run.steps].index("motion")]["detail"])
         view_saw = run.bursts[3]["windows"]["guest"]
         self.assertIn("pilot", view_saw["tracks"])
+        host_battle = run.bursts[3]["windows"]["host"]
+        self.assertEqual(["battle"], host_battle["where"])
+        self.assertIn("player2", host_battle["tracks"], "the same ship as the host's own battle screen draws it")
+        self.assertIn("player 2's ship", host_battle["line"])
         with open(os.path.join(self.out, "bursts", "index.html"), encoding="utf-8") as handle:
             self.assertIn("guest-flies/host/frames/", handle.read())
         with open(os.path.join(self.out, "report.md"), encoding="utf-8") as handle:
@@ -183,6 +187,14 @@ class DriveTest(unittest.TestCase):
         with zipfile.ZipFile(run.zip_path) as archive:
             self.assertIn("report/bursts/index.html", archive.namelist())
         self.assertIn("YOUR TURN in the GUEST window: fly the ship: first hold W", text)
+
+    def test_without_the_battle_view_the_host_screen_gets_its_burst(self):
+        world, games = self.start()
+        code, run, text = _run(world, games, self.out, fight_seconds=30, view="none")
+        self.assertEqual(0, code, text)
+        self.assertIn("battle-host-screen", [b["name"] for b in run.bursts])
+        burst = next(b for b in run.bursts if b["name"] == "battle-host-screen")
+        self.assertEqual(["battle"], burst["windows"]["host"]["where"])
 
     def test_the_test_battle_asks_for_soft_enemies(self):
         world, games = self.start()

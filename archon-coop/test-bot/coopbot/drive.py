@@ -452,6 +452,12 @@ class Run:
                 self._no_burst[b.name] = why
         return len(self._no_burst) < 2
 
+    def _schedule_host_screen_burst(self):
+        """Without the battle view, one burst of the battle as the host's own game draws it."""
+        if self.bursts_on and self.out_dir:
+            self._burst_due = (self.clock() + VIEW_BURST_DELAY, "battle-host-screen",
+                               "the battle on the host's own screen; player 2 flies there")
+
     def _speed_up(self):
         """Lets a fleet just sent off reach full speed before its burst."""
         end = self.clock() + SPEED_UP_SECONDS
@@ -985,6 +991,7 @@ class Run:
     def step_fly(self):
         if self.view == "none":
             self.console.line("      not opening a view (--view none); waiting for the battle to end")
+            self._schedule_host_screen_burst()
         elif not self._host_in_combat():
             return self.record("fly", SKIP, "the battle already ended")
         else:
@@ -1016,6 +1023,7 @@ class Run:
             self.todo("host", "player 2 flies on the host's screen in this build: click into the HOST window and "
                       "fly with the player-2 keys the guest's join prompt names. The script ends the battle by itself",
                       short="player 2 flies here: use the player-2 keys from the guest's join prompt")
+            self._schedule_host_screen_burst()
             return
         data, why = self.guest.poll("press", text=text)
         if not data or not data.get("pressed"):
@@ -1032,7 +1040,8 @@ class Run:
             name = "battle-view" if text == VIEW_TEXT["view"] else "battle-stream"
             self._burst_due = (self.clock() + VIEW_BURST_DELAY, name,
                                "player 2 flies straight ahead in the guest's " +
-                               ("battle view" if name == "battle-view" else "stream") + "; the host fights")
+                               ("battle view" if name == "battle-view" else "stream") +
+                               "; the host records the same ship on its own battle screen")
             self.todo("guest", "fly the ship: first hold W to fly straight ahead at full speed for about 10 "
                       "seconds (the runner records that motion), then fly as you like: W A S D to move, the mouse "
                       "to aim, left button to fire, F for the ship system. Esc goes back to the list. The script "

@@ -94,7 +94,9 @@ Then follow the runner:
 7. **Fly:** the runner opens "Fly it from here (battle view)" in the guest window, or "Watch and
    fly" (the battle stream) in a build that has the stream but not yet the battle view (PR #21).
    First **hold W for about 10 seconds** so the ship flies straight: 6 seconds in, the runner records a
-   burst of that motion in both windows. Then fly as you like (W A S D, mouse to aim, left button
+   burst of that motion in both windows, so the same ship is measured in the guest's battle view and on
+   the host's own battle screen. (Without the battle view, it records the host's battle screen alone,
+   as `battle-host-screen`.) Then fly as you like (W A S D, mouse to aim, left button
    fires, F for the system). With neither, it says
    `YOUR TURN in the HOST window`: player 2 flies on the host's screen with the player-2 keys the guest's
    join prompt names. Either way the test script destroys the enemies 90 seconds in and ends the
@@ -130,7 +132,9 @@ and after it. A shot costs its game one frame of a few tens of milliseconds. Eac
 
 ## Motion bursts (jerkiness)
 
-A burst is 4 seconds of every frame a game draws. Each frame becomes one row in `trace.csv`: when it was
+A burst is 4 seconds of every frame a game draws, on the normal game screens: the campaign map in
+both windows during the motion step, and the host's own battle screen beside the guest's battle view
+during the fight. Each frame becomes one row in `trace.csv`: when it was
 drawn and how long it took, the game time it advanced, the window's focus, this game's own fleet and
 camera, and on the watching game the partner fleet exactly where it was drawn, with the timeline and
 samples it was placed from. `events.csv` has every fleet snapshot sent and received and every

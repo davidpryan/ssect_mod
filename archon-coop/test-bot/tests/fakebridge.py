@@ -318,7 +318,9 @@ class World:
             v = {"paused": 0, "focus": 1 if name == "guest" else 0, "cam.x": 0.0, "cam.y": 0.0, "cam.zoom": 1.0,
                  "follow.on": 1 if self.follow["host"] and name == "host" else 0}
             if where == "battle":
-                v.update({"own.x": x, "own.y": 0.0, "combatSeconds": t / 1000.0})
+                v.update({"own.x": 500.0, "own.y": 0.0, "combatSeconds": t / 1000.0, "amount": 1 / 60})
+                if self.flying():
+                    v.update({"p2.x": x, "p2.y": 0.0, "p2.facing": 0.0})
             else:
                 v.update({"own.x": 0.0, "own.y": 0.0, "mirror.x": x, "mirror.y": 0.0,
                           "tl.gameDt": 1 / 60, "tl.cursor": 100.0 + t / 1000.0, "tl.latest": 100.15 + t / 1000.0,

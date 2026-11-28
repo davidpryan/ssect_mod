@@ -245,7 +245,7 @@ class CoopTestBurstTest {
         for (String key : Set.of("\"paused\"", "\"follow.on\"", "\"focus\"", "\"cam.zoom\"", "\"amount\"",
                 "\"mirror.samples\"", "\"mirror.newest\"", "\"mirror.coasting\"", "\"tl.cursor\"", "\"tl.driftEma\"",
                 "\"tl.timescale\"", "\"tl.latest\"", "\"tl.streamRate\"", "\"follow.cmd\"", "\"snapshot.in\"", "\"snapshot.out\"",
-                "\"view.frame\"", "\"view.sent\"", "\"view.offsetMs\"", "\"view.alpha\"", "\"view.coasted\"")) {
+                "\"view.frame\"", "\"view.sent\"", "\"p2.x\"", "\"own.x\"", "\"view.offsetMs\"", "\"view.alpha\"", "\"view.coasted\"")) {
             if (!sources.contains(key)) {
                 missing.add(key);
             }

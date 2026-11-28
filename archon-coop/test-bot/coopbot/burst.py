@@ -44,6 +44,8 @@ CAMPAIGN_TRACKS = [
 ]
 BATTLE_TRACKS = [
     ("own", "own.x", "own.y", "cam.x", "cam.y", "cam.zoom"),
+    # Player 2's ship as the fighting game draws it natively: the reference for the guest's view.
+    ("player2", "p2.x", "p2.y", "cam.x", "cam.y", "cam.zoom"),
 ]
 VIEW_TRACKS = [
     ("pilot", "view.pilotX", "view.pilotY", "view.camX", "view.camY", "view.zoom"),
@@ -302,7 +304,7 @@ def line(summary):
         bits.append(f"{t['clampedFrames']} frames advanced less than they took (game clock "
                     f"{t.get('clockLostMs')} ms behind)")
     names = {"mirror": "partner fleet", "own": "own fleet" if "campaign" in summary.get("where", []) else "own ship",
-             "pilot": "flown ship"}
+             "pilot": "flown ship", "player2": "player 2's ship"}
     for name, tr in summary.get("tracks", {}).items():
         if (tr.get("screenSpeedMedianPx") or 0) < MOVING_PX_PER_S and (tr.get("worldSpeedMedian") or 0) < 1:
             continue
