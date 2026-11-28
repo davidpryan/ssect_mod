@@ -125,6 +125,14 @@ class DriveTest(unittest.TestCase):
         self.assertEqual(drive.PASS, _statuses(run)["fly"], text)
         self.assertEqual("", world.view)
 
+    def test_a_build_with_only_the_stream_flies_with_watch_and_fly(self):
+        world, games = self.start(stream_only=True)
+        code, run, text = _run(world, games, self.out, fight_seconds=20)
+        self.assertEqual(0, code, text)
+        self.assertIn("using 'Watch and fly'", text)
+        self.assertIn("YOUR TURN, GUEST WINDOW: fly the ship", text)
+        self.assertEqual(drive.PASS, _statuses(run)["fly"], text)
+
     def test_the_runner_only_sends_test_list_verbs(self):
         world, games = self.start()
         _run(world, games, self.out, fight_seconds=10)

@@ -19,7 +19,8 @@ class World:
     """Both games' state on one fake clock."""
 
     def __init__(self, host_idle=False, never_hand_over=False, deploy_after=3.0, old_stage=False,
-                 start_together=False, guest_moves_after=None, wallet_lag=0.0, no_view=False):
+                 start_together=False, guest_moves_after=None, wallet_lag=0.0, no_view=False,
+                 stream_only=False):
         self.lock = threading.RLock()
         self.t = 0.0
         self.host_idle = host_idle            # the host stops answering once the guest connects (the old bug)
@@ -33,6 +34,8 @@ class World:
         self.wallet_lag = wallet_lag
         # A build without the battle view and the stream (main before those PRs merge).
         self.no_view = no_view
+        # A build with the battle stream ("Watch and fly") but not the battle view.
+        self.stream_only = stream_only
         self.session_at = None
         self.guest_ready = False
         self.session = False
@@ -245,7 +248,8 @@ class World:
         else:
             title = "Join battle (flying)" + (" (battle view open)" if self.view == "view" else
                                               " (stream)" if self.view == "stream" else "")
-            views = [] if self.no_view else ["Fly it from here (battle view)", "Watch and fly"]
+            views = ([] if self.no_view else ["Watch and fly"] if self.stream_only
+                     else ["Fly it from here (battle view)", "Watch and fly"])
             out = {"open": True, "dialog": title,
                    "options": views + ["Pick another ship", "Stop flying (the AI takes the ship back)", "Close"]}
         text = args.get("text")
@@ -257,6 +261,8 @@ class World:
             self.asked_at = self.t
             pressed = True
         elif flying and self.no_view:
+            pass
+        elif flying and self.stream_only and text != "Watch and fly":
             pass
         elif flying and text == "Fly it from here (battle view)":
             self.view = "view"

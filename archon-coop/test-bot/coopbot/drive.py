@@ -569,6 +569,12 @@ class Run:
         page, _ = self.guest.poll("press")
         offered = (page or {}).get("options")
         if offered is not None and text not in offered:
+            other = next((t for t in VIEW_TEXT.values() if t != text and t in offered), None)
+            if other:
+                # One of the two is merged and the other not yet: fly with the one this build has.
+                self.console.line(f"      this build has no '{text}' on the join prompt; using '{other}'")
+                text = other
+        if offered is not None and text not in offered:
             # A build without the battle view and stream: player 2 flies on the fighter's own screen.
             self.console.line(f"      this build has no '{text}' on the join prompt (no battle view or stream)")
             self.console.todo("host", "player 2 flies on the host's screen in this build: click into the HOST "
