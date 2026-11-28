@@ -3,7 +3,7 @@ import os
 import tempfile
 import unittest
 
-from coopbot import analyze, selftest
+from coopbot import analyze, logscan, selftest
 from tests import recordings as R
 
 # Which check each breakage must fail. Others may fail too only where listed.
@@ -163,6 +163,52 @@ class AnalyzeTest(unittest.TestCase):
         checks = analyze.check_logs(lines(host_log), lines(guest_log))
         self.assertEqual([analyze.PASS, analyze.FAIL], [c["status"] for c in checks])
         self.assertIn("desync", checks[1]["detail"])
+
+    def test_a_one_credit_rounding_gap_is_not_a_mismatch(self):
+        # william's session: a fleet wipe took 20% of 28,032, leaving 22,425.6. The mod compares
+        # whole credits rounded down (22,425 on both); the old recorder rounded the guest to 22,426.
+        root = tempfile.mkdtemp(dir=self.root)
+        data = R.session(mode="record")
+        data["marks"] = {"host": [], "guest": []}
+        for sample in data["samples"]["guest"]:
+            if sample["t"] >= R.ms(R.SCRIPT + 100):
+                sample["credits"] += 1
+        host_dir, guest_dir = R.write(root, data)
+        treasury = analyze.check_treasury(selftest.load(host_dir), selftest.load(guest_dir))
+        self.assertEqual(analyze.PASS, treasury["status"], treasury["detail"])
+
+    def test_a_real_wallet_gap_still_fails(self):
+        root = tempfile.mkdtemp(dir=self.root)
+        data = R.session(mode="record")
+        data["marks"] = {"host": [], "guest": []}
+        for sample in data["samples"]["guest"]:
+            if sample["t"] >= R.ms(R.SCRIPT + 100):
+                sample["credits"] += 2
+        host_dir, guest_dir = R.write(root, data)
+        self.assertEqual(analyze.FAIL, analyze.check_treasury(selftest.load(host_dir), selftest.load(guest_dir))["status"])
+
+    def test_a_partner_quitting_on_purpose_is_not_a_problem(self):
+        host = ["9 [coop-session-leave-watchdog] INFO coop.net.CoopNetPump - Coop told the partner this player is leaving (menu); no reconnect grace is owed on the far side"]
+        guest = ["9 [Thread-3] WARN coop.net.CoopNetPump - Coop peer disconnected; session reset, awaiting reconnect as GUEST",
+                 "9 [Thread-3] INFO coop.net.CoopNetPump - Coop desync dialog closed (COOP-SESSION)"]
+        checks = analyze.check_logs(host, guest)
+        self.assertEqual([analyze.PASS, analyze.PASS], [c["status"] for c in checks], checks)
+        self.assertIn("left on purpose", checks[1]["detail"])
+        lost = analyze.check_logs([], guest[:1])
+        self.assertEqual(analyze.FAIL, lost[1]["status"], "an unexplained disconnect still counts")
+
+    def test_an_exception_with_java_module_frames_is_found(self):
+        # The RC9 fast-forward failure: frames start with java.base/, which the old pattern missed.
+        lines = ["95944 [Thread-3] WARN  coop.time.CoopFastForwardLock  - Failed to resolve campaign fast-forward handles",
+                 "java.lang.NoSuchMethodException: no such method: com.fs.starfarer.settings.StarfarerSettings.if(boolean)void/invokeStatic",
+                 "\tat java.base/java.lang.invoke.MemberName.makeAccessException(MemberName.java:976)",
+                 "\tat java.base/java.lang.invoke.MethodHandles$Lookup.findStatic(MethodHandles.java:2588)",
+                 "\tat coop.time.CoopFastForwardLock.resolveEngineHandles(CoopFastForwardLock.java:284)",
+                 "\tat coop.net.CoopNetPump.syncFastForwardLock(CoopNetPump.java:7197)",
+                 "95950 [Thread-3] INFO  coop.net.CoopNetPump - next"]
+        found = logscan.problems(lines)
+        self.assertEqual(["exception"], [f["kind"] for f in found])
+        self.assertIn("CoopFastForwardLock", "\n".join(found[0]["context"]))
 
     def test_the_files_the_analyzer_reads_match_the_mods_names(self):
         # CoopSelfTestPlan.fileName("123", 0) is "coop_selftest_123_0.json"; writeJSONToCommon adds ".data".

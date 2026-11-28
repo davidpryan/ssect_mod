@@ -131,16 +131,14 @@ class Sources:
         return {side: (tail.lines_since(marks[side]) if tail else None) for side, tail in self.tails.items()}
 
     def timelines(self):
-        out = {}
-        for side, role in (("host", "HOST"), ("guest", "GUEST")):
-            folder = self.common.get(side)
-            out[side] = selftest.load(folder, role=role) if folder else None
-            if out[side] is None and folder:
-                out[side] = selftest.load(folder)
-        if out["host"] and out["guest"] and out["host"].folder == out["guest"].folder \
-                and out["host"].run_id == out["guest"].run_id:
-            out["guest"] = None  # one folder, one run: not two copies
-        return out
+        host_dir, guest_dir = self.common.get("host"), self.common.get("guest")
+        host_dir = host_dir if host_dir and os.path.isdir(host_dir) else None
+        guest_dir = guest_dir if guest_dir and os.path.isdir(guest_dir) else None
+        if host_dir:
+            host, guest = selftest.pair(host_dir, guest_dir)
+        else:
+            host, guest = None, selftest.load(guest_dir, role="GUEST") if guest_dir else None
+        return {"host": host, "guest": guest}
 
     def host_runs(self):
         folder = self.common.get("host")

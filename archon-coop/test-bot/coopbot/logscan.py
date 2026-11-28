@@ -23,7 +23,8 @@ PROBLEMS = [
     ("mod-mismatch", re.compile(r"COOP-MODS")),
     ("handshake-rejected", re.compile(r"Coop handshake rejected")),
     ("lobby-rejected", re.compile(r"Coop lobby rejected")),
-    ("desync", re.compile(r"Coop desync|could not classify a desync", re.I)),
+    # "Coop desync dialog closed" is the dialog that also reports an ordinary session end.
+    ("desync", re.compile(r"Coop desync(?! dialog closed)|could not classify a desync", re.I)),
     ("link-died", re.compile(r"Coop (host|guest) link died mid-session")),
     ("peer-disconnected", re.compile(r"Coop peer disconnected")),
     ("tick-failed", re.compile(r"Coop .* (tick|check|hook|step) failed")),
@@ -35,7 +36,7 @@ PROBLEMS = [
 
 EXCEPTION_HEAD = re.compile(r"\b([\w$.]+(?:Exception|Error))\b(?::|$)")
 COOP_FRAME = re.compile(r"^\s+at (coop\.|data\.scripts\.coop|com\.fs\.starfarer\.api\.impl\.)")
-ANY_FRAME = re.compile(r"^\s+at [\w$.<>]+\(")
+ANY_FRAME = re.compile(r"^\s+at [\w$.<>/@-]+\(")   # java.base/java.lang... on Java 9+
 
 
 class LogTail:
@@ -126,6 +127,10 @@ def error_lines(lines):
         if level and level.group(1) in ("ERROR", "FATAL"):
             out.append(line.strip())
     return out
+
+
+# A partner leaving on purpose: the disconnect that follows is expected, not a finding.
+LEFT_ON_PURPOSE = re.compile(r"told the partner this player is leaving|partner left the game on purpose")
 
 
 def summarize(lines, allow=()):

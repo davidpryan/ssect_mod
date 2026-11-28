@@ -81,8 +81,11 @@ public final class CoopSelfTest implements EveryFrameScript {
                 new CoopAgentBridge.LiveContext());
         sector.addTransientScript(test);
         active = test;
+        firstWriteLogged = false;
+        String first = CoopSelfTestPlan.fileName(test.runId, 0);
         CoopLog.warn(CoopSelfTest.class, "Coop selftest " + mode.name().toLowerCase(Locale.ROOT) + " on: writing "
-                + "saves/common/" + CoopSelfTestPlan.fileName(test.runId, 0) + ".data"
+                + "saves/common/" + first + ".data at " + CoopSelfTestPlan.commonPath(System.getProperty("user.dir"),
+                System.getProperty("com.fs.starfarer.settings.paths.saves"), first)
                 + (mode == CoopSelfTestPlan.Mode.SCRIPT
                 ? "; the script changes credits, XP, story points, supplies and one ship fit, use a test campaign"
                 : ""));
@@ -93,14 +96,36 @@ public final class CoopSelfTest implements EveryFrameScript {
         return active != null;
     }
 
-    /** Called by the combat plugin, possibly many times per battle. */
+    /**
+     * Called by the combat plugin, possibly many times per battle. Campaign scripts do not run in a
+     * battle, so the recorder also writes from here: once as the battle starts (keeping the seconds
+     * before it) and then every FLUSH_SECONDS, so quitting from a battle loses little.
+     */
     static void battleRow(JSONObject row) {
         synchronized (PENDING_BATTLE_ROWS) {
             if (PENDING_BATTLE_ROWS.size() < 2000) {
                 PENDING_BATTLE_ROWS.add(row);
             }
         }
+        CoopSelfTest test = active;
+        if (test == null) {
+            return;
+        }
+        long now = System.currentTimeMillis();
+        boolean starting = row != null && row.optLong("elapsed", -1L) == 0L;
+        if (starting || now - test.lastCombatFlushMillis >= CoopSelfTestPlan.FLUSH_SECONDS * 1000L) {
+            test.lastCombatFlushMillis = now;
+            try {
+                test.drainBattleRows();
+                test.flush("battle");
+            } catch (RuntimeException | LinkageError | JSONException ex) {
+                CoopLog.warn(CoopSelfTest.class, "Coop selftest could not write during the battle", ex);
+            }
+        }
     }
+
+    private long lastCombatFlushMillis = 0L;
+    private static boolean firstWriteLogged = false;
 
     @Override
     public boolean isDone() {
@@ -405,6 +430,10 @@ public final class CoopSelfTest implements EveryFrameScript {
         try {
             SettingsAPI settings = Global.getSettings();
             settings.writeJSONToCommon(name, json, false);
+            if (!firstWriteLogged) {
+                firstWriteLogged = true;
+                CoopLog.info(CoopSelfTest.class, "Coop selftest wrote " + name + ".data, the first file of this run");
+            }
         } catch (Throwable ex) {
             // writeJSONToCommon declares IOException; the script classloader forbids naming it.
             CoopLog.warn(CoopSelfTest.class, "Coop selftest could not write " + name, ex);

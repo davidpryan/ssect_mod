@@ -81,11 +81,18 @@ def aligned(host, guest, within=3000):
     return pairs
 
 
-def mismatch_runs(pairs, value, limit_ms=MISMATCH_MS):
+def _credits_equal(a, b):
+    # The wallet is a float; the mod compares whole credits rounded down, and older recordings
+    # rounded to nearest, so a fraction left by a percentage loss can show as one credit apart.
+    return a == b or (a is not None and b is not None and abs(a - b) <= 1)
+
+
+def mismatch_runs(pairs, value, limit_ms=MISMATCH_MS, same=None):
     """Stretches where value(h) != value(g) longer than limit_ms: [(start, end, h value, g value)]."""
+    same = same or (lambda a, b: a == b)
     runs, start, last = [], None, None
     for h, g in pairs:
-        if value(h) != value(g):
+        if not same(value(h), value(g)):
             if start is None:
                 start = (h, g)
             last = (h, g)
@@ -116,7 +123,7 @@ def _change_after(timeline, t, key_path, base, expected, within=SYNC_MS):
         if value is not None and base is not None and value != base:
             delta = value - base
             # Wait for the full amount if the first move is a partial one (another sync is coming).
-            if delta == expected or sample["t"] > t + within - 3000:
+            if abs(delta - expected) <= 1 or sample["t"] > t + within - 3000:
                 return delta, sample["t"] - t
     last = [s for s in timeline.samples if t < s["t"] <= t + within]
     if last and base is not None and _get(last[-1], *key_path) is not None:
@@ -184,7 +191,7 @@ def check_treasury(host, guest):
     pairs = _shared_pairs(host, guest, "coop.sharedTreasury")
     details, failed = [], False
     if len(pairs) >= 5:
-        runs = mismatch_runs(pairs, lambda s: s.get("credits"))
+        runs = mismatch_runs(pairs, lambda s: s.get("credits"), same=_credits_equal)
         for start, end, hv, gv in runs:
             failed = True
             details.append(f"wallets differed for {(end - start) / 1000:.0f}s from {_clock(start, host.start)} "
@@ -200,7 +207,7 @@ def check_treasury(host, guest):
             continue
         base = _value_before(other, mark["t"], ("credits",))
         delta, ms = _change_after(other, mark["t"], ("credits",), base, amount)
-        if delta == amount:
+        if delta is not None and abs(delta - amount) <= 1:
             details.append(f"{step}: {amount:+} reached the other copy in {ms / 1000:.0f}s")
         else:
             failed = True
@@ -418,7 +425,8 @@ def check_battles(host, guest):
                 details.append(f"{label}: partner alongside and close, {allies} allied ship(s) on the field (check 9)")
             elif p:
                 ok = allies == 0
-                details.append(f"{label}: no partner nearby, {allies} allied ship(s) (check 14)")
+                why = "partner too far away" if alongside else "partner's Fight Alongside off"
+                details.append(f"{label}: {why}, {allies} allied ship(s) (check 14)")
             else:
                 ok = True
                 details.append(f"{label}: no partner sample at the time")
@@ -500,16 +508,19 @@ def check_script(host, guest):
 
 def check_logs(host_lines, guest_lines):
     out = []
-    for name, lines in (("host", host_lines), ("guest", guest_lines)):
+    logs = (("host", host_lines, guest_lines), ("guest", guest_lines, host_lines))
+    for name, lines, other in logs:
         if lines is None:
             out.append(result(f"{name} log", ["-"], NOT_SEEN, "log not found"))
             continue
-        summary = logscan.summarize(lines)
+        left = [line for line in (other or []) + lines if logscan.LEFT_ON_PURPOSE.search(line)]
+        summary = logscan.summarize(lines, allow=("peer-disconnected", "link-died") if left else ())
         counts = summary["problemCounts"]
         evidence = [p["line"][:240] for p in summary["problems"][:8]]
-        out.append(result(f"{name} log", ["-"], FAIL if counts else PASS,
-                          ", ".join(f"{k} x{v}" for k, v in counts.items()) or f"{summary['lines']} lines, nothing alarming",
-                          evidence))
+        detail = ", ".join(f"{k} x{v}" for k, v in counts.items()) or f"{summary['lines']} lines, nothing alarming"
+        if left:
+            detail += "; a player left on purpose, so the disconnect after it is expected"
+        out.append(result(f"{name} log", ["-"], FAIL if counts else PASS, detail, evidence))
     return out
 
 
