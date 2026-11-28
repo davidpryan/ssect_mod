@@ -414,8 +414,12 @@ public final class CoopCampaignReplicator
         // throws away, so an undelivered grant is refunded rather than deleted. A lambda rather than
         // the transfer itself, because replaceCreditTransferEngineForTest swaps the instance and the
         // registration has to follow the swap.
-        service.setOutboundDiscardListener(
-                (message, cause) -> creditTransfer.onOutboundDiscarded(message, cause));
+        service.setOutboundDiscardListener((message, cause) -> {
+            creditTransfer.onOutboundDiscarded(message, cause);
+            // Archon track: a discarded treasury delta is re-sent, never refunded. The gift
+            // transfer above already skips it, because the id is not in its sent set.
+            noteTreasuryDiscard(message, cause);
+        });
     }
 
     /**
@@ -7267,9 +7271,135 @@ public final class CoopCampaignReplicator
     private void handleCreditsGrant(CoopMessages.Message message) {
         try {
             CoopMessages.CreditsGrant grant = CoopMessages.parseCreditsGrant(message);
+            if (CoopSharedTreasury.isTreasuryReason(grant.reason())) {
+                // Applied whatever this side's policy says: the guest can see the host's first
+                // deltas before the options snapshot that turns its own half on.
+                sharedTreasury.receive(grant.ledgerId(), grant.amount(), grant.reason());
+                return;
+            }
             creditTransfer.receive(grant.ledgerId(), grant.amount(), grant.reason());
         } catch (RuntimeException | LinkageError ex) {
             CoopLog.warn(CoopCampaignReplicator.class, "Coop could not apply a CREDITS_GRANT", ex);
+        }
+    }
+
+    // ---- Archon track: shared treasury -------------------------------------------------------------
+
+    /** Persistent-data key: this campaign's two balances have been merged once. */
+    static final String TREASURY_SEEDED_KEY = "coop.sharedTreasury.seeded";
+
+    /** One wallet for both players while {@code coop.sharedTreasury} is on. Reuses {@link GrantLink}. */
+    private final CoopSharedTreasury sharedTreasury =
+            new CoopSharedTreasury(new TreasuryEngine(), new GrantLink());
+
+    /** Whether the treasury ran last frame, so turning the policy off resets it exactly once. */
+    private boolean treasuryRunning;
+
+    /**
+     * Per-frame: mirror local wallet changes while the host policy {@code coop.sharedTreasury} is on.
+     * Off (the default), this does nothing at all.
+     */
+    public void tickSharedTreasury() {
+        boolean want = false;
+        try {
+            coop.config.CoopOptionsPolicy policy = coop.config.CoopOptionsPolicy.active();
+            want = policy != null
+                    && policy.effectiveBool(coop.config.CoopOptionsRegistry.SHARED_TREASURY);
+        } catch (RuntimeException | LinkageError ex) {
+            CoopLog.warn(CoopCampaignReplicator.class, "Coop shared treasury: could not read policy", ex);
+        }
+        if (!want) {
+            CoopSharedTreasury.setRunning(false); // also clears a flag left by a previous load
+            if (treasuryRunning) {
+                sharedTreasury.reset();
+                treasuryRunning = false;
+                CoopLog.info(CoopCampaignReplicator.class, "Coop shared treasury stopped");
+            }
+            return;
+        }
+        if (!treasuryRunning) {
+            treasuryRunning = true;
+            CoopSharedTreasury.setRunning(true);
+            CoopLog.info(CoopCampaignReplicator.class, "Coop shared treasury running");
+        }
+        if (!isActive()) {
+            // Between sessions or inside a reconnect gap: keep the baseline, so the changes made
+            // meanwhile are seen as one difference and sent when the session is back.
+            return;
+        }
+        try {
+            sharedTreasury.tick();
+        } catch (RuntimeException | LinkageError ex) {
+            CoopLog.warn(CoopCampaignReplicator.class, "Coop shared treasury tick failed", ex);
+        }
+    }
+
+    /** True while the shared wallet is in force; the options page hides the gift row then. */
+    public boolean sharedTreasuryRunning() {
+        return treasuryRunning;
+    }
+
+    private void noteTreasuryDiscard(CoopMessages.Message message, String cause) {
+        if (message == null || message.type() != CoopMessages.Type.CREDITS_GRANT) {
+            return;
+        }
+        try {
+            CoopMessages.CreditsGrant grant = CoopMessages.parseCreditsGrant(message);
+            if (CoopSharedTreasury.isTreasuryReason(grant.reason())) {
+                sharedTreasury.onDiscarded(grant.ledgerId(), cause);
+            }
+        } catch (RuntimeException | LinkageError ex) {
+            CoopLog.warn(CoopCampaignReplicator.class, "Coop could not read a discarded treasury grant", ex);
+        }
+    }
+
+    /** The live wallet, shared with the gift transfer's, plus the persistent merge flag. */
+    private static final class TreasuryEngine implements CoopSharedTreasury.Engine {
+        private final CoopCreditTransfer.LiveEngine wallet = new CoopCreditTransfer.LiveEngine();
+
+        @Override
+        public long credits() {
+            // Read directly rather than through LiveEngine.credits(), whose -1 for "no fleet" would
+            // be indistinguishable from a real debt of one credit.
+            try {
+                SectorAPI sector = Global.getSector();
+                com.fs.starfarer.api.campaign.CampaignFleetAPI fleet =
+                        sector == null ? null : sector.getPlayerFleet();
+                com.fs.starfarer.api.campaign.CargoAPI cargo = fleet == null ? null : fleet.getCargo();
+                if (cargo == null || cargo.getCredits() == null) {
+                    return CoopSharedTreasury.NO_WALLET;
+                }
+                return (long) Math.floor(cargo.getCredits().get());
+            } catch (RuntimeException | LinkageError ex) {
+                return CoopSharedTreasury.NO_WALLET;
+            }
+        }
+
+        @Override
+        public boolean addCredits(long delta) {
+            return wallet.addCredits(delta);
+        }
+
+        @Override
+        public boolean seeded() {
+            try {
+                SectorAPI sector = Global.getSector();
+                return sector != null && Boolean.TRUE.equals(sector.getPersistentData().get(TREASURY_SEEDED_KEY));
+            } catch (RuntimeException | LinkageError ex) {
+                return true; // unreadable: never risk merging twice
+            }
+        }
+
+        @Override
+        public void markSeeded() {
+            try {
+                SectorAPI sector = Global.getSector();
+                if (sector != null) {
+                    sector.getPersistentData().put(TREASURY_SEEDED_KEY, Boolean.TRUE);
+                }
+            } catch (RuntimeException | LinkageError ex) {
+                CoopLog.warn(CoopCampaignReplicator.class, "Coop shared treasury: could not save the merge flag", ex);
+            }
         }
     }
 }

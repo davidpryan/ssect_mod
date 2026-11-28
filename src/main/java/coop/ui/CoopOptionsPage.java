@@ -854,6 +854,11 @@ public class CoopOptionsPage extends BaseIntelPlugin {
             lastCreditRefusal = typed.refusal();
             return;
         }
+        if (coop.campaign.CoopSharedTreasury.isRunning()) {
+            // Archon track: one wallet. A gift would leave and come straight back.
+            lastCreditRefusal = "You share one treasury with your partner; there is nothing to send.";
+            return;
+        }
         coop.campaign.CoopCreditTransfer transfer = coop.campaign.CoopCreditTransfer.active();
         if (transfer == null) {
             lastCreditRefusal = "No co-op session; there is nobody to send credits to.";
