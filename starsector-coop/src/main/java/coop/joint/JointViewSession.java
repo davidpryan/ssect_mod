@@ -3,6 +3,7 @@ package coop.joint;
 import java.util.List;
 import java.util.Set;
 import java.util.function.Consumer;
+import java.util.function.DoubleSupplier;
 import java.util.function.LongSupplier;
 import java.util.function.Supplier;
 
@@ -19,6 +20,8 @@ public final class JointViewSession {
     private final JointPilotCapture capture;
     private final JointPilotSender sender;
     private final LongSupplier clock;
+    private final DoubleSupplier frameClock;
+    private double frameMillis = Double.NaN;
     private final Supplier<List<String>> inbox;
     private final Consumer<String> toFighter;
     private boolean open;
@@ -31,7 +34,18 @@ public final class JointViewSession {
      */
     public JointViewSession(JointPilotKeys keys, JointPilotCapture.Source source, LongSupplier clock,
                             Supplier<List<String>> inbox, Consumer<String> toFighter) {
+        this(keys, source, clock, null, inbox, toFighter);
+    }
+
+    /**
+     * @param frameClock the same clock as {@code clock} in fractional milliseconds, read once at the
+     *                   top of each {@link #tick}; null reads {@code clock}
+     */
+    public JointViewSession(JointPilotKeys keys, JointPilotCapture.Source source, LongSupplier clock,
+                            DoubleSupplier frameClock, Supplier<List<String>> inbox, Consumer<String> toFighter) {
         this.clock = clock == null ? System::currentTimeMillis : clock;
+        LongSupplier whole = this.clock;
+        this.frameClock = frameClock == null ? () -> (double) whole.getAsLong() : frameClock;
         this.inbox = inbox == null ? List::of : inbox;
         this.toFighter = toFighter == null ? line -> { } : toFighter;
         this.capture = new JointPilotCapture(keys, source);
@@ -41,8 +55,24 @@ public final class JointViewSession {
     /** The live session: frames from {@link JointHooks}, keys from {@value JointPilotKeys#KEY}. */
     public static JointViewSession live() {
         JointPilotKeys keys = JointPilotKeys.parse(JointHooks.rawSettings().get(JointPilotKeys.KEY));
-        return new JointViewSession(keys, JointPilotCapture.LWJGL, System::currentTimeMillis,
+        return new JointViewSession(keys, JointPilotCapture.LWJGL, System::currentTimeMillis, preciseWallClock(),
                 JointHooks::drainViews, line -> JointHooks.send(JointWire.JOINT_ORDER, line));
+    }
+
+    /** The wall clock in fractional milliseconds: anchored once, then advanced by {@link System#nanoTime}. */
+    static DoubleSupplier preciseWallClock() {
+        long wallAtStart = System.currentTimeMillis();
+        long nanoAtStart = System.nanoTime();
+        return () -> wallAtStart + (System.nanoTime() - nanoAtStart) / 1_000_000.0;
+    }
+
+    /**
+     * The time read at the top of the last {@link #tick}, before any frame was decoded, in fractional
+     * milliseconds; NaN before the first tick. The panel draws the scene at this moment, and the
+     * frames that arrived in that tick are stamped with it, so arrival and playback share one reading.
+     */
+    public double frameMillis() {
+        return frameMillis;
     }
 
     public JointViewModel model() {
@@ -85,10 +115,12 @@ public final class JointViewSession {
      * @param inputLive false while the game window is not in front: nothing is held then
      */
     public void tick(float[] aimWorld, boolean inputLive) {
-        long now = clock.getAsLong();
+        frameMillis = frameClock.getAsDouble();
+        long arrived = (long) Math.floor(frameMillis);
         for (String body : inbox.get()) {
-            model.offer(JointViewFrame.decode(body), now);
+            model.offer(JointViewFrame.decode(body), arrived);
         }
+        long now = clock.getAsLong();
         if (!open) {
             return;
         }

@@ -224,6 +224,140 @@ class JointBattleViewTest {
     }
 
     @Test
+    void aSteadyStreamPlaysBackAtRealTimeEveryDrawnFrame() {
+        // Frames every 50 ms on the fighter's clock, 2 to 40 ms in flight, drawn at an uneven ~60 fps
+        // with fractional times. The window maximum wanders as its best sample ages out; playback
+        // must not follow that wander with a speed change, only ever drift at the 3% slew.
+        JointViewClock c = new JointViewClock();
+        java.util.Random random = new java.util.Random(11L);
+        double now = 0.0;
+        double nextSent = 5_000.0;
+        double previousNow = Double.NaN;
+        double previousShow = Double.NaN;
+        int exact = 0;
+        int drawn = 0;
+        double slowest = Double.POSITIVE_INFINITY;
+        double fastest = 0.0;
+        java.util.PriorityQueue<long[]> inFlight = new java.util.PriorityQueue<>((x, y) -> Long.compare(x[0], y[0]));
+        for (int i = 0; i < 60 * 30; i++) {
+            now += 14.0 + random.nextDouble() * 5.0;
+            while (nextSent - 5_000.0 <= now) {
+                inFlight.add(new long[] {Math.round(nextSent - 5_000.0 + 2 + random.nextDouble() * 38), Math.round(nextSent)});
+                nextSent += 50.0;
+            }
+            while (!inFlight.isEmpty() && inFlight.peek()[0] <= now) {
+                c.onFrame(inFlight.poll()[1], (long) Math.floor(now));
+            }
+            double show = c.showAt(now);
+            if (i > 120 && !Double.isNaN(previousShow)) {
+                double speed = (show - previousShow) / (now - previousNow);
+                slowest = Math.min(slowest, speed);
+                fastest = Math.max(fastest, speed);
+                drawn++;
+                if (Math.abs(speed - 1.0) < 1e-9) {
+                    exact++;
+                }
+            }
+            previousNow = now;
+            previousShow = show;
+        }
+        assertTrue(slowest >= 1.0 - JointViewClock.PLAY_SLEW - 1e-9 && fastest <= 1.0 + JointViewClock.PLAY_SLEW + 1e-9,
+                "playback speed " + slowest + ".." + fastest);
+        assertTrue(exact > drawn * 0.9, "real time on " + exact + " of " + drawn + " frames");
+    }
+
+    @Test
+    void aJitteryLinkWidensTheDelayAndACleanOneDoesNot() {
+        JointViewClock clean = new JointViewClock();
+        JointViewClock jittery = new JointViewClock();
+        java.util.Random random = new java.util.Random(5L);
+        for (int i = 0; i < 400; i++) {
+            long sent = 10_000L + i * 50L;
+            clean.onFrame(sent, sent - 10_000L + 20 + random.nextInt(10));
+            // Wi-Fi-like: most frames quick, a fifth of them 60 to 160 ms slower than the fastest.
+            long late = random.nextInt(5) == 0 ? 60 + random.nextInt(100) : random.nextInt(15);
+            jittery.onFrame(sent, sent - 10_000L + 20 + late);
+        }
+        long base = Math.round(clean.intervalMillis() * 2.2 + 15.0);
+        assertEquals(base, clean.delayMillis(), "a clean link keeps the interval rule");
+        assertTrue(jittery.jitterMillis() >= 60L, "the jitter seen: " + jittery.jitterMillis());
+        assertTrue(jittery.delayMillis() > base + 25L, "a jittery link waits longer: " + jittery.delayMillis());
+        assertTrue(jittery.delayMillis() <= JointViewClock.MAX_DELAY_MILLIS);
+    }
+
+    @Test
+    void aRareTcpStallIsCoastedOverNotWaitedFor() {
+        JointViewClock c = new JointViewClock();
+        long hold = Long.MIN_VALUE;
+        for (int i = 0; i < 200; i++) {
+            long sent = 10_000L + i * 50L;
+            long arrived = sent - 10_000L + 25;
+            if (i == 120) {
+                hold = arrived + 300; // a lost segment: this frame and those behind it wait for the retransmit
+            }
+            c.onFrame(sent, Math.max(arrived, hold));
+        }
+        assertEquals(Math.round(c.intervalMillis() * 2.2 + 15.0), c.delayMillis(),
+                "one stall in ten seconds does not add lag for the rest of them");
+    }
+
+    @Test
+    void aFractionalFrameTimeIsShownFractionally() {
+        JointViewClock c = new JointViewClock();
+        assertTrue(Double.isNaN(c.showAt(0.0)));
+        c.onFrame(10_000L, 0L);
+        c.onFrame(10_050L, 50L);
+        double first = c.showAt(50.0);
+        assertEquals(0.25, c.showAt(50.25) - first, 1e-9);
+        assertEquals(10_000.0 - c.delayMillis(), c.offsetMillis() - c.delayMillis(), 1e-9);
+        assertEquals(first - 50.0, c.playOffsetMillis(), 1e-9);
+    }
+
+    @Test
+    void aNewRouteJumpsAndASmallWanderIsLeftAlone() {
+        JointViewClock c = new JointViewClock();
+        long sent = 10_000L;
+        double now = 0.0;
+        for (int i = 0; i < 20; i++, sent += 50L, now += 50.0) {
+            c.onFrame(sent, (long) now);
+        }
+        double before = c.showAt(now);
+        // The fastest trip gets 20 ms quicker: inside the dead zone, so nothing moves.
+        c.onFrame(sent, (long) now - 20L);
+        assertEquals(16.0, c.showAt(now + 16.0) - before, 1e-9);
+        // The clocks disagree by 400 ms more after a re-route: past the snap, so one jump.
+        for (int i = 0; i < 50; i++) {
+            sent += 50L;
+            now += 50.0;
+            c.onFrame(sent + 400L, (long) now);
+        }
+        double after = c.showAt(now);
+        c.showAt(now + 16.0);
+        assertEquals(sent + 400.0 - c.delayMillis(), after, 30.0, "playback sits a delay behind the new newest frame");
+    }
+
+    @Test
+    void theSessionReadsItsFrameTimeOnceBeforeDecoding() {
+        long[] wall = {10_000L};
+        double[] precise = {10_000.75};
+        int[] reads = {0};
+        List<String> inbox = new ArrayList<>();
+        JointViewSession s = new JointViewSession(JointPilotKeys.defaults(), null, () -> wall[0], () -> {
+            reads[0]++;
+            return precise[0];
+        }, () -> {
+            assertEquals(1, reads[0], "the frame time is read before the inbox is decoded");
+            List<String> out = new ArrayList<>(inbox);
+            inbox.clear();
+            return out;
+        }, line -> { });
+        assertTrue(Double.isNaN(s.frameMillis()));
+        s.tick(null, false);
+        assertEquals(10_000.75, s.frameMillis(), 0.0);
+        assertEquals(1, reads[0]);
+    }
+
+    @Test
     void shipsMoveSmoothlyBetweenFramesAndTheShorterWayRound() {
         JointViewModel m = new JointViewModel();
         // Same clocks, frames arrive instantly: playback runs delayMillis behind.

@@ -29,8 +29,11 @@ import java.util.Map;
 public final class RemotePilot {
 
     public static final String KEY_PREFIX = "coop.remotePilot.p";
-    /** A little longer than starsector-coop's own 300 ms, so the two limits never fight. */
-    public static final long STALE_MILLIS = 400L;
+    /**
+     * A little longer than starsector-coop's own 600 ms, so the two limits never fight. Long enough to
+     * ride out a TCP retransmit on an internet link without letting go of held keys.
+     */
+    public static final long STALE_MILLIS = 700L;
 
     private RemotePilot() {
     }

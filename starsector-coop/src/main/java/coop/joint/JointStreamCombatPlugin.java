@@ -115,7 +115,7 @@ public class JointStreamCombatPlugin extends BaseEveryFrameCombatPlugin {
                 return;
             }
             if (grab == null) {
-                startStreaming();
+                startStreaming(now);
             }
             // A PBO grab started last frame is ready now.
             if (grab.pending() && grab.collect(encoder.captureTarget())) {
@@ -174,10 +174,14 @@ public class JointStreamCombatPlugin extends BaseEveryFrameCombatPlugin {
         }
     }
 
-    private void startStreaming() {
+    /**
+     * {@code now} is the frame's own reading: a fresh one taken after the grab setup was later than
+     * the frame's, and the first stats line then divided by a 1 ms span (1000 fps, 150 Mbit/s).
+     */
+    private void startStreaming(long now) {
         grab = new JointScreenGrab(settings.pbo());
         encoder = new JointStreamEncoder(settings.encodeThread());
-        statsAt = System.currentTimeMillis();
+        statsAt = now;
         statsFrames = 0;
         statsBytes = 0;
         statsEncodeMillis = 0;

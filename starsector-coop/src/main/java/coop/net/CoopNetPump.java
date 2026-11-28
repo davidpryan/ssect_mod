@@ -346,6 +346,9 @@ public class CoopNetPump implements EveryFrameScript {
     private String cachedRemoteSenderToken = "";
     private boolean preSessionCampaignDropWarned;
     private long nextTimeSnapshotAtMillis;
+    /** Pause and fast-forward as last sent in a TIME_SNAPSHOT; null before the first one. */
+    private Boolean lastSentTimePaused;
+    private boolean lastSentTimeFastForward;
     /**
      * Phase 29 line item (landed with 7b): the FLEET_SNAPSHOT stream is stamped with stream time and
      * consumed by the interpolation buffer, so its cadence is measured in game time — under 2x
@@ -411,6 +414,11 @@ public class CoopNetPump implements EveryFrameScript {
             Math.round(coop.fleet.CoopMotionTimeline.DELAY_SECONDS * 1000.0);
     /** Wall clock of the last delay change; the hold half of the delay hysteresis. */
     private long interpolationDelayChangedAtMillis;
+    /** Smallest move of the fitted partner stream rate worth a log line. */
+    private static final double STREAM_RATE_LOG_STEP = 0.05;
+    private static final long STREAM_RATE_LOG_HOLD_MILLIS = 5_000L;
+    private double loggedStreamRate = 1.0;
+    private long streamRateLoggedAtMillis;
     /** Wall clock the estimator last asked for at least the applied delay (less one step). */
     private long interpolationDelayWantedAtMillis;
     private long nextLinkStatusAtMillis;
@@ -4936,6 +4944,7 @@ public class CoopNetPump implements EveryFrameScript {
         // The returning guest's clock is frozen until the first snapshot lands, so it does not wait
         // out the 5 Hz cadence; the guest snapshot is cheap and re-establishes the save material.
         nextTimeSnapshotAtMillis = 0L;
+        lastSentTimePaused = null;
         nextGuestSnapshotAtMillis = 0L;
         // Phase 32 (red-team P0-1): the storage-unlock baseline and the commission first-poll are
         // once-per-session and the replicator is NOT torn down by a reconnect grace
@@ -7095,6 +7104,13 @@ public class CoopNetPump implements EveryFrameScript {
         }
     }
 
+    /**
+     * Host: the clock state every {@link CoopTimeLock#SNAPSHOT_INTERVAL_MILLIS}, and at once when the
+     * pause or fast-forward state changes. Waiting for the next slot let the guest run on for up to a
+     * snapshot interval after the host stopped (an encounter dialog, a pause key): its calendar ended
+     * up ahead, which the reconciler can only slow down, never rewind, and its mirror of the host
+     * coasted past where the host had stopped.
+     */
     private void maybeSendTimeSnapshot() {
         if (service.role() != CoopConnectionRole.HOST || !service.isConnected()
                 || !peerProvenForOutbound() || !isGameplaySessionActive()) {
@@ -7102,12 +7118,23 @@ public class CoopNetPump implements EveryFrameScript {
         }
 
         long now = clockMillis.getAsLong();
+        CoopTimeLock.TimeSnapshot early = null;
         if (now < nextTimeSnapshotAtMillis) {
-            return;
+            if (lastSentTimePaused == null) {
+                return;
+            }
+            try {
+                early = timeLock.capture(now, hostPauseHolder());
+            } catch (RuntimeException ex) {
+                return; // the slot's own capture reports it
+            }
+            if (early.paused() == lastSentTimePaused && early.fastForward() == lastSentTimeFastForward) {
+                return;
+            }
         }
 
         try {
-            CoopTimeLock.TimeSnapshot snapshot = timeLock.capture(now, hostPauseHolder());
+            CoopTimeLock.TimeSnapshot snapshot = early != null ? early : timeLock.capture(now, hostPauseHolder());
             CoopMessages.Message message = CoopMessages.timeSnapshot(
                     sessionState.sessionId(),
                     service.nextSeq(),
@@ -7118,6 +7145,8 @@ public class CoopNetPump implements EveryFrameScript {
                     snapshot.sentAtMillis(),
                     snapshot.pausedBy());
             service.send(message);
+            lastSentTimePaused = snapshot.paused();
+            lastSentTimeFastForward = snapshot.fastForward();
             log("outbound", message);
         } catch (RuntimeException ex) {
             CoopLog.warn(CoopNetPump.class, "Failed to capture coop time snapshot", ex);
@@ -8075,6 +8104,7 @@ public class CoopNetPump implements EveryFrameScript {
         if (Double.isNaN(cursor)) {
             return;
         }
+        maybeLogStreamRate();
         fleetMirror.advanceMotion(cursor);
         npcFleetRegistry.advanceMotion(cursor);
         if (CoopDebug.diagnosticsEnabled()) {
@@ -8083,6 +8113,28 @@ public class CoopNetPump implements EveryFrameScript {
                 CoopLog.info(CoopNetPump.class, report);
             }
         }
+    }
+
+    /**
+     * Logs the partner's fitted stream rate when it moves by {@link #STREAM_RATE_LOG_STEP} or comes
+     * back to exactly 1, at most once per {@link #STREAM_RATE_LOG_HOLD_MILLIS}. A rate away from 1
+     * means the two games turn wall time into game time at different paces (a frame-capped
+     * background window, for one); the mirrors now follow it instead of stop-starting.
+     */
+    private void maybeLogStreamRate() {
+        double rate = motionTimeline.streamRate();
+        boolean backToOne = rate == 1.0 && loggedStreamRate != 1.0;
+        if (!backToOne && Math.abs(rate - loggedStreamRate) < STREAM_RATE_LOG_STEP) {
+            return;
+        }
+        long now = clockMillis.getAsLong();
+        if (streamRateLoggedAtMillis != 0L && now - streamRateLoggedAtMillis < STREAM_RATE_LOG_HOLD_MILLIS) {
+            return;
+        }
+        loggedStreamRate = rate;
+        streamRateLoggedAtMillis = now;
+        CoopLog.info(CoopNetPump.class, String.format(java.util.Locale.ROOT,
+                "Coop partner stream rate -> %.3f (partner game time per local game second)", rate));
     }
 
     private void handleNpcFleetSet(CoopMessages.Message message) {
@@ -8208,6 +8260,8 @@ public class CoopNetPump implements EveryFrameScript {
             datagramWatermark.reset();
             datagramRedundancy.reset();
             motionTimeline.reset();
+            loggedStreamRate = 1.0;
+            streamRateLoggedAtMillis = 0L;
             latestAcceptedSampleMillis = Long.MIN_VALUE;
             coop.fleet.CoopMotionSpeedProbe.INSTANCE.reset();
             npcLinkStreaming = active;

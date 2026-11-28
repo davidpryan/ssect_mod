@@ -97,7 +97,7 @@ The contract is engine and ship custom data only. Neither mod depends on the oth
 | `coop.pilotRequest.p2`, `.p3` (engine custom data, `String`) | starsector-coop | `"<seq>\|<shipId>"`: that player flies the ship; `"<seq>\|"`: they let go of theirs. Removed here once answered |
 | `coop.pilotResult.p2`, `.p3` (engine custom data, `String`) | this mod | `"<seq>\|OK\|<shipId>"` or `"<seq>\|REFUSED\|<reason>"` |
 | `coop.pilotedShip.p2`, `.p3` (engine custom data, `String`) | this mod, every frame | the id of the ship that player flies; absent when none. Join any battle's list and the partner's battle view both read it |
-| `coop.remotePilot.p2`, `coop.remotePilot.p3` (engine custom data, `Map`) | starsector-coop, each frame while the partner flies from their own game | `actions` (`Set<String>` of action names held now), `aim` (`float[2]` world point, absent when not aiming), `atMillis` (`Long` wall clock it arrived), `seq` (`Long`); older than 400 ms counts as nothing held |
+| `coop.remotePilot.p2`, `coop.remotePilot.p3` (engine custom data, `Map`) | starsector-coop, each frame while the partner flies from their own game | `actions` (`Set<String>` of action names held now), `aim` (`float[2]` world point, absent when not aiming), `atMillis` (`Long` wall clock it arrived), `seq` (`Long`); older than 700 ms counts as nothing held |
 
 Changed files: `util/PartnerShips.java` (new), `util/MacKeys.java` (new), `util/RemotePilot.java` (new),
 `util/KeyToCommand.java`, `settings/PlayerConfig.java`, `CoOpShipAI.java`, `PlayerShip.java`,
