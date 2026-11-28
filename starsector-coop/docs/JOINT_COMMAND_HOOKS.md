@@ -83,9 +83,9 @@ Six types, each one string field `body` (constants in `JointWire`):
 
 | Type | From, to | Delivery | On receive |
 | --- | --- | --- | --- |
-| `JOINT_ORDER` | partner, fighter | reliable; **must be dispatched during combat** | `JointHooks.offerRemoteOrder(body)` |
+| `JOINT_ORDER` | partner, fighter | reliable; **must be dispatched during combat** | `JointHooks.offerRemoteOrder(body)`; also carries the map's `JV1` open and closed lines |
 | `JOINT_ORDER_ACK` | fighter, partner | reliable | `JointHooks.offerOrderAck(body)` |
-| `JOINT_TACTICAL` | fighter, partner | latest wins, droppable, about 10 KB at 6 to 7 Hz | `JointHooks.offerTactical(body)` |
+| `JOINT_TACTICAL` | fighter, partner | latest wins, droppable, about 10 KB at 6 to 7 Hz while the partner's map is open, 1 Hz otherwise | `JointHooks.offerTactical(body)` |
 | `JOINT_FLEET_REQUEST` | either | reliable | `JointHooks.offerFleetRequest(body)` |
 | `JOINT_FLEET_REPLY` | either | reliable | `JointHooks.offerFleetReply(body)` |
 | `JOINT_DOCTRINE` | guest, host (campaign) | latest wins: coalesced, plain TCP, survives a drop | `JointHooks.offerDoctrine(body)`: the host writes it into `coop.joint.doctrine` through `setDoctrineWriter` |
@@ -109,7 +109,10 @@ line on top. Esc closes the map, and Close ends it for that battle. The dialog r
 `CoopDialogArbiter` (`JOINT_MAP`): it closes for any other coop dialog and comes back when the slot
 is free. It also comes down by itself when the battle ends.
 
-The fighter's snapshot streams whenever joint command is on. There is no separate switch.
+The fighter's snapshot streams whenever joint command is on: every 150 ms while the partner's map
+is open, once a second otherwise, to leave the fighter's upload to the Parsec video. The partner's map
+says it is open with a `JV1|open` line in a `JOINT_ORDER` body (`JointMapWatch`), repeated every 4 s,
+and `JV1|closed` when it closes; without a repeat for 12 s the fighter drops back to once a second.
 
 The 30 s expiry (`maybeExpireRemoteBattle`) is covered on the fighter's side. If the engine stops
 calling `advance` while combat is paused, `CoopBattleStatusCombatPlugin` and

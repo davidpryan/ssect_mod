@@ -9,10 +9,12 @@ package coop.joint;
  *   <caption>Messages</caption>
  *   <tr><th>Type</th><th>Direction</th><th>Delivery</th><th>Body</th></tr>
  *   <tr><td>{@value #JOINT_ORDER}</td><td>partner to fighter, during combat</td><td>reliable, in order;
- *       must be drained from the combat frame</td><td>{@link JointOrderCodec#encode}</td></tr>
+ *       must be drained from the combat frame</td><td>{@link JointOrderCodec#encode}, or a
+ *       {@link JointMapWatch} line saying whether the partner's map is open</td></tr>
  *   <tr><td>{@value #JOINT_ORDER_ACK}</td><td>fighter to partner</td><td>reliable</td>
  *       <td>{@link JointOrderCodec#encodeAck}</td></tr>
- *   <tr><td>{@value #JOINT_TACTICAL}</td><td>fighter to partner, 5 to 10 Hz</td><td>latest wins, may drop
+ *   <tr><td>{@value #JOINT_TACTICAL}</td><td>fighter to partner, about 7 Hz while the partner's map is
+ *       open and 1 Hz otherwise</td><td>latest wins, may drop
  *       (TCP is fine at about 10 KB a frame; or append to BATTLE_STATUS)</td>
  *       <td>{@link JointTacticalSnapshot#encode}</td></tr>
  *   <tr><td>{@value #JOINT_FLEET_REQUEST}</td><td>either way, campaign</td><td>reliable</td>

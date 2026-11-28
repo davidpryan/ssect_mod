@@ -50,7 +50,6 @@ public class JointCommandCombatPlugin extends BaseEveryFrameCombatPlugin {
     private static final Color INFO = new Color(120, 220, 255);
     private static final Color REFUSED = new Color(255, 170, 90);
     private static final float ROSTER_MAX_AGE = 0.25f;
-    private static final float TACTICAL_INTERVAL = 0.15f;
     private static final float DOCTRINE_INTERVAL = 1f;
     private static final float QUIET_ADMIRAL_AFTER = 5f;
 
@@ -65,7 +64,6 @@ public class JointCommandCombatPlugin extends BaseEveryFrameCombatPlugin {
     private Boolean partnerInBattle;
     private JointRosterReader.Snapshot snap;
     private float rosterAt = -1f;
-    private float tacticalAt = -1f;
     private float doctrineAt = -1f;
     private long tacticalSeq;
     private String battleId;
@@ -83,7 +81,11 @@ public class JointCommandCombatPlugin extends BaseEveryFrameCombatPlugin {
     private boolean finished;
     private int failures;
     private final CoopStalledAdvance stall = new CoopStalledAdvance();
-    private long standInTacticalAtMillis;
+    /** Whether the partner's map is open; sets how often the snapshot goes out. */
+    private final JointMapWatch mapWatch = new JointMapWatch();
+    private long tacticalAtMillis;
+    private boolean tacticalNow;
+    private Boolean watchLogged;
     /** Combat clock at the last {@code advance}, so the render stand-in's clock keeps moving. */
     private float lastAdvanceNow;
 
@@ -144,7 +146,11 @@ public class JointCommandCombatPlugin extends BaseEveryFrameCombatPlugin {
                 authority.points().advance(amount);
             }
             handleKeys(events, now);
+            long nowMillis = System.currentTimeMillis();
             for (String body : JointHooks.drainRemoteOrders()) {
+                if (mapSignal(body, nowMillis)) {
+                    continue;
+                }
                 JointOrder order = JointOrderCodec.decode(body);
                 if (order == null) {
                     continue;
@@ -158,10 +164,7 @@ public class JointCommandCombatPlugin extends BaseEveryFrameCombatPlugin {
             }
             guardTransfer();
             maybeQuietAdmiral();
-            if (now - tacticalAt >= TACTICAL_INTERVAL) {
-                tacticalAt = now;
-                sendTactical();
-            }
+            maybeSendTactical(nowMillis);
         } catch (RuntimeException | LinkageError ex) {
             if (failures++ < 5) {
                 CoopLog.warn(JointCommandCombatPlugin.class, "Coop joint command frame failed", ex);
@@ -193,15 +196,15 @@ public class JointCommandCombatPlugin extends BaseEveryFrameCombatPlugin {
             float now = Math.max(engine.getTotalElapsedTime(true),
                     lastAdvanceNow + stall.sinceAdvanceMillis(nowMillis) / 1000f);
             for (String body : JointHooks.drainRemoteOrders()) {
+                if (mapSignal(body, nowMillis)) {
+                    continue;
+                }
                 JointOrder order = JointOrderCodec.decode(body);
                 if (order != null) {
                     process(order, now, true);
                 }
             }
-            if (nowMillis - standInTacticalAtMillis >= (long) (TACTICAL_INTERVAL * 1000f)) {
-                standInTacticalAtMillis = nowMillis;
-                sendTactical();
-            }
+            maybeSendTactical(nowMillis);
         } catch (RuntimeException | LinkageError ex) {
             if (failures++ < 5) {
                 CoopLog.warn(JointCommandCombatPlugin.class, "Coop joint command paused frame failed", ex);
@@ -628,6 +631,35 @@ public class JointCommandCombatPlugin extends BaseEveryFrameCombatPlugin {
     }
 
     // ---- tactical stream -------------------------------------------------------------------------
+
+    /** A {@link JointMapWatch} line from the partner's map; false for anything else (an order). */
+    private boolean mapSignal(String body, long nowMillis) {
+        Boolean open = JointMapWatch.decode(body);
+        if (open == null) {
+            return false;
+        }
+        if (mapWatch.onSignal(open, nowMillis)) {
+            tacticalNow = true;
+        }
+        return true;
+    }
+
+    /** Fast while the partner's map is open, once a second otherwise; logs each change of rate. */
+    private void maybeSendTactical(long nowMillis) {
+        boolean watching = mapWatch.watching(nowMillis);
+        if (watchLogged == null || watchLogged != watching) {
+            watchLogged = watching;
+            CoopLog.info(JointCommandCombatPlugin.class, "Coop joint map " + (watching ? "open" : "not open")
+                    + " on the partner's side: tactical every " + mapWatch.intervalMillis(nowMillis) + " ms");
+        }
+        if (!tacticalNow && nowMillis - tacticalAtMillis < mapWatch.intervalMillis(nowMillis)
+                && nowMillis >= tacticalAtMillis) {
+            return;
+        }
+        tacticalNow = false;
+        tacticalAtMillis = nowMillis;
+        sendTactical();
+    }
 
     private void sendTactical() {
         JointRosterReader.Snapshot current = roster(engine.getTotalElapsedTime(true));

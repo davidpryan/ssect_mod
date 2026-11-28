@@ -22,6 +22,7 @@ public final class JointMapController {
     private final JointMapOffer offer = new JointMapOffer();
     private final LongSupplier clock;
     private String pilotName = "";
+    private JointMapDialog current;
 
     public JointMapController(LongSupplier clock) {
         this.clock = clock == null ? System::currentTimeMillis : clock;
@@ -53,14 +54,22 @@ public final class JointMapController {
             JointMapOffer.Action action = offer.tick(battleRunning, otherDialogWanted, dialogs.isRequested(),
                     clock.getAsLong());
             switch (action) {
-                case REQUEST -> dialogs.request(new JointMapDialog(pilotName, JointHooks.settings().mode(),
-                        this::closedByPlayer));
-                case CLOSE -> dialogs.close();
+                case REQUEST -> {
+                    current = new JointMapDialog(pilotName, JointHooks.settings().mode(), this::closedByPlayer, clock);
+                    dialogs.request(current);
+                }
+                case CLOSE -> {
+                    dialogs.close();
+                    current = null;
+                }
                 default -> {
                     // nothing to change
                 }
             }
             dialogs.tick();
+            if (current != null) {
+                current.tickWatch();
+            }
         } catch (RuntimeException | LinkageError ex) {
             CoopLog.warn(JointMapController.class, "Coop joint map tick failed", ex);
         }
@@ -69,6 +78,7 @@ public final class JointMapController {
     /** Takes the map down, e.g. when the session ends. */
     public void close() {
         dialogs.close();
+        current = null;
     }
 
     public boolean isRequested() {
@@ -83,6 +93,7 @@ public final class JointMapController {
     private void closedByPlayer() {
         offer.onClosedByPlayer();
         dialogs.close();
+        current = null;
         CoopLog.info(JointMapController.class, "Coop joint map closed by the player for this battle");
     }
 }
