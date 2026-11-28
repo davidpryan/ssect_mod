@@ -29,12 +29,13 @@ by default in a new campaign; the host turns it off under Session rules on the C
 | **Give a ship or send cargo** straight to your partner. Ships keep their fit, D-mods and damage; officers stay with you | Ability bar: *Partner Exchange* |
 | **Your own fits in joint battles.** Your ships fight in your partner's battle with your weapons and hullmods, not stock | Automatic while *Fight Alongside* is on |
 | **Fight together.** Your fleet joins your partner's battles as allies | Ability bar: *Fight Alongside* |
-| **Stay close.** Your fleet follows your partner's fleet. Click to steer yourself; following resumes after 2 seconds | Ability bar: *Follow Partner*. Distance: the *Follow distance* setting (100 to 2000) |
+| **Stay close.** Your fleet keeps pace behind your partner's fleet and parks beside them when they stop. Click to steer yourself; following waits while you stay within range and picks up once you leave it | Ability bar: *Follow Partner*. Distance: the *Follow distance* setting (100 to 2000) |
 | **Fly your own flagship** in your partner's battle, over Parsec or Steam Remote Play, with Cooperative Combat's player 2 keys | Install the Cooperative Combat fork. In LunaLib's Player 2 tab, turn on *Partner ships only* and *Auto-pilot my flagship* |
 | **Command ships** in your partner's battle with hotkeys: hold Right Ctrl or Right Option and press your own Cooperative Combat keys (Mac keys on a Mac) (Fire = engage, Decelerate = escort, Pilot Next Ship = deploy the next ship), or from your own tactical map, offered when the battle starts. Orders cost no command points | *Partner commands own ships in battle*: `OWN_SHIPS` (your ships only) or `CO_ADMIRALS` (every ship, the Archon mode default) |
 | A full retreat ordered by the fighting player pulls back both fleets | On with joint command (`coop.joint.sharedFullRetreat`) |
 | Both PCs must load the same content. A changed ship, weapon or faction file is refused at connect with a line naming what differs | Always on |
 | **Nexerelin.** Both players run Nexerelin; the host runs the war and the guest sees who owns each market, its size and new NPC colonies within seconds. A market the guest invades for the player is kept. Needs the same Nexerelin version and settings on both | Turn on *Nexerelin support (share market owners)* before the first session. Use Nexerelin 0.12.3 (the build for Starsector 0.98.5a) |
+| **Quests and bounties on both games.** The guest can take its own contact missions and MagicLib bounties and finish them, sees the host's person bounties, and either player's kill of a host bounty pays once | Turn on *Guest's own quests and bounties* (off by default, not part of Archon mode) |
 | Experimental: the fighting player orders your ships from the tactical map | *Joint command in battle (experimental)*. Leave it off unless the probe shows it works |
 
 Whoever fought gets the loot screen. With the shared treasury on, credits go into the one wallet.
@@ -51,6 +52,8 @@ Items can be handed over afterwards through shared storage.
 | `joint-command/` | The joint-command add-on's own docs, verifier and open questions. The code is already merged into the branch above |
 | `research/API_REFERENCE.md` | Every game call checked against the API source, with line links |
 | `research/NEXERELIN_COMPAT.md` | Nexerelin support design and limits. The code is merged into the main bundle |
+| `research/GUEST_PARITY.md` | The guest's own quests, faction moves and the host's bounties: what works and what is left |
+| `features/shared-bounties/` | The host's bounties on the guest: merged into `starsector-coop/` (the patch and bundle stay here for reference) |
 
 ## Build (needs a Starsector 0.98.5a-RC9 install)
 
@@ -81,7 +84,7 @@ On a Mac, follow `MAC_QUICKSTART.md` instead; its script does all four steps.
 | 5 | Let a month pass with something in storage | Storage fee charged once; the guest's log says `refunded this side's storage fee` | Charged twice |
 | 6 | Host turns on *Shared experience*; the lower-level player checks their level | It matches the higher player's | No change |
 | 7 | One player wins a battle | Both gain the same XP and level together | Only one gains |
-| 8 | Partner turns on *Fight Alongside* and *Follow Partner*; host flies around | The partner's fleet trails within close range, and a click lets them steer | It never follows, or the click is ignored |
+| 8 | Partner turns on *Fight Alongside* and *Follow Partner*; host flies around, then stops | The partner's fleet trails a short way behind at an even pace, slows and parks once when the host stops, and a click lets them steer | It never follows, surges and brakes while the host flies straight, or the click is ignored |
 | 9 | Host engages with the partner close by | Banner says the partner's fleet joined; the partner sees the stream hint | No banner |
 | 10 | Partner, on Parsec, presses Pilot Next Ship | They fly their own flagship (automatically, if that option is on) | Keys do nothing |
 | 11 | *Archon mode* on (or *Partner commands own ships* `CO_ADMIRALS`); partner holds Right Ctrl (Right Option on a Mac) and presses Numpad 5, then Numpad 0, then Insert (on a Mac: M, ;, N); host holds the modifier and presses Home (8 on a Mac) | Partner's wingmen escort, then engage, then the next ship deploys; on Home or 8 the partner's ships near the host escort the host. Fire without the modifier just fires | `refused` in the log, or the partner's own ship also slows or fires |
@@ -105,11 +108,17 @@ On a Mac, follow `MAC_QUICKSTART.md` instead; its script does all four steps.
 | 29 | The partner's officered ship fights in your battle | `sent shares for N partner officer(s)` here, `gained ... XP in the partner's battle` there | No such lines |
 | 30 | Leave a recovery offer unanswered and load a different save | No offer there; log `dropped 1 unanswered ship(s) from the previous game` | The offer appears in the other save |
 | 31 | Shared treasury on: let a month end while both trade (RC9 changed crew and officer pay) | Wallets still match after the month end; storage fee charged once | Wallets differ |
+| 32 | *Guest's own quests and bounties* on, and the host has a person bounty on its intel screen | Within a few seconds the guest's intel screen shows "Personal Bounty - <name>" with the host's reward, days left and hideout; host log `Coop sent BOUNTY_SET` | Nothing on the guest |
+| 33 | Guest flies to that target while the host is somewhere else | The target is hostile on the guest's map and the guest can attack it | It shows as neutral and cannot be engaged |
+| 34 | Guest kills the target, *Shared treasury* on | Host log `Coop bounty paid for the partner's kill`; both wallets rise by the reward once; both intel screens say "Bounty Completed" | No payment, paid twice, or "Bounty Ended" |
+| 35 | Same with *Shared treasury* off, on the next bounty | The guest's credits rise by the reward and the host's do not; guest message `Bounty payout` | The host is paid, or nobody is |
+| 36 | Host kills a bounty itself | Paid once; the guest's entry turns to "Bounty Completed" | Paid twice, or the guest's entry stays |
+| 37 | Host turns *Guest's own quests and bounties* off mid-session | The guest's bounty entries disappear within a few seconds | They stay |
 
 If something fails, send back `starsector-core/starsector.log` from both machines. Search it for
 `shared treasury`, `shared XP`, `shared story points`, `free respec`, `gift`, `FLEET_REFIT`,
 `partner officer XP`, `Coop recovery`, `partner flagship`, `joint`, `follow`, `market owner`,
-`NPC market`, `Nexerelin` and `put mirror`.
+`NPC market`, `Nexerelin`, `put mirror`, `BOUNTY_SET` and `partner's kill`.
 
 The joint-command probe answers nine engine questions in one battle. Turn it on with
 `-Dcoop.joint.probe=read,order` on the fighting machine. See `docs/JOINT_COMMAND.md`, "Live checks".
