@@ -266,6 +266,11 @@ public record CoopHandshakeManifest(
 
     private static String normalizePath(String value) {
         String normalized = normalize(value, "").replace('\\', '/');
+        // A Mac or Linux engine can report a folder with its trailing separator and a Windows one
+        // without (or the other way round); the folder is the same either way.
+        while (normalized.length() > 1 && normalized.endsWith("/")) {
+            normalized = normalized.substring(0, normalized.length() - 1);
+        }
         int modsIndex = normalized.lastIndexOf("/mods/");
         if (modsIndex >= 0) {
             return "mods/" + normalized.substring(modsIndex + "/mods/".length());

@@ -70,7 +70,12 @@ public record CoopHandshakeDiff(List<String> lines) {
         compareField(lines, prefix + "name", host.name(), guest.name());
         compareField(lines, prefix + "version", host.version(), guest.version());
         compareField(lines, prefix + "gameVersion", host.gameVersion(), guest.gameVersion());
-        compareField(lines, prefix + "path", host.path(), guest.path());
+        // Windows and the default macOS volume do not tell "LazyLib" from "lazylib"; two installs
+        // that differ only there load the same files, and refusing them sends a mixed pair hunting
+        // for a difference neither file system can see.
+        if (!host.path().equalsIgnoreCase(guest.path())) {
+            lines.add(prefix + "path: host=" + host.path() + " guest=" + guest.path());
+        }
         compareField(lines, prefix + "jars", host.jars().toString(), guest.jars().toString());
         compareChecksums(lines, host.id(), host.checksums(), guest.checksums());
     }
