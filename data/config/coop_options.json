@@ -132,6 +132,19 @@
 	# true|false | applies: next colonization | Phase 24 | INERT until Phase 24 wires the key
 	"coop.guestColonizationConsent":false,
 
+	# Archon track. true turns on every shared-faction rule at once (treasury, experience, story
+	# points, recovery, partner hotkey command). Each rule's own switch still works on its own.
+	# true|false | applies: immediately | Archon track
+	"coop.archonMode":false,
+
+	# Archon track. true makes the vanilla skill respec free: its story point is given back.
+	# true|false | applies: immediately | Archon track
+	"coop.freeRespec":false,
+
+	# Archon track. true gives both players one story point pool.
+	# true|false | applies: immediately | Archon track
+	"coop.sharedStoryPoints":false,
+
 	# Archon track. true gives both players one wallet: every credit change on either side is
 	# mirrored to the other. The first session with it on adds the two balances together.
 	# false keeps separate wallets and the send-credits row.
@@ -170,6 +183,10 @@
 	# true hides the one-line coop link HUD.
 	# true|false | applies: immediately | Phase 20.6 / 28
 	"coop.hud.disable":false,
+
+	# Archon track. How close Follow Partner keeps your fleet to your partner's, in campaign units.
+	# 100..2000 | applies: immediately | Archon track
+	"coop.followDistance":250,
 
 	# Which screen corner the link HUD anchors to.
 	# TR|TL|BR|BL | applies: immediately | Phase 20.6 / 21 / 28

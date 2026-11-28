@@ -1017,6 +1017,7 @@ public class CoopNetPump implements EveryFrameScript {
                         coopFleetId -> npcThreatWatcher.noteBattleConcluded(
                                 coopFleetId, clockMillis.getAsLong())));
         this.battleBridge.setBattleResultSink(this::onLocalBattleResult);
+        this.battleBridge.setMidCombatInboundDrain(this::drainJointOrdersMidCombat);
         this.battleBridge.setBattleFleetSink(new CoopBattleBridge.BattleFleetListener() {
             @Override
             public void onLocalBattleBegun(List<String> coopFleetIds) {
@@ -3677,6 +3678,8 @@ public class CoopNetPump implements EveryFrameScript {
         // Archon track: inert unless coop.sharedTreasury is on. Timed with the income section, its
         // nearest neighbour, rather than adding a profiler section the frame-profiler pins.
         campaignReplicator.tickSharedTreasury();
+        campaignReplicator.tickFreeRespec();
+        campaignReplicator.tickSharedStoryPoints();
         campaignReplicator.tickSharedXp();
         t = profiler.split(SECTION_REPLICATOR_COLONY_INCOME, t);
         campaignReplicator.tickExpeditionWarnings();
@@ -4738,6 +4741,9 @@ public class CoopNetPump implements EveryFrameScript {
                  // cross-table rule anyway; the join is here for the same reason a battle banner is,
                  // and the owner would rather learn a frame late why its campaign stopped.
                  ALLY_BATTLE_JOIN, ALLY_BATTLE_RESULT,
+                 // Archon track: the giver already removed the ship or cargo; same argument as
+                 // CREDITS_GRANT.
+                 COOP_GIFT,
                  // 0.1.1, and the one member of isConnectionScopedControl that survives: a pre-drop
                  // ack is the partner saying it applied those seqs, which stays true after the drop.
                  // Honouring it is what stops the resume replaying messages that already landed.
@@ -4750,6 +4756,8 @@ public class CoopNetPump implements EveryFrameScript {
                  SEED_LOCK_REQUEST, SEED_LOCK_ACK, SEED_LOCK_REJECT,
                  SESSION_RESUME_REQUEST, SESSION_RESUME_ACCEPT, SESSION_RESUME_REJECT,
                  READY_STATE, FLEET_ROSTER_REQUEST, LINK_STATUS,
+                 // Archon track joint command: about a battle and a map that the drop ended.
+                 JOINT_ORDER, JOINT_ORDER_ACK, JOINT_TACTICAL, JOINT_FLEET_REQUEST, JOINT_FLEET_REPLY,
                  PING, PONG, UDP_PROBE, PATH_PROBE -> false;
         };
     }
@@ -5463,6 +5471,16 @@ public class CoopNetPump implements EveryFrameScript {
             case BATTLE_RESULT -> handleBattleResult(message);
             case ALLY_BATTLE_JOIN -> handleAllyBattleJoin(message);
             case ALLY_BATTLE_RESULT -> handleAllyBattleResult(message);
+            case JOINT_ORDER, JOINT_ORDER_ACK, JOINT_TACTICAL, JOINT_FLEET_REQUEST, JOINT_FLEET_REPLY -> {
+                if (isGameplaySessionActive()) {
+                    offerJoint(message);
+                }
+            }
+            case COOP_GIFT -> {
+                if (isGameplaySessionActive()) {
+                    campaignReplicator.handleGift(message);
+                }
+            }
             case GUEST_SNAPSHOT -> handleGuestSnapshot(message);
             case SAVE_CHECKPOINT -> handleSaveCheckpoint(message);
             case SAVE_CHECKPOINT_RESULT -> handleSaveCheckpointResult(message);
@@ -9019,6 +9037,17 @@ public class CoopNetPump implements EveryFrameScript {
                 return owner == null ? id : owner;
             });
             coop.joint.JointHooks.setPartnerName(this::remoteDisplayName);
+            coop.joint.JointHooks.setOutboundSink(out -> {
+                if (!isGameplaySessionActive()) {
+                    return;
+                }
+                CoopMessages.Type type = CoopMessages.Type.valueOf(out.type());
+                service.send(CoopMessages.bodyMessage(type, sessionState.sessionId(), service.nextSeq(),
+                        clockMillis.getAsLong(), out.body()));
+                // In combat the campaign pump is stopped; flushing here is what the battle bridge
+                // does for BATTLE_STATUS, on the same game thread.
+                service.flushOutbound();
+            });
             coop.joint.JointHooks.setFollowToggle(on -> {
                 com.fs.starfarer.api.characters.AbilityPlugin follow = followAbility();
                 if (follow == null) {
@@ -9038,6 +9067,60 @@ public class CoopNetPump implements EveryFrameScript {
         }
     }
 
+    /** Hands one joint-command message body to the module; see {@link coop.joint.JointHooks}. */
+    private static void offerJoint(CoopMessages.Message message) {
+        String body = CoopMessages.parseBody(message);
+        switch (message.type()) {
+            case JOINT_ORDER -> coop.joint.JointHooks.offerRemoteOrder(body);
+            case JOINT_ORDER_ACK -> coop.joint.JointHooks.offerOrderAck(body);
+            case JOINT_TACTICAL -> coop.joint.JointHooks.offerTactical(body);
+            case JOINT_FLEET_REQUEST -> coop.joint.JointHooks.offerFleetRequest(body);
+            case JOINT_FLEET_REPLY -> coop.joint.JointHooks.offerFleetReply(body);
+            default -> { }
+        }
+    }
+
+    /** Most messages one battle may park for the campaign drain before mid-combat reads stop. */
+    static final int MID_COMBAT_PARK_LIMIT = 4096;
+    private boolean midCombatParkFullWarned;
+
+    /**
+     * Archon track joint command, the fighting machine only: the campaign pump is stopped in combat,
+     * so the battle bridge calls this each combat frame. {@code JOINT_ORDER} goes straight to the
+     * module; every other message is parked in {@link #deferredInbound}, which the first campaign
+     * drain takes first and in the original order, so only the orders overtake anything and nothing is skipped. Nothing is
+     * read during a reconnect grace (the peer is unproven), and reading stops once the park is full,
+     * leaving the rest in the socket as before this existed.
+     */
+    void drainJointOrdersMidCombat() {
+        try {
+            if (!isGameplaySessionActive() || reconnect.active() || !service.isConnected()) {
+                return;
+            }
+            service.beginFrame();
+            while (deferredInbound.size() < MID_COMBAT_PARK_LIMIT) {
+                CoopNetService.Inbound entry = service.pollInboundEntry();
+                if (entry == null) {
+                    return;
+                }
+                // An order is battle-scoped and independent of the campaign traffic around it, so it
+                // may overtake what is parked; everything else keeps its order.
+                if (entry.message().type() == CoopMessages.Type.JOINT_ORDER) {
+                    offerJoint(entry.message());
+                } else {
+                    deferredInbound.add(new DeferredInbound(entry.message(), entry.connectionGeneration()));
+                }
+            }
+            if (!midCombatParkFullWarned) {
+                midCombatParkFullWarned = true;
+                CoopLog.warn(CoopNetPump.class, "Coop joint: mid-combat park full ("
+                        + MID_COMBAT_PARK_LIMIT + "); partner orders wait for the battle to end");
+            }
+        } catch (RuntimeException | LinkageError ex) {
+            CoopLog.warn(CoopNetPump.class, "Coop joint: mid-combat inbound drain failed", ex);
+        }
+    }
+
     /** -Dcoop.joint.* flags, overlaid by the host policy for the keys the options page carries. */
     static java.util.Map<String, String> jointSettings() {
         java.util.Map<String, String> out = new java.util.HashMap<>();
@@ -9049,8 +9132,7 @@ public class CoopNetPump implements EveryFrameScript {
             }
             coop.config.CoopOptionsPolicy policy = coop.config.CoopOptionsPolicy.active();
             if (policy != null) {
-                out.put(coop.config.CoopOptionsRegistry.JOINT_MODE,
-                        policy.effective(coop.config.CoopOptionsRegistry.JOINT_MODE));
+                out.put(coop.config.CoopOptionsRegistry.JOINT_MODE, coop.config.CoopArchonMode.jointMode(policy));
                 out.put(coop.config.CoopOptionsRegistry.JOINT_CP,
                         policy.effective(coop.config.CoopOptionsRegistry.JOINT_CP));
             }
@@ -10602,6 +10684,7 @@ public class CoopNetPump implements EveryFrameScript {
                 || type == CoopMessages.Type.STORM_GRID
                 || type == CoopMessages.Type.STORM_CONTROL
                 || type == CoopMessages.Type.STREAM_ADD
-                || type == CoopMessages.Type.BATTLE_STATUS;
+                || type == CoopMessages.Type.BATTLE_STATUS
+                || type == CoopMessages.Type.JOINT_TACTICAL;
     }
 }

@@ -352,7 +352,25 @@ public final class CoopMessages {
          * it. The ledger makes the replay free — {@code CoopAllyLossApplier} is idempotent on its own,
          * and the pump's ledger means a re-send does not even reach it.
          */
-        ALLY_BATTLE_RESULT
+        ALLY_BATTLE_RESULT,
+        /**
+         * Archon track joint command ({@code coop.joint}): one partner order, partner to fighter,
+         * during a battle. Plain TCP; an order from before a drop means nothing after it.
+         */
+        JOINT_ORDER,
+        /** The fighter's answer to one {@link #JOINT_ORDER}. */
+        JOINT_ORDER_ACK,
+        /** The fighter's battlefield picture for the partner's map: latest wins, coalesced. */
+        JOINT_TACTICAL,
+        /** A campaign request between the fleets (follow me, go to, intercept). */
+        JOINT_FLEET_REQUEST,
+        /** The answer to a {@link #JOINT_FLEET_REQUEST}. */
+        JOINT_FLEET_REPLY,
+        /**
+         * Archon track: a ship or cargo handed to the partner ({@code coop.campaign.CoopGift}). Reliable
+         * one-shot with a ledger id: the giver has already removed it, so losing it destroys it.
+         */
+        COOP_GIFT
     }
 
     /**
@@ -411,7 +429,9 @@ public final class CoopMessages {
                  MARK,
                  // Phase 33: the only report of what a battle on the other engine did to this
                  // player's ships. Nothing re-sends it and nothing else carries the same facts.
-                 ALLY_BATTLE_RESULT -> true;
+                 ALLY_BATTLE_RESULT,
+                 // Archon track: the giver already removed the ship or cargo.
+                 COOP_GIFT -> true;
             case LOBBY_HELLO, LOBBY_CHALLENGE, LOBBY_ACCEPT, LOBBY_REJECT, LOBBY_STATUS,
                  HANDSHAKE_MANIFEST, HANDSHAKE_RESULT,
                  SEED_LOCK_REQUEST, SEED_LOCK_ACK, SEED_LOCK_REJECT,
@@ -437,6 +457,9 @@ public final class CoopMessages {
                  // Phase 33: the announcement half of the ally pair. The result that follows carries
                  // the facts and is reliable; this one costs a HUD line if it is lost.
                  ALLY_BATTLE_JOIN,
+                 // Archon track joint command: battle-scoped and time-sensitive; a resend after a
+                 // reconnect would order ships in a battle that has moved on.
+                 JOINT_ORDER, JOINT_ORDER_ACK, JOINT_TACTICAL, JOINT_FLEET_REQUEST, JOINT_FLEET_REPLY,
                  PING, PONG, UDP_PROBE, PATH_PROBE -> false;
         };
     }
@@ -2731,6 +2754,20 @@ public final class CoopMessages {
     }
 
     // ---- in-game log marker ----------------------------------------------------------------------
+
+    /** Archon track: a message whose whole payload is one opaque text body (joint command, gifts). */
+    public static Message bodyMessage(Type type, String sessionId, long seq, long sentAtMillis, String body) {
+        if (type == null) {
+            throw new IllegalArgumentException("type is required");
+        }
+        return new Message(type, requireText(sessionId, "sessionId"), seq, sentAtMillis,
+                "{\"body\":\"" + escapeJson(body == null ? "" : body) + "\"}");
+    }
+
+    /** The body of a {@link #bodyMessage}; "" when absent. */
+    public static String parseBody(Message message) {
+        return payload(message).optionalString("body", "");
+    }
 
     /**
      * One log marker, either direction. See {@link Type#MARK}.

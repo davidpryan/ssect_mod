@@ -31,8 +31,8 @@ import java.util.Random;
  * back at the fleet's recovered hull and CR range, and rejoins the fleet with its officer if that
  * officer is still free.
  *
- * <p>Simplification: every lost ship is offered. Vanilla rolls a recovery chance per ship for
- * ships with no officer and no s-mods; the owner here never saw the battle, so the roll is skipped.
+ * <p>Which ships are offered follows vanilla's own-ship roll ({@link #recoverable}); the rest are
+ * lost, as they would be after a battle of one's own.
  */
 public final class CoopPartnerRecovery {
 
@@ -45,7 +45,7 @@ public final class CoopPartnerRecovery {
     public static boolean enabled() {
         try {
             coop.config.CoopOptionsPolicy policy = coop.config.CoopOptionsPolicy.active();
-            return policy != null && policy.effectiveBool(coop.config.CoopOptionsRegistry.ALLY_RECOVERY);
+            return coop.config.CoopArchonMode.on(policy, coop.config.CoopOptionsRegistry.ALLY_RECOVERY);
         } catch (RuntimeException | LinkageError ex) {
             return false;
         }
@@ -53,9 +53,34 @@ public final class CoopPartnerRecovery {
 
     /** Called by the loss applier just before it removes a lost ship. */
     public static void hold(FleetMemberAPI member, String partnerName) {
-        if (member != null && enabled()) {
-            PEN.hold(member, partnerName);
+        if (member == null || !enabled()) {
+            return;
         }
+        try {
+            if (recoverable(member)) {
+                PEN.hold(member, partnerName);
+            } else {
+                CoopLog.info(CoopPartnerRecovery.class, "Coop recovery: the " + member.getShipName()
+                        + " failed vanilla's recovery roll and is lost");
+            }
+        } catch (RuntimeException | LinkageError ex) {
+            CoopLog.warn(CoopPartnerRecovery.class, "Coop recovery: could not check " + member.getShipName(), ex);
+        }
+    }
+
+    /**
+     * Vanilla's own-ship rule ({@code FleetEncounterContext.getRecoverableShips}): never an
+     * unboardable hull; always a ship with an officer or s-mods; otherwise
+     * {@code Misc.isShipRecoverable}'s roll on {@code baseOwnShipRecoveryChance}, seeded the way
+     * vanilla seeds it. The owner cannot tell disabled from destroyed, so the roll uses the
+     * disabled multiplier (1); vanilla halves the chance for a destroyed ship.
+     */
+    static boolean recoverable(FleetMemberAPI member) {
+        if (Misc.isUnboardable(member)) {
+            return false;
+        }
+        boolean officer = member.getCaptain() != null && !member.getCaptain().isDefault();
+        return Misc.isShipRecoverable(member, Global.getSector().getPlayerFleet(), true, officer, 1f);
     }
 
     /** Per campaign frame: show the offer once nothing else is on screen. */

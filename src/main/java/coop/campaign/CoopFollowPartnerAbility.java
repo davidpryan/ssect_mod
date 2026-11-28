@@ -27,10 +27,13 @@ public class CoopFollowPartnerAbility extends BaseToggleAbility {
 
     private boolean warned;
     private float yield;
+    private float distance = CoopFollowPartner.CLOSE_ENOUGH;
+    private float sinceDistanceRead = Float.MAX_VALUE;
 
     @Override
     protected void activateImpl() {
         warned = false;
+        sinceDistanceRead = Float.MAX_VALUE;
     }
 
     @Override
@@ -39,6 +42,12 @@ public class CoopFollowPartnerAbility extends BaseToggleAbility {
             CampaignFleetAPI self = getFleet();
             if (self == null || !self.isPlayerFleet() || level <= 0f) {
                 return;
+            }
+            sinceDistanceRead += amount;
+            if (sinceDistanceRead > 5f) { // a change on the options page applies within a few seconds
+                sinceDistanceRead = 0f;
+                distance = CoopFollowPartner.parseDistance(
+                        coop.config.CoopOptionsStore.system().raw(coop.config.CoopOptionsRegistry.FOLLOW_DISTANCE));
             }
             yield = CoopFollowPartner.yieldLeft(yield, amount, mouseDown());
             if (yield > 0f) {
@@ -49,7 +58,7 @@ public class CoopFollowPartnerAbility extends BaseToggleAbility {
                 return;
             }
             float[] to = CoopFollowPartner.steerTarget(self.getLocation().x, self.getLocation().y,
-                    partner.getLocation().x, partner.getLocation().y);
+                    partner.getLocation().x, partner.getLocation().y, distance);
             if (to != null) {
                 // Not setMoveDestination: the fleet controller rewrites that every frame
                 // (CampaignFleetAPI javadoc). The override beats AI and player input, which is why

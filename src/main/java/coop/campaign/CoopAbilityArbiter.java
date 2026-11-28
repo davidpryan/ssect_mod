@@ -48,7 +48,9 @@ public final class CoopAbilityArbiter {
             // drift out of step with the toggle it describes.
             CoopAllyToggleAbility.ABILITY_ID,
             // Archon track's follow toggle: steers only the activating player's own fleet.
-            CoopFollowPartnerAbility.ABILITY_ID);
+            CoopFollowPartnerAbility.ABILITY_ID,
+            // Archon track: opens a dialog on the activating player's machine only.
+            CoopExchangeAbility.ABILITY_ID);
 
     /**
      * Vanilla ability ids that touch shared / NPC / world state and must be host-arbitrated. Kept as

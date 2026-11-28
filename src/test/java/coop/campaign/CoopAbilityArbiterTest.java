@@ -46,7 +46,9 @@ class CoopAbilityArbiterTest {
                         // enrol the partner's fleet as well as the activating player's own.
                         "coop_ally",
                         // Archon track: steers only the activating player's own fleet.
-                        "coop_follow"),
+                        "coop_follow",
+                        // Archon track: a local dialog.
+                        "coop_exchange"),
                 CoopAbilityArbiter.LOCAL_ABILITIES);
     }
 

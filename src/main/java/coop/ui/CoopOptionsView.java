@@ -134,6 +134,10 @@ public record CoopOptionsView(List<Section> sections) {
         LABELS.put(CoopOptionsRegistry.INCOME_SPLIT, "Colony income split");
         LABELS.put(CoopOptionsRegistry.GUEST_COLONIZATION_CONSENT, "Guest asks before colonizing");
         LABELS.put(CoopOptionsRegistry.SHARED_TREASURY, "Shared treasury (one wallet)");
+        LABELS.put(CoopOptionsRegistry.ARCHON_MODE, "Archon mode (turn on every shared rule)");
+        LABELS.put(CoopOptionsRegistry.SHARED_STORY_POINTS, "Shared story points");
+        LABELS.put(CoopOptionsRegistry.FREE_RESPEC, "Free skill respec");
+        LABELS.put(CoopOptionsRegistry.FOLLOW_DISTANCE, "Follow Partner distance");
         LABELS.put(CoopOptionsRegistry.SHARED_XP, "Shared experience (level up together)");
         LABELS.put(CoopOptionsRegistry.ALLY_RECOVERY, "Recover ships lost in your partner's battles");
         LABELS.put(CoopOptionsRegistry.JOINT_MODE, "Partner commands own ships in battle");

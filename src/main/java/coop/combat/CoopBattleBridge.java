@@ -292,6 +292,16 @@ public final class CoopBattleBridge {
         this.battleFleetSink = sink;
     }
 
+    /**
+     * Archon track joint command: run once per combat frame of a local coop battle, so the partner's
+     * {@code JOINT_ORDER}s reach this battle while the campaign pump is stopped. The pump supplies it.
+     */
+    public void setMidCombatInboundDrain(Runnable drain) {
+        this.midCombatInboundDrain = drain;
+    }
+
+    private Runnable midCombatInboundDrain;
+
     // ---- pure decision helpers (unit-tested) -----------------------------------------------------
 
     /** The shared-pause combat intent: either side fighting holds both clocks. */
@@ -378,6 +388,10 @@ public final class CoopBattleBridge {
                 engageDialogBecameBattle |= fromHandoff;
             }
             sawCombatFrame = true;
+            Runnable drain = midCombatInboundDrain;
+            if (drain != null) {
+                drain.run();
+            }
             if (nowMillis < nextStatusAtMillis) {
                 return;
             }
