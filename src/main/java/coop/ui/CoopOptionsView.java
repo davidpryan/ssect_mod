@@ -133,6 +133,7 @@ public record CoopOptionsView(List<Section> sections) {
         LABELS.put(CoopOptionsRegistry.LOOT_SPLIT, "Battle loot split");
         LABELS.put(CoopOptionsRegistry.INCOME_SPLIT, "Colony income split");
         LABELS.put(CoopOptionsRegistry.GUEST_COLONIZATION_CONSENT, "Guest asks before colonizing");
+        LABELS.put(CoopOptionsRegistry.SHARED_TREASURY, "Shared treasury (one wallet)");
         LABELS.put(CoopOptionsRegistry.HUD_DISABLE, "Hide the link HUD");
         LABELS.put(CoopOptionsRegistry.HUD_CORNER, "Link HUD corner");
         LABELS.put(CoopOptionsRegistry.FEED_VERBOSITY, "Event feed detail");

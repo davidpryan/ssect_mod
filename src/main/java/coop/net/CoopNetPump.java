@@ -3666,6 +3666,9 @@ public class CoopNetPump implements EveryFrameScript {
         campaignReplicator.tickColonyManagement();
         t = profiler.split(SECTION_REPLICATOR_COLONY_MGMT, t);
         campaignReplicator.tickColonyIncome();
+        // Archon track: inert unless coop.sharedTreasury is on. Timed with the income section, its
+        // nearest neighbour, rather than adding a profiler section the frame-profiler pins.
+        campaignReplicator.tickSharedTreasury();
         t = profiler.split(SECTION_REPLICATOR_COLONY_INCOME, t);
         campaignReplicator.tickExpeditionWarnings();
         t = profiler.split(SECTION_REPLICATOR_EXPEDITIONS, t);
@@ -9301,6 +9304,16 @@ public class CoopNetPump implements EveryFrameScript {
                 ? "Your fleet is fighting alongside " + pilot
                 : "Your fleet is fighting alongside " + pilot + " against " + join.enemySummary();
         coop.ui.CoopHudNotice.show(line);
+        // Archon track: with Cooperative Combat installed, the owner can fly their own flagship in
+        // this battle over a stream of the pilot's screen. Says how, once per battle.
+        try {
+            if (com.fs.starfarer.api.Global.getSettings().getModManager()
+                    .isModEnabled(coop.combat.CoopPartnerPilot.COOP_COMBAT_MOD_ID)) {
+                coop.ui.CoopFeed.post(coop.combat.CoopPartnerPilot.ownerHint(pilot), null);
+            }
+        } catch (RuntimeException | LinkageError ex) {
+            CoopLog.warn(CoopNetPump.class, "Coop could not post the partner-pilot hint", ex);
+        }
         CoopLog.info(CoopNetPump.class, "Coop ALLY_BATTLE_JOIN pilot=" + join.pilotPlayerId()
                 + " enemy=" + (join.enemySummary().isEmpty() ? "(unnamed)" : join.enemySummary()));
     }

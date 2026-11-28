@@ -1,0 +1,64 @@
+package coop.combat;
+
+/**
+ * Archon track: the contract between this mod and Nick XR's Cooperative Combat (MIT,
+ * https://bitbucket.org/NickWWest/starsectorcoopcombat), so the partner can fly their own ship in a
+ * battle that runs on the other player's machine.
+ *
+ * <p>There is no compile-time dependency either way. This mod writes two keys into each combat
+ * ship's custom data; the Cooperative Combat fork reads them when its "partner ships only" and
+ * "auto-pilot partner flagship" options are on. Either mod without the other behaves exactly as it
+ * did before.
+ *
+ * <p>Pure: constants, the deploy-window rule and the banner wording, all unit-tested.
+ */
+public final class CoopPartnerPilot {
+
+    private CoopPartnerPilot() {
+    }
+
+    /** Cooperative Combat's mod id, from its {@code mod_info.json}. */
+    public static final String COOP_COMBAT_MOD_ID = "CoOpCombat";
+
+    /** Custom-data key on every ship that belongs to the partner's (mirrored) fleet. */
+    public static final String PARTNER_SHIP_KEY = "coop.partnerShip";
+
+    /** Custom-data key on the partner's flagship only. */
+    public static final String PARTNER_FLAGSHIP_KEY = "coop.partnerFlagship";
+
+    /** Seconds of combat time before the flagship check runs; after the allied admiral's deployment. */
+    public static final float DEPLOY_CHECK_AFTER_SECONDS = 4f;
+
+    /** Past this, the battle is under way and a late spawn would surprise everyone; give up. */
+    public static final float DEPLOY_CHECK_UNTIL_SECONDS = 15f;
+
+    /**
+     * Last argument to {@code CombatFleetManagerAPI.spawnFleetMember}: the initial burn into the map
+     * a normal deployment gets. Unverified in game; 0 would spawn it standing still.
+     */
+    public static final float SPAWN_INITIAL_BURN_SECONDS = 1.5f;
+
+    /**
+     * Whether this frame is the moment to check the partner's flagship and deploy it if the allied
+     * admiral left it in reserve.
+     */
+    public static boolean shouldCheckDeploy(float elapsedSeconds, boolean alreadyChecked,
+                                            boolean flagshipKnown) {
+        return !alreadyChecked && flagshipKnown
+                && elapsedSeconds >= DEPLOY_CHECK_AFTER_SECONDS
+                && elapsedSeconds <= DEPLOY_CHECK_UNTIL_SECONDS;
+    }
+
+    /** Shown on the fighting player's screen the first time partner ships are seen. */
+    public static String fighterBanner() {
+        return "Coop: your partner's fleet joined. Partner, open your stream to this screen and press"
+                + " Pilot Next Ship to fly your flagship.";
+    }
+
+    /** Shown on the partner's paused campaign when their fleet joins someone else's battle. */
+    public static String ownerHint(String pilotName) {
+        String who = pilotName == null || pilotName.isBlank() ? "your partner" : pilotName.trim();
+        return "Coop: to fly your flagship, open your Parsec or Steam Remote Play stream to " + who
+                + "'s screen and press Cooperative Combat's Pilot Next Ship key.";
+    }
+}

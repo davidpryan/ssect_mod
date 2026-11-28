@@ -253,6 +253,8 @@ public final class CoopOptionsRegistry {
     public static final String LOOT_SPLIT = "coop.lootSplit";
     public static final String INCOME_SPLIT = "coop.incomeSplit";
     public static final String GUEST_COLONIZATION_CONSENT = "coop.guestColonizationConsent";
+    /** Archon track: one wallet for both players. Read by {@code CoopSharedTreasury}. */
+    public static final String SHARED_TREASURY = "coop.sharedTreasury";
 
     // ---- client preferences ------------------------------------------------------------------
 
@@ -368,6 +370,14 @@ public final class CoopOptionsRegistry {
                 "next colonization", ApplyBoundary.NEXT_COLONIZATION,
                 "Not consulted in this build: a guest founding a colony is never asked to wait for"
                         + " host consent, regardless of this value. Colonization is trusted."));
+        // Archon track: opt-in, so a campaign that never sets it keeps per-player wallets exactly as
+        // shipped. Read through effective() on both sides, so the guest follows the host's value as
+        // soon as the options snapshot lands.
+        options.add(boolOption(SHARED_TREASURY, Tier.POLICY, "false", "Archon track",
+                "immediately", ApplyBoundary.IMMEDIATE,
+                "true gives both players one shared wallet: every credit change on either side is"
+                        + " mirrored to the other. The first session with it on adds the two balances"
+                        + " together. false keeps separate wallets and the send-credits row."));
 
         // -- Tier 3: per-client preferences ----------------------------------------------------
         options.add(boolOption(HUD_DISABLE, Tier.CLIENT, "false", "Phase 20.6",

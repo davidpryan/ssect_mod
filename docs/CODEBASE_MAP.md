@@ -1,6 +1,6 @@
 # Codebase Map
 
-Orientation map for the Starsector co-op mod. Last checked against the tree on 2026-11-02 (0.2.0 preview).
+Orientation map for the Starsector co-op mod. Last checked against the tree on 2026-11-28 (0.2.0 preview plus the Archon-track branch).
 
 P26 remains PARTIAL. M1/M2, shared wrecks and M3 are accepted within their recorded scope. M4/M5 have bounded MCP execution, lifecycle and travel evidence; native visual acceptance remains open. Guest-proximity encounter triggering remains unbuilt. Decisions and deferred gates live in [the plan](COOP_MP_IMPLEMENTATION_PLAN_V1.md#phase-26-hyperspace-ambient-world-replication-post-v1--slipstreams--abyssal-encounters); dated M3, M4 and M4/M5 acceptance reports retain the run history.
 
@@ -284,7 +284,9 @@ Owns: every wire type, since the enum lives here.
   call returns from native membership/location observations. Opt-in `lightgrantfault` and
   `lightmessagehold` provide transient bounded fault/transport probes; they do not edit ledgers.
   Evidence and unresolved M3 edge cases are in [the native acceptance report](P26_M3_NATIVE_ACCEPTANCE_2026-10-20.md).
-- `CoopRepDelta` / `CoopFactionRelations` / `CoopCommissionSync` / `CoopCreditTransfer` /
+- `CoopSharedTreasury` (Archon track: opt-in `coop.sharedTreasury` policy; mirrors every local
+  wallet change to the partner as a `CREDITS_GRANT` with a `treasury:` reason, ticked from the pump
+  beside colony income). `CoopRepDelta` / `CoopFactionRelations` / `CoopCommissionSync` / `CoopCreditTransfer` /
   `CoopAbilityArbiter` / `CoopAbilityEffectApplier` / `CoopOrbitSync` / `CoopCampaignEventListener` /
   `CoopStoryChainGate` / `CoopDelimited` / `CoopAllyToggleAbility` (Phase 33: the `coop_ally` row in
   `data/campaign/abilities.csv`, a toggle whose effect is nothing and whose state is everything). Owns `MARKET_OPEN`, `MARKET_SNAPSHOT`, `MARKET_TXN`,
@@ -319,8 +321,10 @@ Owns: every wire type, since the enum lives here.
   installs the input listeners; `CoopSharedPauseCoordinator` computes the effective pause;
   `CoopFastForwardLock` owns every `MethodHandles` touch of the engine's fast-forward state;
   `CoopClockReconciler` converges the guest's clock. Owns `TIME_SNAPSHOT`, `PAUSE_INTENT`.
-- **`coop.combat`** (12) - own-fleet battles plus the Phase 33 AI ally. `CoopBattleBridge`;
-  `CoopBattleStatus` + `CoopBattleStatusCombatPlugin` (the only mod code running inside a battle);
+- **`coop.combat`** (14) - own-fleet battles plus the Phase 33 AI ally. `CoopBattleBridge`;
+  `CoopBattleStatus` + `CoopBattleStatusCombatPlugin`; `CoopPartnerPilot` +
+  `CoopPartnerPilotCombatPlugin` (Archon track: tags the partner's ships for the Cooperative Combat
+  fork and deploys the partner's flagship; inert unless `CoOpCombat` is enabled);
   `CoopBattleResult` + `CoopBattleResultReconciler`; `CoopNpcThreatWatcher` (vanilla pursuit AI ->
   guest local combat; its per-frame battle eject skips a partner mirror whose
   `CoopMirrorTags.ALLY_ALLOWED_FLAG` is set, since that mirror is in the fight because its owner
