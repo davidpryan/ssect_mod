@@ -49,6 +49,14 @@ public final class CoopTestHarnessCombatPlugin extends BaseEveryFrameCombatPlugi
 
     @Override
     public void advance(float amount, List<InputEventAPI> events) {
+        // The agent bridge's frame hook is a campaign script, and the campaign does not run during a
+        // battle; pumping it here keeps the test runner's combat reads answering. Free (one null
+        // check) when no bridge is installed, which is every launch without -Dcoop.debug.bridge.
+        try {
+            CoopAgentBridge.advanceFromCombat(amount);
+        } catch (RuntimeException | LinkageError ex) {
+            CoopLog.warn(CoopTestHarnessCombatPlugin.class, "Coop agent bridge combat frame failed", ex);
+        }
         CoopTestCombatScript script = CoopTestHarness.armedScript();
         if (script == null && !CoopSelfTest.recording()) {
             return;
@@ -204,6 +212,63 @@ public final class CoopTestHarnessCombatPlugin extends BaseEveryFrameCombatPlugi
                     + " playerReserves=" + playerReserves + " enemyReserves=" + enemyReserves
                     + " paused=" + paused + " deploymentDialog=" + deploymentDialog + " goal=" + playerGoal;
         }
+    }
+
+    /**
+     * The bridge's {@code combat} read: who is on the field, which ship each player flies, whether the
+     * deployment screen is up, and the armed script. Runs inside {@link #advance} (the bridge is
+     * pumped from there), so the engine is the live one.
+     */
+    static org.json.JSONObject combatReport() throws org.json.JSONException {
+        org.json.JSONObject out = new org.json.JSONObject();
+        CombatEngineAPI e = Global.getCombatEngine();
+        out.put("inCombat", e != null);
+        if (e == null) {
+            return out;
+        }
+        boolean campaign = e.isInCampaign() && !e.isInCampaignSim() && !e.isSimulation() && !e.isMission();
+        out.put("campaignBattle", campaign);
+        out.put("elapsed", Math.round(e.getTotalElapsedTime(true)));
+        Census c = census(e);
+        out.put("player", c.player.size());
+        out.put("allies", c.allies.size());
+        out.put("enemies", c.enemies.size());
+        out.put("playerReserves", c.playerReserves);
+        out.put("enemyReserves", c.enemyReserves);
+        out.put("paused", c.paused);
+        out.put("deploymentDialog", c.deploymentDialog);
+        out.put("goal", c.playerGoal);
+        ShipAPI flagship = e.getPlayerShip();
+        // Which ship Cooperative Combat's player 2 (the partner who joined) flies, as the fork
+        // publishes it: the engine id under coop.pilotedShip.p2, or nothing.
+        Object p2 = e.getCustomData() == null ? null
+                : e.getCustomData().get(coop.joint.JoinBattleWire.PILOTED_SHIP_PREFIX + "2");
+        String p2Id = p2 == null ? "" : String.valueOf(p2);
+        out.put("player2ShipId", p2Id);
+        out.put("playerShip", flagship == null ? "" : String.valueOf(flagship.getName()));
+        org.json.JSONArray ships = new org.json.JSONArray();
+        List<ShipAPI> friendly = new ArrayList<>(c.player);
+        friendly.addAll(c.allies);
+        for (ShipAPI ship : friendly) {
+            org.json.JSONObject row = new org.json.JSONObject();
+            row.put("name", String.valueOf(ship.getName()));
+            row.put("hull", ship.getHullSpec() == null ? "" : String.valueOf(ship.getHullSpec().getHullId()));
+            row.put("ally", ship.isAlly());
+            FleetMemberAPI member = ship.getFleetMember();
+            row.put("memberId", member == null ? "" : String.valueOf(member.getId()));
+            Object partner = ship.getCustomData() == null ? null
+                    : ship.getCustomData().get(coop.combat.CoopPartnerPilot.PARTNER_SHIP_KEY);
+            row.put("partnerShip", Boolean.TRUE.equals(partner));
+            row.put("playerShip", ship == flagship);
+            row.put("player2Ship", !p2Id.isEmpty() && p2Id.equals(ship.getId()));
+            row.put("hull%", Math.round(ship.getHullLevel() * 100f));
+            ships.put(row);
+        }
+        out.put("ships", ships);
+        CoopTestCombatScript script = CoopTestHarness.armedScript();
+        out.put("script", script == null ? "" : script.describe());
+        out.put("lastRun", lastRun);
+        return out;
     }
 
     private static Census census(CombatEngineAPI e) {

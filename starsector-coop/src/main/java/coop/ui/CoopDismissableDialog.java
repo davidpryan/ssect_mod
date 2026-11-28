@@ -22,4 +22,22 @@ public interface CoopDismissableDialog {
     default String bridgeTitle() {
         return getClass().getSimpleName();
     }
+
+    /**
+     * The options on screen by their visible text, for the agent bridge's {@code press} verb
+     * (archon-coop/test-bot). Empty by default: a dialog that does not record its options (see
+     * {@link CoopBridgeOptions}) offers the bridge nothing to press. Must never throw.
+     */
+    default java.util.List<String> bridgeOptions() {
+        return java.util.List.of();
+    }
+
+    /**
+     * Presses the option {@code text} names (see {@link CoopBridgeOptions#find}) exactly as a click
+     * would. False when no enabled option matches. Only the agent bridge calls it, and only under
+     * {@code -Dcoop.debug.bridge}.
+     */
+    default boolean bridgePress(String text) {
+        return false;
+    }
 }

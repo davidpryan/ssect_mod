@@ -1,5 +1,7 @@
-"""coopbot: checks, recordings and logs for a two-copy coop test. It reads files; it never drives a game.
+"""coopbot: checks, recordings and logs for a two-copy coop test, and the semi-automated test run.
 
+  coopbot drive      run the semi-automated test through the mod's in-game test bridge (both games)
+  coopbot bridge     send one bridge command to one game and print the answer (for a look by hand)
   coopbot doctor     are both copies set up the same way (mods, classpath, roles, self-test switch)
   coopbot analyze    grade a session from both copies' self-test recordings and logs
   coopbot checklist  walk through the test plan row by row, with the files' verdict for each row
@@ -15,7 +17,7 @@ import shutil
 import sys
 import time
 
-from coopbot import __version__, analyze, checklist, doctor, logscan, report, selftest
+from coopbot import __version__, analyze, bridge, checklist, doctor, drive, logscan, report, selftest
 from coopbot.util import BotError, say, stamp
 
 RUN_MARKER = " on: writing saves/common/coop_selftest_"
@@ -205,11 +207,11 @@ def cmd_runs(args):
     return 0
 
 
-def cmd_collect(args):
-    directory = _out(args, "collected")
+def collect_into(directory, host, guest, host_log=None, guest_log=None):
+    """Copies both copies' logs and recordings into directory/host and directory/guest. Returns the count."""
     copied = 0
-    for name in ("host", "guest"):
-        copy = doctor.locate(name, getattr(args, name), getattr(args, f"{name}_log"))
+    for name, path, log in (("host", host, host_log), ("guest", guest, guest_log)):
+        copy = doctor.locate(name, path, log)
         target = os.path.join(directory, name)
         os.makedirs(target, exist_ok=True)
         if copy.log and os.path.isfile(copy.log):
@@ -220,9 +222,72 @@ def cmd_collect(args):
                 if path.startswith(("coop_selftest_", "coop_options")):
                     shutil.copy2(os.path.join(copy.common, path), os.path.join(target, path))
                     copied += 1
+    return copied
+
+
+def cmd_collect(args):
+    directory = _out(args, "collected")
+    copied = collect_into(directory, args.host, args.guest, args.host_log, args.guest_log)
     say(f"Copied {copied} file(s) into {directory}. Analyze them anywhere with:\n"
         f"  coopbot analyze --host {directory}/host --guest {directory}/guest")
     return 0 if copied else 1
+
+
+def _drive_collector(directory, args):
+    """For the run's last step: copy both logs next to the report and count each log's problem lines."""
+    def collect():
+        folder = os.path.join(directory, "logs")
+        collect_into(folder, args.host, args.guest, args.host_log, args.guest_log)
+        problems = {}
+        for name in ("host", "guest"):
+            lines = _read_lines(os.path.join(folder, name, "starsector.log"))
+            if lines is None:
+                problems[name] = "no log"
+                continue
+            # Only this launch: from the last game start on.
+            starts = [i for i, line in enumerate(lines) if GAME_START in line]
+            summary = logscan.summarize(lines[starts[-1]:] if starts else lines)
+            problems[name] = len(summary["problems"])
+        return folder, problems
+    return collect
+
+
+def cmd_drive(args):
+    host = bridge.from_app("host", args.host, timeout=args.timeout)
+    guest = bridge.from_app("guest", args.guest, timeout=args.timeout)
+    try:
+        steps = drive.parse_steps(args.steps)
+    except ValueError as ex:
+        raise BotError(str(ex))
+    directory = _out(args, "drive")
+    run = drive.Run(host, guest, directory, fight_seconds=args.fight_seconds, view=args.view,
+                    load_wait=args.load_wait, connect_wait=args.connect_wait, teleport=not args.no_teleport,
+                    collect=_drive_collector(directory, args))
+    return run.run(steps)
+
+
+def _arg_value(text):
+    try:
+        return json.loads(text)
+    except ValueError:
+        return text
+
+
+def cmd_bridge(args):
+    path = args.host if args.game == "host" else args.guest
+    b = bridge.from_app(args.game, path, timeout=args.timeout)
+    pairs = {}
+    for item in args.args:
+        if "=" not in item:
+            raise BotError(f"'{item}' is not key=value")
+        key, value = item.split("=", 1)
+        pairs[key] = _arg_value(value)
+    try:
+        data = b.call(args.verb, **pairs)
+    except (bridge.BridgeDown, bridge.BridgeRefused) as ex:
+        raise BotError(str(ex))
+    print(json.dumps(data, indent=2, sort_keys=True))
+    return 0
 
 
 def parser():
@@ -230,6 +295,29 @@ def parser():
                                   formatter_class=argparse.RawDescriptionHelpFormatter, epilog=__doc__)
     top.add_argument("--version", action="version", version=f"coopbot {__version__}")
     sub = top.add_subparsers(dest="command", required=True)
+
+    p = sub.add_parser("drive", help="run the semi-automated test through both games' test bridges")
+    _add_copies(p)
+    p.add_argument("--steps", help="which steps, e.g. connect-battle or teleport,battle (default all: "
+                   + ", ".join(drive.STEP_ORDER) + ")")
+    p.add_argument("--view", choices=["view", "stream", "none"], default="view",
+                   help="what the guest flies with once it has a ship: the battle view (default), Watch and fly, or none")
+    p.add_argument("--fight-seconds", type=float, default=90.0,
+                   help="seconds into the battle before the script destroys the enemies (default 90)")
+    p.add_argument("--load-wait", type=float, default=900.0, help="seconds to wait for both campaigns to load")
+    p.add_argument("--connect-wait", type=float, default=180.0, help="seconds to wait for the session to start")
+    p.add_argument("--no-teleport", action="store_true", help="skip the Teleport to Partner step")
+    p.add_argument("--timeout", type=float, default=6.0, help="seconds a game has to answer one command")
+    p.add_argument("--out", help="folder for the report (default ./coopbot-reports)")
+    p.set_defaults(fn=cmd_drive)
+
+    p = sub.add_parser("bridge", help="send one command to one game's test bridge and print the answer")
+    _add_copies(p)
+    p.add_argument("game", choices=["host", "guest"])
+    p.add_argument("verb", help="hello, connect, status, screen, lobby, press, dialog, combat, ...")
+    p.add_argument("args", nargs="*", help="key=value arguments; values are JSON when they parse as JSON")
+    p.add_argument("--timeout", type=float, default=6.0)
+    p.set_defaults(fn=cmd_bridge)
 
     p = sub.add_parser("doctor", help="check both copies' setup (reads only)")
     _add_copies(p)

@@ -64,6 +64,8 @@ public final class JoinBattleDialog implements InteractionDialogPlugin, CoopDism
     private final LongSupplier clock;
     private final Map<Object, JoinBattleChoices.Choice> shown = new HashMap<>();
     private final JointBattleViewWindow view = new JointBattleViewWindow("join battle dialog");
+    /** What is on screen, by text, for the agent bridge's press verb (archon-coop/test-bot). */
+    private final coop.ui.CoopBridgeOptions bridgeOptions = new coop.ui.CoopBridgeOptions();
 
     private InteractionDialogAPI dialog;
     private Page page = Page.PICK;
@@ -92,6 +94,27 @@ public final class JoinBattleDialog implements InteractionDialogPlugin, CoopDism
     public String bridgeTitle() {
         return "Join battle (" + page.name().toLowerCase(java.util.Locale.ROOT) + ")"
                 + (view.isOpen() ? " (battle view open)" : stream != null && stream.isShowing() ? " (stream)" : "");
+    }
+
+    @Override
+    public List<String> bridgeOptions() {
+        return bridgeOptions.texts();
+    }
+
+    @Override
+    public boolean bridgePress(String text) {
+        coop.ui.CoopBridgeOptions.Entry entry = bridgeOptions.find(text);
+        if (entry == null || closed) {
+            return false;
+        }
+        optionSelected(entry.text(), entry.data());
+        return true;
+    }
+
+    /** {@code options.addOption}, recorded for the bridge. */
+    private void addOption(OptionPanelAPI options, String text, Object data) {
+        options.addOption(text, data);
+        bridgeOptions.add(text, data);
     }
 
     @Override
@@ -239,6 +262,7 @@ public final class JoinBattleDialog implements InteractionDialogPlugin, CoopDism
             OptionPanelAPI options = dialog.getOptionPanel();
             text.clear();
             options.clearOptions();
+            bridgeOptions.clear();
             switch (page) {
                 case PICK -> renderPick(text, options);
                 case ASKING -> renderAsking(text, options);
@@ -276,26 +300,27 @@ public final class JoinBattleDialog implements InteractionDialogPlugin, CoopDism
         for (JoinBattleChoices.Choice choice : JoinBattleChoices.page(all, listPage)) {
             Object data = new Object();
             shown.put(data, choice);
-            options.addOption(choice.label(), data);
+            addOption(options, choice.label(), data);
             if (!choice.enabled()) {
                 options.setEnabled(data, false);
+                bridgeOptions.disable(data);
                 options.setTooltip(data, "You cannot fly it: " + choice.disabledWhy() + ".");
             }
         }
         if (pages > 1) {
-            options.addOption(TEXT_MORE + " (page " + (listPage + 1) + " of " + pages + ")", OPTION_MORE);
+            addOption(options, TEXT_MORE + " (page " + (listPage + 1) + " of " + pages + ")", OPTION_MORE);
         }
         if (streamOffered()) {
-            options.addOption(TEXT_STREAM, OPTION_STREAM);
+            addOption(options, TEXT_STREAM, OPTION_STREAM);
             options.setTooltip(OPTION_STREAM, "A live picture of " + fighter + "'s screen, to look before you pick;"
                     + " Esc comes back here.");
         }
         if (!flying.isEmpty()) {
-            options.addOption("Back to " + flying, OPTION_BACK_TO_SHIP);
-            options.addOption(TEXT_CLOSE, OPTION_CLOSE);
+            addOption(options, "Back to " + flying, OPTION_BACK_TO_SHIP);
+            addOption(options, TEXT_CLOSE, OPTION_CLOSE);
             escapeTo(TEXT_CLOSE, OPTION_CLOSE);
         } else {
-            options.addOption(TEXT_DECLINE, OPTION_DECLINE);
+            addOption(options, TEXT_DECLINE, OPTION_DECLINE);
             escapeTo(TEXT_DECLINE, OPTION_DECLINE);
         }
     }
@@ -305,7 +330,7 @@ public final class JoinBattleDialog implements InteractionDialogPlugin, CoopDism
         String working = result != null && result.seq() == askedSeq && !result.text().isEmpty() ? result.text()
                 : "Asking for " + (askedName.isEmpty() ? "the ship" : askedName);
         text.addParagraph(working + " on " + model.fighterName() + "'s game...");
-        options.addOption(TEXT_BACK_TO_LIST, OPTION_BACK_TO_LIST);
+        addOption(options, TEXT_BACK_TO_LIST, OPTION_BACK_TO_LIST);
         escapeTo(TEXT_BACK_TO_LIST, OPTION_BACK_TO_LIST);
     }
 
@@ -324,16 +349,16 @@ public final class JoinBattleDialog implements InteractionDialogPlugin, CoopDism
             text.addParagraph(note);
         }
         if (viewOffered) {
-            options.addOption(TEXT_VIEW, OPTION_VIEW);
+            addOption(options, TEXT_VIEW, OPTION_VIEW);
         }
         if (streamOffered()) {
-            options.addOption(TEXT_STREAM, OPTION_STREAM);
+            addOption(options, TEXT_STREAM, OPTION_STREAM);
             options.setTooltip(OPTION_STREAM, "A live picture of " + fighter + "'s screen. Fly your ship in it with"
                     + " your own keyboard and mouse; Esc comes back here.");
         }
-        options.addOption(TEXT_ANOTHER, OPTION_ANOTHER);
-        options.addOption(TEXT_RELEASE, OPTION_RELEASE);
-        options.addOption(TEXT_CLOSE, OPTION_CLOSE);
+        addOption(options, TEXT_ANOTHER, OPTION_ANOTHER);
+        addOption(options, TEXT_RELEASE, OPTION_RELEASE);
+        addOption(options, TEXT_CLOSE, OPTION_CLOSE);
         escapeTo(TEXT_CLOSE, OPTION_CLOSE);
     }
 

@@ -1337,6 +1337,15 @@ public class CoopNetPump implements EveryFrameScript {
     }
 
     /**
+     * Bridge-only: whether the session is past the lobby and playing ({@link #isSessionPlayable()}).
+     * {@link #gameplaySessionActiveForBridge()} turns true at the handshake, while the lobby is still
+     * waiting for Ready and Start, so a test runner that waits on it skips the lobby entirely.
+     */
+    public boolean sessionPlayableForBridge() {
+        return isSessionPlayable();
+    }
+
+    /**
      * Bridge-only guest pause lever (Phase 30). The guest has no authority over the clock, so the
      * only honest thing its {@code pause} verb can do is raise the same screen-level intent an open
      * blocking screen raises and let the host decide — which means the intent has to live somewhere
