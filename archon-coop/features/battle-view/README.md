@@ -9,7 +9,7 @@ replacements being beta-tested; the other is the built-in video stream, "Watch a
 a live game yet.** The steps below are the first live test.
 
 The full HUD below (ship panel, weapons panel, minimap, M battle map, range arcs) comes from branch
-`claude/project-thread-ovi0uk`, a follow-up pull request on top of this one. Without it the HUD is
+`claude/project-thread-ovi0uk`, pull request #24 (on top of #21, which is merged). Without it the HUD is
 the short version: hull and flux bars, CR, the system, the selected group and the target.
 
 ## What it does
