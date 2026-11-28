@@ -90,8 +90,8 @@ resumes where it stopped if the connection comes back. When a session is refused
 reason, you get a dialog naming the cause and the remedy.
 
 **Saving.** Coordinated saves on both machines. The guest rejoins by loading its co-op save, and the
-launcher names which save that is: character, level, save time and folder. Load the wrong one and the
-mod says so in game and points at the right one.
+launcher names which save that is: character, level, save time and folder. Load the wrong one, or an
+older save than your partner's, and the mod says so in game and points at the right one.
 
 **Reading the state.** A status line in a corner of the campaign screen shows role, session state,
 who is pausing, round trip, packet loss and which transport your fleet positions travel over. A
