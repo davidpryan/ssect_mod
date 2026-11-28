@@ -4,7 +4,7 @@ First pass, 2026-11-28, branch `archon/shared-treasury-coopcombat`. Pairs this m
 of Nick XR's Cooperative Combat (MIT, https://bitbucket.org/NickWWest/starsectorcoopcombat), branch
 `coop-partner-pilot`. **Not yet run in a live game.** Both mods compile against the 0.98a API source
 (jaghaimo/starsector-api mirror) plus this repo's `forks/`. The whole test suite ran outside Gradle:
-4,708 tests, all green except 6 that fail identically on untouched `main` in a Linux container
+4,716 tests, all green except 6 that fail identically on untouched `main` in a Linux container
 (Windows path separators and the Dweller bridge commands).
 
 ## What it adds
