@@ -1,0 +1,251 @@
+# Archon track: separate fleets, one faction, shared battles
+
+First pass, 2026-11-28, branch `archon/shared-treasury-coopcombat`. Pairs this mod with a small fork
+of Nick XR's Cooperative Combat (MIT, https://bitbucket.org/NickWWest/starsectorcoopcombat), branch
+`coop-partner-pilot`. **Not yet run in a live game.** Both mods compile against the 0.98a API source
+(jaghaimo/starsector-api mirror) plus this repo's `forks/`. The whole test suite ran outside Gradle:
+4,716 tests, all green except 6 that fail identically on untouched `main` in a Linux container
+(Windows path separators and the Dweller bridge commands).
+
+## What it adds
+
+| Feature | Where | Default |
+| --- | --- | --- |
+| Archon mode: one switch for every shared-faction rule below, and joint command as `CO_ADMIRALS` | `coop.config.CoopArchonMode`, host policy `coop.archonMode` | off |
+| Shared treasury: one wallet for both players | `coop.campaign.CoopSharedTreasury`, host policy `coop.sharedTreasury` | off |
+| Shared story points: one pool, first session keeps the higher | `CoopSharedTreasury` in MAX mode under `sp:` reasons, host policy `coop.sharedStoryPoints` | off |
+| Free skill respec: the vanilla respec's story point comes back | `coop.campaign.CoopFreeRespec`, host policy `coop.freeRespec` | off |
+| Partner Exchange: give a ship or send cargo to the partner | `coop.campaign.CoopExchangeAbility` (`coop_exchange`, local) and `CoopGift` over `COOP_GIFT` | on the ability bar |
+| Partner's ships fight with their real loadouts | `coop.fleet.CoopMirrorRefits` over `FLEET_REFIT`, sent while the owner's Fight Alongside is on | with Fight Alongside |
+| Content fingerprint in the handshake | `coop.handshake.CoopContentFingerprint` | always |
+| Partner ships tagged for Cooperative Combat in joint battles | `coop.combat.CoopPartnerPilotCombatPlugin` | on only when `CoOpCombat` is enabled |
+| Partner flagship deployed if the allied admiral held it back | same plugin, once, 4 to 15 s into the battle | same |
+| "Open your stream" hints on both screens | combat message on the pilot's screen; campaign feed line on the owner's when `ALLY_BATTLE_JOIN` lands | same |
+| Shared experience: both players level up together | `CoopSharedTreasury` in MAX mode under `xp:` reasons, host policy `coop.sharedXp` | off |
+| Partner's officers get their vanilla share of battle XP | `CoopPartnerOfficerXp` + `CoopCampaignReplicator.tickPartnerOfficerXp`, `oxp:<member>` grants | with `coop.sharedXp` |
+| Recovery offer for ships lost in the partner's battle | `CoopPartnerRecovery` / `CoopRecoveryPen`, host policy `coop.allyRecovery` | off |
+| Joint command over the stream (route B hotkeys) and the partner's own tactical map (route A) | `coop.joint` add-on, host policy `coop.joint.mode`, orders free with `coop.joint.cp` `FREE` | `OFF`; `CO_ADMIRALS` under Archon mode |
+| Joint command: the fighting player orders the partner's deployed ships from the tactical map | `coop.combat.CoopJointCommand`, host policy `coop.jointCommand` | off (experimental) |
+| Follow Partner: your fleet keeps within 250 units of your partner's fleet (a click pauses it for 2 s) | `coop.campaign.CoopFollowPartnerAbility` (`coop_follow`, local); distance is the client setting `coop.followDistance` (100 to 2000) | off until toggled |
+| Player 2 can cycle only their own ships | Cooperative Combat fork, LunaLib `p2_PARTNER_SHIPS_ONLY` | off |
+| Player 2 gets their flagship automatically | Cooperative Combat fork, LunaLib `p2_AUTO_PILOT_PARTNER_FLAGSHIP` | off |
+| Shared doctrine (auto-retreat lines, stance, which fleets), set by either player on the Coop Options page | host policy `coop.joint.doctrine`; a guest's edit travels as `JOINT_DOCTRINE` | none set |
+| Fleet orders on Right Ctrl plus your Cooperative Combat keys; the fighting player orders the partner's ships on Right Ctrl plus the navigation block | `coop.joint` (`JointKeyBindings`) and the fork, which publishes `coop.ccKeys.p2` and ignores its keys while `coop.orderModifierKey` is held | on with joint command |
+| Nexerelin support: market owners, sizes and new NPC colonies copied from the host; the guest stops running Nexerelin's world sims; mirrors Nexerelin's battle dialog pulls in are put back out | `coop.compat.nex`, host policy `coop.nexerelinCompat` | off |
+
+Everything already shared stays as shipped: planets, colonies and raids, station storage (also how
+ships move between fleets), reputation, markets, the clock and fast-forward, and the Phase 33
+`coop_ally` toggle. With the new options off and Cooperative Combat not installed, behaviour is
+unchanged.
+
+## Shared treasury design
+
+Each engine keeps paying its own player exactly as before. `CoopSharedTreasury` watches the local
+wallet each frame and sends every change it did not make itself to the partner, who applies it. Two
+wallets that start equal and apply the same changes stay equal.
+
+- **Transport.** The existing reliable `CREDITS_GRANT`, with reason `treasury:in:<balance>` or
+  `treasury:out:<balance>`. No new message type, so no policy-table changes. Acks, resend across a
+  reconnect, the grace hold and ledger dedup all come for free.
+- **Discards.** A discarded treasury grant is re-sent under the same ledger id, never refunded.
+  `CoopCreditTransfer.refund` already skips it because the id is not in its sent set.
+- **First session.** Each side sends its whole balance once, so both end at the sum. The
+  persistent key `coop.sharedTreasury.seeded` stops a second merge.
+- **Colony income.** Unchanged and still correct: each engine banks the full net and deducts half
+  (+50% each); mirrored, each wallet gains the full net.
+- **Gift row.** Refuses with "you share one treasury" while the treasury runs.
+- **One whole-number balance.** Every 15 s the host sends its whole balance (`treasury:sync:<n>`)
+  and the guest writes it exactly, as its own never-echoed write. Float rounding above 16,777,216
+  credits, a month-end clamp, or any write the mirror missed is healed there.
+- **Storage fee once.** Storage is shared, so only the host pays it: once per settled month the guest
+  refunds its own storage line (the refund mirrors, so the host nets zero from it).
+- **Month-end debt on the host.** When vanilla clamps the guest's wallet at zero, the clamped-away
+  part goes to the pot as an adjustment and the guest's debt record is cleared, so the pot pays the
+  guest's month exactly once and only the host carries debt. Persistent key
+  `coop.sharedTreasury.settledMonth` stops a reload repeating it.
+- **Fleet wipe.** The respawn's 20% loss happens on the wiped player's machine only and mirrors like
+  any change, so the shared pot loses it once.
+- **Known edge.** Two spends in the same instant can dip below zero for a moment.
+
+## Shared experience design
+
+The same mirrored counter as the treasury, pointed at `MutableCharacterStatsAPI.getXP()`. Every
+local gain goes to the partner as `CREDITS_GRANT` with reason `xp:in:<total>` and is applied with
+`addXP(delta, null, false, false, true)`: no message, no bonus XP (the sender's gain already includes
+theirs), level-ups on. The first session does not sum: each side sends `xp:seed:<total>` once and the
+player behind adds the gap between the two seeds, so gains made while the seeds cross are not
+counted twice. The receiver counts what its write actually moved, so a scaled or rounded write is
+never echoed. `xp:` is routed before the gift path, which would otherwise pay it out as credits.
+Persistent flag `coop.sharedXp.seeded`. Officers keep their own experience.
+
+Story points use the same counter under `sp:` reasons. With the pool on, the XP receiver puts back
+any story point its own level-up granted, so a shared level-up adds one point to the pool, not two.
+The free respec watches for the one change only a respec makes (skill levels down, skill points up,
+one story point spent) and adds the point back before the story point tick, so the pair usually
+nets to no message. Persistent flag `coop.sharedStoryPoints.seeded`.
+
+## Officer XP and recovery
+
+Vanilla's `FleetEncounterContext.gainOfficerXP` computes a share for every officer on the player's
+side and skips those whose source fleet is not the player's. On the fighting machine,
+`tickPartnerOfficerXp` keeps the battle dialog's encounter context, and when the dialog closes it
+gives each partner officer that same share (`f * battleXp / officerCount`, with battle XP measured as
+the player's gain minus what the bonus pool paid) as one `oxp:<owner member id>` grant. The owner adds
+it to the officer on that ship. Mirror ids map to owner ids through `CoopFleetMirror.ownerMemberIdFor`.
+
+With `coop.allyRecovery` on, `CoopAllyLossApplier` hands each lost ship to `CoopPartnerRecovery`
+before removing it. The next free campaign frame shows a dialog: Recover one, Recover all, or Leave
+them. Recovery follows vanilla's `recoverShips`: D-mods via `DModManager`, hull and CR from the
+fleet's recovered ranges, and the officer comes back if still free. Each lost ship gets vanilla's
+own check first (`Misc.isShipRecoverable`, never for an unboardable hull), so the owner is offered
+what they would have been offered after their own battle. The offer is transient: a reload before
+answering loses it.
+
+## Partner Exchange and real loadouts
+
+`coop_exchange` opens a dialog: Give a ship (any but the flagship, never the last ship) or Send cargo.
+A ship travels as a `CoopShipDetail` line, the same record shared storage uses, so the refit,
+D-mods, S-mods, hull, CR, name and modules arrive intact. The officer stays with the giver. The giver
+removes the gift only after the send; the receiver adds it once per ledger id.
+
+While a player's Fight Alongside is on, their pump sends `FLEET_REFIT` every time their loadouts
+or flagship change and once a minute: a first `@flagship|<member id>` line naming their flagship,
+then every ship as a `CoopShipDetail` line. The partner's mirror applies the loadouts to mirror ships
+as they are built and when a new set lands, outside a battle. A detail for a different hull is
+ignored. The flagship line exists because the fleet stream does not say which ship is the flagship:
+`CoopPartnerPilot.notePartnerFlagship` keeps it, and the combat plugins tag that mirror ship (by its
+owner-side id) as the partner's flagship instead of trusting the mirror's own `getFlagship()`. An
+older build reads the line as a refit for a member no ship has.
+
+## Joint command add-on (`coop.joint`)
+
+Built in a parallel thread and merged here; design and hooks in `docs/JOINT_COMMAND.md` and
+`docs/JOINT_COMMAND_HOOKS.md`. Wired: both combat plugins in `settings.json`, the `coop.joint.mode`
+and `coop.joint.cp` host policies, and `JointHooks` (settings, partner name, mirror-to-owner ids,
+the `coop_follow` toggle, the outbound sink) from `CoopNetPump.installJointHooks`. The five `JOINT_*`
+messages are plain TCP with a `{"body": ...}` payload; `JOINT_TACTICAL` is coalesced. The sink
+flushes on every send, because the fighting machine sends from combat frames. The campaign pump is
+stopped in combat, so `CoopBattleBridge.onCombatFrame` runs `CoopNetPump.drainJointOrdersMidCombat`:
+`JOINT_ORDER` goes to the module at once, and everything else is parked in arrival order for the first
+campaign drain (at most 4,096; nothing is read during a reconnect grace).
+
+## Joint command design
+
+Vanilla keeps a ship with `ShipAPI.isAlly()` true out of the player's command: the allied admiral
+flies it. With `coop.jointCommand` on, `CoopPartnerPilotCombatPlugin` clears that combat-ship flag on
+each partner ship as it deploys and puts every one back the frame `engine.isCombatOver()` turns
+true. It never touches `FleetMemberAPI.setAlly`: `FleetEncounterContext` reads that after combat to
+keep recovery, experience and loot off an allied fleet's ships, so changing it could duplicate a
+partner hull. The policy is read once per battle. Joint command works without Cooperative Combat.
+
+Likely not enough on its own. Decompile notes (`docs/PHASE22_TACTICAL_FEASIBILITY.md`) show vanilla
+picks a ship's task manager from `DeployedFleetMemberAPI.isAlly()`, which comes from the campaign
+member flag at deployment and has no setter; the war room binds only `getTaskManager(false)`. So the
+flip may change selection and looks while orders still go to the allied manager. A one-battle probe
+settles it; the fallback is issuing partner orders through `getTaskManager(true)` (the joint-command
+add-on, package `coop.joint`). Also open: a full retreat is per task manager, and Transfer Command
+onto a ship player 2 is flying.
+
+## Nexerelin support design (`coop.compat.nex`)
+
+Branch `archon/nexerelin-compat`. Research and the full reasoning:
+`archon-coop/research/NEXERELIN_COMPAT.md` in the project files. Nexerelin is an optional mod the
+two players install themselves; nothing here links against it.
+
+| State | Owner | How it crosses |
+| --- | --- | --- |
+| Market owner (fingerprinted markets) | host; a guest capture for the player's faction or commission is kept | `WORLD_DELTA(MARKET_OWNER)`, both ways, latest-wins. The host answers any other guest flip with its own owner. |
+| Market size | host | `WORLD_DELTA(MARKET_SIZE)`, host-only. Sent after every admitted guest capture too, because Nexerelin's invasion shrinks the guest's copy and the host's transfer does not. |
+| New NPC colony | host | `WORLD_DELTA(MARKET_CREATED)`, host-only, payload a `CoopColonySync.Event`; applied by `CoopColonySync.applyToEngine` and then made NPC-owned |
+| Nexerelin's world sims | host only | the guest removes them: `CoopNexGuestScripts.REMOVED`, plus any subclass of a vanilla manager in `KNOWN_SPAWNERS` |
+| A mirror in the local battle | the other engine | `CoopMirrorBattleGuard` makes it leave, unless it is the dialog target or its owner invited it |
+
+- **Polling.** `CoopMarketOwnershipSync` rides the skeleton poll (5 s) and reads exactly the markets
+  `CoopSectorFingerprint` hashes. The first poll of a session seeds silently. On a resume the host
+  resends every owner and size as a baseline, because changes inside a reconnect grace are recorded
+  and lost.
+- **Applying.** Through Nexerelin's `SectorManager.transferMarket` when it resolves
+  (`CoopNexBridge`, `MethodHandles`), else a plain hand-over. The guest passes `playerInvolved` and
+  `isCapture` false and `silent` true, so the conquest side effects (rebellion roll, credits lost,
+  stability timeout) run once, on the host. The host applying a guest capture passes both true and
+  `silent` false. Rep change strength is 0 on both: a guest's own capture already reported its
+  reputation through `GUEST_REP_DELTA`. Sizes are set directly (population condition, size, weight),
+  because vanilla's step helpers refuse beyond the colony cap and below 3.
+- **Guest-side removal.** `CoopNpcFleetSuppressor` runs a Nexerelin pass once per session with the
+  policy on, after the vanilla pass, because the guest may learn the policy from the options snapshot
+  after the session-start pass has run. It removes frame scripts and, per class, the listener-manager
+  and campaign-event registrations (`SectorManager` and `ColonyManager` keep their event listeners:
+  prisoner loot and the guest's own market screens).
+- **Off.** With the policy off nothing above runs, and the host logs and posts a warning once a
+  session when Nexerelin is enabled.
+- **No new message types.** `CoopMessageTypePolicyTest` is unchanged.
+
+Known gaps, by design for this pass:
+
+- Hidden Nexerelin markets (faction respawn bases, the player outpost) are not fingerprinted and not
+  copied.
+- NPC industries built after founding, alliances, NPC agent actions and Nexerelin's intel are not
+  copied. The guest sees the results that matter to the fingerprint and to fleets (owners, sizes,
+  relations through `FACTION_REL_DELTA`, fleets through the NPC mirror).
+- A market that leaves the economy without decivilizing is not reported.
+- A rebellion created on the guest mid-session (by its own capture) runs until the next session
+  start; anything it does to ownership is refused and undone by the host.
+- A host that plays the campaign without the guest moves markets the guest's save does not have, and
+  the next reconnect is refused, exactly as it would be for a decivilization.
+
+## Joint battle flow
+
+1. Partner turns on `coop_ally` (Fight Alongside) and `coop_follow` (Follow Partner). Either
+   player engages.
+2. The fighting machine runs the battle. `CoopPartnerPilotCombatPlugin` tags the partner's ships,
+   shows the stream hint, and deploys the partner flagship if needed.
+3. The partner opens Parsec or Steam Remote Play to that screen. Keys sent over the stream reach the
+   game as local keys, so Cooperative Combat's player 2 bindings work.
+4. With the fork's options on, player 2 gets the flagship automatically and can only cycle their own
+   ships. Losses return to the partner's real fleet through the existing ally reconciler.
+
+## Live checks still owed
+
+| # | Check | Pass looks like |
+| --- | --- | --- |
+| 1 | Full `gradlew clean test build` on a machine with the game | green, including the two new test classes |
+| 2 | Treasury: host and guest each buy and sell, then compare wallets | identical after each trade; one `running` log line per side |
+| 3 | Treasury first merge, then save, quit and reload both | sum after the first session; no second merge after reload |
+| 4 | Joint battle with `coop_ally` on | partner ships carry `coop.partnerShip`; the banner shows once |
+| 5 | Flagship held in reserve by the allied admiral; the partner flies a ship that is not their largest | log line `Coop deployed the partner's flagship` names the partner's own flagship and it enters from the player edge; a mothballed flagship logs `left the partner's flagship ... in reserve` |
+| 6 | Over Parsec, player 2 auto-pilots the flagship and Pilot Next Ship cycles only partner ships | as described; with the options off, the old cycle |
+| 7 | Battle with no partner fleet, Cooperative Combat installed | nothing tagged, no banner, old behaviour |
+| 8 | `coop.jointCommand` on, joint battle: order a partner ship from the tactical map | it obeys; log `Coop joint command: N partner ship(s)`; after the battle `restored the ally flag`; partner's losses still reconcile, no duplicated hull |
+| 10 | Joint-command probe (`-Dcoop.joint.probe=read,order`, then `read,flipShip`): see `docs/JOINT_COMMAND.md` "Live checks" | its nine questions answered in `Coop joint probe` log lines; check 6 decides whether `coop.jointCommand` stays |
+| 11 | Joint command on, partner over Parsec: Right Ctrl + Numpad 5, Numpad 0, Insert; then the fighting player Right Ctrl + Home | wingmen escort, engage, next ship deploys, and the partner's ship does not also act; the partner's ships escort the fighter; log lines as in `docs/JOINT_COMMAND.md` "Then the hotkeys" |
+| 12 | Partner's tactical map, once the `JOINT_*` messages are wired: offer, open, order, a paused minute, close | as in `docs/JOINT_COMMAND.md` "Then the partner's map"; no `no BATTLE_STATUS for` warning during the pause |
+| 9 | Follow Partner on, partner flies off in-system | your fleet trails within about 250 units and stops steering inside that ring; click inside the ring works |
+| 13 | Host turns on `coop.archonMode` only | every rule in the table reads on; `coop.joint.mode` reads `CO_ADMIRALS` |
+| 14 | Shared story points: either player spends one, then both level up together | both pools drop by one, then rise by one (not two) |
+| 15 | Free respec: Character screen, respec | `Coop free respec: gave back the story point` in the log, story points unchanged afterwards. If vanilla's respec does not lower skill levels in the same frame window, nothing is refunded: report it |
+| 16 | Partner Exchange: give a refitted ship, then send 100 supplies | it arrives with the same weapons, hullmods, D-mods and hull damage; the giver's officer is unassigned, not gone |
+| 17 | Fight Alongside on, refit a ship, wait 10 s, then fight a joint battle | the partner's screen shows your fit on that ship, not the stock variant |
+| 18 | One player edits a hull's OP in a mod CSV, then connects | refused at handshake with a `content hulls:` line |
+| 19 | Nexerelin on both, `coop.nexerelinCompat` on: guest log after connect | `Coop guest Nexerelin pass removed N more script(s) and M listener registration(s)`; the suppression coverage (with `coop.debug.diagnostics`) shows `SectorManager`, `DiplomacyManager`, `Nex_PirateBaseManager` suppressed |
+| 20 | Host's Nexerelin invades an NPC market (or `runcode` a `SectorManager.transferMarket`) | guest map shows the new owner within about 5 s; host log `Coop market owner`; save both, quit, reconnect: accepted |
+| 21 | Guest invades a market for the player | host gets the market and the `MarketTransferIntel`; guest's size matches the host's; no `refused guest market owner` warning |
+| 22 | Nexerelin colony expedition lands on the host | host log `Coop new NPC market`; the colony exists on the guest with the same name, owner and size; reconnect accepted |
+| 23 | Guest engages an NPC with another NPC fleet close by | guest log `Coop put mirror ... back out of the local battle`; the battle has one enemy fleet |
+| 24 | Nexerelin on, policy off | host feed line and log warning once per session; nothing else changes |
+| 25 | Either player changes the shared doctrine on the Coop Options page, then a joint battle | both pages agree; a ship under the hull line retreats by itself; as in `docs/JOINT_COMMAND.md` "Then the shared doctrine" |
+
+Unverified until checks 19 to 24 run: that `ListenerManagerAPI.removeListenerOfClass` removes a
+listener registered as that exact class; that the guest's `NexFleetInteractionDialogPluginImpl` is the
+dialog plugin that pulls mirrors in (it is `ExerelinCampaignPlugin`'s pick at `MOD_GENERAL`); that
+Nexerelin's classes resolve through `SettingsAPI.getScriptClassLoader()`. Checked against the
+Nexerelin source (0.12.3, 5d9e073): the `transferMarket` signature and its side effects,
+`ColonyExpeditionIntel.createColonyStatic` reusing the planet's own market id, and every class name in
+`CoopNexGuestScripts.REMOVED`.
+
+Checked against the API source: `spawnFleetMember(member, location, facing, initialBurnDur)`,
+`CombatUIAPI.addMessage(int, Object...)`, `ShipAPI.setAlly(boolean)`, `CampaignFleetAPI.setMoveDestination`.
+Confirmed by the API research (`archon-coop/research/API_REFERENCE.md`): allied members sit in fleet
+manager 0's reserves when combat-ready (`BattleCreationPluginImpl` L142-148); the spawn is followed by
+`removeFromReserves`. Follow Partner steers with `setMoveDestinationOverride`, because the fleet
+controller rewrites `setMoveDestination` every frame, and yields for two seconds after any mouse
+click. Its icon reuses Fight Alongside's `distress_call.png` until the mod ships its own.

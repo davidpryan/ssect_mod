@@ -1,0 +1,706 @@
+package coop.joint;
+
+import com.fs.starfarer.api.Global;
+import com.fs.starfarer.api.campaign.BattleAPI;
+import com.fs.starfarer.api.campaign.CampaignFleetAPI;
+import com.fs.starfarer.api.combat.AdmiralAIPlugin;
+import com.fs.starfarer.api.combat.BaseEveryFrameCombatPlugin;
+import com.fs.starfarer.api.combat.BattleObjectiveAPI;
+import com.fs.starfarer.api.combat.CombatEngineAPI;
+import com.fs.starfarer.api.combat.CombatFleetManagerAPI;
+import com.fs.starfarer.api.combat.CombatTaskManagerAPI;
+import com.fs.starfarer.api.combat.DeployedFleetMemberAPI;
+import com.fs.starfarer.api.combat.FogOfWarAPI;
+import com.fs.starfarer.api.combat.ShipAPI;
+import com.fs.starfarer.api.combat.ViewportAPI;
+import com.fs.starfarer.api.fleet.FleetMemberAPI;
+import com.fs.starfarer.api.input.InputEventAPI;
+import coop.combat.CoopPartnerPilot;
+import coop.combat.CoopStalledAdvance;
+import coop.util.CoopLog;
+import org.lwjgl.input.Keyboard;
+import org.lwjgl.util.vector.Vector2f;
+
+import java.awt.Color;
+import java.util.ArrayList;
+import java.util.HashSet;
+import java.util.List;
+import java.util.Map;
+import java.util.Set;
+
+/**
+ * Joint fleet command inside a battle. Runs on the machine fighting it, registered in
+ * {@code data/config/settings.json} next to {@code CoopPartnerPilotCombatPlugin}.
+ *
+ * <p>Each frame it may: turn wingman hotkeys into orders (the partner's keys arrive over the
+ * stream as local keys), apply orders that arrived from the partner's own machine
+ * ({@link JointHooks#drainRemoteOrders}), apply the shared doctrine (automatic retreat, stance),
+ * guard against transfer of command into a partner ship, and stream the tactical snapshot to the
+ * partner's map. All orders pass {@link JointOrderAuthority}, then {@link JointOrderPlan}, then the
+ * engine through {@link JointEngineTaskPort}, and every one is answered (combat message or ack).
+ *
+ * <p><b>Inert</b> unless {@code coop.joint.mode} is not OFF, this is a campaign battle and the
+ * partner's fleet mirror is on side 0. Orders are handled while combat is paused, as vanilla's own
+ * war room does; doctrine and command-point regeneration wait for unpaused time.
+ *
+ * <p>Never throws: an exception escaping a combat plugin ends the player's battle.
+ */
+public class JointCommandCombatPlugin extends BaseEveryFrameCombatPlugin {
+
+    private static final Color INFO = new Color(120, 220, 255);
+    private static final Color REFUSED = new Color(255, 170, 90);
+    private static final float ROSTER_MAX_AGE = 0.25f;
+    private static final float TACTICAL_INTERVAL = 0.15f;
+    private static final float DOCTRINE_INTERVAL = 1f;
+    private static final float QUIET_ADMIRAL_AFTER = 5f;
+
+    private CombatEngineAPI engine;
+    private JointCommandSettings settings;
+    private JointDoctrine doctrine = JointDoctrine.NONE;
+    private JointKeyBindings partnerKeys = JointKeyBindings.none();
+    private JointKeyBindings fighterKeys = JointKeyBindings.none();
+    private JointOrderAuthority authority;
+    private final JointStanceBook stances = new JointStanceBook();
+
+    private Boolean partnerInBattle;
+    private JointRosterReader.Snapshot snap;
+    private float rosterAt = -1f;
+    private float tacticalAt = -1f;
+    private float doctrineAt = -1f;
+    private long tacticalSeq;
+    private String battleId;
+
+    private final Set<String> doctrineRetreated = new HashSet<>();
+    private final Set<String> doctrineStanced = new HashSet<>();
+    private final Set<String> transferWarned = new HashSet<>();
+    private String partnerStance = "";
+    private String fighterStance = "";
+    private boolean partnerGaveOrders;
+    private boolean admiralQuieted;
+    private boolean sharedRetreatAnnounced;
+    private final Set<String> sharedRetreatOrdered = new HashSet<>();
+    private ShipAPI lastFighterShip;
+    private boolean finished;
+    private int failures;
+    private final CoopStalledAdvance stall = new CoopStalledAdvance();
+    private long standInTacticalAtMillis;
+    /** Combat clock at the last {@code advance}, so the render stand-in's clock keeps moving. */
+    private float lastAdvanceNow;
+
+    @Override
+    public void init(CombatEngineAPI engine) {
+        this.engine = engine;
+        try {
+            settings = JointHooks.settings();
+            if (!settings.enabled()) {
+                return;
+            }
+            doctrine = JointHooks.doctrine();
+            partnerKeys = JointHooks.partnerKeys();
+            fighterKeys = JointHooks.fighterKeys();
+            authority = new JointOrderAuthority(settings, new JointCommandPoints(settings));
+            battleId = Long.toString(System.currentTimeMillis(), 36);
+            int stale = JointHooks.drainRemoteOrders().size();
+            if (stale > 0) {
+                // Orders queued before this battle were meant for an earlier one; never replay them here.
+                CoopLog.info(JointCommandCombatPlugin.class, "Coop joint command dropped " + stale
+                        + " order(s) left over from before this battle");
+            }
+        } catch (RuntimeException | LinkageError ex) {
+            settings = JointCommandSettings.DEFAULTS;
+            CoopLog.warn(JointCommandCombatPlugin.class, "Coop joint command could not start", ex);
+        }
+    }
+
+    @Override
+    public void advance(float amount, List<InputEventAPI> events) {
+        if (finished || engine == null || settings == null || !settings.enabled() || authority == null) {
+            return;
+        }
+        stall.onAdvance(System.currentTimeMillis());
+        try {
+            if (!engine.isInCampaign() || engine.isInCampaignSim() || engine.isSimulation()) {
+                return;
+            }
+            if (partnerInBattle == null) {
+                partnerInBattle = partnerMirrorOnOurSide();
+                CoopLog.info(JointCommandCombatPlugin.class, "Coop joint command " + (partnerInBattle
+                        ? "active: mode " + settings.mode() + ", cp " + settings.cpMode() : "idle: no partner fleet here"));
+                if (partnerInBattle) {
+                    resolveKeys();
+                }
+            }
+            if (!partnerInBattle) {
+                return;
+            }
+            if (engine.isCombatOver()) {
+                finish();
+                return;
+            }
+            float now = engine.getTotalElapsedTime(true);
+            lastAdvanceNow = now;
+            boolean paused = engine.isPaused();
+            if (!paused) {
+                authority.points().advance(amount);
+            }
+            handleKeys(events, now);
+            for (String body : JointHooks.drainRemoteOrders()) {
+                JointOrder order = JointOrderCodec.decode(body);
+                if (order == null) {
+                    continue;
+                }
+                process(order, now, true);
+            }
+            if (!paused && now - doctrineAt >= DOCTRINE_INTERVAL) {
+                doctrineAt = now;
+                applyDoctrine(now);
+                applySharedRetreat(now);
+            }
+            guardTransfer();
+            maybeQuietAdmiral();
+            if (now - tacticalAt >= TACTICAL_INTERVAL) {
+                tacticalAt = now;
+                sendTactical();
+            }
+        } catch (RuntimeException | LinkageError ex) {
+            if (failures++ < 5) {
+                CoopLog.warn(JointCommandCombatPlugin.class, "Coop joint command frame failed", ex);
+            }
+        }
+    }
+
+    /**
+     * Stands in for {@link #advance} if the engine stops calling it while combat is paused (see
+     * {@link CoopStalledAdvance}): the partner's map orders still apply and its snapshot still
+     * streams, which is exactly when the partner is most likely to be using the map.
+     */
+    @Override
+    public void renderInUICoords(ViewportAPI viewport) {
+        if (finished || engine == null || settings == null || !settings.enabled() || authority == null
+                || !Boolean.TRUE.equals(partnerInBattle)) {
+            return;
+        }
+        long nowMillis = System.currentTimeMillis();
+        if (!stall.renderShouldStandIn(nowMillis)) {
+            return;
+        }
+        try {
+            if (stall.firstStandIn()) {
+                CoopLog.info(JointCommandCombatPlugin.class, "Coop joint command: advance stopped while"
+                        + " paused; remote orders and the map stream continue from the render pass");
+            }
+            // The engine clock may stand still with advance; the rate limit and ack timing must not.
+            float now = Math.max(engine.getTotalElapsedTime(true),
+                    lastAdvanceNow + stall.sinceAdvanceMillis(nowMillis) / 1000f);
+            for (String body : JointHooks.drainRemoteOrders()) {
+                JointOrder order = JointOrderCodec.decode(body);
+                if (order != null) {
+                    process(order, now, true);
+                }
+            }
+            if (nowMillis - standInTacticalAtMillis >= (long) (TACTICAL_INTERVAL * 1000f)) {
+                standInTacticalAtMillis = nowMillis;
+                sendTactical();
+            }
+        } catch (RuntimeException | LinkageError ex) {
+            if (failures++ < 5) {
+                CoopLog.warn(JointCommandCombatPlugin.class, "Coop joint command paused frame failed", ex);
+            }
+        }
+    }
+
+    // ---- orders ----------------------------------------------------------------------------------
+
+    private JointRosterReader.Snapshot roster(float now) {
+        if (snap == null || now - rosterAt >= ROSTER_MAX_AGE || now < rosterAt) {
+            snap = JointRosterReader.read(engine);
+            rosterAt = now;
+        }
+        return snap;
+    }
+
+    private JointBattlefield battlefield() {
+        List<BattleObjectiveAPI> objectives = engine.getObjectives();
+        return new JointBattlefield(engine.getMapWidth(), engine.getMapHeight(),
+                objectives == null ? 0 : objectives.size(), engine.isCombatOver());
+    }
+
+    /** Why the last {@link #process} call applied nothing. */
+    private JointRejectReason lastReason = JointRejectReason.NONE;
+
+    /**
+     * Authorize, plan, execute, answer. {@code remote} orders are answered with an ack.
+     *
+     * @return ships the engine confirmed; 0 with {@link #lastReason} set when nothing took
+     */
+    private int process(JointOrder order, float now, boolean remote) {
+        JointRosterReader.Snapshot current = roster(now);
+        JointVerdict verdict = authority.authorize(order, current.roster(), battlefield(), now);
+        int applied = 0;
+        JointRejectReason reason = verdict.reason();
+        if (verdict.accepted()) {
+            List<JointOrderPlan.Step> steps = JointOrderPlan.plan(verdict, current.roster(), settings.cpMode());
+            JointOrderExecutor.Result result = JointOrderExecutor.run(steps,
+                    new JointEngineTaskPort(engine, current.ships(), stances));
+            applied = result.applied();
+            if (!result.tookAny()) {
+                authority.refund(verdict);
+                reason = JointRejectReason.ENGINE_REFUSED;
+            }
+            if (result.firstError() != null) {
+                CoopLog.warn(JointCommandCombatPlugin.class, "Coop joint order step failed: " + result.firstError());
+            }
+            if (result.tookAny()) {
+                noteApplied(verdict.order());
+                rosterAt = -1f; // assignments changed; re-read before the next order
+            }
+        }
+        CoopLog.info(JointCommandCombatPlugin.class, "Coop joint order " + order.issuer() + " " + order.type()
+                + " seq " + order.seq() + " subjects " + order.subjects().size() + ": "
+                + (applied > 0 ? "applied to " + applied : "refused (" + reason + ")"));
+        if (remote) {
+            JointHooks.send(JointWire.JOINT_ORDER_ACK, JointOrderCodec.encodeAck(new JointOrderCodec.Ack(order.seq(),
+                    order.issuer(), verdict.accepted() && applied > 0, applied > 0 ? JointRejectReason.NONE : reason,
+                    applied, authority.points().left(order.issuer()))));
+        }
+        lastReason = applied > 0 ? JointRejectReason.NONE : reason;
+        return applied;
+    }
+
+    private void noteApplied(JointOrder order) {
+        if (order.issuer() == JointSeat.PARTNER) {
+            partnerGaveOrders = true;
+        }
+        if (order.type() == JointOrderType.STANCE) {
+            if (order.issuer() == JointSeat.PARTNER) {
+                partnerStance = order.arg();
+            } else if (order.issuer() == JointSeat.FIGHTER) {
+                fighterStance = order.arg();
+            }
+        }
+    }
+
+    /**
+     * Design J4: the partner's keys are the modifier plus their Cooperative Combat keys, which the
+     * fork publishes in its {@code init}; that has run by the first {@code advance}. Publishing the
+     * modifier tells the fork to ignore its keys while it is held.
+     */
+    private void resolveKeys() {
+        try {
+            Object published = engine.getCustomData().get(CoopPartnerPilot.COOP_COMBAT_KEYS_PREFIX + "2");
+            Map<String, Integer> ccKeys = new java.util.HashMap<>();
+            if (published instanceof Map<?, ?> map) {
+                for (Map.Entry<?, ?> e : map.entrySet()) {
+                    if (e.getKey() instanceof String name && e.getValue() instanceof Integer code) {
+                        ccKeys.put(name, code);
+                    }
+                }
+            }
+            partnerKeys = JointHooks.partnerKeys(JointKeyBindings.fromCoopCombat(ccKeys, JointKeyBindings.RIGHT_CTRL));
+            if (partnerKeys.modifier() > 0) {
+                engine.getCustomData().put(CoopPartnerPilot.ORDER_MODIFIER_KEY, partnerKeys.modifier());
+            }
+            CoopLog.info(JointCommandCombatPlugin.class, "Coop joint keys: partner " + partnerKeys.asMap().size()
+                    + " on " + (ccKeys.isEmpty() ? "Cooperative Combat's default" : "their own Cooperative Combat")
+                    + " keys, modifier " + partnerKeys.modifier() + "; fighter " + fighterKeys.asMap().size()
+                    + ", modifier " + fighterKeys.modifier());
+        } catch (RuntimeException | LinkageError ex) {
+            CoopLog.warn(JointCommandCombatPlugin.class, "Coop joint command could not read the order keys", ex);
+        }
+    }
+
+    private static boolean held(int keyCode) {
+        if (keyCode <= 0) {
+            return false;
+        }
+        try {
+            return Keyboard.isKeyDown(keyCode);
+        } catch (RuntimeException | LinkageError ex) {
+            return false;
+        }
+    }
+
+    private void handleKeys(List<InputEventAPI> events, float now) {
+        if (events == null || events.isEmpty()) {
+            return;
+        }
+        boolean partnerModifier = held(partnerKeys.modifier());
+        boolean fighterModifier = held(fighterKeys.modifier());
+        for (InputEventAPI event : events) {
+            if (event == null || event.isConsumed() || !event.isKeyDownEvent() || event.isRepeat()) {
+                continue;
+            }
+            int code = event.getEventValue();
+            JointSeat seat = null;
+            JointWingman.Action action = partnerKeys.actionFor(code, partnerModifier);
+            if (action != null) {
+                seat = JointSeat.PARTNER;
+            } else {
+                action = fighterKeys.actionFor(code, fighterModifier);
+                if (action != null) {
+                    seat = JointSeat.FIGHTER;
+                }
+            }
+            if (action == null) {
+                continue;
+            }
+            event.consume();
+            if (action == JointWingman.Action.DEPLOY_NEXT) {
+                deployNext(seat, now);
+                continue;
+            }
+            JointRosterReader.Snapshot current = roster(now);
+            String piloted = pilotedKey(seat, current);
+            JointWingman.Outcome outcome = JointWingman.build(action, new JointWingman.Context(seat, current.roster(),
+                    piloted, targetKey(piloted, current), objectivePositions(), doctrine,
+                    seat == JointSeat.PARTNER ? partnerStance : fighterStance), -1L);
+            if (outcome.order() == null) {
+                message(label(seat) + outcome.message(), REFUSED);
+                continue;
+            }
+            if (process(outcome.order(), now, false) > 0) {
+                message(label(seat) + outcome.message(), INFO);
+            } else {
+                message(label(seat) + "order refused: " + lastReason.text(), REFUSED);
+            }
+        }
+    }
+
+    // ---- deploy next (design answer Q9) -----------------------------------------------------------
+
+    private float lastDeployAt = -100f;
+    private int deployCount;
+
+    /**
+     * Brings the partner's next reserve ship in. Builds on {@code CoopPartnerPilotCombatPlugin}: it
+     * deploys the flagship 4 to 15 s in; this picks the flagship first too, so whichever runs first
+     * wins and the other finds it already on the field.
+     */
+    private void deployNext(JointSeat seat, float now) {
+        // Either seat deploys the partner's ships (the fighter's own go through vanilla's deployment
+        // screen); the mode decides whether the fighter may (design J2).
+        if (seat == null || seat == JointSeat.DOCTRINE
+                || !settings.mode().canCommand(seat, JointShipOwner.PARTNER_FLEET)) {
+            message(label(seat) + (seat == JointSeat.FIGHTER ? "your partner deploys their own ships"
+                    : "joint command does not allow that"), REFUSED);
+            return;
+        }
+        if (settings.sharedFullRetreat() && side0InFullRetreat()) {
+            message(label(seat) + "everyone is retreating", REFUSED);
+            return;
+        }
+        if (now - lastDeployAt < JointDeployPicker.COOLDOWN_SECONDS) {
+            message(label(seat) + "one ship at a time, wait a moment", REFUSED);
+            return;
+        }
+        CombatFleetManagerAPI side0 = engine.getFleetManager(0);
+        CampaignFleetAPI mirror = partnerMirror();
+        BattleAPI battle = JointRosterReader.currentBattle();
+        if (side0 == null || mirror == null || battle == null) {
+            message(label(seat) + "your fleet is not in this battle", REFUSED);
+            return;
+        }
+        List<FleetMemberAPI> order = mirror.getFleetData() == null ? List.of()
+                : mirror.getFleetData().getMembersListCopy();
+        FleetMemberAPI flagship = coop.combat.CoopPartnerPilotCombatPlugin.partnerFlagshipOf(mirror);
+        List<JointDeployPicker.Reserve> reserves = new ArrayList<>();
+        Map<String, FleetMemberAPI> byId = new java.util.HashMap<>();
+        for (FleetMemberAPI member : side0.getReservesCopy()) {
+            if (member == null || member.getId() == null || battle.getSourceFleet(member) != mirror) {
+                continue;
+            }
+            byId.put(member.getId(), member);
+            reserves.add(new JointDeployPicker.Reserve(member.getId(), member.getShipName(),
+                    flagship != null && member.getId().equals(flagship.getId()), member.isCivilian(),
+                    member.isMothballed(), member.getRepairTracker() == null ? 1f : member.getRepairTracker().getCR(),
+                    member.getDeploymentPointsCost(), Math.max(0, order.indexOf(member))));
+        }
+        JointDeployPicker.Pick pick = JointDeployPicker.pick(reserves, side0.getCurrStrength(), side0.getMaxStrength());
+        if (!pick.deploys()) {
+            message(label(seat) + pick.message(), REFUSED);
+            CoopLog.info(JointCommandCombatPlugin.class, "Coop joint deploy refused: " + pick.message() + " ("
+                    + reserves.size() + " partner reserve(s), strength " + side0.getCurrStrength() + "/"
+                    + side0.getMaxStrength() + ")");
+            return;
+        }
+        FleetMemberAPI member = byId.get(pick.reserve().memberId());
+        float[] at = JointDeployPicker.entryPoint(deployCount++, engine.getMapWidth(), engine.getMapHeight());
+        ShipAPI ship = side0.spawnFleetMember(member, new Vector2f(at[0], at[1]), at[2],
+                CoopPartnerPilot.SPAWN_INITIAL_BURN_SECONDS);
+        lastDeployAt = now;
+        rosterAt = -1f;
+        if (ship != null) {
+            // Vanilla's own deploy path takes the member out of reserves; spawnFleetMember may not,
+            // and the admiral could then deploy it a second time.
+            side0.removeFromReserves(member);
+            ship.setCustomData(CoopPartnerPilot.PARTNER_SHIP_KEY, Boolean.TRUE);
+            if (pick.reserve().flagship()) {
+                ship.setCustomData(CoopPartnerPilot.PARTNER_FLAGSHIP_KEY, Boolean.TRUE);
+            }
+        }
+        DeployedFleetMemberAPI dfm = ship == null ? null : side0.getDeployedFleetMember(ship);
+        CoopLog.info(JointCommandCombatPlugin.class, "Coop joint deploy: " + member.getShipName() + " spawned "
+                + (ship != null) + ", dfm.isAlly=" + (dfm == null ? "n/a" : dfm.isAlly()) + ", strength now "
+                + side0.getCurrStrength() + "/" + side0.getMaxStrength());
+        message(label(seat) + (ship != null ? pick.message() : "the battle did not take the ship"),
+                ship != null ? INFO : REFUSED);
+    }
+
+    private CampaignFleetAPI partnerMirror() {
+        CampaignFleetAPI player = Global.getSector() == null ? null : Global.getSector().getPlayerFleet();
+        BattleAPI battle = player == null ? null : player.getBattle();
+        List<CampaignFleetAPI> side = battle == null ? null : battle.getSideFor(player);
+        if (side != null) {
+            for (CampaignFleetAPI fleet : side) {
+                if (JointRosterReader.isPartnerMirror(fleet)) {
+                    return fleet;
+                }
+            }
+        }
+        return null;
+    }
+
+    private String label(JointSeat seat) {
+        if (seat == JointSeat.PARTNER) {
+            String name = JointHooks.partnerName();
+            return (name.isEmpty() ? "Partner" : name) + ": ";
+        }
+        return "";
+    }
+
+    /** The ship this seat flies: the player ship for the fighter, the Cooperative Combat ship for the partner. */
+    private String pilotedKey(JointSeat seat, JointRosterReader.Snapshot current) {
+        ShipAPI player = engine.getPlayerShip();
+        String flagshipKey = null;
+        for (Map.Entry<String, ShipAPI> entry : current.ships().entrySet()) {
+            JointRoster.Entry e = current.roster().get(entry.getKey());
+            if (e == null || !e.alive()) {
+                continue;
+            }
+            if (seat == JointSeat.FIGHTER && entry.getValue() == player) {
+                return entry.getKey();
+            }
+            if (seat == JointSeat.PARTNER && e.owner() == JointShipOwner.PARTNER_FLEET && e.piloted()
+                    && entry.getValue() != player) {
+                Map<String, Object> data = entry.getValue().getCustomData();
+                if (data != null && Boolean.TRUE.equals(data.get(CoopPartnerPilot.PARTNER_FLAGSHIP_KEY))) {
+                    flagshipKey = entry.getKey();
+                } else if (flagshipKey == null) {
+                    flagshipKey = entry.getKey();
+                }
+            }
+        }
+        return flagshipKey;
+    }
+
+    private static String targetKey(String pilotedKey, JointRosterReader.Snapshot current) {
+        ShipAPI ship = pilotedKey == null ? null : current.ships().get(pilotedKey);
+        ShipAPI target = ship == null ? null : ship.getShipTarget();
+        if (target == null) {
+            return null;
+        }
+        for (Map.Entry<String, ShipAPI> entry : current.ships().entrySet()) {
+            if (entry.getValue() == target) {
+                return entry.getKey();
+            }
+        }
+        return null;
+    }
+
+    private List<float[]> objectivePositions() {
+        List<float[]> out = new ArrayList<>();
+        List<BattleObjectiveAPI> objectives = engine.getObjectives();
+        if (objectives != null) {
+            for (BattleObjectiveAPI o : objectives) {
+                out.add(o == null || o.getLocation() == null ? null : new float[]{o.getLocation().x, o.getLocation().y});
+            }
+        }
+        return out;
+    }
+
+    // ---- doctrine and shared retreat -------------------------------------------------------------
+
+    private void applyDoctrine(float now) {
+        if (doctrine == null) {
+            return;
+        }
+        JointRosterReader.Snapshot current = roster(now);
+        List<String> out = doctrine.retreatCandidates(current.roster(), doctrineRetreated);
+        if (!out.isEmpty()) {
+            doctrineRetreated.addAll(out);
+            int applied = process(JointOrder.untargeted(-1L, JointSeat.DOCTRINE, JointOrderType.RETREAT, out, ""),
+                    now, false);
+            if (applied > 0) {
+                message("Doctrine: " + applied + " damaged ship(s) retreating", INFO);
+            }
+        }
+        if (!doctrine.stance().isEmpty()) {
+            List<String> fresh = new ArrayList<>();
+            for (JointRoster.Entry e : current.roster().entries()) {
+                if (doctrine.covers(e.owner()) && e.fieldable() && !e.piloted() && doctrineStanced.add(e.key())) {
+                    fresh.add(e.key());
+                }
+            }
+            if (!fresh.isEmpty()) {
+                process(JointOrder.untargeted(-1L, JointSeat.DOCTRINE, JointOrderType.STANCE, fresh, doctrine.stance()),
+                        now, false);
+            }
+        }
+    }
+
+    /**
+     * With {@code sharedFullRetreat}, the fighter's full retreat takes the partner's ships out too.
+     * It runs on every doctrine pass while the retreat lasts, so a partner ship that deploys after it
+     * began (the allied admiral, or deploy-next) is sent out as well.
+     */
+    private void applySharedRetreat(float now) {
+        if (!settings.sharedFullRetreat() || !side0InFullRetreat()) {
+            return;
+        }
+        List<String> partnerShips = JointDoctrine.sharedRetreatCandidates(roster(now).roster(), sharedRetreatOrdered);
+        if (partnerShips.isEmpty()) {
+            return;
+        }
+        sharedRetreatOrdered.addAll(partnerShips);
+        process(JointOrder.untargeted(-1L, JointSeat.DOCTRINE, JointOrderType.RETREAT, partnerShips, ""), now, false);
+        if (!sharedRetreatAnnounced) {
+            sharedRetreatAnnounced = true;
+            message("Full retreat: the partner's ships are leaving too", INFO);
+        }
+    }
+
+    /** The fighting player ordered a full retreat (vanilla's, on the player-side task manager). */
+    private boolean side0InFullRetreat() {
+        CombatFleetManagerAPI side0 = engine.getFleetManager(0);
+        CombatTaskManagerAPI playerTasks = side0 == null ? null : side0.getTaskManager(false);
+        return playerTasks != null && playerTasks.isInFullRetreat();
+    }
+
+    // ---- guards ----------------------------------------------------------------------------------
+
+    private void guardTransfer() {
+        ShipAPI player = engine.getPlayerShip();
+        if (player == null || snap == null) {
+            return;
+        }
+        String key = null;
+        for (Map.Entry<String, ShipAPI> entry : snap.ships().entrySet()) {
+            if (entry.getValue() == player) {
+                key = entry.getKey();
+                break;
+            }
+        }
+        JointRoster.Entry e = key == null ? null : snap.roster().get(key);
+        if (e == null) {
+            return;
+        }
+        if (e.owner() == JointShipOwner.FIGHTER_FLEET) {
+            lastFighterShip = player;
+            return;
+        }
+        if (e.owner() != JointShipOwner.PARTNER_FLEET || settings.transferRule() == JointTransferRule.ALLOW) {
+            return;
+        }
+        if (settings.transferRule() == JointTransferRule.BLOCK && lastFighterShip != null && lastFighterShip.isAlive()
+                && lastFighterShip != player) {
+            engine.setPlayerShipExternal(lastFighterShip);
+            message("That ship belongs to your partner; command stays with your own ship", REFUSED);
+            CoopLog.info(JointCommandCombatPlugin.class, "Coop joint command blocked a transfer into partner ship " + key);
+        } else if (transferWarned.add(key)) {
+            message("You are now flying your partner's ship " + e.name() + "; it returns to them after the battle",
+                    REFUSED);
+            CoopLog.info(JointCommandCombatPlugin.class, "Coop joint command: fighter took command of partner ship " + key);
+        }
+    }
+
+    private void maybeQuietAdmiral() {
+        if (!settings.quietAllyAdmiral() || admiralQuieted || !partnerGaveOrders
+                || engine.getTotalElapsedTime(false) < QUIET_ADMIRAL_AFTER) {
+            return;
+        }
+        AdmiralAIPlugin admiral = engine.getFleetManager(0) == null ? null : engine.getFleetManager(0).getAdmiralAI();
+        if (admiral != null) {
+            admiral.setNoOrders(true);
+            admiralQuieted = true;
+            CoopLog.info(JointCommandCombatPlugin.class, "Coop joint command silenced the allied admiral ("
+                    + admiral.getClass().getName() + ")");
+        }
+    }
+
+    // ---- tactical stream -------------------------------------------------------------------------
+
+    private void sendTactical() {
+        JointRosterReader.Snapshot current = roster(engine.getTotalElapsedTime(true));
+        List<JointTacticalSnapshot.Objective> objectives = new ArrayList<>();
+        List<BattleObjectiveAPI> list = engine.getObjectives();
+        if (list != null) {
+            for (int i = 0; i < list.size(); i++) {
+                BattleObjectiveAPI o = list.get(i);
+                if (o != null && o.getLocation() != null) {
+                    objectives.add(new JointTacticalSnapshot.Objective(i, o.getLocation().x, o.getLocation().y,
+                            o.getOwner(), o.getType()));
+                }
+            }
+        }
+        JointTacticalSnapshot snapshot = new JointTacticalSnapshot(battleId, ++tacticalSeq,
+                (long) (engine.getTotalElapsedTime(false) * 1000f), engine.getMapWidth(), engine.getMapHeight(),
+                cpLeft(JointSeat.FIGHTER, false), cpLeft(JointSeat.PARTNER, true), visibleToSide0(current), objectives);
+        JointHooks.send(JointWire.JOINT_TACTICAL, snapshot.encode(JointTacticalSnapshot.DEFAULT_MAX_BYTES));
+    }
+
+    /** Enemies hidden by side 0's fog stay off the partner's map, as on the fighter's own. */
+    private List<JointRoster.Entry> visibleToSide0(JointRosterReader.Snapshot current) {
+        FogOfWarAPI fog = engine.getFogOfWar(0);
+        if (fog == null) {
+            return current.roster().entries();
+        }
+        return JointTacticalSnapshot.fogged(current.roster().entries(), entry -> {
+            ShipAPI ship = current.ships().get(entry.key());
+            return ship != null && fog.isVisible(ship);
+        });
+    }
+
+    private int cpLeft(JointSeat seat, boolean allyManager) {
+        if (settings.cpMode() == JointCpMode.MOD_LEDGER) {
+            return authority.points().left(seat);
+        }
+        if (settings.cpMode() == JointCpMode.VANILLA_POOLS) {
+            CombatFleetManagerAPI side0 = engine.getFleetManager(0);
+            CombatTaskManagerAPI tm = side0 == null ? null : side0.getTaskManager(allyManager);
+            return tm == null ? -1 : tm.getCommandPointsLeft();
+        }
+        return -1;
+    }
+
+    // ---- lifecycle -------------------------------------------------------------------------------
+
+    private void finish() {
+        finished = true;
+        if (snap != null && !stances.isEmpty()) {
+            JointEngineTaskPort.restoreStances(snap.ships(), stances);
+        }
+        if (admiralQuieted) {
+            AdmiralAIPlugin admiral = engine.getFleetManager(0) == null ? null : engine.getFleetManager(0).getAdmiralAI();
+            if (admiral != null) {
+                admiral.setNoOrders(false);
+            }
+        }
+        snap = null;
+        lastFighterShip = null;
+        CoopLog.info(JointCommandCombatPlugin.class, "Coop joint command finished for battle " + battleId);
+    }
+
+    private boolean partnerMirrorOnOurSide() {
+        return partnerMirror() != null;
+    }
+
+    private void message(String text, Color color) {
+        try {
+            if (engine.getCombatUI() != null) {
+                engine.getCombatUI().addMessage(1, color, text);
+            }
+        } catch (RuntimeException | LinkageError ex) {
+            // a missing line is not worth a battle
+        }
+    }
+}
