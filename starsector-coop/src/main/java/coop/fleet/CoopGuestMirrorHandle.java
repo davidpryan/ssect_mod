@@ -26,9 +26,10 @@ import java.util.List;
  *
  * <p><b>Role note.</b> The slot holds <em>this client's</em> {@code $coopMirrorFleet} — the mirror of
  * the other player. On the host that is the guest's mirror, which is what every reader here wants and
- * why the class is named for it; on the guest the same slot holds the host's mirror, and nothing
- * guest-side reads it (all three call paths are host-gated by the pump). Do not add a guest-side
- * reader without renaming this.
+ * why the class is named for it; on the guest the same slot holds the host's mirror. The three hot
+ * paths above are host-gated by the pump. The one reader on both roles is
+ * {@code coop.ui.CoopPartnerWatch}, which wants exactly "the other player's mirror" and checks the
+ * fleet itself, with its own throttled scan behind it, because the guest never re-resolves this slot.
  *
  * <p>Campaign thread only, like everything else in the pump's frame.
  */

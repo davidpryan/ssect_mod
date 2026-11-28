@@ -142,6 +142,7 @@ Run `./archon-coop/mac/coop-mac.sh logs` and send the zip.
 | 5 | Guest: **Partner Exchange**, **Give ships**, pick two ships | Both ships move to the host's fleet; the guest reads `Gave the ... and the ... to ...` | A ship vanishes from both fleets |
 | 6 | Guest: **Follow Partner**; host flies somewhere | The guest's fleet trails the host | It stays put |
 | 7 | Guest: **Fight Alongside**; host attacks a small pirate fleet nearby | The banner says the partner's fleet joined | No banner |
+| 8 | Fly the two fleets apart until the partner is off screen | Under the status line, `Partner <name> · <system>, ... su <direction>`; a blue arrow at the screen edge points at the partner | No partner line or arrow |
 
 The longer test plan, with 25 checks, is in `INSTALL_AND_TEST.md`. When a check fails, run
 `./archon-coop/mac/coop-mac.sh logs` and send the zip with the check's number.

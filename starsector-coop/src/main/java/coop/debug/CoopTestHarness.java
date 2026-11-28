@@ -189,6 +189,8 @@ public final class CoopTestHarness {
         out.put("policy", values);
         out.put("inForce", inForce);
         out.put("treasuryRunning", CoopSharedTreasury.isRunning());
+        // Archon track: what the partner helpers read (HUD line, arrow, intel entry), for screenshot steps.
+        out.put("partnerUi", coop.ui.CoopPartnerWatch.bridgeJson());
 
         JSONObject seeded = new JSONObject();
         Map<String, Object> persistent = sector.getPersistentData();

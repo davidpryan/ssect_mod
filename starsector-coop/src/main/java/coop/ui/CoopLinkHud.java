@@ -73,6 +73,14 @@ public final class CoopLinkHud implements CampaignUIRenderingListener {
     /** The test runner's progress line ({@link CoopTestRunNotice}); its "your turn" lines use the runner's yellow. */
     private static final Color RUN_COLOR = new Color(190, 200, 210);
 
+    /**
+     * Archon track: the partner line ({@link CoopPartnerStatus#hudLine}). A quieter blue-grey than the
+     * notice row, because it is always there. It turns the same orange as the netfault line while the
+     * partner fights, the one moment it should catch the eye.
+     */
+    static final Color PARTNER_COLOR = new Color(170, 195, 220);
+    static final Color PARTNER_BATTLE_COLOR = new Color(255, 170, 90);
+
     private final CoopNetPump pump;
     /**
      * Phase 28 milestone 3: no longer fixed at install. {@code coop.hudCorner} and
@@ -103,6 +111,9 @@ public final class CoopLinkHud implements CampaignUIRenderingListener {
     /** The test runner's line, or {@code ""}; only a bridged test game ever sets one. */
     private String cachedRunLine = "";
     private boolean cachedRunTurn;
+    /** The partner line, or {@code ""} with no live session or with coop.partner.hudLine off. */
+    private String cachedPartnerLine = "";
+    private boolean cachedPartnerBattle;
 
     private CoopLinkHud(CoopNetPump pump, CoopHudCorner corner) {
         this.pump = pump;
@@ -196,14 +207,18 @@ public final class CoopLinkHud implements CampaignUIRenderingListener {
         // person following the run needs it more than the link readout.
         boolean linkRows = !hiddenByOption
                 && !(cachedLine.isEmpty() && cachedNetFaultLine.isEmpty() && cachedNoticeLine.isEmpty());
-        if (!linkRows && cachedRunLine.isEmpty()) {
+        // The partner line has its own switch (coop.partner.hudLine), so hiding the link readout
+        // does not take it away.
+        boolean partnerRow = !cachedPartnerLine.isEmpty();
+        if (!linkRows && !partnerRow && cachedRunLine.isEmpty()) {
             return;
         }
 
         float screenWidth = Global.getSettings().getScreenWidth();
         float screenHeight = Global.getSettings().getScreenHeight();
         float lineHeight = font.lineHeight();
-        int row = linkRows ? drawLinkRows(screenWidth, screenHeight, lineHeight) : 0;
+        int row = linkRows ? drawLinkRows(screenWidth, screenHeight, lineHeight, partnerRow)
+                : drawPartnerRow(screenWidth, screenHeight, lineHeight, 0);
         if (!cachedRunLine.isEmpty()) {
             float runWidth = font.width(cachedRunLine);
             HudAnchor runAnchor = anchor(corner, screenWidth, screenHeight, runWidth, lineHeight);
@@ -213,8 +228,11 @@ public final class CoopLinkHud implements CampaignUIRenderingListener {
         }
     }
 
-    /** The link line, the netfault countdown and the notice, stacked; returns the next free row. */
-    private int drawLinkRows(float screenWidth, float screenHeight, float lineHeight) {
+    /**
+     * The link line, the partner line, the netfault countdown and the notice, stacked; returns the
+     * next free row.
+     */
+    private int drawLinkRows(float screenWidth, float screenHeight, float lineHeight, boolean partnerRow) {
         if (!cachedLine.isEmpty()) {
             float badgeWidth = font.width(cachedBadge);
             float totalWidth = font.width(cachedLine);
@@ -230,6 +248,9 @@ public final class CoopLinkHud implements CampaignUIRenderingListener {
         }
 
         int row = cachedLine.isEmpty() ? 0 : 1;
+        if (partnerRow) {
+            row = drawPartnerRow(screenWidth, screenHeight, lineHeight, row);
+        }
         if (!cachedNetFaultLine.isEmpty()) {
             // Its own row, never the link line's: the whole reason it exists is to be read at a
             // glance, and a warning drawn over the readout it is warning about is worse than none.
@@ -248,6 +269,19 @@ public final class CoopLinkHud implements CampaignUIRenderingListener {
             row++;
         }
         return row;
+    }
+
+    /** The partner line at {@code row}, when there is one; returns the next free row. */
+    private int drawPartnerRow(float screenWidth, float screenHeight, float lineHeight, int row) {
+        if (cachedPartnerLine.isEmpty()) {
+            return row;
+        }
+        float width = font.width(cachedPartnerLine);
+        HudAnchor anchor = anchor(corner, screenWidth, screenHeight, width, lineHeight);
+        // Clamped like the runner's line: a long partner line on a narrow screen starts at the edge.
+        font.draw(cachedPartnerLine, Math.max(SIDE_MARGIN, anchor.x()), rowY(corner, anchor.y(), lineHeight, row),
+                cachedPartnerBattle ? PARTNER_BATTLE_COLOR : PARTNER_COLOR);
+        return row + 1;
     }
 
     /**
@@ -321,6 +355,14 @@ public final class CoopLinkHud implements CampaignUIRenderingListener {
         cachedNoticeLine = CoopHudNotice.current(now);
         cachedRunLine = CoopTestRunNotice.current(now);
         cachedRunTurn = !cachedRunLine.isEmpty() && CoopTestRunNotice.yourTurn();
+        CoopPartnerStatus partner = CoopPartnerWatch.toggles().line() ? CoopPartnerWatch.current() : null;
+        cachedPartnerLine = partnerLine(partner, separator);
+        cachedPartnerBattle = partner != null && partner.activity() == CoopPartnerStatus.Activity.IN_BATTLE;
+    }
+
+    /** The partner row's text for a reading, or {@code ""} with none. Pure, for the tests. */
+    static String partnerLine(CoopPartnerStatus partner, String separator) {
+        return partner == null ? "" : partner.hudLine(separator);
     }
 
     /**

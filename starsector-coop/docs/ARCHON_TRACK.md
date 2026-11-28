@@ -18,6 +18,7 @@ of Nick XR's Cooperative Combat (MIT, https://bitbucket.org/NickWWest/starsector
 | Partner Exchange: give ships or send cargo to the partner; its tooltip says why it is greyed out | `coop.campaign.CoopExchangeAbility` (`coop_exchange`, local) and `CoopGift` over `COOP_GIFT`; every sentence in `CoopExchangeText` | on the ability bar |
 | Teleport to Partner: jump your fleet beside your partner's, anywhere, for free; the host approves each jump | `coop.campaign.CoopTeleportAbility` (`coop_teleport`, local) carrying out `CoopTeleport` over `TELEPORT_REQUEST` / `TELEPORT_RESULT` | on the ability bar |
 | Session-start tips: once per load, a few feed lines when the session first goes live (the co-op abilities, Archon mode, where the shared rules are) | `coop.ui.CoopSessionTips`, transient | always |
+| Partner helpers: a partner line under the link HUD (where they are, what they are doing, their fleet), an arrow at the screen edge pointing at an off-screen partner, a "Coop Partner" intel entry with their map marker and recent moves, and feed lines when they arrive in or leave your system | `coop.ui.CoopPartnerWatch` (400 ms reader) feeding `CoopLinkHud`, `CoopPartnerArrow`, `CoopPartnerIntel`; client options `coop.partner.hudLine`, `.arrow`, `.intel`, `.notices` | on |
 | Partner's ships fight with their real loadouts | `coop.fleet.CoopMirrorRefits` over `FLEET_REFIT`, sent while the owner's Fight Alongside is on | with Fight Alongside |
 | Content fingerprint in the handshake | `coop.handshake.CoopContentFingerprint` | always |
 | Partner ships tagged for Cooperative Combat in joint battles | `coop.combat.CoopPartnerPilotCombatPlugin` | on only when `CoOpCombat` is enabled |
@@ -513,6 +514,20 @@ pull-in rule are unchanged; the only new script, `DummyFactionHostilityManager`,
 sector. The whole tree compiles against the 0.98.5a-RC8 API source; of the calls this package makes,
 only `CoreImmigrationPluginImpl.getWeightForMarketSizeStatic` changed (a Survival-mode multiplier, and
 co-op refuses Survival campaigns).
+
+Partner helpers (2026-11-28): the partner line under the link HUD, the off-screen arrow, the Coop
+Partner intel entry and the arrival notices. Each has a switch under Your preferences on the Coop
+Options page, all on by default. Compiled and unit-tested against the RC9 game jars; not yet run in a
+game. The open question is the arrow's world-to-screen mapping (`CoopPartnerArrow.worldToUi` maps the
+campaign viewport's visible rectangle onto the UI's screen size), which check 68 settles.
+
+| # | Check | Pass looks like |
+| --- | --- | --- |
+| 67 | Partner line: both in one system, a few thousand su apart, then one jumps to hyperspace | under the link line, `Partner <name> · <system>, 3.1k su NE · N ships`; after the jump it reads `hyperspace, 0.4 ly ...`; the numbers change smoothly, no flicker |
+| 68 | Off-screen arrow: same system, partner far off screen; then partner in another system | a blue chevron on the screen edge pointing at them, labelled `<name> 6.2k su`; in another system it points the hyperspace way, labelled `<name> · <system> 8.1 ly`; it hides while a market, the map or the fleet screen is open, and when the partner is beside you |
+| 69 | Partner starts a battle, then opens a market | the partner line turns orange and reads `fighting <enemy> (5/6 vs 3/8)`, the arrow turns orange; at the market the line reads `at <market>` |
+| 70 | Intel (E), Coop, **Coop Partner** | the entry reads `Partner: <name>`; selecting it shows the map at their fleet with an arrow from yours, the Where / Doing / Fleet lines and a dated Recent list (jumps, battles, visits) |
+| 71 | Partner jumps into your system, then out; then switch each of the four Partner rows off on Coop Options | feed lines `Coop: <name> arrived in <system>.` and `... left <system>.`; each switch removes its helper within half a second and nothing else changes |
 
 Checked against the API source: `spawnFleetMember(member, location, facing, initialBurnDur)`,
 `CombatUIAPI.addMessage(int, Object...)`, `ShipAPI.setAlly(boolean)`, `CampaignFleetAPI.setMoveDestination`.

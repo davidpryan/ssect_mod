@@ -1,0 +1,134 @@
+package coop.ui;
+
+import java.util.ArrayDeque;
+import java.util.ArrayList;
+import java.util.Deque;
+import java.util.List;
+
+/**
+ * Archon track: the partner's recent moves - jumps, battles, docking - as the "Coop Partner" intel
+ * entry lists them, plus the rule for which of those also become a feed notice.
+ *
+ * <p>Pure and engine-free: {@link #diff} compares two {@link CoopPartnerStatus} readings and says what
+ * changed; {@link CoopPartnerWatch} stamps the lines with the campaign date and keeps the last
+ * {@link #CAPACITY} here. The log lives for one game load (it is UI, not save state).
+ *
+ * <p>Only two events reach the message feed, and only when the shared place is a star system: the
+ * partner arriving in your system and leaving it. Battles already have their own banners
+ * ({@code CoopBattleBridge}), gifts theirs ({@code CoopCreditTransfer}), and a jump between two
+ * systems neither of you is in is not news worth a line.
+ */
+public final class CoopPartnerLog {
+
+    /** How many entries the intel page shows. */
+    public static final int CAPACITY = 12;
+
+    /** One change worth noting. */
+    public enum Kind {
+        ARRIVED_HERE,
+        LEFT_HERE,
+        MOVED,
+        BATTLE_STARTED,
+        BATTLE_ENDED,
+        VISITED
+    }
+
+    /**
+     * One change.
+     *
+     * @param kind     what happened
+     * @param line     the intel page's line, without the date
+     * @param feedLine the message-feed line, or "" when this change is not announced
+     */
+    public record Event(Kind kind, String line, String feedLine) {
+        public Event {
+            line = line == null ? "" : line;
+            feedLine = feedLine == null ? "" : feedLine;
+        }
+    }
+
+    /** A dated log entry. */
+    public record Entry(String date, String line) {
+        public Entry {
+            date = date == null ? "" : date;
+            line = line == null ? "" : line;
+        }
+    }
+
+    private final Deque<Entry> entries = new ArrayDeque<>();
+
+    /** Adds one entry at the front, dropping the oldest past {@link #CAPACITY}. */
+    public synchronized void add(String date, String line) {
+        if (line == null || line.isEmpty()) {
+            return;
+        }
+        entries.addFirst(new Entry(date, line));
+        while (entries.size() > CAPACITY) {
+            entries.removeLast();
+        }
+    }
+
+    /** Newest first. */
+    public synchronized List<Entry> entries() {
+        return new ArrayList<>(entries);
+    }
+
+    public synchronized void clear() {
+        entries.clear();
+    }
+
+    /**
+     * What changed between two readings of the partner.
+     *
+     * @param before       the last reading that located the partner (for the place), or null
+     * @param after        this reading, or null
+     * @param lastActivity the activity of the reading just before this one (located or not)
+     * @param myLocationId the engine id of this player's location now
+     * @param myInSystem   this player is in a star system (not hyperspace), so arrivals are news
+     */
+    public static List<Event> diff(CoopPartnerStatus before, CoopPartnerStatus after,
+                                   CoopPartnerStatus.Activity lastActivity, String myLocationId,
+                                   boolean myInSystem) {
+        List<Event> out = new ArrayList<>();
+        if (after == null) {
+            return out;
+        }
+        String who = after.name();
+        if (before != null && before.located() && after.located()
+                && !before.locationId().isEmpty() && !after.locationId().isEmpty()
+                && !before.locationId().equals(after.locationId())) {
+            String mine = myLocationId == null ? "" : myLocationId;
+            String place = placeWord(after);
+            if (myInSystem && after.locationId().equals(mine)) {
+                out.add(new Event(Kind.ARRIVED_HERE, "Arrived in " + place + ", where you are",
+                        "Coop: " + who + " arrived in " + place + "."));
+            } else if (myInSystem && before.locationId().equals(mine)) {
+                out.add(new Event(Kind.LEFT_HERE, "Left " + placeWord(before) + " for " + place,
+                        "Coop: " + who + " left " + placeWord(before) + "."));
+            } else {
+                out.add(new Event(Kind.MOVED, after.inHyperspace() ? "Entered hyperspace"
+                        : "Jumped to " + place, ""));
+            }
+        }
+        CoopPartnerStatus.Activity was = lastActivity == null ? CoopPartnerStatus.Activity.NONE : lastActivity;
+        CoopPartnerStatus.Activity now = after.activity();
+        if (was != CoopPartnerStatus.Activity.IN_BATTLE && now == CoopPartnerStatus.Activity.IN_BATTLE) {
+            out.add(new Event(Kind.BATTLE_STARTED, after.activityDetail().isEmpty()
+                    ? "Started a battle" : "Started a battle with " + after.activityDetail(), ""));
+        } else if (was == CoopPartnerStatus.Activity.IN_BATTLE && now != CoopPartnerStatus.Activity.IN_BATTLE) {
+            out.add(new Event(Kind.BATTLE_ENDED, "Battle over", ""));
+        }
+        if (now == CoopPartnerStatus.Activity.IN_DIALOG && was != CoopPartnerStatus.Activity.IN_DIALOG
+                && !after.activityDetail().isEmpty()) {
+            out.add(new Event(Kind.VISITED, "Visited " + after.activityDetail(), ""));
+        }
+        return out;
+    }
+
+    private static String placeWord(CoopPartnerStatus status) {
+        if (status.inHyperspace()) {
+            return "hyperspace";
+        }
+        return status.locationName().isEmpty() ? "another system" : status.locationName();
+    }
+}

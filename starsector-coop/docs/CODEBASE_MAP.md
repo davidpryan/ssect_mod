@@ -309,7 +309,7 @@ Owns: every wire type, since the enum lives here.
   sending, and refund discarded gifts there. `CoopNetPump` acknowledges a grant only after the
   wallet applies it; a refused write remains eligible for reliable replay after reconnect.
 
-### `coop.ui` (34 classes) - dialogs, HUD, intel pages
+### `coop.ui` (40 classes) - dialogs, HUD, intel pages
 
 - `CoopDialogArbiter` / `CoopDialogController` / `CoopDismissableDialog` - `showInteractionDialog`
   is exclusive, so one arbiter decides which coop dialog may ask for the slot and the controller
@@ -324,6 +324,12 @@ Owns: every wire type, since the enum lives here.
   `CoopSessionStatsView`, `CoopOptionsPage` / `CoopOptionsView` - the three intel pages, all
   transient (removed before every save, recreated after). Plus `CoopFeed` (campaign message feed),
   `CoopCampaignNotice`, `CoopLiveDialogLine`, `CoopColors`.
+- Archon track partner helpers: `CoopPartnerWatch` (transient script, 400 ms) reads the partner's
+  mirror fleet, the battle bridge and `CoopNetPump.partnerSignals` into a `CoopPartnerStatus`
+  (pure wording) and `CoopPartnerLog` (jumps, battles, visits; the arrive/leave feed lines). Drawn by
+  `CoopLinkHud` (partner row), `CoopPartnerArrow` (edge chevron, `belowUI`) and `CoopPartnerIntel`
+  ("Coop Partner", same transient lifecycle as the pages, starred for its map marker). Client
+  options `coop.partner.hudLine` / `.arrow` / `.intel` / `.notices`, all default on.
 
 ### The smaller packages
 
