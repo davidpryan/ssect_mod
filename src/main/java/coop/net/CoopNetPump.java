@@ -560,6 +560,8 @@ public class CoopNetPump implements EveryFrameScript {
      */
     private final coop.ui.CoopDialogController markDialogs =
             new coop.ui.CoopDialogController("mark", this::nowMillis);
+    /** Archon track: the partner's tactical map; ranks below every other coop dialog. */
+    private final coop.joint.JointMapController jointMap = new coop.joint.JointMapController(this::nowMillis);
     /**
      * The marker itself: the per-session counter, both log lines, the partner's copy and the HUD
      * acknowledgement. Every seam is a bound {@code this::} reference rather than a lambda over a
@@ -1289,7 +1291,7 @@ public class CoopNetPump implements EveryFrameScript {
      */
     public java.util.List<coop.ui.CoopDialogController> coopDialogsForBridge() {
         return java.util.List.of(reconnectDialogs, desyncDialogs, lobbyDialogs, connectingDialogs,
-                markDialogs);
+                markDialogs, jointMap.dialogs());
     }
 
     /** Bridge-only: the same predicate the pump gates gameplay replication on. */
@@ -3573,6 +3575,10 @@ public class CoopNetPump implements EveryFrameScript {
         // Last of the dialog controllers: it yields to every other coop dialog, and it has
         // anything to do only on the handful of frames after the marker key was pressed.
         tickMarkDialog();
+        // Archon track: after the marker, because it yields to all of them.
+        jointMap.tick(battleBridge.isRemoteBattleActive(), reconnectDialogs.isRequested()
+                || desyncDialogs.isRequested() || lobbyDialogs.isRequested()
+                || connectingDialogs.isRequested() || markDialogs.isRequested());
         t = profiler.split(SECTION_LOBBY, t);
         // Phase 21: after the lobby, so the release that starts the session is already visible and
         // isSessionPlayable() is true on the very frame the first sample is taken.
@@ -9397,6 +9403,8 @@ public class CoopNetPump implements EveryFrameScript {
         } catch (RuntimeException | LinkageError ex) {
             CoopLog.warn(CoopNetPump.class, "Coop could not post the partner-pilot hint", ex);
         }
+        // Archon track: with joint command on, offer the partner's own tactical map.
+        jointMap.onPartnerBattleJoined(pilot);
         CoopLog.info(CoopNetPump.class, "Coop ALLY_BATTLE_JOIN pilot=" + join.pilotPlayerId()
                 + " enemy=" + (join.enemySummary().isEmpty() ? "(unnamed)" : join.enemySummary()));
     }

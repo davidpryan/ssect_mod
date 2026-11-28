@@ -3,6 +3,7 @@ package coop.combat;
 import com.fs.starfarer.api.Global;
 import com.fs.starfarer.api.combat.BaseEveryFrameCombatPlugin;
 import com.fs.starfarer.api.combat.CombatEngineAPI;
+import com.fs.starfarer.api.combat.ViewportAPI;
 import com.fs.starfarer.api.input.InputEventAPI;
 import coop.util.CoopLog;
 
@@ -23,11 +24,16 @@ import java.util.List;
  * campaign pump owns, because this object's lifetime is one battle while the battle's coop identity
  * has to outlive it.
  *
+ * <p>If the engine stops calling {@code advance} while combat is paused, the render pass keeps
+ * {@code BATTLE_STATUS} going (see {@link CoopStalledAdvance}), so the partner never declares a
+ * paused battle over.
+ *
  * <p>Never throws: an exception escaping a combat-plugin frame would take the player's battle down.
  */
 public class CoopBattleStatusCombatPlugin extends BaseEveryFrameCombatPlugin {
 
     private CombatEngineAPI engine;
+    private final CoopStalledAdvance stall = new CoopStalledAdvance();
 
     @Override
     public void init(CombatEngineAPI engine) {
@@ -36,6 +42,25 @@ public class CoopBattleStatusCombatPlugin extends BaseEveryFrameCombatPlugin {
 
     @Override
     public void advance(float amount, List<InputEventAPI> events) {
+        stall.onAdvance(System.currentTimeMillis());
+        forward();
+    }
+
+    /** Stands in for {@link #advance} on frames where the engine no longer calls it (paused). */
+    @Override
+    public void renderInUICoords(ViewportAPI viewport) {
+        long now = System.currentTimeMillis();
+        if (!stall.renderShouldStandIn(now)) {
+            return;
+        }
+        if (stall.firstStandIn()) {
+            CoopLog.info(CoopBattleStatusCombatPlugin.class, "Coop combat plugins are not advanced while"
+                    + " combat is paused; BATTLE_STATUS continues from the render pass");
+        }
+        forward();
+    }
+
+    private void forward() {
         try {
             CoopBattleBridge bridge = CoopBattleBridge.active();
             if (bridge == null) {

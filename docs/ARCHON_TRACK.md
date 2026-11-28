@@ -137,6 +137,7 @@ onto a ship player 2 is flying.
 | 8 | `coop.jointCommand` on, joint battle: order a partner ship from the tactical map | it obeys; log `Coop joint command: N partner ship(s)`; after the battle `restored the ally flag`; partner's losses still reconcile, no duplicated hull |
 | 10 | Joint-command probe (`-Dcoop.joint.probe=read,order`, then `read,flipShip`): see `docs/JOINT_COMMAND.md` "Live checks" | its nine questions answered in `Coop joint probe` log lines; check 6 decides whether `coop.jointCommand` stays |
 | 11 | `coop.joint.mode` `OWN_SHIPS`, partner over Parsec: Home, Page Up, Left arrow | wingmen escort, engage, next ship deploys; log lines as in `docs/JOINT_COMMAND.md` |
+| 12 | Partner's tactical map, once the `JOINT_*` messages are wired: offer, open, order, a paused minute, close | as in `docs/JOINT_COMMAND.md` "Then the partner's map"; no `no BATTLE_STATUS for` warning during the pause |
 | 9 | Follow Partner on, partner flies off in-system | your fleet trails within about 250 units and stops steering inside that ring; click inside the ring works |
 
 Checked against the API source: `spawnFleetMember(member, location, facing, initialBurnDur)`,
