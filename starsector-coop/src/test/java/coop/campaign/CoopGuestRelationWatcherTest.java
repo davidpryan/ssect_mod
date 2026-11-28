@@ -60,11 +60,11 @@ class CoopGuestRelationWatcherTest {
     }
 
     @Test
-    void itIsAHostPolicyThatDefaultsOffAndArchonModeDoesNotCoverIt() {
+    void itIsAHostPolicyThatArchonModeTurnsOn() {
         CoopOptionsRegistry.Option option = CoopOptionsRegistry.require(CoopGuestRelationWatcher.KEY);
         assertEquals(CoopOptionsRegistry.Tier.POLICY, option.tier());
-        assertEquals("false", option.defaultValue());
-        assertFalse(CoopArchonMode.COVERED.contains(CoopGuestRelationWatcher.KEY));
+        assertEquals("false", option.defaultValue(), "its own switch; Archon mode, on by default, covers it");
+        assertTrue(CoopArchonMode.COVERED.contains(CoopGuestRelationWatcher.KEY));
     }
 
     // ---- Scanning --------------------------------------------------------------------------

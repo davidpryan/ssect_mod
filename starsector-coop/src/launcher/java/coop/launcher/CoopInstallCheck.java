@@ -206,8 +206,11 @@ public final class CoopInstallCheck {
         if (entry == null || entry.isEmpty() || !CoopVmparamsText.isForksEntry(entry)) {
             return null;
         }
-        File file = new File(entry.replace('/', File.separatorChar));
-        return file.isAbsolute() ? file : new File(layout.starsectorCore(), entry);
+        // vmparams is written with Windows separators; normalise both so the path means the same
+        // file wherever the check runs, and resolve the normalised form, not the raw text.
+        String path = entry.replace('\\', File.separatorChar).replace('/', File.separatorChar);
+        File file = new File(path);
+        return file.isAbsolute() ? file : new File(layout.starsectorCore(), path);
     }
 
     /** True when two paths name the same file on disk, canonical form and all. */

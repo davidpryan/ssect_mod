@@ -22,7 +22,7 @@ scales it to 960 pixels wide on the graphics card, JPEG-encodes it (about 3 ms) 
 `JOINT_FRAME` message, about 100 KB each. The partner's game decodes it and draws it full screen.
 Each frame the partner shows is acknowledged, and the fighting machine never has more than two
 frames unacknowledged, so a slow link lowers the frame rate instead of building a backlog. The
-partner's keys and mouse go back as `JP1` lines, 10 to 30 a second. Closing the view, or 3.5 s
+partner's keys and mouse go back as `JK1` lines, 10 to 30 a second. Closing the view, or 3.5 s
 without a word from the partner, stops the stream.
 
 ## 1. Get this build

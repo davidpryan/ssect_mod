@@ -92,7 +92,7 @@ class JointStreamRulesTest {
         assertNull(JointStreamWatch.decode("JV1|open"));
         assertNull(JointStreamWatch.decode(null));
         assertTrue(JointStreamWatch.isLine("JS1|whatever"));
-        assertFalse(JointStreamWatch.isLine("JP1|1|2|||0|0|0"));
+        assertFalse(JointStreamWatch.isLine("JK1|1|2|||0|0|0"));
     }
 
     @Test
@@ -124,11 +124,44 @@ class JointStreamRulesTest {
     @Test
     void streamLinesNeverReachTheOrderQueue() {
         JointHooks.offerRemoteOrder("JS1|open|3");
-        JointHooks.offerRemoteOrder("JP1|1|2|FIRE|-|||0");
+        JointHooks.offerRemoteOrder("JK1|1|2|FIRE|-|||0");
         JointHooks.offerRemoteOrder("JV1|open");
         assertEquals(List.of("JS1|open|3"), JointHooks.drainStreamSignals());
-        assertEquals(List.of("JP1|1|2|FIRE|-|||0", "JV1|open"), JointHooks.drainRemoteOrders());
+        assertEquals(List.of("JK1|1|2|FIRE|-|||0", "JV1|open"), JointHooks.drainRemoteOrders());
         assertEquals(List.of(), JointHooks.drainStreamSignals());
+    }
+
+    @Test
+    void everyJointLineTagIsDistinct() {
+        // JOINT_ORDER alone carries five kinds of line, and each is routed by its tag: two features
+        // that pick the same tag silently starve one of them (join any battle and the remote pilot
+        // both used JP1 once).
+        List<String> tags = List.of(JointOrderCodec.ORDER_TAG, JointOrderCodec.ACK_TAG, JointFleetRequest.TAG,
+                JointFleetRequest.REPLY_TAG, JointDoctrine.TAG, JointMapWatch.TAG, JointPilotInput.TAG,
+                JoinBattleWire.REQUEST_TAG, JointStreamWatch.TAG, JointFrameCodec.TAG, JointFrameCodec.NOTICE_TAG);
+        assertEquals(tags.size(), new java.util.HashSet<>(tags).size(), "duplicate tag in " + tags);
+    }
+
+    @Test
+    void eachOrderLineReachesItsOwnReader() {
+        String order = JointOrderCodec.encode(JointOrder.untargeted(3L, JointSeat.PARTNER, JointOrderType.CANCEL,
+                List.of("p:a"), ""));
+        String map = JointMapWatch.encode(true);
+        String pilot = new JointPilotInput(1L, 0L, java.util.Set.of("FIRE"), JointPilotInput.AIM_NONE, 0f, 0f, 0L)
+                .encode();
+        String join = JoinBattleWire.encodeRequest(new JoinBattleWire.Request("b1", 7, JoinBattleWire.Kind.SHIP, "s1"));
+        String watch = JointStreamWatch.encodeOpen(5L);
+        for (String body : List.of(order, map, pilot, join, watch)) {
+            JointHooks.offerRemoteOrder(body);
+        }
+        assertEquals(List.of(watch), JointHooks.drainStreamSignals());
+        assertEquals(List.of(join), JointHooks.drainPilotRequests());
+        List<String> orders = JointHooks.drainRemoteOrders();
+        assertEquals(List.of(order, map, pilot), orders);
+        JointRemotePilot remote = new JointRemotePilot();
+        assertFalse(remote.offer(order, 0L));
+        assertFalse(remote.offer(map, 0L));
+        assertTrue(remote.offer(pilot, 0L), "the remote pilot takes its own line");
     }
 
     @Test
@@ -220,7 +253,7 @@ class JointStreamRulesTest {
         byte[] jpeg = {(byte) 0xFF, (byte) 0xD8, 1, 2, 3, (byte) 0xFB, (byte) 0xFF, (byte) 0xD9, 99, 98};
         String body = JointFrameCodec.encode(7, 123456, 960, 540, 1920, 1080, 4, jpeg, 8);
         assertNotNull(body);
-        assertTrue(body.startsWith("JF1|7|123456|960|540|1920|1080|4|"));
+        assertTrue(body.startsWith("JI1|7|123456|960|540|1920|1080|4|"));
         assertFalse(body.contains("+") || body.contains("/") || body.contains("="),
                 "URL-safe base64 without padding needs no JSON escape");
         JointFrameCodec.Frame f = JointFrameCodec.decode(body);
@@ -240,10 +273,10 @@ class JointStreamRulesTest {
         assertNull(JointFrameCodec.encode(1, 0, 10, 10, 10, 10, 0, new byte[4], 5));
         byte[] huge = new byte[JointFrameCodec.MAX_BODY_CHARS];
         assertNull(JointFrameCodec.encode(1, 0, 10, 10, 10, 10, 0, huge, huge.length));
-        assertNull(JointFrameCodec.decode("JF1|1|0|10|10|10|10|0|!!!not base64"));
-        assertNull(JointFrameCodec.decode("JF1|0|0|10|10|10|10|0|AAAAAA"), "seq 0 is never sent");
-        assertNull(JointFrameCodec.decode("JF1|1|0|0|10|10|10|0|AAAAAA"));
-        assertNull(JointFrameCodec.decode("JF1|1|0|10|10|10|10|AAAAAA"), "a field missing");
+        assertNull(JointFrameCodec.decode("JI1|1|0|10|10|10|10|0|!!!not base64"));
+        assertNull(JointFrameCodec.decode("JI1|0|0|10|10|10|10|0|AAAAAA"), "seq 0 is never sent");
+        assertNull(JointFrameCodec.decode("JI1|1|0|0|10|10|10|0|AAAAAA"));
+        assertNull(JointFrameCodec.decode("JI1|1|0|10|10|10|10|AAAAAA"), "a field missing");
         assertNull(JointFrameCodec.decode("JF2|1|0|10|10|10|10|0|AAAAAA"));
         assertNull(JointFrameCodec.decode(null));
     }
@@ -253,7 +286,7 @@ class JointStreamRulesTest {
         String notice = JointFrameCodec.encodeNotice("turned off\nhere");
         assertEquals("turned off here", JointFrameCodec.decodeNotice(notice));
         assertNull(JointFrameCodec.decode(notice));
-        assertNull(JointFrameCodec.decodeNotice("JF1|1|2|3"));
+        assertNull(JointFrameCodec.decodeNotice("JI1|1|2|3"));
         assertTrue(JointFrameCodec.encodeNotice("x".repeat(1000)).length() < 400);
     }
 

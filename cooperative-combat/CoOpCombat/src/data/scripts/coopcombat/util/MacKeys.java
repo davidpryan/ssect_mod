@@ -32,8 +32,11 @@ public final class MacKeys {
     /**
      * Player 2's keys on a Mac: I and K forward and back, J and L turn, H and ' strafe, M slow down,
      * ; fire, N pilot next ship, comma shield, period system, / vent, - hold fire, = autofire,
-     * P fighters; Enter and the brackets as on a PC. None is a vanilla combat key in the manual
-     * (confirm in the first Mac battle).
+     * P fighters; Enter and the brackets as on a PC. Checked against RC9's default controls: none
+     * moves player 1's ship (H is vanilla's raise-flux key only in dev mode), but N, I, M, H and L are
+     * tactical-map shortcuts (cancel assignment, command menu entries), and Enter, on a PC too, is
+     * player 1's retreat key when their flagship is in the retreat zone. Cooperative Combat consumes
+     * no key events, so vanilla acts on those presses as well.
      */
     public static final Map<String, Integer> P2_MAC_KEYS;
 

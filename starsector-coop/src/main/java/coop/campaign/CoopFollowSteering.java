@@ -12,13 +12,13 @@ package coop.campaign;
  * <ul>
  *   <li><b>Partner moving:</b> the follower is steered every frame to a station {@link #trail} behind
  *       the partner along their heading, led forward so it settles at the partner's pace instead of
- *       arriving and stopping. The lead is the lag of a fleet braking into a moving point
- *       ({@code v^2 / 2a}, from the follower's own acceleration) plus a slow trim that corrects the
- *       steady trailing distance to whatever the engine's arrival behaviour really is.</li>
+ *       arriving and stopping. The lead is the distance the engine's own steering lags a moving
+ *       point ({@link #engineLag}) plus a slow trim that holds the trailing distance where a speed
+ *       modifier or a mod changes that. When the partner slows, the follower glides to a halt
+ *       rather than overshooting its station and backing up.</li>
  *   <li><b>Partner stopped:</b> the ring rule is kept. Inside the ring nothing is steered. Outside it
  *       the follower is steered to a point {@link #trail} short of the partner and released once it
- *       gets there, with its own move destination set to that point so it coasts to a stop rather
- *       than heading back to an old click.</li>
+ *       gets there, with its own move destination set to that point so it stops there.</li>
  *   <li><b>Moving or stopped</b> is read from a smoothed partner velocity with hysteresis (starts
  *       above {@link #START_SPEED}, stops below {@link #STOP_SPEED}), so one late network sample
  *       cannot flip it, and the heading turns at most {@link #TURN_RATE} so the station never
@@ -62,8 +62,12 @@ public final class CoopFollowSteering {
     public static final float START_SPEED = 12f;
     /** ...and as stopped once it falls below this. */
     public static final float STOP_SPEED = 6f;
-    /** Time constant of the partner-velocity smoothing (seconds). */
+    /** Time constant of the partner-velocity smoothing behind "moving or stopped" (seconds). */
     static final float VELOCITY_SMOOTHING_SECONDS = 0.4f;
+    /** The partner counts as slowing down while their speed this frame is this far under the smoothed one (su/s). */
+    static final float SLOWING_MARGIN = 3f;
+    /** While slowing, the aim may come no closer to the partner than this fraction of the trail. */
+    static final float MIN_GAP_FRACTION = 0.3f;
     /** Fastest the station may swing around the partner (radians per second). */
     static final float TURN_RATE = (float) (Math.PI / 2.0);
     /** The station sits this fraction of the ring behind the partner... */
@@ -73,6 +77,8 @@ public final class CoopFollowSteering {
     /** With the partner stopped, the follower is released this close to its station (fraction of trail, su floor). */
     static final float ARRIVE_FRACTION = 0.25f;
     static final float MIN_ARRIVE = 30f;
+    /** The trim learns only while the follower's pace is within this fraction of the partner's. */
+    static final float TRIM_PACE_FRACTION = 0.15f;
     /** How fast the trim corrects the trailing distance (per second). */
     static final float TRIM_GAIN = 0.15f;
     /** The trim never asks for more than this much lag compensation (seconds of partner speed). */
@@ -81,6 +87,22 @@ public final class CoopFollowSteering {
     static final float MAX_AHEAD_OF_PARTNER = 250f;
     /** Feed-forward lead when the follower reports no usable acceleration (seconds of partner speed). */
     static final float FALLBACK_LEAD_SECONDS = 0.5f;
+
+    /**
+     * How far behind a point moving at {@code speed} the engine's fleet steering settles, in su.
+     *
+     * <p>From the RC9 bytecode of {@code SmoothMovementModule.advance}: the fleet accelerates (at up
+     * to {@code getAcceleration()}) along {@code 3 d - v (|v| / a + 0.75)}, where {@code d} is the
+     * offset to its move destination and {@code v} its velocity, and the destination's own velocity
+     * is passed as zero. That vector is zero, so the fleet holds its speed, when
+     * {@code |d| = v^2 / 3a + 0.25 v}.
+     */
+    static float engineLag(float speed, float acceleration) {
+        if (!finite(acceleration) || acceleration <= 1e-3f) {
+            return speed * FALLBACK_LEAD_SECONDS;
+        }
+        return speed * speed / (3f * acceleration) + 0.25f * speed;
+    }
     /** With the partner stopped, a follower inside the ring that has itself stopped is released after this long (s). */
     static final float SETTLED_SECONDS = 0.5f;
     /** The partner must have been stopped this long before the follower is let go (s): a turn-about is not a stop. */
@@ -89,6 +111,10 @@ public final class CoopFollowSteering {
     private boolean haveVelocity;
     private float smoothVx;
     private float smoothVy;
+    private float rawSpeed;
+    private boolean glideFrozen;
+    private float glideX;
+    private float glideY;
     private boolean partnerMoving;
     private boolean haveHeading;
     private float headingX;
@@ -113,6 +139,8 @@ public final class CoopFollowSteering {
         haveVelocity = false;
         smoothVx = 0f;
         smoothVy = 0f;
+        rawSpeed = 0f;
+        glideFrozen = false;
         partnerMoving = false;
         haveHeading = false;
         engaged = false;
@@ -157,6 +185,7 @@ public final class CoopFollowSteering {
     public Command partnerLost(Object where) {
         Command out = release(where);
         haveVelocity = false;
+        glideFrozen = false;
         partnerMoving = false;
         settled = 0f;
         stoppedFor = 0f;
@@ -227,28 +256,36 @@ public final class CoopFollowSteering {
             }
             engaged = true;
             settled = 0f;
+            glideFrozen = false;
         }
 
         // ---- aim ------------------------------------------------------------------------------
         // The lead is a function of the partner's smoothed speed in both states, so it fades out as
         // they slow down and the aim never jumps when "moving" flips to "stopped".
-        float feedForward = finite(f.selfAcceleration()) && f.selfAcceleration() > 1e-3f
-                ? speed * speed / (2f * f.selfAcceleration())
-                : speed * FALLBACK_LEAD_SECONDS;
-        if (partnerMoving) {
+        float accel = f.selfAcceleration();
+        boolean slowing = !partnerMoving || rawSpeed < speed - SLOWING_MARGIN;
+        float feedForward = engineLag(speed, accel);
+        if (partnerMoving && !slowing) {
             float along = toPx * headingX + toPy * headingY; // how far behind, along the heading
             float error = along - trail;
-            if (Math.abs(error) < trail) {
+            float forward = finite(f.selfVx()) && finite(f.selfVy())
+                    ? f.selfVx() * headingX + f.selfVy() * headingY : 0f;
+            // Only once the follower has settled at the partner's pace: not while it is catching up
+            // from far behind, which would wind the trim up.
+            if (Math.abs(forward - speed) < TRIM_PACE_FRACTION * speed + STOP_SPEED) {
                 trimSeconds += error / Math.max(speed, START_SPEED) * TRIM_GAIN * dt;
             }
             trimSeconds = clamp(trimSeconds, -MAX_TRIM_SECONDS, MAX_TRIM_SECONDS);
+        }
+        if (partnerMoving) {
             settled = 0f;
         }
         float lead = clamp(feedForward + trimSeconds * speed, 0f, trail + MAX_AHEAD_OF_PARTNER);
-        if (partnerMoving && speed > 1e-3f) {
+        if (partnerMoving && !slowing && speed > 1e-3f) {
             trimSeconds = clamp((lead - feedForward) / speed, -MAX_TRIM_SECONDS, MAX_TRIM_SECONDS);
         }
         float behind = trail - lead;
+        behind = glideFloor(f, slowing, behind, trail, accel);
         float ax = f.partnerX() - headingX * behind;
         float ay = f.partnerY() - headingY * behind;
 
@@ -269,9 +306,39 @@ public final class CoopFollowSteering {
         return new Command(Kind.STEER, ax, ay);
     }
 
+    /**
+     * While the partner slows down, the aim is not pulled back behind the point the follower would
+     * glide to a stop at (frozen when the slow-down starts), so it eases to a halt instead of
+     * overshooting the station and backing up. It never comes closer than {@link #MIN_GAP_FRACTION}
+     * of the trail to the partner. Returns the new distance behind the partner.
+     */
+    private float glideFloor(Frame f, boolean slowing, float behind, float trail, float accel) {
+        if (!slowing) {
+            glideFrozen = false;
+            return behind;
+        }
+        float forward = finite(f.selfVx()) && finite(f.selfVy())
+                ? f.selfVx() * headingX + f.selfVy() * headingY : 0f;
+        if (!glideFrozen) {
+            if (forward <= 1f) {
+                return behind;
+            }
+            float glide = engineLag(forward, accel);
+            glideX = f.selfX() + headingX * glide;
+            glideY = f.selfY() + headingY * glide;
+            glideFrozen = true;
+        }
+        float glideBehind = (f.partnerX() - glideX) * headingX + (f.partnerY() - glideY) * headingY;
+        if (glideBehind >= behind) {
+            return behind; // the station is already as far forward as the glide
+        }
+        return Math.max(glideBehind, Math.min(behind, trail * MIN_GAP_FRACTION));
+    }
+
     private float smoothPartnerVelocity(Frame f, float dt) {
         float vx = finite(f.partnerVx()) ? f.partnerVx() : 0f;
         float vy = finite(f.partnerVy()) ? f.partnerVy() : 0f;
+        rawSpeed = (float) Math.hypot(vx, vy);
         if (!haveVelocity) {
             smoothVx = vx;
             smoothVy = vy;

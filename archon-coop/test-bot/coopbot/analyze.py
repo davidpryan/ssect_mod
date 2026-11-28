@@ -287,20 +287,32 @@ def _pos(sample):
 
 
 def check_follow(host, guest):
-    pairs = [(h, g) for h, g in aligned(host, guest) if _active(g, "coop_follow")]
-    if len(pairs) < 5:
-        return result("follow", [8], NOT_SEEN, "Follow Partner was not on (on the guest) long enough to judge")
-    same = [(h, g) for h, g in pairs if h.get("loc") == g.get("loc")]
-    moved = sum(math.hypot(_pos(b[0])[1] - _pos(a[0])[1], _pos(b[0])[2] - _pos(a[0])[2])
-                for a, b in zip(same, same[1:]))
-    gaps = sorted(math.hypot(_pos(h)[1] - _pos(g)[1], _pos(h)[2] - _pos(g)[2]) for h, g in same[3:])
-    if moved < 300 or not gaps:
-        return result("follow", [8], NOT_SEEN, f"Follow Partner was on, but the host only moved {moved:.0f} units")
-    p90 = gaps[int(len(gaps) * 0.9) - 1] if len(gaps) >= 10 else gaps[-1]
-    other_location = len(pairs) - len(same)
-    detail = (f"host flew {moved:.0f} units; guest within {p90:.0f} units 90% of the time"
-              + (f"; {other_location} sample(s) in a different location" if other_location else ""))
-    return result("follow", [8], PASS if p90 <= FOLLOW_LIMIT and other_location <= 3 else FAIL, detail)
+    """Row 8: whichever copy has Follow Partner on (usually the guest) stays close to the other."""
+    pairs = aligned(host, guest)
+    outcomes = []
+    for name, follower, leader in (("guest", 1, 0), ("host", 0, 1)):
+        on = [(p[follower], p[leader]) for p in pairs if _active(p[follower], "coop_follow")]
+        if len(on) < 5:
+            continue
+        same = [(f, l) for f, l in on if f.get("loc") == l.get("loc")]
+        moved = sum(math.hypot(_pos(b[1])[1] - _pos(a[1])[1], _pos(b[1])[2] - _pos(a[1])[2])
+                    for a, b in zip(same, same[1:]))
+        gaps = sorted(math.hypot(_pos(f)[1] - _pos(l)[1], _pos(f)[2] - _pos(l)[2]) for f, l in same[3:])
+        leader_name = "host" if name == "guest" else "guest"
+        if moved < 300 or not gaps:
+            outcomes.append((NOT_SEEN, f"{name} had Follow Partner on, but the {leader_name} only moved {moved:.0f} units"))
+            continue
+        p90 = gaps[int(len(gaps) * 0.9) - 1] if len(gaps) >= 10 else gaps[-1]
+        other_location = len(on) - len(same)
+        detail = (f"{name} followed: the {leader_name} flew {moved:.0f} units; the {name} stayed within {p90:.0f} "
+                  f"units 90% of the time (median {gaps[len(gaps) // 2]:.0f})"
+                  + (f"; {other_location} sample(s) in a different location" if other_location else ""))
+        outcomes.append((PASS if p90 <= FOLLOW_LIMIT and other_location <= 3 else FAIL, detail))
+    if not outcomes:
+        return result("follow", [8], NOT_SEEN, "Follow Partner was not on long enough on either copy to judge")
+    judged = [o for o in outcomes if o[0] != NOT_SEEN]
+    status = FAIL if any(o[0] == FAIL for o in judged) else PASS if judged else NOT_SEEN
+    return result("follow", [8], status, "; ".join(d for _s, d in outcomes))
 
 
 def _fit(ship):
@@ -550,6 +562,9 @@ def check_reload(host_runs):
         first = after.session_samples()
         if not last or not first:
             continue
+        opening = after.samples[0] if after.samples else {}
+        if _get(opening, "persistent", "coop.sharedTreasury.seeded") in (None, "", "null"):
+            continue  # a new campaign (or a save from before any shared session): not a reload
         settle = [s for s in first if first[0]["t"] + 30_000 <= s["t"] <= first[0]["t"] + 60_000] or first[-1:]
         was, now = last[-1].get("credits"), settle[-1].get("credits")
         if was is None or now is None:

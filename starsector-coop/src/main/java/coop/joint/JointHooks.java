@@ -39,6 +39,8 @@ public final class JointHooks {
     private static java.util.function.BooleanSupplier doctrineOwner = () -> false;
 
     private static final Deque<String> remoteOrders = new ArrayDeque<>();
+    /** Join any battle: {@link JoinBattleWire#REQUEST_TAG} lines, kept apart from the orders. */
+    private static final Deque<String> pilotRequests = new ArrayDeque<>();
     private static final Deque<String> fleetRequests = new ArrayDeque<>();
     private static final Deque<String> fleetReplies = new ArrayDeque<>();
     private static String latestTactical;
@@ -116,16 +118,17 @@ public final class JointHooks {
     // ---- inbound (main mod's dispatch calls these) ----------------------------------------------
 
     /**
-     * A {@link JointWire#JOINT_ORDER} body arrived on the fighting machine. A battle-stream line
-     * ({@link JointStreamWatch}) goes to its own queue, so the stream's acks never crowd orders out
-     * of the bounded order queue and the joint-command plugin never sees them.
+     * A {@link JointWire#JOINT_ORDER} body arrived on the fighting machine. A join request goes to its
+     * own queue, because the battle bridge reads it whether or not joint command runs in this battle.
+     * A battle-stream line ({@link JointStreamWatch}) goes to its own queue too, so the stream's acks
+     * never crowd orders out of the bounded order queue and the joint-command plugin never sees them.
      */
     public static void offerRemoteOrder(String body) {
         if (JointStreamWatch.isLine(body)) {
             offer(streamSignals, body);
             return;
         }
-        offer(remoteOrders, body);
+        offer(JoinBattleWire.isRequest(body) ? pilotRequests : remoteOrders, body);
     }
 
     /** A {@link JointWire#JOINT_FRAME} body arrived on the partner's machine; only the latest is kept. */
@@ -304,6 +307,11 @@ public final class JointHooks {
         }
     }
 
+    /** Join requests from the other player, oldest first ({@link JoinBattleHost}). */
+    public static List<String> drainPilotRequests() {
+        return drain(pilotRequests);
+    }
+
     public static List<String> drainOrderAcks() {
         return drain(orderAcks);
     }
@@ -333,6 +341,7 @@ public final class JointHooks {
         doctrineWriter = null;
         doctrineOwner = () -> false;
         remoteOrders.clear();
+        pilotRequests.clear();
         orderAcks.clear();
         fleetRequests.clear();
         fleetReplies.clear();

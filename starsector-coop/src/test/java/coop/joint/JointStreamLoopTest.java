@@ -261,7 +261,7 @@ class JointStreamLoopTest {
         JointHooks.offerFrame(JointFrameCodec.encodeNotice("the battle stream is turned off"));
         view.tick();
         assertTrue(view.statusLine("Ann").startsWith("No picture from Ann: the battle stream is turned off"));
-        JointHooks.offerFrame("JF1|garbage");
+        JointHooks.offerFrame("JI1|garbage");
         view.tick();
         assertEquals(10, view.shownSeq());
     }

@@ -25,54 +25,87 @@ class CoopFollowSteeringTest {
     private static final Object ELSEWHERE = new Object();
     private static final float RING = CoopFollowPartner.CLOSE_ENOUGH;
     private static final float TRAIL = CoopFollowSteering.trail(RING);
+    /**
+     * A quarter second. The game's steering is bang-bang at full acceleration near its set point, so
+     * a fleet's speed jitters by {@code a * dt} (under 3 su/s) every frame, which no one can see.
+     */
+    private static final int PACE_FRAMES = 15;
 
-    /** The follower: a fleet heading for a point. */
+    /** How a model fleet steers toward its move destination. */
+    enum Curve {
+        /**
+         * The game's own: RC9 {@code SmoothMovementModule.advance}. Accelerate along
+         * {@code 3 d - v (|v| / a + 0.75)} at up to {@code a}, or by exactly that vector over
+         * {@code dt^2} when it is smaller (so the fleet settles in one frame), then cap the speed.
+         */
+        ENGINE,
+        /** Brake at constant deceleration: speed {@code sqrt(2 a d)}. */
+        SQRT,
+        /** Speed proportional to distance. */
+        LINEAR
+    }
+
+    /**
+     * The follower. As in the game, the override and the move destination are one field: a STEER
+     * moves the destination, and the fleet keeps heading for it once steering stops.
+     */
     static final class ModelFleet {
         float x, y, vx, vy;
-        float destX, destY; // its own move destination (the player's last click)
+        float destX, destY;
         final float maxSpeed;
         final float accel;
-        final boolean linear;
+        final Curve curve;
 
-        ModelFleet(float x, float y, float maxSpeed, float accel, boolean linear) {
+        ModelFleet(float x, float y, float maxSpeed, float accel, Curve curve) {
             this.x = x;
             this.y = y;
             this.destX = x;
             this.destY = y;
             this.maxSpeed = maxSpeed;
             this.accel = accel;
-            this.linear = linear;
+            this.curve = curve;
         }
 
         void advance(Command command) {
-            float tx = destX;
-            float ty = destY;
-            if (command.kind() == Kind.STEER) {
-                tx = command.x();
-                ty = command.y();
-            } else if (command.kind() == Kind.RELEASE) {
+            if (command.kind() != Kind.NONE) {
                 destX = command.x();
                 destY = command.y();
-                tx = destX;
-                ty = destY;
             }
-            float dx = tx - x;
-            float dy = ty - y;
-            float d = (float) Math.hypot(dx, dy);
-            float want = d < 0.5f ? 0f
-                    : Math.min(maxSpeed, linear ? 0.5f * d : (float) Math.sqrt(2f * accel * d));
-            float wx = d < 0.5f ? 0f : dx / d * want;
-            float wy = d < 0.5f ? 0f : dy / d * want;
-            float ex = wx - vx;
-            float ey = wy - vy;
-            float e = (float) Math.hypot(ex, ey);
-            float maxDv = accel * DT;
-            if (e > maxDv) {
-                ex *= maxDv / e;
-                ey *= maxDv / e;
+            float dx = destX - x;
+            float dy = destY - y;
+            if (curve == Curve.ENGINE) {
+                float v = (float) Math.hypot(vx, vy);
+                float k = v / accel + 0.75f;
+                float ex = 3f * dx - vx * k;
+                float ey = 3f * dy - vy * k;
+                float e = (float) Math.hypot(ex, ey);
+                float mag = Math.min(accel, e / (DT * DT));
+                if (e > 0f && mag > 0f) {
+                    vx += ex / e * mag * DT;
+                    vy += ey / e * mag * DT;
+                }
+            } else {
+                float d = (float) Math.hypot(dx, dy);
+                float want = d < 0.5f ? 0f
+                        : Math.min(maxSpeed, curve == Curve.LINEAR ? 0.5f * d : (float) Math.sqrt(2f * accel * d));
+                float wx = d < 0.5f ? 0f : dx / d * want;
+                float wy = d < 0.5f ? 0f : dy / d * want;
+                float ex = wx - vx;
+                float ey = wy - vy;
+                float e = (float) Math.hypot(ex, ey);
+                float maxDv = accel * DT;
+                if (e > maxDv) {
+                    ex *= maxDv / e;
+                    ey *= maxDv / e;
+                }
+                vx += ex;
+                vy += ey;
             }
-            vx += ex;
-            vy += ey;
+            float speed = (float) Math.hypot(vx, vy);
+            if (speed > maxSpeed) {
+                vx *= maxSpeed / speed;
+                vy *= maxSpeed / speed;
+            }
             x += vx * DT;
             y += vy * DT;
         }
@@ -85,7 +118,12 @@ class CoopFollowSteeringTest {
     /** What happened in one simulated run. */
     static final class Run {
         final List<Command> commands = new ArrayList<>();
+        /** The follower's pace as the eye sees it: speed over the last {@link #PACE_FRAMES} frames. */
         final List<Float> followerSpeed = new ArrayList<>();
+        /** Its x velocity over the same window (negative: backing away from a partner to the east). */
+        final List<Float> velocityX = new ArrayList<>();
+        final List<Float> xs = new ArrayList<>();
+        final List<Float> ys = new ArrayList<>();
         final List<Float> distance = new ArrayList<>();
         final List<Float> behind = new ArrayList<>();
         float px, py;
@@ -154,7 +192,17 @@ class CoopFollowSteeringTest {
                     follower.accel, run.px, run.py, seen[0], seen[1], RING, mouse != null && mouse.down(t)));
             run.commands.add(c);
             follower.advance(c);
-            run.followerSpeed.add(follower.speed());
+            run.xs.add(follower.x);
+            run.ys.add(follower.y);
+            if (i >= PACE_FRAMES) {
+                float wx = (follower.x - run.xs.get(i - PACE_FRAMES)) / (PACE_FRAMES * DT);
+                float wy = (follower.y - run.ys.get(i - PACE_FRAMES)) / (PACE_FRAMES * DT);
+                run.followerSpeed.add((float) Math.hypot(wx, wy));
+                run.velocityX.add(wx);
+            } else {
+                run.followerSpeed.add(follower.speed());
+                run.velocityX.add(follower.vx);
+            }
             float dx = run.px - follower.x;
             float dy = run.py - follower.y;
             run.distance.add((float) Math.hypot(dx, dy));
@@ -176,14 +224,14 @@ class CoopFollowSteeringTest {
 
     @Test
     void behindAMovingPartnerItKeepsSteeringAndHoldsAnEvenPace() {
-        for (boolean linear : new boolean[] {false, true}) {
-            ModelFleet follower = new ModelFleet(-400f, 0f, 160f, 50f, linear);
+        for (Curve curve : Curve.values()) {
+            ModelFleet follower = new ModelFleet(-400f, 0f, 160f, 160f, curve);
             Run run = simulate(new CoopFollowSteering(), follower, 0f, 0f, straight(100f), 120f, null, null);
             int settled = frame(60f);
             int end = frame(120f);
-            String model = linear ? "linear" : "sqrt";
+            String model = curve.name();
             assertEquals(0, run.toggles(settled, end), model + ": never let go while the partner moves");
-            assertTrue(run.max(run.followerSpeed, settled, end) - run.min(run.followerSpeed, settled, end) < 2f,
+            assertTrue(run.max(run.followerSpeed, settled, end) - run.min(run.followerSpeed, settled, end) < 4f,
                     model + ": an even pace, no surging");
             assertTrue(Math.abs(run.min(run.behind, frame(110f), end) - TRAIL) < 0.15f * TRAIL
                             && Math.abs(run.max(run.behind, frame(110f), end) - TRAIL) < 0.15f * TRAIL,
@@ -197,7 +245,7 @@ class CoopFollowSteeringTest {
         // The rule this class replaced, inline: steer at a point 120 short of the partner while farther
         // than the ring, let go inside it. Pins the diagnosis: in the same model it flips many times a
         // minute and the pace swings, which the test above rules out for the new controller.
-        ModelFleet follower = new ModelFleet(-400f, 0f, 160f, 50f, false);
+        ModelFleet follower = new ModelFleet(-400f, 0f, 160f, 160f, Curve.ENGINE);
         float px = 0f;
         int flips = 0;
         boolean was = false;
@@ -228,7 +276,7 @@ class CoopFollowSteeringTest {
 
     @Test
     void aFollowerThatCannotKeepUpStillTrailsSmoothly() {
-        ModelFleet follower = new ModelFleet(-200f, 0f, 80f, 40f, false);
+        ModelFleet follower = new ModelFleet(-200f, 0f, 80f, 80f, Curve.ENGINE);
         Run run = simulate(new CoopFollowSteering(), follower, 0f, 0f, straight(100f), 60f, null, null);
         assertEquals(0, run.toggles(frame(5f), frame(60f)));
         assertEquals(80f, run.min(run.followerSpeed, frame(10f), frame(60f)), 0.5f);
@@ -239,13 +287,15 @@ class CoopFollowSteeringTest {
         // A starved mirror holds its velocity briefly, decays it to zero and parks until samples come
         // back. Model the worst of that: the partner reads as stopped for 0.3 s every 3 s.
         Reading starved = (t, v, i) -> (i % 180) < 18 ? new float[] {0f, 0f} : v;
-        ModelFleet follower = new ModelFleet(-400f, 0f, 160f, 50f, false);
+        ModelFleet follower = new ModelFleet(-400f, 0f, 160f, 160f, Curve.ENGINE);
         Run run = simulate(new CoopFollowSteering(), follower, 0f, 0f, straight(100f), 60f, null, starved);
         assertEquals(0, run.count(Kind.RELEASE));
         assertEquals(0, run.toggles(frame(1f), frame(60f)));
         assertTrue(worstAimStep(run, frame(30f), frame(60f)) < 8f,
                 "the aim does not lurch with each late sample: " + worstAimStep(run, frame(30f), frame(60f)));
-        assertTrue(run.min(run.followerSpeed, frame(30f), frame(60f)) > 70f,
+        // The follower glides toward where it would stop and picks up again: it slows, never brakes
+        // hard. (A real starved mirror also parks its position, so slowing matches the screen.)
+        assertTrue(run.min(run.followerSpeed, frame(30f), frame(60f)) > 50f,
                 "and the follower eases off rather than stopping: "
                         + run.min(run.followerSpeed, frame(30f), frame(60f)));
     }
@@ -268,7 +318,7 @@ class CoopFollowSteeringTest {
         // 30 su/s, then 9 su/s: between the stop and start speeds, so still "moving".
         Path path = t -> new float[] {t < 20f ? 30f : 9f, 0f};
         CoopFollowSteering steering = new CoopFollowSteering();
-        ModelFleet follower = new ModelFleet(-150f, 0f, 160f, 50f, false);
+        ModelFleet follower = new ModelFleet(-150f, 0f, 160f, 160f, Curve.ENGINE);
         Run run = simulate(steering, follower, 0f, 0f, path, 60f, null, null);
         assertTrue(steering.partnerMoving());
         assertEquals(0, run.count(Kind.RELEASE));
@@ -279,7 +329,7 @@ class CoopFollowSteeringTest {
     void theStationSwingsAroundAPartnerWhoTurnsBackInsteadOfJumping() {
         // The partner brakes and comes back at 50 su/s^2, as a fleet does (it cannot reverse instantly).
         Path path = t -> new float[] {t < 30f ? 100f : Math.max(-100f, 100f - 50f * (t - 30f)), 0f};
-        ModelFleet follower = new ModelFleet(-400f, 0f, 160f, 50f, false);
+        ModelFleet follower = new ModelFleet(-400f, 0f, 160f, 160f, Curve.ENGINE);
         Run run = simulate(new CoopFollowSteering(), follower, 0f, 0f, path, 45f, null, null);
         float worst = worstAimStep(run, frame(25f), frame(45f));
         // Partner moves under 2 su a frame; a 90-degree-a-second swing of the station moves it a few
@@ -293,7 +343,7 @@ class CoopFollowSteeringTest {
     @Test
     void whenThePartnerStopsTheFollowerComesToRestOnceAndIsLetGo() {
         Path path = t -> new float[] {t < 40f ? 100f : 0f, 0f};
-        ModelFleet follower = new ModelFleet(-400f, 0f, 160f, 50f, false);
+        ModelFleet follower = new ModelFleet(-400f, 0f, 160f, 160f, Curve.ENGINE);
         CoopFollowSteering steering = new CoopFollowSteering();
         Run run = simulate(steering, follower, 0f, 0f, path, 70f, null, null);
         assertEquals(1, run.count(Kind.RELEASE), "let go exactly once");
@@ -301,14 +351,47 @@ class CoopFollowSteeringTest {
         assertFalse(steering.engaged());
         float rest = run.distance.get(frame(70f) - 1);
         assertTrue(rest > TRAIL * 0.6f && rest < RING, "rests " + rest + " from the partner");
-        assertTrue(follower.speed() < 1f, "and has stopped");
+        assertTrue(run.followerSpeed.get(run.followerSpeed.size() - 1) < 1f, "and has stopped");
         // The release hands the fleet its last aim point, not its old click at the start.
         assertTrue(follower.destX > 3000f, "own destination moved to the release point");
     }
 
     @Test
+    void aPartnerWhoBrakesLikeAFleetIsNeverOvershotAndBackedAwayFrom() {
+        // The partner brakes at its own acceleration, as the game's fleets do.
+        Path path = t -> new float[] {t < 40f ? 100f : Math.max(0f, 100f - 160f * (t - 40f)), 0f};
+        ModelFleet follower = new ModelFleet(-400f, 0f, 160f, 160f, Curve.ENGINE);
+        Run run = simulate(new CoopFollowSteering(), follower, 0f, 0f, path, 60f, null, null);
+        float reverse = 0f;
+        for (int i = frame(40f); i < frame(60f); i++) {
+            reverse = Math.max(reverse, -velocityX(run, i));
+        }
+        // Under 3 su/s is the engine's own frame-to-frame jitter, a fraction of a unit of movement.
+        assertTrue(reverse < 3f, "no backing up after the partner stops, saw " + reverse + " su/s");
+        float rest = run.distance.get(frame(60f) - 1);
+        assertTrue(rest > TRAIL * CoopFollowSteering.MIN_GAP_FRACTION && rest < RING, "rests " + rest + " away");
+        assertEquals(1, run.count(Kind.RELEASE));
+    }
+
+    private static float velocityX(Run run, int i) {
+        return run.velocityX.get(i);
+    }
+
+    @Test
+    void aFollowerStillClosingInWhenThePartnerStopsIsNotAimedAtThem() {
+        // The game's steering pre-brakes, so this takes a very fast fleet right behind a partner who
+        // stops dead: its glide would end past them. The aim stays a gap short instead.
+        CoopFollowSteering steering = new CoopFollowSteering();
+        steering.step(new Frame(DT, HERE, -60f, 0f, 300f, 0f, 300f, 0f, 0f, 100f, 0f, RING, false));
+        Command c = steering.step(new Frame(DT, HERE, -55f, 0f, 300f, 0f, 300f, 1.7f, 0f, 0f, 0f, RING, false));
+        assertEquals(Kind.STEER, c.kind());
+        float gap = 1.7f - c.x();
+        assertEquals(TRAIL * CoopFollowSteering.MIN_GAP_FRACTION, gap, 0.01f, "aim " + gap + " short of them");
+    }
+
+    @Test
     void besideAStoppedPartnerInsideTheRingNothingIsSteered() {
-        ModelFleet follower = new ModelFleet(-200f, 0f, 160f, 50f, false);
+        ModelFleet follower = new ModelFleet(-200f, 0f, 160f, 160f, Curve.ENGINE);
         Run run = simulate(new CoopFollowSteering(), follower, 0f, 0f, straight(0f), 10f, null, null);
         assertEquals(run.commands.size(), run.count(Kind.NONE));
     }
@@ -317,7 +400,7 @@ class CoopFollowSteeringTest {
     void aPartnerWhoSetsOffFromBesideYouIsFollowedFromYourSide() {
         // Parked 200 north of the partner (inside the ring), then the partner heads east.
         Path path = t -> new float[] {t < 5f ? 0f : 100f, 0f};
-        ModelFleet follower = new ModelFleet(0f, 200f, 160f, 50f, false);
+        ModelFleet follower = new ModelFleet(0f, 200f, 160f, 160f, Curve.ENGINE);
         Run run = simulate(new CoopFollowSteering(), follower, 0f, 0f, path, 8f, null, null);
         for (int i = 0; i < frame(5f); i++) {
             assertEquals(Kind.NONE, run.commands.get(i).kind(), "left alone while the partner is parked");
@@ -337,7 +420,7 @@ class CoopFollowSteeringTest {
 
     @Test
     void outsideTheRingOfAStoppedPartnerItClosesInOnItsOwnSideAndLetsGo() {
-        ModelFleet follower = new ModelFleet(0f, -1000f, 160f, 50f, false);
+        ModelFleet follower = new ModelFleet(0f, -1000f, 160f, 160f, Curve.ENGINE);
         Run run = simulate(new CoopFollowSteering(), follower, 0f, 0f, straight(0f), 30f, null, null);
         Command first = run.commands.get(0);
         assertEquals(Kind.STEER, first.kind());
@@ -353,7 +436,7 @@ class CoopFollowSteeringTest {
     @Test
     void aClickInsideTheRingHandsOverTheHelmUntilThePlayerLeavesIt() {
         CoopFollowSteering steering = new CoopFollowSteering();
-        ModelFleet follower = new ModelFleet(-400f, 0f, 160f, 50f, false);
+        ModelFleet follower = new ModelFleet(-400f, 0f, 160f, 160f, Curve.ENGINE);
         // Settle behind a moving partner, click once at 30 s, then the player stops their own fleet.
         Mouse click = t -> t >= 30f && t < 30.1f;
         Run run = simulate(steering, follower, 0f, 0f, straight(100f), 30.2f, click, null);
@@ -463,7 +546,7 @@ class CoopFollowSteeringTest {
     @Test
     void theAimStaysBehindOrJustAheadOfThePartnerNeverFarBeyond() {
         // A sluggish fleet (low acceleration) needs a big lead; it is capped.
-        ModelFleet follower = new ModelFleet(-300f, 0f, 400f, 5f, false);
+        ModelFleet follower = new ModelFleet(-300f, 0f, 400f, 5f, Curve.ENGINE);
         Run run = simulate(new CoopFollowSteering(), follower, 0f, 0f, straight(150f), 30f, null, null);
         float px = 0f;
         for (int i = 0; i < run.commands.size(); i++) {
@@ -473,6 +556,25 @@ class CoopFollowSteeringTest {
                 assertTrue(c.x() - px <= CoopFollowSteering.MAX_AHEAD_OF_PARTNER + 1f,
                         "aim " + (c.x() - px) + " ahead at frame " + i);
             }
+        }
+    }
+
+    @Test
+    void engineLagIsWhereTheGamesOwnSteeringSettlesBehindAMovingPoint() {
+        // No controller here: the model fleet is simply told to chase a point moving at a steady speed.
+        float[][] cases = {{100f, 160f}, {60f, 80f}, {150f, 300f}};
+        for (float[] c : cases) {
+            float speed = c[0];
+            float accel = c[1];
+            ModelFleet fleet = new ModelFleet(0f, 0f, 2f * speed, accel, Curve.ENGINE);
+            float px = 50f;
+            for (int i = 0; i < frame(30f); i++) {
+                px += speed * DT;
+                fleet.advance(new Command(Kind.STEER, px, 0f));
+            }
+            float lag = CoopFollowSteering.engineLag(speed, accel);
+            assertEquals(lag, px - fleet.x, 0.05f * lag, // within 5%: the game steps in whole frames
+                    "at " + speed + " su/s with acceleration " + accel);
         }
     }
 

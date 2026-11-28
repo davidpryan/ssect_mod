@@ -114,18 +114,44 @@ class AnalyzeTest(unittest.TestCase):
         self.assertIn("-Dcoop.selftest", checks[0]["detail"])
         self.assertEqual(["session", "host log", "guest log"], [c["name"] for c in checks])
 
+    @staticmethod
+    def host_run(run_id, credits, seeded=True):
+        """A host run; seeded says the save already had a shared session (a reload, not a new campaign)."""
+        t = selftest.Timeline(run_id=str(run_id), folder="x", role="HOST")
+        t.samples = [{"t": run_id + i * 2000, "session": True, "credits": credits(i),
+                      "persistent": {"coop.sharedTreasury.seeded": "true" if seeded or i else None},
+                      "inForce": {"coop.sharedTreasury": True}} for i in range(40)]
+        return t
+
     def test_reload_with_a_doubled_wallet_fails(self):
-        def run(run_id, credits):
-            t = selftest.Timeline(run_id=str(run_id), folder="x", role="HOST")
-            t.samples = [{"t": run_id + i * 2000, "session": True, "credits": credits(i),
-                          "inForce": {"coop.sharedTreasury": True}} for i in range(40)]
-            return t
+        run = self.host_run
         same = analyze.check_reload([run(1000, lambda i: 150_000), run(10_000_000, lambda i: 150_000)])
         doubled = analyze.check_reload([run(1000, lambda i: 150_000),
                                         run(10_000_000, lambda i: 150_000 if i < 5 else 300_000)])
         self.assertEqual(analyze.PASS, same["status"])
         self.assertEqual(analyze.FAIL, doubled["status"])
         self.assertEqual(analyze.NOT_SEEN, analyze.check_reload([run(1000, lambda i: 1)])["status"])
+
+    def test_a_new_campaign_after_an_old_one_is_not_a_reload(self):
+        # Second Mac session: a fresh campaign starts unseeded at 32,000 and merges to 64,000.
+        fresh = self.host_run(10_000_000, lambda i: 32_000 if i < 5 else 64_000, seeded=False)
+        check = analyze.check_reload([self.host_run(1000, lambda i: 9_995), fresh])
+        self.assertEqual(analyze.NOT_SEEN, check["status"])
+
+    def test_the_host_following_the_guest_is_judged_too(self):
+        def swapped(breaks=()):
+            data = R.session(breaks)
+            for host_s, guest_s in zip(data["samples"]["host"], data["samples"]["guest"]):
+                host_s["x"], guest_s["x"] = guest_s["x"], host_s["x"]
+                host_s["abilities"], guest_s["abilities"] = guest_s["abilities"], host_s["abilities"]
+            return data
+        for breaks, status in (((), analyze.PASS), (("follow_far",), analyze.FAIL)):
+            with self.subTest(breaks=breaks):
+                root = tempfile.mkdtemp(dir=self.root)
+                host_dir, guest_dir = R.write(root, swapped(breaks))
+                check = analyze.check_follow(selftest.load(host_dir), selftest.load(guest_dir))
+                self.assertEqual(status, check["status"], check["detail"])
+                self.assertTrue(check["detail"].startswith("host followed"), check["detail"])
 
     def test_market_translation_pairs_the_players_base(self):
         host = {"coop_base_1": {"marketId": "coop_base_1", "factionId": "player", "size": 3}}

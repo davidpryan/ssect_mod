@@ -66,9 +66,13 @@ class JointRemotePilotTest {
                 List.of("p:a"), ""));
         assertFalse(JointPilotInput.isPilotLine(order));
         assertFalse(JointPilotInput.isPilotLine(JointMapWatch.encode(true)));
-        assertTrue(JointPilotInput.isPilotLine("JP1|garbage"), "an unreadable pilot line is still consumed");
-        assertNull(JointPilotInput.decode("JP1|garbage"));
-        assertNull(JointPilotInput.decode("JP1|x|1|FIRE|-|||0"));
+        assertTrue(JointPilotInput.isPilotLine("JK1|garbage"), "an unreadable pilot line is still consumed");
+        assertNull(JointPilotInput.decode("JK1|garbage"));
+        assertNull(JointPilotInput.decode("JK1|x|1|FIRE|-|||0"));
+        // join any battle's requests ride the same JOINT_ORDER queue: neither may read as the other
+        assertFalse(JoinBattleWire.isRequest(line), "a pilot line is never a join request");
+        String join = JoinBattleWire.encodeRequest(new JoinBattleWire.Request("b1", 7, JoinBattleWire.Kind.SHIP, "s1"));
+        assertFalse(JointPilotInput.isPilotLine(join), "a join request is never a pilot line");
     }
 
     @Test

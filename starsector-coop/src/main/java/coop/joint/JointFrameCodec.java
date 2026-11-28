@@ -5,7 +5,7 @@ import java.util.Base64;
 /**
  * The {@link JointWire#JOINT_FRAME} body: one JPEG of the fighting machine's screen.
  *
- * <pre>JF1|seq|capturedAtMillis|width|height|sourceWidth|sourceHeight|encodeMillis|base64url(jpeg)</pre>
+ * <pre>JI1|seq|capturedAtMillis|width|height|sourceWidth|sourceHeight|encodeMillis|base64url(jpeg)</pre>
  *
  * {@code width x height} is the JPEG; {@code sourceWidth x sourceHeight} is the fighter's screen in
  * pixels, so the partner can map its mouse back onto the fighter's view. The JPEG is URL-safe
@@ -15,8 +15,8 @@ import java.util.Base64;
  */
 public final class JointFrameCodec {
 
-    public static final String TAG = "JF1";
-    public static final String NOTICE_TAG = "JF0";
+    public static final String TAG = "JI1"; // JF1 is JointFleetRequest's
+    public static final String NOTICE_TAG = "JI0";
     /** Leaves room for the two JSON envelopes inside {@code CoopNetService.MAX_FRAME_BYTES}. */
     public static final int MAX_BODY_CHARS = 900_000;
     public static final int MAX_SIDE = 4096;
@@ -51,7 +51,7 @@ public final class JointFrameCodec {
 
     /**
      * A frame-less body telling the partner why no frames are coming (the stream is off on the
-     * fighting machine, or its grab failed): {@code JF0|reason}.
+     * fighting machine, or its grab failed): {@code JI0|reason}.
      */
     public static String encodeNotice(String reason) {
         String text = reason == null ? "" : reason.replace('\n', ' ').replace('\r', ' ');

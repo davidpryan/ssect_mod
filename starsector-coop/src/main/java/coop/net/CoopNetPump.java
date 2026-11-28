@@ -574,6 +574,8 @@ public class CoopNetPump implements EveryFrameScript {
             new coop.ui.CoopDialogController("mark", this::nowMillis);
     /** Archon track: the partner's tactical map; ranks below every other coop dialog. */
     private final coop.joint.JointMapController jointMap = new coop.joint.JointMapController(this::nowMillis);
+    /** Archon track: join any battle, the player who is not fighting ({@code coop.joint.JoinBattleController}). */
+    private final coop.joint.JoinBattleController joinBattle = new coop.joint.JoinBattleController(this::nowMillis);
     /**
      * The marker itself: the per-session counter, both log lines, the partner's copy and the HUD
      * acknowledgement. Every seam is a bound {@code this::} reference rather than a lambda over a
@@ -725,6 +727,11 @@ public class CoopNetPump implements EveryFrameScript {
      * shares the pump's injected clock.
      */
     private coop.compat.quests.CoopGuestQuestFleetSync questFleets;
+    /**
+     * Archon track, shared host bounties: pays a bounty whose target the guest's battle killed,
+     * before the reconcile. The campaign replicator's, read at call time; a test seam replaces it.
+     */
+    private java.util.function.Consumer<CoopBattleResult> partnerBountyCredit = this::creditPartnerBounties;
     private final CoopBarGenerationSuppressor barGenerationSuppressor = new CoopBarGenerationSuppressor();
     private final CoopNpcFleetReplicator npcFleetReplicator;
     private final CoopBaseAuthority baseAuthority;
@@ -1041,6 +1048,8 @@ public class CoopNetPump implements EveryFrameScript {
                                 coopFleetId, clockMillis.getAsLong())));
         this.battleBridge.setBattleResultSink(this::onLocalBattleResult);
         this.battleBridge.setMidCombatInboundDrain(this::drainJointOrdersMidCombat);
+        // Archon track, join any battle: the other player's picks reach Cooperative Combat here.
+        this.battleBridge.setJoinHost(new coop.joint.JoinBattleHost());
         this.battleBridge.setBattleFleetSink(new CoopBattleBridge.BattleFleetListener() {
             @Override
             public void onLocalBattleBegun(List<String> coopFleetIds) {
@@ -1315,7 +1324,7 @@ public class CoopNetPump implements EveryFrameScript {
      */
     public java.util.List<coop.ui.CoopDialogController> coopDialogsForBridge() {
         return java.util.List.of(reconnectDialogs, desyncDialogs, lobbyDialogs, connectingDialogs,
-                markDialogs, jointMap.dialogs());
+                markDialogs, joinBattle.dialogs(), jointMap.dialogs());
     }
 
     /** Bridge-only: the same predicate the pump gates gameplay replication on. */
@@ -3599,10 +3608,13 @@ public class CoopNetPump implements EveryFrameScript {
         // Last of the dialog controllers: it yields to every other coop dialog, and it has
         // anything to do only on the handful of frames after the marker key was pressed.
         tickMarkDialog();
-        // Archon track: after the marker, because it yields to all of them.
-        jointMap.tick(battleBridge.isRemoteBattleActive(), reconnectDialogs.isRequested()
-                || desyncDialogs.isRequested() || lobbyDialogs.isRequested()
-                || connectingDialogs.isRequested() || markDialogs.isRequested());
+        // Archon track: after the marker, because they yield to all of them; the join prompt first,
+        // because the tactical map yields to it too (CoopDialogArbiter).
+        boolean higherCoopDialog = reconnectDialogs.isRequested() || desyncDialogs.isRequested()
+                || lobbyDialogs.isRequested() || connectingDialogs.isRequested() || markDialogs.isRequested();
+        joinBattle.tick(battleBridge.remoteBattleId(), battleBridge.remoteStatus(), battleBridge.remoteStatusBody(),
+                higherCoopDialog);
+        jointMap.tick(battleBridge.isRemoteBattleActive(), higherCoopDialog || joinBattle.isRequested());
         t = profiler.split(SECTION_LOBBY, t);
         // Phase 21: after the lobby, so the release that starts the session is already visible and
         // isSessionPlayable() is true on the very frame the first sample is taken.
@@ -3712,6 +3724,9 @@ public class CoopNetPump implements EveryFrameScript {
         campaignReplicator.tickSharedXp();
         t = profiler.split(SECTION_REPLICATOR_COLONY_INCOME, t);
         campaignReplicator.tickExpeditionWarnings();
+        // Archon track: the host's person bounties on the guest. Inert unless coop.guestQuests is on.
+        // Timed with the expedition warnings, the same kind of set, so the profiler pins nothing new.
+        campaignReplicator.tickSharedBounties();
         t = profiler.split(SECTION_REPLICATOR_EXPEDITIONS, t);
         // Phase 20 M6: runs after the inbound drain that would have applied the snapshot, so a
         // snapshot that arrived this frame releases the gate before the options are re-asserted.
@@ -4737,6 +4752,8 @@ public class CoopNetPump implements EveryFrameScript {
             case WORLD_DELTA, MARKET_OPEN, MARKET_SNAPSHOT, MARKET_TXN,
                  RAID_RESULT, SHIP_LOST,
                  COLONY_FOUNDED, COLONY_ABANDONED, COLONY_MGMT, COLONY_INCOME, EXPEDITION_WARNING,
+                 // Archon track: the host's bounties are a world fact; the edge does not undo them.
+                 BOUNTY_SET,
                  MISSION_POOL_SNAPSHOT, MISSION_CLAIM_REQUEST, MISSION_CLAIM_ACCEPT,
                  MISSION_CLAIM_REJECT,
                  REP_DELTA, GUEST_REP_DELTA, PLAYER_REP_SNAPSHOT, FACTION_REL_DELTA,
@@ -5080,7 +5097,55 @@ public class CoopNetPump implements EveryFrameScript {
      * {@link #drainTerminalRejectsBeforeDrop()}, {@link #isPreDropProven(long)} and
      * {@link #survivesTheDropEdge}.
      */
-    private record DeferredInbound(CoopMessages.Message message, long connectionGeneration) {
+    private static final class DeferredInbound {
+        private CoopMessages.Message message;
+        private final long connectionGeneration;
+        /**
+         * Set only for what {@link #drainJointOrdersMidCombat()} parked: the replay budget in
+         * {@link #drainInbound()} applies to those and nothing else. The drop-edge pre-drain and the
+         * grace release keep draining in the frame that put them there.
+         */
+        private final boolean parkedInCombat;
+        /** The park index key, or null when the entry is not indexed (see {@link #parkedByCoalesceKey}). */
+        private final String parkKey;
+
+        DeferredInbound(CoopMessages.Message message, long connectionGeneration) {
+            this(message, connectionGeneration, false, null);
+        }
+
+        private DeferredInbound(CoopMessages.Message message, long connectionGeneration,
+                boolean parkedInCombat, String parkKey) {
+            this.message = message;
+            this.connectionGeneration = connectionGeneration;
+            this.parkedInCombat = parkedInCombat;
+            this.parkKey = parkKey;
+        }
+
+        static DeferredInbound parked(CoopMessages.Message message, long connectionGeneration,
+                String parkKey) {
+            return new DeferredInbound(message, connectionGeneration, true, parkKey);
+        }
+
+        CoopMessages.Message message() {
+            return message;
+        }
+
+        long connectionGeneration() {
+            return connectionGeneration;
+        }
+
+        boolean parkedInCombat() {
+            return parkedInCombat;
+        }
+
+        String parkKey() {
+            return parkKey;
+        }
+
+        /** Newest wins and keeps the oldest copy's place, as {@link CoopPeerLink} does outbound. */
+        void supersede(CoopMessages.Message newer) {
+            this.message = newer;
+        }
     }
 
     /**
@@ -5104,10 +5169,35 @@ public class CoopNetPump implements EveryFrameScript {
     }
 
     private void drainInbound() {
+        int parkedReplayed = 0;
+        long parkedReplayStart = 0L;
         DeferredInbound next;
-        while ((next = nextInbound()) != null) {
+        while (true) {
+            DeferredInbound head = deferredInbound.peek();
+            // A battle's park replays over as many frames as it takes, in order, instead of in one
+            // long frame. The first live session showed 330 ms in one frame after an 80 s battle.
+            // Fresh traffic queues behind an unfinished replay, so the peer's order still holds.
+            // During a reconnect window the drain stays whole, as the grace logic expects.
+            if (head != null && head.parkedInCombat() && !reconnect.active()) {
+                if (parkedReplayed == 0) {
+                    parkedReplayStart = parkedReplayNanoClock.getAsLong();
+                } else if (parkedReplayed >= PARKED_REPLAY_MAX_PER_FRAME
+                        || parkedReplayed >= PARKED_REPLAY_MIN_PER_FRAME
+                        && parkedReplayNanoClock.getAsLong() - parkedReplayStart
+                                >= PARKED_REPLAY_BUDGET_NANOS) {
+                    parkedReplayFrames++;
+                    readFreshBehindTheReplay();
+                    break;
+                }
+                parkedReplayed++;
+            }
+            next = nextInbound();
+            if (next == null) {
+                break;
+            }
             dispatchOneInbound(next.message(), next.connectionGeneration());
         }
+        noteParkedReplayProgress(parkedReplayed);
         // S4-I: the window can close inside the loop above by any route that is not a resume — the
         // host serving a relaunched partner's LOBBY_HELLO, a reject, an expiry. Whatever is still
         // held then was never proven and never will be on this connection, so it goes, loudly: this
@@ -5382,6 +5472,10 @@ public class CoopNetPump implements EveryFrameScript {
     private DeferredInbound nextInbound() {
         DeferredInbound deferred = deferredInbound.poll();
         if (deferred != null) {
+            if (deferred.parkKey() != null) {
+                // Taken, so nothing parked later may supersede it: a newer copy queues behind.
+                parkedByCoalesceKey.remove(deferred.parkKey(), deferred);
+            }
             return deferred;
         }
         CoopNetService.Inbound entry = service.pollInboundEntry();
@@ -9177,6 +9271,117 @@ public class CoopNetPump implements EveryFrameScript {
     /** Most messages one battle may park for the campaign drain before mid-combat reads stop. */
     static final int MID_COMBAT_PARK_LIMIT = 4096;
     private boolean midCombatParkFullWarned;
+    /**
+     * Parked entries the campaign drain dispatches per frame at most. Matches the transport's own
+     * per-frame read ceiling ({@link CoopNetService#MAX_FRAMES_PER_POLL}), so a replay frame costs no
+     * more than an ordinary busy one.
+     */
+    static final int PARKED_REPLAY_MAX_PER_FRAME = 256;
+    /** Parked entries every replay frame dispatches before the time budget is consulted. */
+    static final int PARKED_REPLAY_MIN_PER_FRAME = 16;
+    /** Wall time one frame may spend replaying parked entries, past the minimum above. */
+    static final long PARKED_REPLAY_BUDGET_NANOS = 4_000_000L;
+    /**
+     * Parked whole-state snapshots by sender and {@link CoopNetService#coalesceKey}, so a newer copy
+     * replaces the parked one instead of queueing behind it. An entry leaves when it is dispatched.
+     */
+    private final java.util.Map<String, DeferredInbound> parkedByCoalesceKey = new java.util.HashMap<>();
+    /** Test seam: the clock the replay budget reads. */
+    java.util.function.LongSupplier parkedReplayNanoClock = System::nanoTime;
+    private long parkedThisBattle;
+    private long parkedSupersededThisBattle;
+    private int parkedReplayFrames;
+    private long parkedReplayedTotal;
+    private long parkedSupersededTotal;
+
+    /**
+     * Parks one message read mid-combat. A whole-state snapshot (the outbound coalescing whitelist)
+     * replaces the copy of itself already parked from the same sender over the same connection;
+     * everything else, every reliable message included, queues in arrival order.
+     */
+    private void parkMidCombat(CoopMessages.Message message, long connectionGeneration) {
+        parkedThisBattle++;
+        String coalesceKey = CoopNetService.coalesceKey(message);
+        if (coalesceKey == null) {
+            deferredInbound.add(DeferredInbound.parked(message, connectionGeneration, null));
+            return;
+        }
+        String parkKey = reliableSenderKey(message.senderId()) + '\u0000' + coalesceKey;
+        DeferredInbound parked = parkedByCoalesceKey.get(parkKey);
+        if (parked != null && parked.connectionGeneration() == connectionGeneration) {
+            parked.supersede(message);
+            parkedSupersededThisBattle++;
+            parkedSupersededTotal++;
+            return;
+        }
+        DeferredInbound entry = DeferredInbound.parked(message, connectionGeneration, parkKey);
+        deferredInbound.add(entry);
+        parkedByCoalesceKey.put(parkKey, entry);
+    }
+
+    /**
+     * While a battle's park is still replaying, fresh traffic joins the back of the park rather than
+     * waiting in the socket, so the order holds and the socket keeps draining. The keepalives are the
+     * exception: a PING or PONG held behind the replay would be timed as link latency by whichever
+     * side sent the PING, and the link would read as degraded for the seconds after every battle.
+     * Answering one early reorders nothing anything else depends on.
+     */
+    private void readFreshBehindTheReplay() {
+        // The same gate as the mid-combat read: a drop, a grace window or a session that is not in
+        // play leaves the socket to the ordinary drain and its drop-edge handling.
+        if (!isGameplaySessionActive() || reconnect.active() || !service.isConnected()) {
+            return;
+        }
+        while (deferredInbound.size() < MID_COMBAT_PARK_LIMIT) {
+            CoopNetService.Inbound entry = service.pollInboundEntry();
+            if (entry == null) {
+                return;
+            }
+            CoopMessages.Type type = entry.message().type();
+            if (type == CoopMessages.Type.PING || type == CoopMessages.Type.PONG) {
+                dispatchOneInbound(entry.message(), entry.connectionGeneration());
+            } else {
+                parkMidCombat(entry.message(), entry.connectionGeneration());
+            }
+        }
+    }
+
+    /** One line per battle once its park has been replayed, with what coalescing saved. */
+    private void noteParkedReplayProgress(int replayedThisFrame) {
+        parkedReplayedTotal += replayedThisFrame;
+        if (parkedThisBattle == 0) {
+            return;
+        }
+        DeferredInbound head = deferredInbound.peek();
+        if (head != null && head.parkedInCombat()) {
+            return;
+        }
+        CoopLog.info(CoopNetPump.class, "Coop replayed the battle's parked inbound: "
+                + parkedThisBattle + " parked, " + parkedSupersededThisBattle
+                + " superseded while parked, over " + (parkedReplayFrames + 1) + " frame(s)");
+        parkedThisBattle = 0;
+        parkedSupersededThisBattle = 0;
+        parkedReplayFrames = 0;
+    }
+
+    /** Test read: parked entries dispatched by the campaign drain so far. */
+    long parkedReplayedForTest() {
+        return parkedReplayedTotal;
+    }
+
+    /** Test read: parked snapshots replaced by a newer copy before they were dispatched. */
+    long parkedSupersededForTest() {
+        return parkedSupersededTotal;
+    }
+
+    /** Test read: what waits in the park or the pre-drain queue, in dispatch order. */
+    java.util.List<CoopMessages.Message> deferredInboundForTest() {
+        java.util.List<CoopMessages.Message> out = new java.util.ArrayList<>(deferredInbound.size());
+        for (DeferredInbound entry : deferredInbound) {
+            out.add(entry.message());
+        }
+        return out;
+    }
 
     /**
      * Archon track joint command, the fighting machine only: the campaign pump is stopped in combat,
@@ -9185,6 +9390,11 @@ public class CoopNetPump implements EveryFrameScript {
      * drain takes first and in the original order, so only the orders overtake anything and nothing is skipped. Nothing is
      * read during a reconnect grace (the peer is unproven), and reading stops once the park is full,
      * leaving the rest in the socket as before this existed.
+     *
+     * <p>Whole-state snapshots are coalesced as they park ({@link #parkMidCombat}): a battle used to
+     * park every TIME_SNAPSHOT and NPC_FLEET_SET the paused partner sent and apply each in turn, so
+     * the park filled sooner and the replay paid for copies nobody would see. The replay itself is
+     * spread over frames by {@link #drainInbound()}.
      */
     void drainJointOrdersMidCombat() {
         try {
@@ -9197,12 +9407,15 @@ public class CoopNetPump implements EveryFrameScript {
                 if (entry == null) {
                     return;
                 }
+                // Same rule as dispatchOneInbound: any TCP message read proves the peer is alive. An
+                // order consumed here never reaches that method, so it is noted on reading.
+                linkQuality.noteInboundTcp(clockMillis.getAsLong());
                 // An order is battle-scoped and independent of the campaign traffic around it, so it
                 // may overtake what is parked; everything else keeps its order.
                 if (entry.message().type() == CoopMessages.Type.JOINT_ORDER) {
                     offerJoint(entry.message());
                 } else {
-                    deferredInbound.add(new DeferredInbound(entry.message(), entry.connectionGeneration()));
+                    parkMidCombat(entry.message(), entry.connectionGeneration());
                 }
             }
             if (!midCombatParkFullWarned) {
@@ -9213,6 +9426,11 @@ public class CoopNetPump implements EveryFrameScript {
         } catch (RuntimeException | LinkageError ex) {
             CoopLog.warn(CoopNetPump.class, "Coop joint: mid-combat inbound drain failed", ex);
         }
+    }
+
+    /** Test seam: how long since the link clock last saw a TCP message. */
+    long tcpSilenceMillisForTest(long nowMillis) {
+        return linkQuality.tcpSilenceMillis(nowMillis);
     }
 
     /** -Dcoop.joint.* flags, overlaid by the host policy for the keys the options page carries. */
@@ -9463,6 +9681,12 @@ public class CoopNetPump implements EveryFrameScript {
                     payload.requiredString("outcome"),
                     (int) payload.requiredLong("engagingFleetSize"),
                     payload.requiredString("body"));
+            // Archon track, shared host bounties: before the reconcile despawns the target or takes
+            // its flagship out (which would end the bounty as "someone else got him"), pay any bounty
+            // whose target the guest killed. A battle already applied is not looked at again.
+            if (!battleResultReconciler.hasApplied(result.battleId())) {
+                partnerBountyCredit.accept(result);
+            }
             // Dedup guarantee: apply() is the battle-id ledger and returns false for a repeat, so a
             // resent BATTLE_RESULT cannot double-count the guest's battle.
             if (battleResultReconciler.apply(result)) {
@@ -9660,7 +9884,10 @@ public class CoopNetPump implements EveryFrameScript {
         String pilot = displayNameFor(result.pilotPlayerId());
         coop.combat.CoopAllyLossApplier.Report report;
         try {
-            report = coop.combat.CoopAllyLossApplier.apply(result.outcome(), allyFleetOps.get());
+            coop.combat.CoopAllyLossApplier.PlayerFleetOps ops = allyFleetOps.get();
+            // The pilot's name rides along so the recovery offer for a lost ship names them.
+            report = coop.combat.CoopAllyLossApplier.apply(result.outcome(),
+                    ops == null ? null : ops.forPartner(pilot));
         } catch (RuntimeException | LinkageError ex) {
             CoopLog.warn(CoopNetPump.class, "Failed to apply an ALLY_BATTLE_RESULT ledger="
                     + result.ledgerId(), ex);
@@ -10200,16 +10427,25 @@ public class CoopNetPump implements EveryFrameScript {
         return npcFleetRegistry;
     }
 
-    /**
-     * Test seam: swaps in a registry built over fake mirrors, so a test can watch what a drop does
-     * and does not dispose without standing up an engine fleet.
-     */
+    private void creditPartnerBounties(CoopBattleResult result) {
+        campaignReplicator.creditPartnerBounties(result);
+    }
+
+    /** Test seam: what the host does with a guest battle result before reconciling it. */
+    void installPartnerBountyCreditForTest(java.util.function.Consumer<CoopBattleResult> credit) {
+        this.partnerBountyCredit = Objects.requireNonNull(credit, "credit");
+    }
+
     /** Archon track: a quest-fleet sync over headless mirrors; re-binds the sweep's exception too. */
     void installGuestQuestFleetsForTest(coop.compat.quests.CoopGuestQuestFleetSync sync) {
         this.questFleets = Objects.requireNonNull(sync, "sync");
         this.npcFleetSuppressor.setKeeper(sync::keepLocal);
     }
 
+    /**
+     * Test seam: swaps in a registry built over fake mirrors, so a test can watch what a drop does
+     * and does not dispose without standing up an engine fleet.
+     */
     void installNpcFleetRegistryForTest(CoopFleetMirrorRegistry registry) {
         this.npcFleetRegistry = Objects.requireNonNull(registry, "registry");
     }

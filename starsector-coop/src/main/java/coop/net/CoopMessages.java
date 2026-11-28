@@ -382,6 +382,11 @@ public final class CoopMessages {
          */
         JOINT_DOCTRINE,
         /**
+         * Archon track, shared host bounties: the host's whole set of vanilla person bounties, host to
+         * guest, set-reconciled like {@code EXPEDITION_WARNING} ({@code coop.campaign.CoopHostBounty}).
+         */
+        BOUNTY_SET,
+        /**
          * Archon track battle stream ({@code coop.joint.JointStreamCombatPlugin}): one JPEG frame of
          * the fighting machine's screen for the partner's "Watch and fly" view, fighter to partner,
          * during a battle. Latest wins: coalesced, high frequency, never replayed. The sender keeps
@@ -408,7 +413,7 @@ public final class CoopMessages {
      *   <li><b>Snapshots and periodic streams</b> ({@code TIME_SNAPSHOT}, {@code NPC_FLEET_SET},
      *   {@code ORBIT_SNAPSHOT}, {@code FLEET_*}, {@code BASE_SET}, {@code PLAYER_REP_SNAPSHOT},
      *   {@code MISSION_POOL_SNAPSHOT}, {@code LOBBY_STATUS}, {@code SESSION_STATS},
-     *   {@code COLONY_INCOME}, {@code EXPEDITION_WARNING}, {@code STATE_DATAGRAM}) — the producer
+     *   {@code COLONY_INCOME}, {@code EXPEDITION_WARNING}, {@code BOUNTY_SET}, {@code STATE_DATAGRAM}) — the producer
      *   sends another one, and the resume forces a full rebroadcast. Replaying a stale copy behind
      *   the fresh one would be strictly worse than losing it.</li>
      *   <li><b>{@code MARKET_OPEN} / {@code MARKET_SNAPSHOT}</b> — scoped to one open of one market.
@@ -481,6 +486,9 @@ public final class CoopMessages {
                  FLEET_REFIT,
                  // Whole state, latest wins, and the options snapshot is the durable copy.
                  JOINT_DOCTRINE,
+                 // Archon track: a whole set, resent by its producer on change and on every session
+                 // edge, like EXPEDITION_WARNING.
+                 BOUNTY_SET,
                  // Archon track battle stream: a video frame is stale a tenth of a second later.
                  JOINT_FRAME,
                  PING, PONG, UDP_PROBE, PATH_PROBE -> false;
@@ -1235,6 +1243,17 @@ public final class CoopMessages {
                                             String encodedSet) {
         return new Message(Type.EXPEDITION_WARNING, requireText(sessionId, "sessionId"), seq, sentAtMillis,
                 "{\"warnings\":\"" + escapeJson(encodedSet == null ? "" : encodedSet) + "\"}");
+    }
+
+    /**
+     * Archon track, shared host bounties: host to guest, the whole set of the host's person bounties
+     * as one {@link coop.campaign.CoopHostBounty#encodeSet} blob under {@code bounties}. Sent when the
+     * order-independent set hash changes and on every session edge; the empty set clears the guest's
+     * entries. The guest builds its own {@code CoopPersonBountyIntel} entries from it.
+     */
+    public static Message bountySet(String sessionId, long seq, long sentAtMillis, String encodedSet) {
+        return new Message(Type.BOUNTY_SET, requireText(sessionId, "sessionId"), seq, sentAtMillis,
+                "{\"bounties\":\"" + escapeJson(encodedSet == null ? "" : encodedSet) + "\"}");
     }
 
     public static Message abilityActivate(String sessionId, long seq, long sentAtMillis,

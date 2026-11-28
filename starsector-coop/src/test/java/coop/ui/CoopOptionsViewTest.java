@@ -71,6 +71,29 @@ class CoopOptionsViewTest {
         return null;
     }
 
+    // ---- Archon mode -------------------------------------------------------------------------------
+
+    @Test
+    void aRuleArchonModeTurnsOnReadsAsOnWhileItsOwnSwitchStaysOff() {
+        FakeReader reader = new FakeReader();
+        CoopOptionsView view = CoopOptionsView.of(CoopConnectionRole.HOST, true, reader);
+        for (String key : coop.config.CoopArchonMode.COVERED) {
+            CoopOptionsView.Row row = row(view, key);
+            assertEquals(CoopOptionsView.ARCHON_ON, row.valueText(), key);
+            assertEquals("false", row.rawValue(), key + ": the toggle still flips its own switch");
+        }
+        assertEquals("CO_ADMIRALS (Archon mode)", row(view, CoopOptionsRegistry.JOINT_MODE).valueText());
+        assertEquals("off", row(view, CoopOptionsRegistry.JOINT_COMMAND).valueText(), "experimental, never covered");
+
+        reader.policy.put(CoopOptionsRegistry.ARCHON_MODE, "false");
+        CoopOptionsView off = CoopOptionsView.of(CoopConnectionRole.HOST, true, reader);
+        assertEquals("off", row(off, CoopOptionsRegistry.GUEST_QUESTS).valueText());
+        assertEquals("OFF", row(off, CoopOptionsRegistry.JOINT_MODE).valueText());
+        reader.policy.put(CoopOptionsRegistry.GUEST_QUESTS, "true");
+        assertEquals("on", row(CoopOptionsView.of(CoopConnectionRole.HOST, true, reader),
+                CoopOptionsRegistry.GUEST_QUESTS).valueText());
+    }
+
     // ---- rows per role ---------------------------------------------------------------------------
 
     @Test
