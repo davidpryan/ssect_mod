@@ -1,6 +1,7 @@
 """coopbot: checks, recordings and logs for a two-copy coop test, and the semi-automated test run.
 
   coopbot drive      run the semi-automated test through the mod's in-game test bridge (both games)
+  coopbot burst      record every frame both games draw for a few seconds, to measure jerkiness
   coopbot bridge     send one bridge command to one game and print the answer (for a look by hand)
   coopbot doctor     are both copies set up the same way (mods, classpath, roles, self-test switch)
   coopbot analyze    grade a session from both copies' self-test recordings and logs
@@ -263,8 +264,30 @@ def cmd_drive(args):
     run = drive.Run(host, guest, directory, fight_seconds=args.fight_seconds, view=args.view,
                     load_wait=args.load_wait, connect_wait=args.connect_wait, teleport=not args.no_teleport,
                     collect=_drive_collector(directory, args), shots=not args.no_shots,
-                    shot_every=args.shot_every, zip_report=not args.no_zip)
+                    shot_every=args.shot_every, zip_report=not args.no_zip, bursts=not args.no_bursts,
+                    burst_seconds=args.burst_seconds, burst_fps=args.burst_fps, campaign=not args.no_campaign)
     return run.run(steps)
+
+
+def cmd_burst(args):
+    """One motion burst now, of whatever both games are showing: fly, follow or watch, then run this."""
+    host = bridge.from_app("host", args.host, timeout=args.timeout)
+    guest = bridge.from_app("guest", args.guest, timeout=args.timeout)
+    directory = _out(args, "burst")
+    run = drive.Run(host, guest, directory, shots=False, zip_report=not args.no_zip,
+                    burst_seconds=args.seconds, burst_fps=args.fps)
+    windows = ("host", "guest") if args.window == "both" else (args.window,)
+    result = run.burst(args.name, args.about or "recorded by hand (coopbot burst)", windows=windows)
+    if not result:
+        say("No game recorded a burst: both need a campaign loaded and the test bridge on "
+            "(coop-mac.sh bridge both on), with a build that has the burst verbs.")
+        return 1
+    run.write_report()
+    say(f"Saved in {os.path.join(directory, drive.BURST_DIR)}; open index.html there to play it back.")
+    zipped = run.zip_report()
+    if zipped:
+        say(f"Zipped for sending: {zipped}")
+    return 0
 
 
 def _arg_value(text):
@@ -308,15 +331,41 @@ def parser():
     p.add_argument("--load-wait", type=float, default=900.0, help="seconds to wait for both campaigns to load")
     p.add_argument("--connect-wait", type=float, default=180.0, help="seconds to wait for the session to start")
     p.add_argument("--no-teleport", action="store_true", help="skip the Teleport to Partner step")
+    p.add_argument("--no-campaign", action="store_true",
+                   help="skip the shared and trade steps (by default the run moves a few credits, story points, "
+                        "supplies, a ship and one standing between the games and back, adds 200 experience and "
+                        "trades 5 units at a market in each game)")
     p.add_argument("--no-shots", action="store_true",
                    help="take no in-game screenshots (by default both games picture their own window at every "
                         "step and every few seconds of the battle, into shots/ in the report)")
     p.add_argument("--shot-every", type=float, default=drive.SHOT_EVERY_SECONDS,
                    help=f"seconds between two battle screenshots (default {drive.SHOT_EVERY_SECONDS:g})")
     p.add_argument("--no-zip", action="store_true", help="do not zip the report folder at the end")
+    p.add_argument("--no-bursts", action="store_true",
+                   help="record no motion bursts (by default both games record every frame for a few seconds "
+                        "while a fleet flies, and in the battle view, into bursts/ in the report)")
+    p.add_argument("--burst-seconds", type=float, default=drive.BURST_SECONDS,
+                   help=f"seconds each burst records (default {drive.BURST_SECONDS:g}, at most 15)")
+    p.add_argument("--burst-fps", type=float, default=drive.BURST_FPS,
+                   help=f"pictures a second in a burst; every frame is measured either way "
+                        f"(default {drive.BURST_FPS:g}, 0 for none, at most 30)")
     p.add_argument("--timeout", type=float, default=6.0, help="seconds a game has to answer one command")
     p.add_argument("--out", help="folder for the report (default ./coopbot-reports)")
     p.set_defaults(fn=cmd_drive)
+
+    p = sub.add_parser("burst", help="record every frame both games draw for a few seconds (jerkiness)")
+    _add_copies(p)
+    p.add_argument("--name", default="by-hand", help="the burst's name in the report (default by-hand)")
+    p.add_argument("--about", help="what was on screen, for the report (e.g. 'guest follows, host flies')")
+    p.add_argument("--window", choices=["both", "host", "guest"], default="both")
+    p.add_argument("--seconds", type=float, default=drive.BURST_SECONDS,
+                   help=f"how long to record (default {drive.BURST_SECONDS:g}, at most 15)")
+    p.add_argument("--fps", type=float, default=drive.BURST_FPS,
+                   help=f"pictures a second (default {drive.BURST_FPS:g}, 0 for none, at most 30)")
+    p.add_argument("--no-zip", action="store_true", help="do not zip the folder at the end")
+    p.add_argument("--timeout", type=float, default=6.0, help="seconds a game has to answer one command")
+    p.add_argument("--out", help="folder for the report (default ./coopbot-reports)")
+    p.set_defaults(fn=cmd_burst)
 
     p = sub.add_parser("bridge", help="send one command to one game's test bridge and print the answer")
     _add_copies(p)

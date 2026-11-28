@@ -23,18 +23,27 @@ final class JointBattleHud {
     // ---- maps ------------------------------------------------------------------------------------
 
     /**
-     * A battle map (centred on 0,0, {@code mapWidth} by {@code mapHeight} world units) fitted into a
-     * box with its shape kept. {@code x, y, w, h} is the map's own rectangle inside the box.
+     * A stretch of the battle (centred on {@code centreX, centreY}, {@code mapWidth} by
+     * {@code mapHeight} world units) fitted into a box with its shape kept. {@code x, y, w, h} is
+     * that stretch's own rectangle inside the box.
      */
-    record MapFit(float x, float y, float w, float h, float mapWidth, float mapHeight) {
+    record MapFit(float x, float y, float w, float h, float mapWidth, float mapHeight, float centreX, float centreY) {
 
+        /** The whole battle map, which is centred on 0,0. */
         static MapFit fit(float boxX, float boxY, float boxW, float boxH, float mapWidth, float mapHeight) {
-            float mw = mapWidth > 1f && Float.isFinite(mapWidth) ? mapWidth : 10_000f;
-            float mh = mapHeight > 1f && Float.isFinite(mapHeight) ? mapHeight : 10_000f;
+            return fit(boxX, boxY, boxW, boxH, new Area(0f, 0f, mapWidth, mapHeight));
+        }
+
+        /** One {@link Area} of the battle. */
+        static MapFit fit(float boxX, float boxY, float boxW, float boxH, Area area) {
+            float mw = area.w() > 1f && Float.isFinite(area.w()) ? area.w() : 10_000f;
+            float mh = area.h() > 1f && Float.isFinite(area.h()) ? area.h() : 10_000f;
             float scale = Math.min(Math.max(1f, boxW) / mw, Math.max(1f, boxH) / mh);
             float w = mw * scale;
             float h = mh * scale;
-            return new MapFit(boxX + (boxW - w) / 2f, boxY + (boxH - h) / 2f, w, h, mw, mh);
+            float cx = Float.isFinite(area.cx()) ? area.cx() : 0f;
+            float cy = Float.isFinite(area.cy()) ? area.cy() : 0f;
+            return new MapFit(boxX + (boxW - w) / 2f, boxY + (boxH - h) / 2f, w, h, mw, mh, cx, cy);
         }
 
         /** UI units per world unit. */
@@ -43,11 +52,11 @@ final class JointBattleHud {
         }
 
         float[] toMap(float worldX, float worldY) {
-            return new float[]{x + w / 2f + worldX * scale(), y + h / 2f + worldY * scale()};
+            return new float[]{x + w / 2f + (worldX - centreX) * scale(), y + h / 2f + (worldY - centreY) * scale()};
         }
 
         float[] toWorld(float mapX, float mapY) {
-            return new float[]{(mapX - x - w / 2f) / scale(), (mapY - y - h / 2f) / scale()};
+            return new float[]{centreX + (mapX - x - w / 2f) / scale(), centreY + (mapY - y - h / 2f) / scale()};
         }
 
         boolean contains(float mapX, float mapY) {
@@ -58,6 +67,82 @@ final class JointBattleHud {
         float[] clamp(float[] p) {
             return new float[]{Math.max(x, Math.min(x + w, p[0])), Math.max(y, Math.min(y + h, p[1]))};
         }
+
+        /** Whether a world point is on this stretch of the map. */
+        boolean shows(float worldX, float worldY) {
+            float[] p = toMap(worldX, worldY);
+            return contains(p[0], p[1]);
+        }
+    }
+
+    /** A world rectangle by its centre and size. */
+    record Area(float cx, float cy, float w, float h) {
+
+        /** This area moved {@code k} (0 to 1) of the way to {@code target}. */
+        Area toward(Area target, float k) {
+            if (target == null) {
+                return this;
+            }
+            float t = Math.max(0f, Math.min(1f, k));
+            return new Area(cx + (target.cx - cx) * t, cy + (target.cy - cy) * t, w + (target.w - w) * t,
+                    h + (target.h - h) * t);
+        }
+    }
+
+    /** The corner minimap's least span and padding, in world units: about two screens of the battle. */
+    static final float MINIMAP_SPAN = 4_000f;
+    static final float MINIMAP_PAD = 800f;
+    /** The M battle map's least span and padding, in world units. */
+    static final float BATTLE_MAP_SPAN = 6_000f;
+    static final float BATTLE_MAP_PAD = 1_500f;
+
+    /**
+     * The stretch of the battle worth showing on a map: every point given (the ships in the fight
+     * and the corners of the camera's view), padded, at least {@code minSpan} each way, shaped like
+     * the box it is drawn in ({@code aspect} = width / height), and kept on the battle map. With no
+     * points, or a fight that spreads over the whole map, it is the whole map. A battle map is far
+     * bigger than the fighting (ships start near one edge), so fitting the whole map put every ship
+     * in one dot.
+     */
+    static Area activeArea(float[] xs, float[] ys, int count, float pad, float minSpan, float aspect, float mapWidth,
+                           float mapHeight) {
+        float mw = mapWidth > 1f && Float.isFinite(mapWidth) ? mapWidth : 10_000f;
+        float mh = mapHeight > 1f && Float.isFinite(mapHeight) ? mapHeight : 10_000f;
+        float minX = Float.POSITIVE_INFINITY;
+        float minY = Float.POSITIVE_INFINITY;
+        float maxX = Float.NEGATIVE_INFINITY;
+        float maxY = Float.NEGATIVE_INFINITY;
+        for (int i = 0; i < count && i < xs.length && i < ys.length; i++) {
+            if (!Float.isFinite(xs[i]) || !Float.isFinite(ys[i])) {
+                continue;
+            }
+            minX = Math.min(minX, xs[i]);
+            maxX = Math.max(maxX, xs[i]);
+            minY = Math.min(minY, ys[i]);
+            maxY = Math.max(maxY, ys[i]);
+        }
+        if (!(minX <= maxX)) {
+            return new Area(0f, 0f, mw, mh);
+        }
+        float w = Math.max(minSpan, maxX - minX + 2f * Math.max(0f, pad));
+        float h = Math.max(minSpan, maxY - minY + 2f * Math.max(0f, pad));
+        float a = aspect > 0.05f && Float.isFinite(aspect) ? aspect : 1f;
+        if (w / h < a) {
+            w = h * a;
+        } else {
+            h = w / a;
+        }
+        w = Math.min(w, mw);
+        h = Math.min(h, mh);
+        float cx = clampCentre((minX + maxX) / 2f, w, mw);
+        float cy = clampCentre((minY + maxY) / 2f, h, mh);
+        return new Area(cx, cy, w, h);
+    }
+
+    /** A centre moved so a span {@code span} wide stays on a map {@code map} wide around 0. */
+    private static float clampCentre(float centre, float span, float map) {
+        float room = Math.max(0f, (map - span) / 2f);
+        return Math.max(-room, Math.min(room, centre));
     }
 
     /** The corner minimap's box: a square in the view's top-right corner, sized by the view. */
@@ -93,6 +178,9 @@ final class JointBattleHud {
     }
 
     // ---- weapons ---------------------------------------------------------------------------------
+
+    /** The weapons panel's word for a missile launcher that has no ammo count. */
+    static final String NO_AMMO_LIMIT = "no ammo limit";
 
     /** One line of the weapon groups panel. */
     record WeaponRow(boolean header, boolean selected, String text, char type, float cooldown, boolean disabled,
@@ -167,12 +255,26 @@ final class JointBattleHud {
         text.append(name == null || name.isBlank() ? first.weaponId() : name);
         if (maxAmmo > 0) {
             text.append("   ").append(ammo).append('/').append(maxAmmo);
+        } else if (first.type() == 'm') {
+            // A missile the game counts no ammo for (the Salamander MRM): say so, or it reads as empty.
+            text.append("   ").append(NO_AMMO_LIMIT);
         }
         if (disabled > 0) {
             text.append(disabled == same.size() ? "   DISABLED" : "   " + disabled + " disabled");
         }
         return new WeaponRow(false, selected, text.toString(), first.type(), cooldown / 100f,
                 disabled == same.size(), firing);
+    }
+
+    /** How far a range arc's two sides run from the mount before they fade out, in world units. */
+    static final float ARC_SIDE_MAX = 500f;
+
+    /**
+     * How far a range arc's sides are drawn: under half the reach, and never more than
+     * {@link #ARC_SIDE_MAX}, so the sides show the arc's direction without crossing the screen.
+     */
+    static float arcSideLength(int range) {
+        return Math.max(0f, Math.min(ARC_SIDE_MAX, range * 0.4f));
     }
 
     /** The longest reach of the selected group's working weapons, in world units; 0 with none. */

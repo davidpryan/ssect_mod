@@ -24,7 +24,7 @@ class CoopTestDriveTest {
     void theDriveVerbsAreRegisteredAndInTheTestPreset() {
         Set<String> verbs = new CoopAgentCommands(CoopAgentCommands.liveHandlers(), CoopBridgeAccess.open()).verbs();
         for (String verb : new String[]{"hello", "connect", "press", "combat", "notice", "moveaway", "screenshot",
-                "screenshotget"}) {
+                "screenshotget", "burst", "burstget"}) {
             assertTrue(verbs.contains(verb), verb);
             assertTrue(CoopBridgeAccess.TEST_VERBS.contains(verb), verb);
         }

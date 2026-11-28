@@ -10,8 +10,11 @@ import coop.util.CoopLog;
  * campaign layer, above the UI and its tooltips, so the shot shows everything the person sees: the
  * map, dialogs, the join prompt, the battle view and the coop HUD.
  *
+ * <p>Also closes each frame's row of a running burst ({@link CoopTestBurst}), the battle view
+ * included (it is drawn inside the campaign UI).
+ *
  * <p>Registered only with the bridge ({@link CoopAgentBridge#install}), transient, and free on every
- * frame nothing is armed.
+ * frame nothing is armed and no burst runs.
  */
 public final class CoopTestScreenshotHook implements CampaignUIRenderingListener {
 
@@ -37,6 +40,9 @@ public final class CoopTestScreenshotHook implements CampaignUIRenderingListener
 
     @Override
     public void renderInUICoordsAboveUIAndTooltips(ViewportAPI viewport) {
+        if (CoopTestBurst.recording()) {
+            CoopTestBurstFrame.campaign(viewport);
+        }
         CoopTestScreenshot.captureIfArmed("campaign", 0L);
     }
 }

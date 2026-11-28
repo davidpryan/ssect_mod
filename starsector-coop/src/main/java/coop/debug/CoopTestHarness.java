@@ -65,7 +65,8 @@ import java.util.TreeSet;
  * <table>
  *   <tr><th>verb</th><th>args</th><th>what</th></tr>
  *   <tr><td>harness</td><td>none</td><td>version and verb list, so the bot can tell a build without these verbs</td></tr>
- *   <tr><td>archon</td><td>none</td><td>policy values, rules in force, seeded flags, wallet, XP, level, story points, abilities</td></tr>
+ *   <tr><td>archon</td><td>none</td><td>policy values, rules in force, seeded flags, wallet, XP, level, story points, abilities,
+ *       the player's standing with each faction on the intel screen</td></tr>
  *   <tr><td>option</td><td>{key, value}</td><td>host: {@link CoopOptionsPolicy#set}, the call the Coop Options page makes</td></tr>
  *   <tr><td>wallet</td><td>{add?}</td><td>read, or add signed credits to the local wallet</td></tr>
  *   <tr><td>xp</td><td>{add}</td><td>add experience, no bonus XP, level-ups on</td></tr>
@@ -220,6 +221,27 @@ public final class CoopTestHarness {
             out.put("abilities", abilities);
         }
         out.put("stats", statsBlock(sector.getPlayerStats()));
+        out.put("relations", relationsBlock(sector));
+        return out;
+    }
+
+    /**
+     * The player faction's standing with every faction the intel screen lists, -1..1 to three places.
+     * The host's are canonical and reach the guest in the next {@code PLAYER_REP_SNAPSHOT}, so the two
+     * blocks agree within one snapshot interval.
+     */
+    static JSONObject relationsBlock(SectorAPI sector) throws JSONException {
+        JSONObject out = new JSONObject();
+        com.fs.starfarer.api.campaign.FactionAPI player = sector.getPlayerFaction();
+        if (player == null) {
+            return out;
+        }
+        for (com.fs.starfarer.api.campaign.FactionAPI faction : sector.getAllFactions()) {
+            if (faction == null || faction == player || !faction.isShowInIntelTab()) {
+                continue;
+            }
+            out.put(String.valueOf(faction.getId()), Math.round(player.getRelationship(faction.getId()) * 1000d) / 1000d);
+        }
         return out;
     }
 
@@ -603,7 +625,8 @@ public final class CoopTestHarness {
                 args.optInt("killPartnerShips", 0),
                 args.optDouble("endAfter", 10d),
                 System.currentTimeMillis())
-                .withUnpauseAtStart(args.optBoolean("unpause", false));
+                .withUnpauseAtStart(args.optBoolean("unpause", false))
+                .withEnemyDamage(args.optDouble("enemyDamage", 1d));
 
         CampaignFleetAPI enemy = Global.getFactory().createEmptyFleet(faction, "Test Bot Raiders", true);
         for (String variant : variants) {

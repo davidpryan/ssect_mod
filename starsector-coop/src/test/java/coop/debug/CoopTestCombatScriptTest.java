@@ -122,4 +122,17 @@ class CoopTestCombatScriptTest {
         assertThrows(IllegalArgumentException.class, () -> CoopTestCombatScript.of(1, 6, 2, 0L));
         assertThrows(IllegalArgumentException.class, () -> CoopTestCombatScript.of(1, -1, 2, 0L));
     }
+
+    @Test
+    void enemiesCanBeSoftenedSoAnIdleFleetSurvivesTheTest() {
+        CoopTestCombatScript plain = CoopTestCombatScript.of(90, 0, 100, 0L);
+        assertEquals(1f, plain.enemyDamage(), 0.0001f, "full strength unless asked");
+        assertFalse(plain.describe().contains("enemyDamage"));
+        CoopTestCombatScript soft = CoopTestCombatScript.of(90, 0, 100, 0L).withEnemyDamage(0.15);
+        assertEquals(0.15f, soft.enemyDamage(), 0.0001f);
+        assertTrue(soft.describe().endsWith("enemyDamage=0.15"), soft.describe());
+        assertThrows(IllegalArgumentException.class, () -> plain.withEnemyDamage(1.5));
+        assertThrows(IllegalArgumentException.class, () -> plain.withEnemyDamage(-0.1));
+        assertThrows(IllegalArgumentException.class, () -> plain.withEnemyDamage(Double.NaN));
+    }
 }

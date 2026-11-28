@@ -86,6 +86,10 @@ public final class JointViewModel {
         lastSeq = h.seq();
         lastArrival = arrivedMillis;
         received++;
+        if (coop.debug.CoopTestBurst.recording()) {
+            coop.debug.CoopTestBurst.event("view.frame", "seq", h.seq(), "wallMillis", h.wallMillis(),
+                    "combatMillis", h.combatMillis(), "arrivedMillis", arrivedMillis, "paused", h.paused());
+        }
         if (frame.background() != null) {
             background = frame.background();
         }
@@ -154,6 +158,23 @@ public final class JointViewModel {
         return frames.isEmpty() ? 0L : lastSeq;
     }
 
+    /**
+     * How the last {@link #scene} was made, for the test runner's burst trace: the wall time asked for,
+     * the fighter-clock moment shown, the frames before ({@code a}) and after ({@code b}, -1 when
+     * none) with their sequence numbers and fighter wall times, the blend between them, and whether
+     * it coasted past the newest frame (no {@code b}).
+     */
+    public record SceneTrace(double nowMillis, double shownAt, long aSeq, long aWall, long bSeq, long bWall,
+                             float alpha, boolean coasted) {
+    }
+
+    private SceneTrace lastTrace;
+
+    /** The last {@link #scene}'s trace, or null before the first. Read-only. */
+    public SceneTrace lastSceneTrace() {
+        return lastTrace;
+    }
+
     /** What to draw at {@code nowMillis} (this machine's wall clock), or null before the first frame. */
     public Scene scene(long nowMillis) {
         return scene((double) nowMillis);
@@ -197,6 +218,8 @@ public final class JointViewModel {
         }
         float coastSeconds = (float) (sinceA * rate / 1000.0);
         Received near = b != null && alpha >= 0.5f ? b : a;
+        lastTrace = new SceneTrace(nowMillis, t, a.frame().header().seq(), a.wall(),
+                b == null ? -1L : b.frame().header().seq(), b == null ? -1L : b.wall(), alpha, b == null);
 
         List<ShownShip> ships = new ArrayList<>();
         ShownShip pilotShip = null;

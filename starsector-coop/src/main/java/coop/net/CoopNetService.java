@@ -2508,8 +2508,15 @@ public class CoopNetService {
     private void scheduleConnectRetryLocked(Exception ex) {
         nextConnectAttemptAtMillis = System.currentTimeMillis() + connectRetryDelayMillis;
         if (!connectFailureLogged) {
-            CoopLog.warn(CoopNetService.class,
-                    "Coop TCP guest failed to connect to " + connectHost + ":" + connectPort + "; will retry", ex);
+            String line = "Coop TCP guest failed to connect to " + connectHost + ":" + connectPort + "; will retry";
+            if (ex instanceof java.net.ConnectException) {
+                // Refused or unreachable: the host is not listening yet (it is still loading, or its
+                // lobby is not open). Expected on every guest started before its host, so one line
+                // with the reason, not a stack trace that reads like a crash in the log.
+                CoopLog.warn(CoopNetService.class, line + " (" + ex.getMessage() + ")");
+            } else {
+                CoopLog.warn(CoopNetService.class, line, ex);
+            }
             connectFailureLogged = true;
         }
     }

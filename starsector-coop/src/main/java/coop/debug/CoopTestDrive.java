@@ -37,12 +37,18 @@ import java.util.Set;
  *   <tr><td>combat</td><td>none</td><td>during a battle: ships on the field, who flies what, the
  *       deployment screen, the armed test script</td></tr>
  *   <tr><td>notice</td><td>{text, yourTurn?, ttl?}</td><td>the runner's line on this game's screen</td></tr>
- *   <tr><td>moveaway</td><td>{fromX?, fromY?, distance?}</td><td>puts this game's own fleet away from a
- *       point in the same location (before the Teleport to Partner check)</td></tr>
+ *   <tr><td>moveaway</td><td>{fromX?, fromY?, distance?, travel?}</td><td>puts this game's own fleet away
+ *       from a point in the same location (before the Teleport to Partner check); with travel, sends it
+ *       there at its own speed instead (for a burst of a fleet on the move)</td></tr>
  *   <tr><td>screenshot</td><td>{label?, width?, quality?}</td><td>arms one shot of this game's own frame
  *       for the next drawn frame; answers its id</td></tr>
  *   <tr><td>screenshotget</td><td>{id}</td><td>that shot: pending, or a JPEG in Base64 with its size,
  *       or why it failed or was missed</td></tr>
+ *   <tr><td>burst</td><td>{label?, seconds?, fps?, width?, quality?, stop?}</td><td>starts a burst: a
+ *       trace row every drawn frame and a small picture {@code fps} times a second
+ *       ({@link CoopTestBurst}); stop ends one early</td></tr>
+ *   <tr><td>burstget</td><td>{rowFrom?, shotFrom?, eventFrom?, maxShots?}</td><td>the burst's state and
+ *       a page of its rows, events and pictures</td></tr>
  * </table>
  */
 public final class CoopTestDrive {
@@ -62,6 +68,10 @@ public final class CoopTestDrive {
         map.put("moveaway", CoopTestDrive::moveaway);
         map.put("screenshot", CoopTestDrive::screenshot);
         map.put("screenshotget", CoopTestDrive::screenshotget);
+        map.put("burst", CoopTestDrive::burst);
+        map.put("burstget", CoopTestDrive::burstget);
+        // The shared-campaign trade check's dock and trade (test,campaign verbs only).
+        CoopTestCampaign.register(map);
     }
 
     // ---- hello --------------------------------------------------------------------------------------
@@ -409,10 +419,15 @@ public final class CoopTestDrive {
         float fromY = fleet.getLocation().y;
         float[] to = awayPoint(fromX, fromY, args.optDouble("fromX", Double.NaN),
                 args.optDouble("fromY", Double.NaN), distance);
-        fleet.setLocation(to[0], to[1]);
+        boolean travel = args.optBoolean("travel", false);
+        if (!travel) {
+            fleet.setLocation(to[0], to[1]);
+        }
+        // With travel the fleet flies there at its own speed, as after a click on that spot.
         fleet.setMoveDestination(to[0], to[1]);
         String where = String.valueOf(coop.fleet.CoopLocations.keyOf(fleet.getContainingLocation()));
-        coop.util.CoopLog.info(CoopTestDrive.class, "Coop harness moveaway: own fleet in " + where + " from ("
+        coop.util.CoopLog.info(CoopTestDrive.class, "Coop harness moveaway" + (travel ? " (travel)" : "")
+                + ": own fleet in " + where + " from ("
                 + Math.round(fromX) + ", " + Math.round(fromY) + ") to (" + Math.round(to[0]) + ", "
                 + Math.round(to[1]) + ")");
         JSONObject out = new JSONObject();
@@ -424,7 +439,30 @@ public final class CoopTestDrive {
         out.put("x", Math.round(to[0]));
         out.put("y", Math.round(to[1]));
         out.put("distance", Math.round(distance));
+        out.put("travel", travel);
         return out;
+    }
+
+    // ---- burst --------------------------------------------------------------------------------------
+
+    /** Starts (or with {@code stop}, ends) a burst of per-frame rows and pictures ({@link CoopTestBurst}). */
+    static JSONObject burst(JSONObject args, CoopAgentCommands.Context context) throws JSONException {
+        if (args.optBoolean("stop", false)) {
+            return CoopTestBurst.stop();
+        }
+        CoopTestBurstFrame.reset();
+        return CoopTestBurst.start(args.optString("label", ""),
+                args.optDouble("seconds", CoopTestBurst.DEFAULT_SECONDS),
+                args.optDouble("fps", CoopTestBurst.DEFAULT_SHOT_FPS),
+                args.optInt("width", CoopTestBurst.DEFAULT_WIDTH),
+                args.optDouble("quality", CoopTestBurst.DEFAULT_QUALITY),
+                System.nanoTime());
+    }
+
+    /** The burst's state and one page of its rows, events and pictures. */
+    static JSONObject burstget(JSONObject args, CoopAgentCommands.Context context) throws JSONException {
+        return CoopTestBurst.fetch(args.optInt("rowFrom", 0), args.optInt("shotFrom", 0),
+                args.optInt("maxShots", CoopTestBurst.MAX_SHOTS_PER_FETCH), args.optInt("eventFrom", 0));
     }
 
     /**

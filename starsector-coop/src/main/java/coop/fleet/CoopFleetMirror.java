@@ -636,6 +636,12 @@ public class CoopFleetMirror implements CoopNpcMirror {
                             float velocityX, float velocityY) {
         CoopMotionInterpolator.AddResult result =
                 motionInterpolator.addSample(sampleTimeSeconds, x, y, velocityX, velocityY);
+        if (playerMirror && coop.debug.CoopTestBurst.recording()) {
+            coop.debug.CoopTestBurst.event("snapshot.in", "sentGameTimeMillis", sampleTimeSeconds * 1000.0,
+                    "x", x, "y", y, "vx", velocityX, "vy", velocityY,
+                    "added", result == CoopMotionInterpolator.AddResult.STALE ? 0 : 1,
+                    "teleport", result == CoopMotionInterpolator.AddResult.TELEPORT ? 1 : 0);
+        }
         if (result == CoopMotionInterpolator.AddResult.STALE) {
             return;
         }
@@ -679,6 +685,9 @@ public class CoopFleetMirror implements CoopNpcMirror {
             return;
         }
         CoopMotionInterpolator.Pose pose = motionInterpolator.evaluate(cursorSeconds);
+        if (playerMirror && coop.debug.CoopTestBurst.recording()) {
+            traceMotion(cursorSeconds, pose);
+        }
         if (pose == null) {
             return;
         }
@@ -708,6 +717,26 @@ public class CoopFleetMirror implements CoopNpcMirror {
         } catch (RuntimeException ignored) {
             // Hot path (every frame per mirror): a transient engine hiccup must never kill the pump.
         }
+    }
+
+    /** The partner mirror's frame for the test runner's burst trace (only while a burst records). */
+    private void traceMotion(double cursorSeconds, CoopMotionInterpolator.Pose pose) {
+        double newest = motionInterpolator.newestSampleTime();
+        coop.debug.CoopTestBurst.note("mirror.samples", motionInterpolator.sampleCount());
+        coop.debug.CoopTestBurst.note("mirror.newest", newest);
+        coop.debug.CoopTestBurst.note("mirror.coasting", cursorSeconds > newest ? 1 : 0);
+        if (pose != null) {
+            coop.debug.CoopTestBurst.note("mirror.poseX", pose.x());
+            coop.debug.CoopTestBurst.note("mirror.poseY", pose.y());
+            coop.debug.CoopTestBurst.note("mirror.poseVx", pose.velocityX());
+            coop.debug.CoopTestBurst.note("mirror.poseVy", pose.velocityY());
+            coop.debug.CoopTestBurst.note("mirror.parked", pose.parked() ? 1 : 0);
+        }
+    }
+
+    /** The interpolator this mirror renders from, read-only use (the test runner's burst trace). */
+    public CoopMotionInterpolator motionInterpolatorForTrace() {
+        return motionInterpolator;
     }
 
     /** Invalidates both speed-probe trackers (hard cuts: teleport, location change, teardown). */

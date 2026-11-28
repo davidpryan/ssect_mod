@@ -835,6 +835,11 @@ public class JointCommandCombatPlugin extends BaseEveryFrameCombatPlugin {
         JointViewFrame frame = viewCapture.capture(engine, battleId, pilot, nowMillis);
         String body = frame.encode(JointViewFrame.DEFAULT_MAX_BYTES);
         JointHooks.send(JointWire.JOINT_VIEW, body);
+        if (coop.debug.CoopTestBurst.recording()) {
+            coop.debug.CoopTestBurst.note("view.capturedSeq", frame.header().seq());
+            coop.debug.CoopTestBurst.event("view.sent", "seq", frame.header().seq(), "wallMillis",
+                    frame.header().wallMillis(), "combatMillis", frame.header().combatMillis(), "bytes", body.length());
+        }
         viewFrames++;
         viewBytes += body.length();
         viewLargest = Math.max(viewLargest, body.length());

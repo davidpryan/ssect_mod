@@ -2,15 +2,20 @@
 
 You start both games and load the campaign; the runner does the rest it can do from inside the games:
 the lobby presses, the session check, Teleport to Partner, a test battle on the host, the guest joining
-it and opening the battle view, the checks after the battle and the log collection. Where only a person
+it and opening the battle view, the checks after the battle and the log collection. Around the battle it
+checks what the two players share in the campaign (coopbot/campaign.py): the shared wallet, story points
+and experience, Partner Exchange gifts, faction standing and bounties, a trade at a market in each game,
+and a co-op save. Where only a person
 can act (the deployment screen, flying), it says exactly what to do in which window and carries on as
 soon as the game shows it was done.
 
 Every step is written to report.md and report.json as it finishes, so a run that stops halfway still
 leaves its evidence. Each game shows the run's current step on its own screen, and says "YOUR TURN" in
 the window that needs the person. Both games take screenshots of their own frame at every step and every
-few seconds of the battle (shots/, with shots/index.html to page through them), and the whole report
-folder is zipped at the end for sending. Control never leaves the two Starsector games: the bridge is a
+few seconds of the battle (shots/, with shots/index.html to page through them). For jerkiness, a few
+short motion bursts record every frame both games draw while a fleet flies (and while player 2 flies in
+the battle view): bursts/, with bursts/index.html to play them back and the measurements beside them.
+The whole report folder is zipped at the end for sending. Control never leaves the two Starsector games: the bridge is a
 loopback socket inside the mod, the runner sends it only the verbs on the test list, and a screenshot is
 the game reading back its own picture, never the screen.
 """
@@ -27,29 +32,55 @@ import shutil
 import sys
 import time
 
+from coopbot import burst as bursts
 from coopbot.bridge import BridgeDown, BridgeRefused
+from coopbot.campaign import CampaignSteps
 from coopbot.util import say, write_json
 
 PASS, FAIL, SKIP, WARN = "pass", "FAIL", "skipped", "warn"
 
 # Seconds the session step gives the shared wallet to settle after the lobby releases.
 SETTLE_SECONDS = 20.0
-STEP_ORDER = ["preflight", "games", "connect", "session", "teleport", "battle", "join", "fly", "after", "logs"]
+STEP_ORDER = ["preflight", "games", "connect", "session", "shared", "teleport", "motion", "battle", "join", "fly",
+              "after", "trade", "save", "logs"]
 # What each game's screen says the run is doing.
 STEP_TITLES = {"preflight": "checking the setup", "games": "waiting for both campaigns",
                "connect": "connecting the two games", "session": "checking the shared session",
+               "shared": "the shared wallet, story points, experience, gifts and standing",
+               "trade": "a trade at a market in each game", "save": "a co-op save",
+               "motion": "recording the partner fleet on the move",
                "teleport": "Teleport to Partner", "battle": "a test battle on the host",
                "join": "the guest joins the battle", "fly": "flying in the battle",
                "after": "checks after the battle", "logs": "collecting the logs"}
 
-# How far the runner moves the guest fleet from the host's before the teleport check.
-MOVEAWAY_DISTANCE = 3000
+# How far the runner moves the guest fleet from the host's before the teleport check: far enough that
+# the partner is off screen at the usual zoom, so the teleport-before shot shows the partner arrow.
+MOVEAWAY_DISTANCE = 7000
 # Screenshots: the folder inside the report, how long a game gets to hand one over, and the default
 # seconds between two battle shots.
 SHOT_DIR = "shots"
 SHOT_WAIT_SECONDS = 8.0
 SHOT_EVERY_SECONDS = 5.0
 SHOT_WIDTH = 1280
+# Seconds a step's screenshot waits first, so a dialog that just opened or closed has finished fading.
+SHOT_SETTLE_SECONDS = 0.8
+# Seconds the battle-view shot waits for the guest's prompt to say the view is open.
+VIEW_OPEN_WAIT = 5.0
+
+# Motion bursts (coop.debug.CoopTestBurst): the folder, how long each records, pictures a second and
+# their width, how far a fleet is sent so it is still flying at full speed when its burst ends, how
+# long it gets to reach that speed, and how long after the battle view opens its burst starts.
+BURST_DIR = "bursts"
+BURST_SECONDS = 4.0
+BURST_FPS = 15.0
+BURST_WIDTH = 640
+BURST_QUALITY = 0.6
+BURST_FINISH_WAIT = 8.0
+MOTION_DISTANCE = 6000
+SPEED_UP_SECONDS = 2.5
+VIEW_BURST_DELAY = 6.0
+# The test battle's enemies deal this share of their damage, so the host's idle fleet lives through it.
+ENEMY_DAMAGE = 0.15
 
 # Options of the join prompt that are not ships (JoinBattleDialog).
 JOIN_CONTROLS = ("More ships", "Not this battle", "Close", "Pick another ship", "Stop flying",
@@ -100,11 +131,12 @@ class Console:
         return text[:1]
 
 
-class Run:
+class Run(CampaignSteps):
     def __init__(self, host, guest, out_dir, console=None, clock=time.monotonic, sleep=time.sleep,
                  fight_seconds=90.0, view="view", every=1.0, load_wait=900.0, connect_wait=180.0,
                  teleport=True, collect=None, apps=None, shots=True, shot_every=SHOT_EVERY_SECONDS,
-                 shot_width=SHOT_WIDTH, zip_report=True):
+                 shot_width=SHOT_WIDTH, zip_report=True, bursts=True, burst_seconds=BURST_SECONDS,
+                 burst_fps=BURST_FPS, campaign=True):
         self.host = host
         self.guest = guest
         self.out_dir = out_dir
@@ -120,6 +152,9 @@ class Run:
         self.collect = collect
         self.apps = apps or {}
         self.steps = []
+        self.checks = []
+        self.campaign_on = bool(campaign)
+        self._campaign_why = "unasked"
         self.facts = {}
         self.started = time.strftime("%Y-%m-%d %H:%M:%S")
         self.shots_on = bool(shots)
@@ -127,6 +162,12 @@ class Run:
         self.shot_width = int(shot_width)
         self.zip_on = bool(zip_report)
         self.shots = []
+        self.bursts_on = bool(bursts)
+        self.burst_seconds = max(1.0, min(15.0, float(burst_seconds)))
+        self.burst_fps = max(0.0, min(30.0, float(burst_fps)))
+        self.bursts = []
+        self._no_burst = {}
+        self._burst_due = None
         self.zip_path = None
         self.wanted = list(STEP_ORDER)
         self._step = ""
@@ -154,7 +195,9 @@ class Run:
             return
         os.makedirs(self.out_dir, exist_ok=True)
         write_json(os.path.join(self.out_dir, "report.json"),
-                   {"started": self.started, "steps": self.steps, "facts": self.facts, "shots": self.shots,
+                   {"started": self.started, "steps": self.steps, "checks": self.checks, "facts": self.facts,
+                    "shots": self.shots,
+                    "bursts": [_burst_brief(b) for b in self.bursts],
                     "bridges": {"host": self.host.describe(), "guest": self.guest.describe()}})
         lines = [f"# Coop test run, {self.started}", "",
                  f"- host bridge: {self.host.describe()}", f"- guest bridge: {self.guest.describe()}", "",
@@ -162,16 +205,29 @@ class Run:
         for s in self.steps:
             detail = str(s["detail"]).replace("|", "/").replace("\n", " ")
             lines.append(f"| {s['step']} | {s['status']} | {detail} |")
+        if self.checks:
+            lines += ["", "## Campaign checks", "", "| Step | Check | Result | Detail |", "| --- | --- | --- | --- |"]
+            for c in self.checks:
+                detail = str(c["detail"]).replace("|", "/").replace("\n", " ")
+                lines.append(f"| {c['step']} | {c['check']} | {c['status']} | {detail} |")
         if self.shots:
             saved = [s for s in self.shots if s.get("file")]
             lines += ["", f"## Screenshots ({len(saved)} saved, open {SHOT_DIR}/index.html to page through them)", ""]
             for s in self.shots:
                 what = s.get("file") or f"not taken: {s.get('state')}, {s.get('error') or ''}".rstrip(", ")
                 lines.append(f"- {s['n']:03d} {s['window']} {s['label']} ({s['step']}, {s['at']}): {what}")
+        if self.bursts:
+            lines += ["", f"## Motion bursts (open {BURST_DIR}/index.html to play them back)", ""]
+            for b in self.bursts:
+                lines.append(f"- {b['name']} ({b['about']}, {b['at']}):")
+                for window, summary in b["windows"].items():
+                    lines.append(f"  - {summary.get('line') or window}")
         with open(os.path.join(self.out_dir, "report.md"), "w", encoding="utf-8") as handle:
             handle.write("\n".join(lines) + "\n")
         if self.shots:
             write_shot_index(os.path.join(self.out_dir, SHOT_DIR), self.shots, self.started)
+        if self.bursts:
+            bursts.write_index(os.path.join(self.out_dir, BURST_DIR), self.bursts, self.started)
 
     def wait(self, check, timeout, describe=None):
         """Polls check() until it returns something truthy, the time runs out, or the person types s/q.
@@ -197,6 +253,7 @@ class Run:
                 if self.clock() - start >= timeout:
                     return value, "timeout"
                 self._periodic_shot()
+                self._scheduled_burst()
                 self.sleep(self.every)
         finally:
             if self._turn is not None:
@@ -248,11 +305,14 @@ class Run:
 
     # ---- screenshots ------------------------------------------------------------------------------
 
-    def shot(self, label, windows=("host", "guest")):
+    def shot(self, label, windows=("host", "guest"), settle=SHOT_SETTLE_SECONDS):
         """Has each named game take one picture of its own frame and saves it under shots/. Both are asked
-        first and collected after, so the two pictures are of the same moment."""
+        first and collected after, so the two pictures are of the same moment. A step's shot first waits
+        `settle` seconds: the first run caught three screens halfway through a dialog's fade."""
         if not self.shots_on or not self.out_dir:
             return []
+        if settle:
+            self.sleep(settle)
         armed = []
         for b in self.bridges():
             if b.name not in windows or b.name in self._no_shot:
@@ -317,7 +377,115 @@ class Run:
         if now < self._next_periodic:
             return
         self._next_periodic = now + self.shot_every
-        self.shot(f"battle-{int(now - self._periodic_from):03d}s")
+        self.shot(f"battle-{int(now - self._periodic_from):03d}s", settle=0)
+
+    # ---- motion bursts ----------------------------------------------------------------------------
+
+    def burst(self, name, about, windows=("host", "guest")):
+        """Has each named game record every frame for a few seconds (and a small picture every few frames),
+        then fetches and saves it under bursts/<name>/<window>/ with its measurements. Both games start
+        together, so their rows cover the same seconds. None when no game could record."""
+        if not self.bursts_on or not self.out_dir:
+            return None
+        started = []
+        for b in self.bridges():
+            if b.name not in windows or b.name in self._no_burst:
+                continue
+            data, why = b.poll("burst", timeout=min(b.timeout, 3.0), label=name, seconds=self.burst_seconds,
+                               fps=self.burst_fps, width=BURST_WIDTH, quality=BURST_QUALITY)
+            if data is None:
+                if _missing_verb(why):
+                    self._no_burst[b.name] = why
+                    self.console.line(f"      the {b.name} build records no motion bursts ({why}); carrying on "
+                                      "without them")
+                else:
+                    self.console.line(f"      the {b.name} game could not start a burst: {why}")
+                continue
+            started.append(b)
+        if not started:
+            return None
+        self.console.line(f"      recording every frame for {self.burst_seconds:g} s in "
+                          f"{' and '.join(b.name for b in started)} ({name})")
+        end = self.clock() + self.burst_seconds + 0.3
+        while self.clock() < end:
+            self.sleep(min(0.5, max(0.05, end - self.clock())))
+        result = {"name": name, "about": about, "step": self._step, "at": time.strftime("%H:%M:%S"),
+                  "dir": file_label(name), "windows": {}}
+        for b in started:
+            fetched = self._fetch_burst(b)
+            folder = os.path.join(self.out_dir, BURST_DIR, result["dir"], b.name)
+            result["windows"][b.name] = bursts.save(folder, b.name, fetched)
+            self.console.line(f"      {result['windows'][b.name]['line']}")
+        self.bursts.append(result)
+        self.write_report()
+        return result
+
+    def _fetch_burst(self, b):
+        """Every row, event and picture of b's burst, a page at a time."""
+        deadline = self.clock() + BURST_FINISH_WAIT
+        status, why = None, None
+        while True:
+            status, why = b.poll("burstget", maxShots=0, rowFrom=1 << 30, eventFrom=1 << 30)
+            if status and status.get("state") != "recording":
+                break
+            if self.clock() >= deadline:
+                # A window that stopped drawing (minimised, or a screen without the hook) never ends it.
+                b.poll("burst", stop=True)
+                status, why = b.poll("burstget", maxShots=0, rowFrom=1 << 30, eventFrom=1 << 30)
+                break
+            self.sleep(0.3)
+        if not status:
+            return {"error": why or "no answer", "rows": [], "events": [], "shots": []}
+        rows, events, shots = [], [], []
+        want = (status.get("rows") or 0, status.get("events") or 0, status.get("shots") or 0)
+        error = None
+        for _ in range(400):
+            if len(rows) >= want[0] and len(events) >= want[1] and len(shots) >= want[2]:
+                break
+            page, why = b.poll("burstget", timeout=max(b.timeout, 10.0), rowFrom=len(rows), eventFrom=len(events),
+                               shotFrom=len(shots), maxShots=8 if len(shots) < want[2] else 0)
+            if not page:
+                error = why or "no answer"
+                break
+            got = (page.get("rowList") or [], page.get("eventList") or [], page.get("shotList") or [])
+            if not any(got):
+                break
+            rows += got[0]
+            events += got[1]
+            shots += got[2]
+        out = {"status": status, "rows": rows, "events": events, "shots": shots}
+        if error:
+            out["error"] = error
+        return out
+
+    def _burst_support(self):
+        """True when at least one game has the burst verbs; asks before any fleet is sent anywhere."""
+        for b in self.bridges():
+            if b.name in self._no_burst:
+                continue
+            data, why = b.poll("burstget", maxShots=0, rowFrom=1 << 30, eventFrom=1 << 30)
+            if data is None and _missing_verb(why):
+                self._no_burst[b.name] = why
+        return len(self._no_burst) < 2
+
+    def _schedule_host_screen_burst(self):
+        """Without the battle view, one burst of the battle as the host's own game draws it."""
+        if self.bursts_on and self.out_dir:
+            self._burst_due = (self.clock() + VIEW_BURST_DELAY, "battle-host-screen",
+                               "the battle on the host's own screen; player 2 flies there")
+
+    def _speed_up(self):
+        """Lets a fleet just sent off reach full speed before its burst."""
+        end = self.clock() + SPEED_UP_SECONDS
+        while self.clock() < end:
+            self.sleep(min(0.5, max(0.05, end - self.clock())))
+
+    def _scheduled_burst(self):
+        if self._burst_due is None or self.clock() < self._burst_due[0]:
+            return
+        _, name, about = self._burst_due
+        self._burst_due = None
+        self.burst(name, about)
 
     # ---- the run ----------------------------------------------------------------------------------
 
@@ -379,11 +547,18 @@ class Run:
     # 1 ------------------------------------------------------------------------------------------------
     def step_preflight(self):
         problems = []
+        basic = []
         for b in (self.host, self.guest):
             if not b.token:
                 problems.append(f"{b.name} has no bridge token on its launch line")
-            if b.verbs not in ("test",):
-                problems.append(f"{b.name} bridge answers verbs={b.verbs}; the test list is safer (verbs=test)")
+            if b.verbs == "test":
+                basic.append(b.name)
+            elif b.verbs not in ("test,campaign",):
+                problems.append(f"{b.name} bridge answers verbs={b.verbs}; the test lists are safer "
+                                "(verbs=test,campaign)")
+        if basic and self.campaign_on:
+            problems.append(" and ".join(basic) + " answer only the test list (verbs=test), so the campaign checks "
+                            "will be skipped; coop-mac.sh bridge both on adds them")
         if self.host.port == self.guest.port:
             return self.record("preflight", FAIL, f"both copies use bridge port {self.host.port}; "
                                "run coop-mac.sh bridge both on (host 7801, guest 7802)")
@@ -587,6 +762,68 @@ class Run:
                    + (f", wallets match ({ha.get('credits')})" if shared else ""))
         return problems, evidence, summary
 
+    # 6 (after the teleport, which puts both fleets on one spot) --------------------------------------
+    def step_motion(self):
+        """Short bursts of every frame in both games while one fleet flies straight at full speed: the
+        host watching the guest with Follow off, then with Follow on, then the guest watching the host.
+        It measures; it does not judge, so it passes whenever the bursts came back."""
+        if not self.bursts_on:
+            return self.record("motion", SKIP, "turned off (--no-bursts)")
+        if not self.out_dir:
+            return self.record("motion", SKIP, "no report folder to save the bursts in")
+        if not self._burst_support():
+            return self.record("motion", SKIP, "these builds record no motion bursts: "
+                               + "; ".join(f"{k}: {v}" for k, v in self._no_burst.items()))
+        start = self._positions()
+        if start is None:
+            return self.record("motion", WARN, "could not read both fleets' positions, so no motion was recorded")
+        self.host.poll("pause", on=False)
+        for b in self.bridges():
+            b.poll("ability", abilityId="coop_follow", on=False)
+        notes = []
+        taken = []
+        host_at = start.get("host") or {}
+        moved, why = self.guest.poll("moveaway", fromX=host_at.get("x") or 0, fromY=host_at.get("y") or 0,
+                                     distance=MOTION_DISTANCE, travel=True)
+        if not moved:
+            return self.record("motion", SKIP if _missing_verb(why) else WARN,
+                               f"the guest could not fly its fleet by itself ({why}), so no motion was recorded")
+        if not moved.get("travel"):
+            return self.record("motion", SKIP, "this build's moveaway jumps the fleet instead of flying it, so no "
+                               "motion was recorded")
+        self._speed_up()
+        taken.append((self.burst("guest-flies", "the guest fleet flies straight; the host watches; Follow off"),
+                      "host"))
+        follow, why = self.host.poll("ability", abilityId="coop_follow", on=True)
+        if follow is None:
+            notes.append(f"the host could not turn Follow Partner on ({why})")
+        else:
+            self._speed_up()
+            taken.append((self.burst("host-follows", "the guest fleet flies on; the host has Follow Partner on"),
+                          "host"))
+            self.host.poll("ability", abilityId="coop_follow", on=False)
+        now = self._positions() or {}
+        guest_at = now.get("guest") or {}
+        moved, why = self.host.poll("moveaway", fromX=guest_at.get("x") or 0, fromY=guest_at.get("y") or 0,
+                                    distance=MOTION_DISTANCE, travel=True)
+        if moved:
+            self._speed_up()
+            taken.append((self.burst("host-flies", "the host fleet flies straight; the guest watches; Follow off"),
+                          "guest"))
+        else:
+            notes.append(f"the host could not fly its fleet by itself ({why})")
+        taken = [(b, watcher) for b, watcher in taken if b]
+        if not taken:
+            return self.record("motion", WARN, "no burst came back from either game" +
+                               (": " + "; ".join(notes) if notes else ""))
+        parts = []
+        for b, watcher in taken:
+            summary = b["windows"].get(watcher)
+            parts.append(f"{b['name']}: " + (_watch_words(summary) if summary else f"nothing from the {watcher}"))
+        detail = "; ".join(parts + notes) + f" (bursts in {BURST_DIR}/, play them in {BURST_DIR}/index.html)"
+        return self.record("motion", WARN if notes else PASS, detail,
+                           {"bursts": [_burst_brief(b) for b, _ in taken]})
+
     # 5 ------------------------------------------------------------------------------------------------
     def step_teleport(self):
         if not self.teleport_on:
@@ -604,6 +841,7 @@ class Run:
                                    "the fleets stayed together, so Teleport to Partner was not tested", before)
             before = apart
         self.shot("teleport-before")
+        ui_apart = self._partner_line("apart", before)
         ga, _ = self.guest.poll("archon")
         button = ((ga or {}).get("abilities") or {}).get("coop_teleport") or {}
         if ga and not button.get("present"):
@@ -619,9 +857,15 @@ class Run:
         final = after or self._positions() or {}
         evidence = {"before": before, "after": final, "press": data}
         self.shot("teleport-after")
+        ui_together = self._partner_line("together", final) if final.get("together") else None
         if final.get("together"):
-            return self.record("teleport", PASS, f"the guest fleet is beside the host in {final.get('host', {}).get('locationId')} "
-                               f"({final.get('distance'):.0f} units apart)", evidence)
+            detail = (f"the guest fleet is beside the host in {final.get('host', {}).get('locationId')} "
+                      f"({final.get('distance'):.0f} units apart)")
+            ui_failed = [row for row in (ui_apart, ui_together) if row and row[1] == FAIL]
+            if ui_failed:
+                return self.record("teleport", WARN, detail + "; but " + "; ".join(f"{n}: {d}" for n, _, d in ui_failed),
+                                   evidence)
+            return self.record("teleport", PASS, detail, evidence)
         return self.record("teleport", FAIL if how == "timeout" else SKIP,
                            f"the guest fleet did not land beside the host (distance {final.get('distance')}); "
                            "look for 'Coop teleport' lines in both logs", evidence)
@@ -654,12 +898,15 @@ class Run:
             if same else float("inf")
         return {"host": hf, "guest": gf, "distance": distance, "together": bool(same and distance <= 1500)}
 
-    # 6 ------------------------------------------------------------------------------------------------
+    # 7 ------------------------------------------------------------------------------------------------
     def step_battle(self):
         self.host.poll("cleanup")
         kill = self.fight_seconds
+        # The enemies hit softly: the host's fleet sits idle, and in the first run it was wiped out and
+        # respawned somewhere else, so every check after the battle looked at the wrong place.
         data, why = self.host.poll("battle", variants=["kite_Standard", "kite_Standard"],
-                                   killEnemiesAfter=kill, endAfter=kill + 10, killPartnerShips=0, unpause=True)
+                                   killEnemiesAfter=kill, endAfter=kill + 10, killPartnerShips=0, unpause=True,
+                                   enemyDamage=ENEMY_DAMAGE)
         if data is None:
             if "open dialog" in (why or ""):
                 why += " (a dialog is open on the host: the lobby, an encounter or a market screen)"
@@ -724,7 +971,7 @@ class Run:
                 f"enemies {data.get('enemies')}, deployment screen {'up' if data.get('deploymentDialog') else 'closed'}"
                 + (", player 2 flies a ship" if data.get("player2ShipId") else ""))
 
-    # 7 ------------------------------------------------------------------------------------------------
+    # 8 ------------------------------------------------------------------------------------------------
     def step_join(self):
         if not self._host_in_combat():
             return self.record("join", SKIP, "no battle on the host to join")
@@ -770,10 +1017,11 @@ class Run:
         data, _ = self.host.poll("combat")
         return bool(data and data.get("inCombat"))
 
-    # 8 ------------------------------------------------------------------------------------------------
+    # 9 ------------------------------------------------------------------------------------------------
     def step_fly(self):
         if self.view == "none":
             self.console.line("      not opening a view (--view none); waiting for the battle to end")
+            self._schedule_host_screen_burst()
         elif not self._host_in_combat():
             return self.record("fly", SKIP, "the battle already ended")
         else:
@@ -781,6 +1029,7 @@ class Run:
         ended, how = self.wait(lambda: not self._host_in_combat() and (self.host.poll("status")[0] is not None),
                                self.fight_seconds + 240.0, self._combat_line)
         self._stop_battle_shots()
+        self._burst_due = None
         if not ended:
             return self.record("fly", FAIL if how == "timeout" else SKIP,
                                f"the battle did not end in time: {self._combat_line()}")
@@ -804,18 +1053,36 @@ class Run:
             self.todo("host", "player 2 flies on the host's screen in this build: click into the HOST window and "
                       "fly with the player-2 keys the guest's join prompt names. The script ends the battle by itself",
                       short="player 2 flies here: use the player-2 keys from the guest's join prompt")
+            self._schedule_host_screen_burst()
             return
         data, why = self.guest.poll("press", text=text)
         if not data or not data.get("pressed"):
             self.record("fly", WARN, f"could not open '{text}' on the guest: {why or (data or {}).get('options')}")
             return
         self.console.line(f"      opened '{text}' in the guest window")
+        # The prompt's title says "(battle view open)" once the view is up; the first run's shot was
+        # taken a frame too early and caught the prompt instead.
+        if text == VIEW_TEXT["view"]:
+            self.wait(lambda: "(battle view open)" in str((self.guest.poll("press")[0] or {}).get("dialog", "")),
+                      VIEW_OPEN_WAIT)
         self.shot("battle-view")
+        if self.bursts_on and self.out_dir:
+            name = "battle-view" if text == VIEW_TEXT["view"] else "battle-stream"
+            self._burst_due = (self.clock() + VIEW_BURST_DELAY, name,
+                               "player 2 flies straight ahead in the guest's " +
+                               ("battle view" if name == "battle-view" else "stream") +
+                               "; the host records the same ship on its own battle screen")
+            self.todo("guest", "fly the ship: first hold W to fly straight ahead at full speed for about 10 "
+                      "seconds (the runner records that motion), then fly as you like: W A S D to move, the mouse "
+                      "to aim, left button to fire, F for the ship system. Esc goes back to the list. The script "
+                      "ends the battle by itself",
+                      short="fly the ship: hold W for 10 s to fly straight (recording), then as you like")
+            return
         self.todo("guest", "fly the ship for a bit: W A S D to move, the mouse to aim, left button to fire, F for "
                   "the ship system. Esc goes back to the list. The script ends the battle by itself",
                   short="fly the ship: W A S D, mouse to aim, left button fires, F ship system")
 
-    # 9 ------------------------------------------------------------------------------------------------
+    # 10 -----------------------------------------------------------------------------------------------
     def step_after(self):
         # Only after a battle this run started: with none, any open dialog is something else (the
         # lobby, a market), and asking the person to close "post-battle screens" sends them looking
@@ -870,7 +1137,7 @@ class Run:
                 return None
         return None
 
-    # 10 -----------------------------------------------------------------------------------------------
+    # 11 -----------------------------------------------------------------------------------------------
     def step_logs(self):
         if self.collect is None:
             return self.record("logs", SKIP, "no log collector")
@@ -881,7 +1148,11 @@ class Run:
         detail = f"logs and recordings copied to {folder}"
         if problems:
             detail += "; problem lines: " + ", ".join(f"{k} {v}" for k, v in problems.items())
-        return self.record("logs", PASS, detail, {"folder": folder, "problems": problems})
+        paired = self._paired_save(folder)
+        if paired:
+            detail += f"; guest paired save: {paired[1]}"
+        return self.record("logs", WARN if paired and paired[1] == FAIL else PASS, detail,
+                           {"folder": folder, "problems": problems})
 
 
 def where_words(window, short=False):
@@ -889,6 +1160,26 @@ def where_words(window, short=False):
     if window == "both":
         return "both windows" if short else "in BOTH windows"
     return f"the {window.upper()} window" if short else f"in the {window.upper()} window"
+
+
+def _watch_words(summary):
+    """What the watching game saw of the partner fleet, in a few words for the step's line."""
+    track = (summary.get("tracks") or {}).get("mirror")
+    timing = summary.get("timing") or {}
+    bits = [f"the {summary['window']} drew {timing.get('fps')} fps"]
+    if track:
+        bits.append(f"the partner fleet {track['jerkFrames']} of {track['frames']} frames off a smooth path "
+                    f"(worst {track['offMaxPx']} px)")
+    tl = summary.get("timeline")
+    if tl:
+        bits.append(f"coasting {tl['coastingFrames']} frames")
+    return ", ".join(bits)
+
+
+def _burst_brief(b):
+    """A burst for report.json: its name and each game's measurements, without the picture list."""
+    return {"name": b["name"], "about": b["about"], "step": b["step"], "at": b["at"], "dir": f"{BURST_DIR}/{b['dir']}",
+            "windows": {w: {k: v for k, v in s.items() if k != "pictures"} for w, s in b["windows"].items()}}
 
 
 def _missing_verb(why):
@@ -927,8 +1218,11 @@ def write_shot_index(folder, shots, started):
             "img{display:block;width:100%;height:auto}"
             "figcaption{padding:6px 8px;font-size:12px}figcaption span{color:#8a96a3}"
             ".miss div{padding:40px 8px;color:#e0a060;text-align:center}"
+            ".note{color:#8a96a3;margin:0 0 12px}"
             "</style></head><body>"
             f"<h1>Coop test run {html.escape(started)}: {sum(1 for s in shots if s.get('file'))} screenshots</h1>"
+            "<p class=\"note\">The host's battle shots show the battle without the game's own battle HUD and "
+            "deployment screen: the game draws those after every mod has drawn, so a mod cannot picture them.</p>"
             "<main>" + "".join(rows) + "</main></body></html>\n")
     with open(os.path.join(folder, "index.html"), "w", encoding="utf-8") as handle:
         handle.write(page)

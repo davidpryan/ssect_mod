@@ -96,6 +96,11 @@ public final class CoopMotionInterpolator {
         return samples.isEmpty();
     }
 
+    /** How many samples are queued (the test runner's burst trace). */
+    public int sampleCount() {
+        return samples.size();
+    }
+
     /**
      * Stream time of the newest queued sample, or NaN while the buffer is empty. Read by the mirror to
      * recognise a record that is older than what it has already consumed — {@link #addSample} drops

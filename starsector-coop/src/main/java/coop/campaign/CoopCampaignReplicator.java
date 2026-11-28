@@ -7584,6 +7584,15 @@ public final class CoopCampaignReplicator
         return open != null && open.getCargoNullOk() != null;
     }
 
+    /**
+     * Bridge-only: the market whose host stock this guest is still waiting for after a dock (the
+     * Phase 20 sync gate, which holds the trade screens shut meanwhile), or {@code null}. The test
+     * runner's scripted trade waits on it exactly as a player's click would.
+     */
+    public String marketSyncPendingForBridge() {
+        return marketSyncGate.isBlocking(now()) ? marketSyncGate.pendingMarketId() : null;
+    }
+
     /** Bridge-only: second caller of {@link #collectSurveyState}. */
     public void collectSurveyStateForBridge(LocationAPI location, Map<String, String> surveyOut,
                                             Map<String, String> ruinsOut) {
