@@ -277,11 +277,6 @@ public final class CoopTestHarnessCombatPlugin extends BaseEveryFrameCombatPlugi
     }
 
     /**
-     * The bridge's {@code combat} read: who is on the field, which ship each player flies, whether the
-     * deployment screen is up, and the armed script. Runs inside {@link #advance} (the bridge is
-     * pumped from there), so the engine is the live one.
-     */
-    /**
      * Whether the partner's keys reach player 2 right now: the input {@link coop.joint.JointRemotePilot}
      * publishes while lines keep coming, and removes 600 ms after the last. Their window has to have
      * focus for any to come, so a runner that times a recording on "player 2 flies" waits on this.
@@ -300,6 +295,11 @@ public final class CoopTestHarnessCombatPlugin extends BaseEveryFrameCombatPlugi
         return out;
     }
 
+    /**
+     * The bridge's {@code combat} read: who is on the field, which ship each player flies, whether the
+     * deployment screen is up, and the armed script. Runs inside {@link #advance} (the bridge is
+     * pumped from there), so the engine is the live one.
+     */
     static org.json.JSONObject combatReport() throws org.json.JSONException {
         org.json.JSONObject out = new org.json.JSONObject();
         CombatEngineAPI e = Global.getCombatEngine();
