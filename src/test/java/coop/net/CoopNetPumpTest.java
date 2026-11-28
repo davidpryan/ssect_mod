@@ -2270,13 +2270,41 @@ class CoopNetPumpTest {
         assertEquals(244L, pump.interpolationDelayMillis(),
                 "two intervals plus the measured sigma, no rounding up");
 
-        // The stream goes perfectly regular; the estimator decays and the buffer is given back, in
-        // steps no closer together than the hold.
-        feedAlternatingArrivals(service, pump, now, at, 401L, 200, 100L, 100L);
+        // The stream goes perfectly regular; the estimator decays, but the buffer is only given back
+        // once nothing as wide has been asked for in half a minute.
+        at = feedAlternatingArrivals(service, pump, now, at, 401L, 200, 100L, 100L);
+        assertEquals(244L, pump.interpolationDelayMillis(), "twenty calm seconds are not enough");
+        feedAlternatingArrivals(service, pump, now, at, 601L, 200, 100L, 100L);
 
-        // Not all the way to 200: the last 18 ms is inside one step, and the deadband is the point.
-        assertEquals(218L, pump.interpolationDelayMillis(),
-                "a link that calmed down gets its buffer back to within one step of the clean value");
+        assertEquals(200L, pump.interpolationDelayMillis(),
+                "a link that stayed calm gets its whole buffer back in one step, not 25 ms at a time");
+    }
+
+    @Test
+    void burstyJitterKeepsTheWiderDelayInsteadOfSawingBetweenBursts() {
+        // Two games on one machine: five seconds of frame hitches, five calm, over and over. The
+        // symmetric rule followed it 244 -> 2xx -> 244 every hold; now the buffer stays wide.
+        RecordingNetService service = new RecordingNetService(CoopConnectionRole.HOST);
+        AtomicLong now = new AtomicLong(1_000L);
+        CoopNetPump pump = livePump(service, activeHostSession(), now::get);
+        pump.advance(0f);
+        long at = 1_000L;
+        long epoch = 1L;
+        long widest = 0L;
+        long narrowest = Long.MAX_VALUE;
+        for (int burst = 0; burst < 8; burst++) {
+            at = feedAlternatingArrivals(service, pump, now, at, epoch, 50, 50L, 150L);
+            epoch += 50;
+            at = feedAlternatingArrivals(service, pump, now, at, epoch, 50, 100L, 100L);
+            epoch += 50;
+            if (burst >= 1) {
+                widest = Math.max(widest, pump.interpolationDelayMillis());
+                narrowest = Math.min(narrowest, pump.interpolationDelayMillis());
+            }
+        }
+        assertTrue(narrowest >= 240L, "never given back between bursts, narrowest " + narrowest);
+        assertTrue(widest - narrowest < CoopNetPump.INTERP_DELAY_NARROW_CALM_MILLIS / 1000L,
+                "steady, not sawing: " + narrowest + ".." + widest);
     }
 
     private static int countOf(RecordingNetService service, CoopMessages.Type type) {

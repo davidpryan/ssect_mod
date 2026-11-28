@@ -505,8 +505,9 @@ public final class CoopOptionsRegistry {
         options.add(intOption(FOLLOW_DISTANCE, Tier.CLIENT, "250", false, 100, 2000, "Archon track",
                 "immediately", ApplyBoundary.IMMEDIATE,
                 "How close Follow Partner keeps your fleet to your partner's, in campaign units."
-                        + " Inside this ring you steer freely. 250 stays well inside the range at which"
-                        + " a partner's battle pulls you in."));
+                        + " Behind a moving partner your fleet keeps about half this distance; beside a"
+                        + " stopped one, or after you click, you steer freely inside it. 250 stays well"
+                        + " inside the range at which a partner's battle pulls you in."));
         options.add(enumOption(HUD_CORNER, Tier.CLIENT, "TR", List.of("TR", "TL", "BR", "BL"),
                 "Phase 20.6 / 21", "immediately", ApplyBoundary.IMMEDIATE,
                 "Which screen corner the link HUD anchors to. Purely local, and live: re-read on"
