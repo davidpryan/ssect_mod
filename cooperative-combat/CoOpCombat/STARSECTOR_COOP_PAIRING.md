@@ -59,6 +59,16 @@ first Mac battle confirms it):
 The battle log line `Player 2 keys: Mac keys for any left at the PC defaults [...]` (or `as set`)
 says which keys a battle uses.
 
+Join any battle: with starsector-coop, when either player fights, the other gets a prompt in their
+own (paused) game listing the ships of that battle they may fly, even with their fleet far away.
+starsector-coop hands the pick to player 2 here: it writes `coop.pilotRequest.p2`, and this mod gives
+player 2 that ship (letting go of the one they flew) in its render pass, so a pick also lands while
+combat is paused. It answers in `coop.pilotResult.p2` and says every frame which ship each player
+flies. A ship deployed a moment ago is waited for until it has an AI. A pick is honoured even with
+Partner ships only on (that filters only Pilot Next Ship), and after one the auto-pilot hand-off and
+the last-ship restore leave that player alone for the battle. In a battle without starsector-coop
+nothing is written and nothing changes.
+
 The contract is engine and ship custom data only. Neither mod depends on the other at compile time.
 
 | Key | Written by | What it is |
@@ -67,9 +77,13 @@ The contract is engine and ship custom data only. Neither mod depends on the oth
 | `coop.ccKeys.p2`, `coop.ccKeys.p3` (engine custom data, `Map<String, Integer>`) | this mod, at combat start | each player's bindings, action name to LWJGL key code, so starsector-coop's orders follow them |
 | `coop.orderModifierKeys` (engine custom data, `List<Integer>`) | starsector-coop, when its order keys are live | every key that, while held, pauses this mod's keys (Right Ctrl and Right Option by default) |
 | `coop.orderModifierKey` (engine custom data, `Integer`) | starsector-coop, beside the list | the first of them, for an older fork that reads one key |
+| `coop.ccPilotRequests` (engine custom data, `Boolean.TRUE`) | this mod, at combat start | it takes pilot requests |
+| `coop.pilotRequest.p2`, `.p3` (engine custom data, `String`) | starsector-coop | `"<seq>\|<shipId>"`: that player flies the ship; `"<seq>\|"`: they let go of theirs. Removed here once answered |
+| `coop.pilotResult.p2`, `.p3` (engine custom data, `String`) | this mod | `"<seq>\|OK\|<shipId>"` or `"<seq>\|REFUSED\|<reason>"` |
+| `coop.pilotedShip.p2`, `.p3` (engine custom data, `String`) | this mod, every frame | the id of the ship that player flies; absent when none |
 
 Changed files: `util/PartnerShips.java` (new), `util/MacKeys.java` (new), `util/KeyToCommand.java`, `settings/PlayerConfig.java`,
-`CoOpEveryFrameCombatPlugin.java`, `data/config/LunaSettings.csv`, and the tests
+`CoOpEveryFrameCombatPlugin.java` (pilot requests in `handleShipChange`), `data/config/LunaSettings.csv`, and the tests
 `PartnerShipsTest.java` and `MacKeysTest.java`.
 
 Build as before (IntelliJ module, classpath: `starfarer.api.jar`, `lwjgl.jar`, `lwjgl_util.jar`,

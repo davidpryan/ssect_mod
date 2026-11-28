@@ -153,6 +153,10 @@ class CoopDialogControllerTest {
         assertTrue(CoopDialogArbiter.LOBBY.outranks(CoopDialogArbiter.CONNECTING));
         assertFalse(CoopDialogArbiter.CONNECTING.outranks(CoopDialogArbiter.LOBBY));
         assertTrue(CoopDialogArbiter.MARK.outranks(CoopDialogArbiter.JOINT_MAP));
+        // Join any battle: below every other coop dialog, above the tactical map.
+        assertTrue(CoopDialogArbiter.MARK.outranks(CoopDialogArbiter.JOIN_BATTLE));
+        assertTrue(CoopDialogArbiter.JOIN_BATTLE.outranks(CoopDialogArbiter.JOINT_MAP));
+        assertFalse(CoopDialogArbiter.mayRequest(CoopDialogArbiter.JOINT_MAP, CoopDialogArbiter.JOIN_BATTLE));
         assertFalse(CoopDialogArbiter.mayRequest(CoopDialogArbiter.JOINT_MAP, CoopDialogArbiter.RECONNECT));
 
         assertFalse(CoopDialogArbiter.mayRequest(CoopDialogArbiter.LOBBY, CoopDialogArbiter.RECONNECT));

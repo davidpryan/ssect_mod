@@ -1,0 +1,368 @@
+package coop.joint;
+
+import com.fs.starfarer.api.campaign.InteractionDialogAPI;
+import com.fs.starfarer.api.campaign.InteractionDialogPlugin;
+import com.fs.starfarer.api.campaign.OptionPanelAPI;
+import com.fs.starfarer.api.campaign.TextPanelAPI;
+import com.fs.starfarer.api.campaign.rules.MemoryAPI;
+import com.fs.starfarer.api.combat.EngagementResultAPI;
+import coop.ui.CoopDismissableDialog;
+import coop.util.CoopLog;
+
+import java.util.HashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.function.LongSupplier;
+
+/**
+ * "Join this battle" on the screen of the player who is not fighting: the ships of the other
+ * player's battle they may fly, a way to decline, and once they fly one, what to do next. The pick
+ * goes to the fighting machine, which hands the ship to Cooperative Combat player 2 there; the
+ * player then flies it on that screen over Parsec or Steam Remote Play, or at the same keyboard.
+ *
+ * <p>Three pages: the list ({@link Page#PICK}), waiting for the answer ({@link Page#ASKING}), and
+ * flying ({@link Page#FLYING}). The list redraws as the battle changes, at most every
+ * {@link #REDRAW_SECONDS}. Driven by {@link JoinBattleController}; the controller takes it down
+ * when the battle ends.
+ */
+public final class JoinBattleDialog implements InteractionDialogPlugin, CoopDismissableDialog {
+
+    enum Page { PICK, ASKING, FLYING }
+
+    static final String TEXT_MORE = "More ships";
+    static final String TEXT_DECLINE = "Not this battle";
+    static final String TEXT_CLOSE = "Close";
+    static final String TEXT_ANOTHER = "Pick another ship";
+    static final String TEXT_RELEASE = "Stop flying (the AI takes the ship back)";
+    static final String TEXT_BACK_TO_LIST = "Back to the list";
+    static final float REDRAW_SECONDS = 1.5f;
+    private static final float POLL_SECONDS = 0.25f;
+    /** How long the ASKING page waits before it gives up on an answer. */
+    static final long GIVE_UP_MILLIS = JoinBattleWire.ANSWER_TIMEOUT_MILLIS + 5_000L;
+
+    private static final Object OPTION_MORE = new Object();
+    private static final Object OPTION_DECLINE = new Object();
+    private static final Object OPTION_CLOSE = new Object();
+    private static final Object OPTION_ANOTHER = new Object();
+    private static final Object OPTION_RELEASE = new Object();
+    private static final Object OPTION_BACK_TO_LIST = new Object();
+    private static final Object OPTION_BACK_TO_SHIP = new Object();
+
+    private final JoinBattleController model;
+    private final LongSupplier clock;
+    private final Map<Object, JoinBattleChoices.Choice> shown = new HashMap<>();
+
+    private InteractionDialogAPI dialog;
+    private Page page = Page.PICK;
+    private int listPage;
+    private long askedSeq = -1L;
+    private long askedAt;
+    private String askedName = "";
+    private String note = "";
+    private String drawnDigest = "";
+    private String drawnFlying = "";
+    private float pollIn;
+    private float redrawIn;
+    private boolean introShown;
+    private boolean closed;
+    private boolean warned;
+
+    JoinBattleDialog(JoinBattleController model, LongSupplier clock) {
+        this.model = model;
+        this.clock = clock == null ? System::currentTimeMillis : clock;
+    }
+
+    @Override
+    public String bridgeTitle() {
+        return "Join battle (" + page.name().toLowerCase(java.util.Locale.ROOT) + ")";
+    }
+
+    @Override
+    public void init(InteractionDialogAPI dialog) {
+        this.dialog = dialog;
+        try {
+            dialog.hideVisualPanel();
+        } catch (Throwable ignored) {
+            // cosmetic
+        }
+        page = model.flying().isEmpty() ? Page.PICK : Page.FLYING;
+        String lost = model.takeLostShipName();
+        if (!lost.isEmpty()) {
+            note = lost + " was lost. Pick another ship to keep fighting.";
+        }
+        render();
+    }
+
+    @Override
+    public void optionSelected(String optionText, Object optionData) {
+        JoinBattleChoices.Choice choice = shown.get(optionData);
+        if (choice != null) {
+            if (!choice.enabled()) {
+                return;
+            }
+            askedSeq = model.pick(choice);
+            askedAt = clock.getAsLong();
+            askedName = choice.name();
+            page = Page.ASKING;
+            render();
+            return;
+        }
+        if (optionData == OPTION_MORE) {
+            listPage++;
+            if (listPage >= JoinBattleChoices.pages(model.choices())) {
+                listPage = 0;
+            }
+        } else if (optionData == OPTION_DECLINE || optionData == OPTION_CLOSE) {
+            closeByPlayer();
+            return;
+        } else if (optionData == OPTION_ANOTHER || optionData == OPTION_BACK_TO_LIST) {
+            page = Page.PICK;
+            note = "";
+        } else if (optionData == OPTION_BACK_TO_SHIP) {
+            page = Page.FLYING;
+        } else if (optionData == OPTION_RELEASE) {
+            askedName = model.flying();
+            askedSeq = model.release();
+            askedAt = clock.getAsLong();
+            page = Page.ASKING;
+        }
+        render();
+    }
+
+    @Override
+    public void optionMousedOver(String optionText, Object optionData) {
+    }
+
+    @Override
+    public void advance(float amount) {
+        if (closed || dialog == null) {
+            return;
+        }
+        pollIn -= amount;
+        redrawIn -= amount;
+        if (pollIn > 0f) {
+            return;
+        }
+        pollIn = POLL_SECONDS;
+        try {
+            switch (page) {
+                case ASKING -> pollAnswer();
+                case FLYING -> {
+                    String flying = model.flying();
+                    if (flying.isEmpty()) {
+                        String lost = model.takeLostShipName();
+                        note = lost.isEmpty() ? "You are not flying a ship now." : lost + " was lost. Pick another ship to keep fighting.";
+                        page = Page.PICK;
+                        render();
+                    } else if (!flying.equals(drawnFlying)) {
+                        render();
+                    }
+                }
+                case PICK -> {
+                    if (redrawIn <= 0f && !JoinBattleChoices.digest(model.choices()).equals(drawnDigest)) {
+                        render();
+                    }
+                }
+            }
+        } catch (RuntimeException | LinkageError ex) {
+            warnOnce("could not update", ex);
+        }
+    }
+
+    private void pollAnswer() {
+        JoinBattleWire.Result result = model.result();
+        if (result != null && result.seq() == askedSeq) {
+            switch (result.state()) {
+                case OK -> {
+                    page = Page.FLYING;
+                    note = "";
+                    render();
+                    return;
+                }
+                case RELEASED -> {
+                    page = Page.PICK;
+                    note = result.text().isEmpty() ? "" : result.text() + ".";
+                    render();
+                    return;
+                }
+                case REFUSED -> {
+                    page = Page.PICK;
+                    note = "You cannot fly " + (askedName.isEmpty() ? "that ship" : askedName) + ": " + result.text() + ".";
+                    render();
+                    return;
+                }
+                default -> {
+                    // WORKING: still deploying or handing over
+                }
+            }
+        }
+        if (clock.getAsLong() - askedAt > GIVE_UP_MILLIS) {
+            page = Page.PICK;
+            note = "No answer from " + model.fighterName() + "'s game about " + (askedName.isEmpty() ? "that ship" : askedName)
+                    + ". Try again, or pick another ship.";
+            render();
+        }
+    }
+
+    private void render() {
+        if (dialog == null || closed) {
+            return;
+        }
+        redrawIn = REDRAW_SECONDS;
+        shown.clear();
+        try {
+            TextPanelAPI text = dialog.getTextPanel();
+            OptionPanelAPI options = dialog.getOptionPanel();
+            text.clear();
+            options.clearOptions();
+            switch (page) {
+                case PICK -> renderPick(text, options);
+                case ASKING -> renderAsking(text, options);
+                case FLYING -> renderFlying(text, options);
+            }
+        } catch (Throwable ex) {
+            warnOnce("could not draw itself", ex);
+        }
+    }
+
+    private void renderPick(TextPanelAPI text, OptionPanelAPI options) {
+        String fighter = model.fighterName();
+        String flying = model.flying();
+        List<JoinBattleChoices.Choice> all = model.choices();
+        drawnDigest = JoinBattleChoices.digest(all);
+        if (!introShown || flying.isEmpty()) {
+            text.addParagraph(fighter + " is in a battle. Join them: pick a ship to fly."
+                    + (model.ownFleetPresent() ? " Your fleet is there too, and your ships are at the top of the list." : ""));
+            text.addParagraph(howToFly(fighter));
+            introShown = true;
+        }
+        if (!note.isEmpty()) {
+            text.addParagraph(note);
+        }
+        if (all.isEmpty()) {
+            text.addParagraph("There is no ship you can take right now. The list updates as the battle goes on.");
+        }
+        int pages = JoinBattleChoices.pages(all);
+        if (listPage >= pages) {
+            listPage = 0;
+        }
+        for (JoinBattleChoices.Choice choice : JoinBattleChoices.page(all, listPage)) {
+            Object data = new Object();
+            shown.put(data, choice);
+            options.addOption(choice.label(), data);
+            if (!choice.enabled()) {
+                options.setEnabled(data, false);
+                options.setTooltip(data, "You cannot fly it: " + choice.disabledWhy() + ".");
+            }
+        }
+        if (pages > 1) {
+            options.addOption(TEXT_MORE + " (page " + (listPage + 1) + " of " + pages + ")", OPTION_MORE);
+        }
+        if (!flying.isEmpty()) {
+            options.addOption("Back to " + flying, OPTION_BACK_TO_SHIP);
+            options.addOption(TEXT_CLOSE, OPTION_CLOSE);
+            escapeTo(TEXT_CLOSE, OPTION_CLOSE);
+        } else {
+            options.addOption(TEXT_DECLINE, OPTION_DECLINE);
+            escapeTo(TEXT_DECLINE, OPTION_DECLINE);
+        }
+    }
+
+    private void renderAsking(TextPanelAPI text, OptionPanelAPI options) {
+        JoinBattleWire.Result result = model.result();
+        String working = result != null && result.seq() == askedSeq && !result.text().isEmpty() ? result.text()
+                : "Asking for " + (askedName.isEmpty() ? "the ship" : askedName);
+        text.addParagraph(working + " on " + model.fighterName() + "'s game...");
+        options.addOption(TEXT_BACK_TO_LIST, OPTION_BACK_TO_LIST);
+        escapeTo(TEXT_BACK_TO_LIST, OPTION_BACK_TO_LIST);
+    }
+
+    private void renderFlying(TextPanelAPI text, OptionPanelAPI options) {
+        String fighter = model.fighterName();
+        String flying = model.flying();
+        drawnFlying = flying;
+        text.addParagraph("You fly " + (flying.isEmpty() ? "a ship" : flying) + " in " + fighter + "'s battle.");
+        text.addParagraph(howToFly(fighter));
+        text.addParagraph("If the ship is lost, this list comes back so you can pick another.");
+        options.addOption(TEXT_ANOTHER, OPTION_ANOTHER);
+        options.addOption(TEXT_RELEASE, OPTION_RELEASE);
+        options.addOption(TEXT_CLOSE, OPTION_CLOSE);
+        escapeTo(TEXT_CLOSE, OPTION_CLOSE);
+    }
+
+    /** The paragraph on where and how the ship is flown; package-private for tests. */
+    String howToFly(String fighter) {
+        return howToFly(fighter, model.keys());
+    }
+
+    static String howToFly(String fighter, String keys) {
+        return "You fly it on " + fighter + "'s screen, through Parsec or Steam Remote Play, or at their keyboard,"
+                + " as Cooperative Combat's player 2." + (keys == null || keys.isBlank() ? "" : " " + keys + ".")
+                + " Both campaigns stay paused until the battle ends.";
+    }
+
+    private void escapeTo(String text, Object data) {
+        try {
+            dialog.setOptionOnEscape(text, data);
+        } catch (Throwable ex) {
+            warnOnce("could not bind Esc", ex);
+        }
+    }
+
+    @Override
+    public void backFromEngagement(EngagementResultAPI battleResult) {
+    }
+
+    @Override
+    public Object getContext() {
+        return null;
+    }
+
+    @Override
+    public Map<String, MemoryAPI> getMemoryMap() {
+        return null;
+    }
+
+    /** Takes the dialog down; called by the pump. Idempotent and never throws. */
+    @Override
+    public void close() {
+        if (closed) {
+            return;
+        }
+        closed = true;
+        InteractionDialogAPI open = dialog;
+        dialog = null;
+        if (open == null) {
+            return;
+        }
+        try {
+            open.dismiss();
+        } catch (Throwable ex) {
+            CoopLog.warn(JoinBattleDialog.class, "Coop join dialog could not be dismissed", ex);
+        }
+    }
+
+    private void closeByPlayer() {
+        if (closed) {
+            return;
+        }
+        try {
+            model.closedByPlayer();
+        } catch (RuntimeException | LinkageError ex) {
+            CoopLog.warn(JoinBattleDialog.class, "Coop join close callback failed", ex);
+        }
+        close();
+    }
+
+    private void warnOnce(String what, Throwable ex) {
+        if (warned) {
+            return;
+        }
+        warned = true;
+        CoopLog.warn(JoinBattleDialog.class, "Coop join dialog " + what, ex);
+    }
+
+    Page page() {
+        return page;
+    }
+}
