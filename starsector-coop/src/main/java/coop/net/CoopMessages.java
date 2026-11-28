@@ -406,6 +406,13 @@ public final class CoopMessages {
          */
         JOINT_FRAME,
         /**
+         * Archon track shared knowledge ({@code coop.campaign.CoopSharedKnowledge}): the sender's
+         * whole learned state (abilities, explored systems and discoveries, topography readings, the
+         * faction's look and doctrine, contacts), both directions. Whole state that only merges
+         * forward: coalesced, resent on change and every half minute, never replayed.
+         */
+        KNOWLEDGE_SET,
+        /**
          * The periodic state check ({@code coop.campaign.CoopStateDigest}), host &rarr; guest once a
          * minute: one short fingerprint per shared part of the game. Whole state, latest wins:
          * coalesced, not reliable, and not replayed past a drop (the next one is a minute away).
@@ -525,6 +532,9 @@ public final class CoopMessages {
                  TELEPORT_REQUEST, TELEPORT_RESULT,
                  // Archon track battle stream: a video frame is stale a tenth of a second later.
                  JOINT_FRAME,
+                 // Archon track: whole state that only merges forward, resent by its producer on
+                 // change, every half minute and on every session edge.
+                 KNOWLEDGE_SET,
                  // The state check: a digest is resent every minute, a lost repair request is asked
                  // again after two more digests, and a relation set is whole state.
                  STATE_DIGEST, STATE_REPAIR, FACTION_REL_SET,
@@ -1008,11 +1018,21 @@ public final class CoopMessages {
     public static Message interactionClaim(String sessionId, long seq, long sentAtMillis,
                                            String entityId, String entityName, String playerId,
                                            String lightClaimToken) {
+        return interactionClaim(sessionId, seq, sentAtMillis, entityId, entityName, playerId, lightClaimToken, false);
+    }
+
+    /**
+     * {@code shared} asks for a station dock both players may hold at once ({@code coop.shareStations});
+     * the host grants it only while that rule is in force. Omitted on the wire when false.
+     */
+    public static Message interactionClaim(String sessionId, long seq, long sentAtMillis,
+                                           String entityId, String entityName, String playerId,
+                                           String lightClaimToken, boolean shared) {
         return new Message(Type.INTERACTION_CLAIM, requireText(sessionId, "sessionId"), seq, sentAtMillis,
                 "{\"entityId\":\"" + escapeJson(requireText(entityId, "entityId")) + "\","
                         + "\"entityName\":\"" + escapeJson(entityName == null ? "" : entityName) + "\","
                         + "\"playerId\":\"" + escapeJson(requireText(playerId, "playerId")) + "\""
-                        + lightClaimTokenField(lightClaimToken) + "}");
+                        + lightClaimTokenField(lightClaimToken) + sharedField(shared) + "}");
     }
 
     public static Message interactionAccept(String sessionId, long seq, long sentAtMillis,
@@ -1023,11 +1043,33 @@ public final class CoopMessages {
     public static Message interactionAccept(String sessionId, long seq, long sentAtMillis,
                                             String entityId, String playerId, String entityName, long hostSeq,
                                             String lightClaimToken) {
+        return interactionAccept(sessionId, seq, sentAtMillis, entityId, playerId, entityName, hostSeq,
+                lightClaimToken, false);
+    }
+
+    /** {@code shared}: the host accepted the claim as a shared station dock. Omitted when false. */
+    public static Message interactionAccept(String sessionId, long seq, long sentAtMillis,
+                                            String entityId, String playerId, String entityName, long hostSeq,
+                                            String lightClaimToken, boolean shared) {
         return new Message(Type.INTERACTION_ACCEPT, requireText(sessionId, "sessionId"), seq, sentAtMillis,
                 "{\"entityId\":\"" + escapeJson(requireText(entityId, "entityId")) + "\","
                         + "\"playerId\":\"" + escapeJson(requireText(playerId, "playerId")) + "\","
                         + "\"entityName\":\"" + escapeJson(entityName == null ? "" : entityName) + "\","
-                        + "\"hostSeq\":" + hostSeq + lightClaimTokenField(lightClaimToken) + "}");
+                        + "\"hostSeq\":" + hostSeq + lightClaimTokenField(lightClaimToken) + sharedField(shared) + "}");
+    }
+
+    /**
+     * Whether an {@code INTERACTION_CLAIM} asks for, or an {@code INTERACTION_ACCEPT} grants, a shared
+     * station dock. Absent (every message from a build without shared stations) reads as false.
+     */
+    public static boolean interactionShared(Message message) {
+        Payload value = payload(message);
+        return value.raw().containsKey("shared") && "true".equals(value.requiredString("shared"));
+    }
+
+    private static String sharedField(boolean shared) {
+        // A string, not a JSON boolean: the flat envelope parser reads only strings and integral longs.
+        return shared ? ",\"shared\":\"true\"" : "";
     }
 
     public static Message interactionReject(String sessionId, long seq, long sentAtMillis,

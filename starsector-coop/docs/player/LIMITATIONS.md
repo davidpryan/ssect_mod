@@ -14,7 +14,8 @@ solo play and the preview features that still need in-game checking.
 - **Sensor ghosts stay local.** The guest runs a restricted cosmetic subset; the host's ghosts are
   not mirrored. Star-corona and pulsar flares also remain local.
 - **The Galatia Academy chain is the host's.** The mod removes the guest's entry points.
-  Contacts and system bounties are local to each player. With the host's **Guest's own quests and
+  System bounties are local to each player; contacts are shared while the host's **Shared contacts**
+  rule is on (the default on the Archon track). With the host's **Guest's own quests and
   bounties** option, the guest's quest and bounty fleets survive and the host sees them, and both of
   you see the host's person bounties and either kill pays.
 - **No trade screen between the two of you.** Cargo goes by jettisoned pod, ships through shared
@@ -158,6 +159,28 @@ toggle mode on until the next session ends or you restart the game, and opening 
 menu during a session and clicking apply writes the forced value into your settings file. Neither
 breaks anything; both explain a "my Shift became a toggle" surprise.
 
+## While your partner is in a menu
+
+Time stops for both of you while either of you is in a dialog or a menu. A market is traded against
+the stock it had when it opened, so the world cannot move underneath it. The one waiting is not
+locked out of their own game, though: the intel screen, the map, cargo, the fleet, refit and the
+character screen all still open, so you can plan, sort cargo or read intel while you wait. Only
+clicks on the campaign map itself are held, so your fleet does not set off, and a feed line says what
+your partner is doing.
+
+**Two of you can be docked at one market.** While your partner is docked at a market that is not
+hostile to you, press Teleport to Partner: your fleet lands beside the station and docks there too.
+You can both read the dialog, visit the bar and take missions at the same time. The shop (trade,
+buying and selling ships, refit at the dock) serves one of you at a time. The second to open it is
+sent back to the dock with a line naming who has it, and the trade options stay greyed until they
+step away; then your copy of the stock is refreshed, so what they bought is gone. The host can turn
+this off with `Two players at one station` in the Archon mode section of Coop Options, and then the
+second player waits outside as before.
+
+What it does not cover: a hidden base, a market hostile to you and colony management still take one
+player at a time, and Teleport to Partner while your partner is in any other dialog or menu is still
+refused.
+
 ---
 
 ## Shared, per-player, and neither
@@ -165,7 +188,10 @@ breaks anything; both explain a "my Shift became a toggle" surprise.
 **Shared.** Host-owned campaign state: NPC fleets, markets and their stock, colonies and their
 industries, survey levels, explored ruins, salvaged wrecks, faction reputation, and the campaign
 clock. Markets share four counters, not one: the open market, the black market, the military
-submarket and the storage locker.
+submarket and the storage locker. On the Archon track, with Archon mode on, its rules also share the
+abilities either of you learns, the systems and discoveries either explores, one hyperspace
+topography survey, the faction's name, flag and colours, the fleet doctrine and contacts; each has
+its own switch on the Coop Options page.
 
 **Per-player.** Your fleet, your cargo, your officers and which skills you pick. On the Archon track
 with Archon mode on (the default in a new campaign) your credits, experience level and story points
@@ -173,7 +199,8 @@ are shared; with it off they are yours alone, and the Coop Options page's Send c
 thing that moves money between you. The player who salvages keeps the loot; consuming a shared wreck
 removes it from the other map. Survey data stays with the player who performed the survey.
 
-**Neither, in this release.** Contacts and the missions contacts offer are local to each player.
+**Neither, in this release.** The missions contacts offer are local to each player: with **Shared
+contacts** on you both have the contact, but each game offers its own missions.
 The guest's game posts no person bounties of its own; the script that generates them is one of the
 ones held back so it does not spawn a second copy of the host's world. With the option below on, the
 guest sees the host's instead. System bounties are posted by each game separately, so the guest sees
@@ -221,8 +248,8 @@ appears on your partner's map for them to pick up.
 that market's storage for both, and from then on what one of you parks the other can take out. A ship
 comes back the way it went in: refit, weapon groups, hull damage, modules. Two things follow from
 sharing it. Each game bills its own monthly storage fee against the same contents, so one locker
-costs two fees. And it is behind the same one-player-at-a-time lockout as the rest of the dock, so
-you take turns.
+costs two fees. And it opens from the trade screen, which serves one of you at a time even when you
+are both docked, so you take turns.
 
 **The black market and the military submarket are shared as well.** You buy from the same shelf your
 partner does, refreshed from the host's game each time either of you docks, so what they bought is
@@ -269,8 +296,8 @@ the same spacing to the guest.
 
 **Colonies.** Both of you govern the same colonies under one faction. Only one of you can have the
 colony screen open at a time: the second player to open it is bounced back to the intel tab with a
-banner naming `colony management`, the same way two players cannot dock at one market at once. Walk
-back in once the other player leaves.
+banner naming `colony management`, the same way the second of you at a market's trade screen is sent
+back to the dock. Walk back in once the other player leaves.
 
 Two things still do not line up. A construction bar can read differently on the two screens until the
 industry finishes, at which point the lagging side is forced to completion; the drift never grows

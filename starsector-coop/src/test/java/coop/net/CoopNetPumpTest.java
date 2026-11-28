@@ -810,7 +810,8 @@ class CoopNetPumpTest {
         pump.advance(0f);
 
         assertEquals(2, ui.disallowInteractionCount);
-        assertEquals(List.of("Remote player is interacting: Jangala"), ui.messages);
+        assertEquals(List.of("Host is busy at Jangala. Time is paused, but your own screens still work."),
+                ui.messages);
         assertEquals(List.of(true, true), timeLock.interactionBlocks);
 
         service.inbound.add(CoopMessages.interactionRelease(
@@ -923,7 +924,7 @@ class CoopNetPumpTest {
     /**
      * A NAT drop whose replacement socket is accepted inside one poll never shows the pump a
      * disconnected frame, so the claim the peer held at drop time used to survive into the resumed
-     * session: "Remote player is interacting: X" every frame, and no local interaction possible at
+     * session: the "partner is busy" lockout every frame, and no local interaction possible at
      * all, until the peer happened to open and close X again.
      */
     @Test
@@ -939,7 +940,7 @@ class CoopNetPumpTest {
         service.inbound.add(CoopMessages.interactionClaim(
                 "session-a", 7L, 1000L, "market-1", "Jangala", "guest-player"));
         pump.advance(0f);
-        assertTrue(ui.messages.stream().anyMatch(m -> m.contains("Remote player is interacting")),
+        assertTrue(ui.messages.stream().anyMatch(m -> m.contains("your own screens still work")),
                 "the guest holds the market: " + ui.messages);
         ui.messages.clear();
         int blockedFrames = ui.disallowInteractionCount;
@@ -951,7 +952,7 @@ class CoopNetPumpTest {
 
         assertEquals(blockedFrames, ui.disallowInteractionCount,
                 "the claim died with the socket that made it; the host is free to interact");
-        assertTrue(ui.messages.stream().noneMatch(m -> m.contains("Remote player is interacting")),
+        assertTrue(ui.messages.stream().noneMatch(m -> m.contains("your own screens still work")),
                 "no lockout banner after the replacement: " + ui.messages);
         assertEquals(false,
                 timeLock.interactionBlocks.get(timeLock.interactionBlocks.size() - 1));
@@ -991,7 +992,7 @@ class CoopNetPumpTest {
 
         assertEquals(blockedFrames, ui.disallowInteractionCount,
                 "a claim from the dead connection must not lock the host out of the resumed session");
-        assertTrue(ui.messages.stream().noneMatch(m -> m.contains("Remote player is interacting")),
+        assertTrue(ui.messages.stream().noneMatch(m -> m.contains("your own screens still work")),
                 "no lockout banner after the resume: " + ui.messages);
     }
 
@@ -5899,6 +5900,8 @@ class CoopNetPumpTest {
         private int dismissCount;
         /** Every {@code showCoreUITab} the pump asked for, in order. */
         private final List<Object> coreTabSwitches = new ArrayList<>();
+        /** Archon track: how often the pump closed the core screen back to the dialog. */
+        private int closeCoreUiCount;
         /**
          * Phase 18: whether a {@code dismiss()} takes the dialog off screen. True models the engine
          * closing it; false models the frame(s) where the dialog is still up, which is what the
@@ -5969,6 +5972,24 @@ class CoopNetPumpTest {
                     });
         }
 
+        private com.fs.starfarer.api.campaign.VisualPanelAPI visualPanelProxy() {
+            return (com.fs.starfarer.api.campaign.VisualPanelAPI) Proxy.newProxyInstance(
+                    com.fs.starfarer.api.campaign.VisualPanelAPI.class.getClassLoader(),
+                    new Class<?>[]{com.fs.starfarer.api.campaign.VisualPanelAPI.class},
+                    (proxy, method, args) -> {
+                        Object objectMethod = objectMethodResult(proxy, method.getName(), args);
+                        if (objectMethod != UNHANDLED) {
+                            return objectMethod;
+                        }
+                        if ("closeCoreUI".equals(method.getName())) {
+                            closeCoreUiCount++;
+                            coreTab = null;
+                            return null;
+                        }
+                        throw new UnsupportedOperationException(method.getName());
+                    });
+        }
+
         private InteractionDialogAPI interactionDialogProxy(RecordingEntity entity) {
             return (InteractionDialogAPI) Proxy.newProxyInstance(
                     InteractionDialogAPI.class.getClassLoader(),
@@ -5993,6 +6014,13 @@ class CoopNetPumpTest {
                         if ("getPlugin".equals(method.getName())) {
                             return null;
                         }
+                        // Archon track: the shop bounce closes the core screen back to the dialog.
+                        if ("getVisualPanel".equals(method.getName())) {
+                            return visualPanelProxy();
+                        }
+                        if ("getOptionPanel".equals(method.getName())) {
+                            return null;
+                        }
                         throw new UnsupportedOperationException(method.getName());
                     });
         }
@@ -6002,9 +6030,50 @@ class CoopNetPumpTest {
         private final String id;
         private final String name;
         private final SectorEntityToken override;
+        /** Archon track: a market open to the player, so two players may share this dock. */
+        private boolean shareableMarket;
 
         private RecordingEntity(String id, String name) {
             this(id, name, null);
+        }
+
+        private static RecordingEntity station(String id, String name) {
+            RecordingEntity entity = new RecordingEntity(id, name);
+            entity.shareableMarket = true;
+            return entity;
+        }
+
+        private com.fs.starfarer.api.campaign.econ.MarketAPI market() {
+            com.fs.starfarer.api.campaign.FactionAPI faction = (com.fs.starfarer.api.campaign.FactionAPI)
+                    Proxy.newProxyInstance(com.fs.starfarer.api.campaign.FactionAPI.class.getClassLoader(),
+                            new Class<?>[]{com.fs.starfarer.api.campaign.FactionAPI.class},
+                            (proxy, method, args) -> switch (method.getName()) {
+                                case "isHostileTo" -> false;
+                                case "getId" -> "independent";
+                                default -> {
+                                    Object objectMethod = objectMethodResult(proxy, method.getName(), args);
+                                    if (objectMethod != UNHANDLED) {
+                                        yield objectMethod;
+                                    }
+                                    throw new UnsupportedOperationException(method.getName());
+                                }
+                            });
+            return (com.fs.starfarer.api.campaign.econ.MarketAPI) Proxy.newProxyInstance(
+                    com.fs.starfarer.api.campaign.econ.MarketAPI.class.getClassLoader(),
+                    new Class<?>[]{com.fs.starfarer.api.campaign.econ.MarketAPI.class},
+                    (proxy, method, args) -> switch (method.getName()) {
+                        case "isPlanetConditionMarketOnly", "isHidden" -> false;
+                        case "getFaction" -> faction;
+                        case "getId" -> "market_" + id;
+                        case "getName" -> name;
+                        default -> {
+                            Object objectMethod = objectMethodResult(proxy, method.getName(), args);
+                            if (objectMethod != UNHANDLED) {
+                                yield objectMethod;
+                            }
+                            throw new UnsupportedOperationException(method.getName());
+                        }
+                    });
         }
 
         private RecordingEntity(String id, String name, SectorEntityToken override) {
@@ -6027,6 +6096,12 @@ class CoopNetPumpTest {
                             case "getId" -> id;
                             case "getName" -> name;
                             case "getMemoryWithoutUpdate" -> null;
+                            case "getMarket" -> {
+                                if (!shareableMarket) {
+                                    throw new UnsupportedOperationException(method.getName());
+                                }
+                                yield market();
+                            }
                             default -> throw new UnsupportedOperationException(method.getName());
                         };
                     });
@@ -8224,7 +8299,7 @@ class CoopNetPumpTest {
 
     /**
      * The other side of the same rule: the drop edge runs {@code resetInteractionState()}, so a claim
-     * parked before it would re-create the permanent "Remote player is interacting" lock that reset
+     * parked before it would re-create the permanent partner-is-busy lock that reset
      * exists to clear.
      */
     @Test
@@ -10749,5 +10824,146 @@ class CoopNetPumpTest {
     private static coop.fleet.CoopNpcFleetSnapshot questSnapshot(String coopFleetId) {
         return coop.fleet.CoopNpcFleetSnapshot.create(coopFleetId, "pirates", "Bounty", "loc-a",
                 1f, 2f, 0f, 0f, false, coop.fleet.CoopSensorSync.Profile.UNKNOWN, "", List.of());
+    }
+
+    // ---- Archon track: two players at one station, one at the shop ----------------------------
+
+    @Test
+    void theHostSharesItsStationDockWithAGuestWhoDocksThereToo() {
+        RecordingNetService service = new RecordingNetService(CoopConnectionRole.HOST);
+        CoopSessionState session = activeHostSession();
+        RecordingCampaignUi ui = new RecordingCampaignUi(RecordingEntity.station("jangala", "Jangala"));
+        Global.setSector(new RecordingSector(false, ui).proxy());
+        CoopNetPump pump = pumpWithTimeLock(service, session, () -> 1000L, new RecordingTimeLock(
+                new CoopTimeLock.TimeSnapshot(false, false, 222333444L, 17L, 1000L, "")));
+        pump.advance(0f);
+        CoopMessages.Message own = lastOfType(service, CoopMessages.Type.INTERACTION_ACCEPT);
+        assertTrue(CoopMessages.interactionShared(own), "the host's own dock is shareable");
+        service.sent.clear();
+
+        service.inbound.add(CoopMessages.interactionClaim(
+                "session-a", 7L, 1100L, "jangala", "Jangala", "guest-player", null, true));
+        pump.advance(0f);
+
+        assertEquals(0, countOfType(service, CoopMessages.Type.INTERACTION_REJECT));
+        CoopMessages.Message accept = lastOfType(service, CoopMessages.Type.INTERACTION_ACCEPT);
+        assertEquals("guest-player", CoopMessages.requiredPayloadString(accept, "playerId"));
+        assertTrue(CoopMessages.interactionShared(accept));
+        assertEquals(0, ui.dismissCount, "the host's dialog stays open beside the guest's");
+    }
+
+    @Test
+    void aGuestAskingToShareAnUnshareableDockIsStillRefused() {
+        RecordingNetService service = new RecordingNetService(CoopConnectionRole.HOST);
+        CoopSessionState session = activeHostSession();
+        RecordingCampaignUi ui = new RecordingCampaignUi(new RecordingEntity("market-1", "Jangala"));
+        Global.setSector(new RecordingSector(false, ui).proxy());
+        CoopNetPump pump = pumpWithTimeLock(service, session, () -> 1000L, new RecordingTimeLock(
+                new CoopTimeLock.TimeSnapshot(false, false, 222333444L, 17L, 1000L, "")));
+        pump.advance(0f);
+        service.sent.clear();
+
+        service.inbound.add(CoopMessages.interactionClaim(
+                "session-a", 7L, 1100L, "market-1", "Jangala", "guest-player", null, true));
+        pump.advance(0f);
+
+        CoopMessages.Message reject = lastOfType(service, CoopMessages.Type.INTERACTION_REJECT);
+        assertEquals("already_claimed_by:host-player", CoopMessages.requiredPayloadString(reject, "reason"));
+    }
+
+    @Test
+    void theGuestClaimsASharedDockThenMovesItsClaimToTheShopCounter() {
+        RecordingNetService service = new RecordingNetService(CoopConnectionRole.GUEST);
+        CoopSessionState session = activeGuestSession();
+        RecordingCampaignUi ui = new RecordingCampaignUi(RecordingEntity.station("jangala", "Jangala"));
+        Global.setSector(new RecordingSector(false, ui).proxy());
+        CoopNetPump pump = pumpWithTimeLock(service, session, () -> 1000L, new RecordingTimeLock(
+                new CoopTimeLock.TimeSnapshot(false, false, 222333444L, 17L, 1000L, "")));
+
+        pump.advance(0f);
+        CoopMessages.Message dock = lastOfType(service, CoopMessages.Type.INTERACTION_CLAIM);
+        assertEquals("jangala", CoopMessages.requiredPayloadString(dock, "entityId"));
+        assertTrue(CoopMessages.interactionShared(dock));
+
+        ui.coreTab = com.fs.starfarer.api.campaign.CoreUITabId.CARGO;
+        pump.advance(0f);
+
+        CoopMessages.Message release = lastOfType(service, CoopMessages.Type.INTERACTION_RELEASE);
+        assertEquals("jangala", CoopMessages.requiredPayloadString(release, "entityId"));
+        CoopMessages.Message shop = lastOfType(service, CoopMessages.Type.INTERACTION_CLAIM);
+        assertEquals(coop.interaction.CoopSharedStation.shopIdFor("jangala"),
+                CoopMessages.requiredPayloadString(shop, "entityId"));
+        assertFalse(CoopMessages.interactionShared(shop), "the shop is one player at a time");
+
+        // A character screen opened from the dock is not the shop.
+        ui.coreTab = com.fs.starfarer.api.campaign.CoreUITabId.CHARACTER;
+        pump.advance(0f);
+        assertEquals("jangala", CoopMessages.requiredPayloadString(
+                lastOfType(service, CoopMessages.Type.INTERACTION_CLAIM), "entityId"));
+    }
+
+    @Test
+    void aGuestWhoseHostIsAtTheShopIsToldAndSentBackFromIt() {
+        RecordingNetService service = new RecordingNetService(CoopConnectionRole.GUEST);
+        CoopSessionState session = activeGuestSession();
+        RecordingCampaignUi ui = new RecordingCampaignUi(RecordingEntity.station("jangala", "Jangala"));
+        Global.setSector(new RecordingSector(false, ui).proxy());
+        CoopNetPump pump = pumpWithTimeLock(service, session, () -> 1000L, new RecordingTimeLock(
+                new CoopTimeLock.TimeSnapshot(false, false, 222333444L, 17L, 1000L, "")));
+        String shop = coop.interaction.CoopSharedStation.shopIdFor("jangala");
+        pump.advance(0f);
+
+        service.inbound.add(CoopMessages.interactionAccept(
+                "session-a", 8L, 1200L, shop, "host-player", "Jangala", 5L));
+        pump.advance(0f);
+        assertTrue(ui.messages.stream().anyMatch(m -> m.equals("Host is using the shop here. Trade, ships"
+                + " and refit open for you when they step away.")), ui.messages.toString());
+        assertTrue(ui.messages.stream().noneMatch(m -> m.contains("Time is paused")),
+                "no 'partner is busy elsewhere' line for the station this player is docked at too");
+
+        // A hotkey gets the guest into the cargo screen anyway: it goes straight back to the dialog.
+        long claimsBefore = countOfType(service, CoopMessages.Type.INTERACTION_CLAIM);
+        ui.coreTab = com.fs.starfarer.api.campaign.CoreUITabId.CARGO;
+        pump.advance(0f);
+        assertEquals(1, ui.closeCoreUiCount);
+        assertEquals(claimsBefore, countOfType(service, CoopMessages.Type.INTERACTION_CLAIM),
+                "no claim on a shop the partner holds");
+        assertTrue(ui.messages.stream().anyMatch(m -> m.startsWith("Host is using the shop at Jangala")),
+                ui.messages.toString());
+        assertEquals(0, ui.dismissCount, "only the shop is taken away, not the dock");
+
+        long marketOpens = countOfType(service, CoopMessages.Type.MARKET_OPEN);
+        service.inbound.add(CoopMessages.interactionRelease("session-a", 9L, 1300L, shop, "host-player"));
+        pump.advance(0f);
+        assertTrue(ui.messages.contains("Host has left the shop. It is yours now."), ui.messages.toString());
+        // The host's trades there never reached this client, so it asks for the stock as it is now.
+        assertEquals(marketOpens + 1, countOfType(service, CoopMessages.Type.MARKET_OPEN));
+        assertEquals("market_jangala", CoopMessages.requiredPayloadString(
+                lastOfType(service, CoopMessages.Type.MARKET_OPEN), "marketId"));
+    }
+
+    @Test
+    void theHostsLostShopRaceSendsItBackToTheDockDialogNotOutOfTheStation() {
+        RecordingNetService service = new RecordingNetService(CoopConnectionRole.HOST);
+        CoopSessionState session = activeHostSession();
+        RecordingCampaignUi ui = new RecordingCampaignUi(RecordingEntity.station("jangala", "Jangala"));
+        Global.setSector(new RecordingSector(false, ui).proxy());
+        CoopNetPump pump = pumpWithTimeLock(service, session, () -> 1000L, new RecordingTimeLock(
+                new CoopTimeLock.TimeSnapshot(false, false, 222333444L, 17L, 1000L, "")));
+        String shop = coop.interaction.CoopSharedStation.shopIdFor("jangala");
+        pump.advance(0f);
+
+        // The guest's shop claim and the host's own click land on the same frame; the guest's was
+        // drained first, so the host's local arbitration loses.
+        service.inbound.add(CoopMessages.interactionClaim(
+                "session-a", 7L, 1100L, shop, "Jangala", "guest-player"));
+        ui.coreTab = com.fs.starfarer.api.campaign.CoreUITabId.FLEET;
+        pump.advance(0f);
+        pump.advance(0f);
+
+        assertEquals(1, ui.closeCoreUiCount);
+        assertEquals(0, ui.dismissCount);
+        assertTrue(ui.messages.stream().anyMatch(m -> m.contains("is using the shop at Jangala")),
+                ui.messages.toString());
     }
 }

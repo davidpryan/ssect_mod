@@ -120,9 +120,10 @@ The full list is in `docs/player/LIMITATIONS.md`. The ones worth knowing before 
 - **The Galatia Academy chain is the host's.** The host receives its rewards and the guest's entry
   points are removed. The Sindrian Diktat storyline and support fleet interactions remain unverified
   in co-op.
-- **Contacts, their missions, person bounties and system bounties are local to each player,** and
-  the guest's game posts no person bounties of its own. On the Archon track, the host's **Guest's own
-  quests and bounties** option shows the guest the host's person bounties and pays the guest's kills.
+- **Contact missions, person bounties and system bounties are local to each player,** and the
+  guest's game posts no person bounties of its own. On the Archon track, **Shared contacts** gives
+  both of you every contact either develops, and the host's **Guest's own quests and bounties**
+  option shows the guest the host's person bounties and pays the guest's kills.
 - **No trade screen between the two of you.** Cargo goes by jettisoned pod, ships through the shared
   storage locker at any market, and credits through a Send credits row on the Coop Options page.
   There is no screen where you hand your partner a stack of supplies directly.

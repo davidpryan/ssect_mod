@@ -1,6 +1,6 @@
 # Codebase Map
 
-Orientation map for the Starsector co-op mod. Last checked against the tree on 2026-11-28 (0.2.2 RC9 port plus the Archon-track branch, through `archon/shared-bounties`, Follow Partner smoothing, the usability pass, Teleport to Partner, remote pilot, the battle view, the battle stream, the view-lag pass, the background-run fix, the test bridge's token, allow-list and drive verbs, the test run's notices, moveaway, one-time unpause and in-game screenshots, its motion bursts, and its campaign checks' dock and trade verbs, and the save pairing check plus the periodic state check).
+Orientation map for the Starsector co-op mod. Last checked against the tree on 2026-11-28 (0.2.2 RC9 port plus the Archon-track branch, through `archon/shared-bounties`, Follow Partner smoothing, the usability pass, Teleport to Partner, remote pilot, the battle view, the battle stream, the view-lag pass, the background-run fix, the test bridge's token, allow-list and drive verbs, the test run's notices, moveaway, one-time unpause and in-game screenshots, its motion bursts, its campaign checks' dock and trade verbs, two players at one station with Join partner at station, and shared knowledge over `KNOWLEDGE_SET`, and its campaign checks' dock and trade verbs, and the save pairing check plus the periodic state check).
 
 P26 remains PARTIAL. M1/M2, shared wrecks and M3 are accepted within their recorded scope. M4/M5 have bounded MCP execution, lifecycle and travel evidence; native visual acceptance remains open. Guest-proximity encounter triggering remains unbuilt. Decisions and deferred gates live in [the plan](COOP_MP_IMPLEMENTATION_PLAN_V1.md#phase-26-hyperspace-ambient-world-replication-post-v1--slipstreams--abyssal-encounters); dated M3, M4 and M4/M5 acceptance reports retain the run history.
 
@@ -133,7 +133,7 @@ CoopFleetMirrorRegistry     host coopFleetId -> CoopNpcMirror, driven by replica
 CoopFleetMirror             the partner's player fleet as an AI-mode CampaignFleetAPI
 CoopBarGenerationSuppressor the guest rolls no bar offers; the host's pool is the only pool
 CoopMarketSyncGate          "this shop is not canonical yet" until MARKET_SNAPSHOT lands
-CoopCampaignInputBlocker    swallows the guest's time keys, suspended while a screen owns input
+CoopCampaignInputBlocker    swallows the guest's time keys (and, while the partner is busy, map clicks only), suspended while a screen owns input
 CoopStoryChainGate          publishes "this client is the guest" into sector memory for rules.csv
 ```
 
@@ -155,7 +155,7 @@ toggle too).
   and the Phase 20.4 abuse limits.
 - `CoopNetPump` - the `EveryFrameScript` that drives everything: ~9.5k lines, the frame order above.
 - `CoopNetPumpInstaller` - installs it as a transient script.
-- `CoopMessages` - the `Type` enum (106 constants), the envelope codec, datagram header parse,
+- `CoopMessages` - the `Type` enum (107 constants), the envelope codec, datagram header parse,
   `isReliableOneShot`, `wireToken`, `MAX_DATAGRAM_CHUNKS`.
 - `CoopPeerLink` - everything known about one peer: TCP channel, half-written frame, inbound
   assembly, validated send address, watermarks.
@@ -202,7 +202,7 @@ Owns: every wire type, since the enum lives here.
   `CoopMotionSpeedProbe`. Owns `FLEET_SNAPSHOT`, `FLEET_ROSTER`,
   `FLEET_ROSTER_REQUEST`, `NPC_FLEET_SET`, `NPC_FLEET_MOTION`, `RESPAWN_PLAYER`.
 
-### `coop.campaign` (75 classes) - shared world state
+### `coop.campaign` (77 classes) - shared world state
 
 - `CoopCampaignReplicator` - the hub; the pump calls its `tickWorldDeltas`, `tickOrbitSync`,
   `tickPlayerRepSync`, `tickBarAcceptance`, `tickBarPool`, `tickColony*`, `tickExpeditionWarnings`,
@@ -213,6 +213,12 @@ Owns: every wire type, since the enum lives here.
   the partner's kill paid on the host before the battle result's reconcile, through vanilla's
   `reportBattleOccurred` and a synthetic battle. `CoopCreditTransfer.forwardBountyPayout` sends the
   payout on when the wallets are separate.
+- `CoopSharedKnowledge` / `CoopSharedKnowledgeLive` - Archon track, six host policies
+  (`coop.sharedAbilities`, `.sharedMapKnowledge`, `.sharedTopography`, `.sharedFactionIdentity`,
+  `.sharedFleetDoctrine`, `.sharedContacts`): learned abilities, entered systems, discoveries, the
+  hyperspace topography bar, the faction's look and doctrine, and developed contacts, merged both ways
+  from one whole-state `KNOWLEDGE_SET` body each side sends every 2 to 30 s. Pure core plus a thin
+  live `Engine`; the pump ticks it after `tickSharedBounties`.
 - `CoopWorldDelta` (+ `CoopWorldEntitySpawn`) - the single guest -> host channel for any guest
   interaction that mutates shared state.
 - `CoopMarketSync` / `CoopMarketSyncGate` / `CoopMarketIds` / `CoopShipDetail` / `CoopPersonDetail` /
@@ -399,7 +405,9 @@ Owns: every wire type, since the enum lives here.
   and `CoopExchangeAbility` (`COOP_GIFT`; every sentence it and the receiver's feed show is in
   the engine-free `CoopExchangeText`), `CoopFollowPartnerAbility`, `CoopTeleportAbility` /
   `CoopTeleport` / `CoopTeleportLive` (`TELEPORT_REQUEST` guest to host, `TELEPORT_RESULT` back; the
-  host approves every jump and picks the spot); `coop.ui.CoopSessionTips`
+  host approves every jump and picks the spot; while the partner holds a shared station dock the
+  answer is `JOIN` and the joiner is placed at once and docks there, `coop.shareStations`);
+  `coop.ui.CoopSessionTips`
   (transient script: once per load, a few feed lines when the session first goes live, naming
   the `coop_` abilities and where the shared rules are); `coop.fleet.CoopMirrorRefits`
   (`FLEET_REFIT`, the partner's real loadouts on their mirror); `coop.combat.CoopPartnerRecovery`,
@@ -463,16 +471,21 @@ Owns: every wire type, since the enum lives here.
 - **`coop.seed`** (3) - `CoopSeedSync` holds `coop.seedLong`, `coop.seedString`,
   `coop.sectorFingerprint`, `coop.campaignId`, `coop.localPlayerId`; `CoopSectorFingerprint` and
   `CoopSectorProcGen` compute the structural check. Owns `SEED_LOCK_REQUEST` / `_ACK` / `_REJECT`.
-- **`coop.interaction`** (4) - `CoopInteractionGate` arbitrates claims on shared entities;
-  `CoopInteractionClaim`, `CoopRejectTracker` (force-close a rejected dialog), `CoopClaimWaitTracker`.
-  Owns `INTERACTION_CLAIM` / `_ACCEPT` / `_REJECT` / `_RELEASE`.
+- **`coop.interaction`** (5) - `CoopInteractionGate` arbitrates claims on shared entities, one
+  player per entity except two `shared` station docks; `CoopInteractionClaim`, `CoopSharedStation`
+  (Archon track: shared-dock and `coop:shop:<station>` counter naming, `coop.shareStations`),
+  `CoopRejectTracker` (force-close a rejected dialog, or send a lost shop race back to the dock),
+  `CoopClaimWaitTracker`. Owns `INTERACTION_CLAIM` / `_ACCEPT` (optional `"shared":"true"`) /
+  `_REJECT` / `_RELEASE`.
 - **`coop.config`** (3) - `CoopOptionsRegistry`, the one typed schema for every `coop.*` setting,
   tiered `LAUNCH` / `POLICY` / `CLIENT`; `CoopOptionsStore`, the precedence stack (`-D` beats the
   settings file beats the install default); `CoopOptionsPolicy`, the host-authoritative POLICY values
   with a pending/applied split so nothing applies retroactively. Owns `OPTIONS_SNAPSHOT`,
   `OPTIONS_APPLIED`.
-- **`coop.input`** (3) - `CoopCampaignInputBlocker` (guest time keys, `setSuspended` while a blocking
-  screen owns input), `CoopHostPauseInputListener`, `CoopMarkInputListener`.
+- **`coop.input`** (3) - `CoopCampaignInputBlocker` (guest time keys; while the partner holds a claim,
+  map clicks in `processCampaignInputPreFleetControl` and nothing else, so the guest's own screens
+  open; `setSuspended` while a blocking screen owns input), `CoopHostPauseInputListener`,
+  `CoopMarkInputListener`.
 - **`coop.stats`** (3) - `CoopSessionStats` (host-tallied, persisted under `coop.sessionStats`),
   `CoopSessionStatsCodec`, `CoopSessionStatsStore`. Owns `SESSION_STATS`, `SHIP_LOST`.
 - **`coop.mark`** (3) - `CoopMarkService`, `CoopMarkKey`, `CoopMarkFormat`: the `coop.markKey`
@@ -511,7 +524,7 @@ Owns: every wire type, since the enum lives here.
 
 ## Wire Protocol
 
-Types are declared in `coop/net/CoopMessages.java` as `CoopMessages.Type`: **106 constants**. The
+Types are declared in `coop/net/CoopMessages.java` as `CoopMessages.Type`: **107 constants**. The
 envelope is flat JSON with six fields. Structured payloads travel as primitive text using their
 record codec, including delimiter or length-prefixed formats:
 
@@ -543,7 +556,8 @@ depth-2 redundancy on a lossy floor (`CoopDatagramRedundancy`).
   session starts or resumes. None is a reliable one-shot; all survive the drop edge.
   `FACTION_REL_SET` is coalesced (the newest set wins), and the state check's `STATE_DIGEST` is
   coalesced too; `STATE_DIGEST` and `STATE_REPAIR` are dropped at the drop edge, because they
-  compare the two games as they are now.
+  compare the two games as they are now. The Archon track's `KNOWLEDGE_SET` is whole-state too,
+  sent by both sides, coalesced and resent every 30 s; it also survives the drop edge.
 - **Pre-session gating:** campaign traffic that arrives before a session is live is dropped with one
   warn per session (`preSessionCampaignDropWarned`). During a reconnect grace only
   `SESSION_RESUME_*`, `LOBBY_HELLO`, `LOBBY_CHALLENGE`, `PING`, `PONG` are accepted from an unproven
@@ -824,6 +838,7 @@ Most important first.
 | Guest-side mirror behaviour | `coop/fleet/CoopFleetMirror.java`; `coop/fleet/CoopNpcMirror.java`; `coop/fleet/CoopFleetMirrorRegistry.java`; `coop/fleet/CoopMotionInterpolator.java` + `CoopMotionTimeline.java`; `coop/fleet/CoopNpcFleetSuppressor.java`; `coop/fleet/CoopMirrorTags.java` |
 | Market or storage sync | `coop/campaign/CoopMarketSync.java`; `coop/campaign/CoopMarketSyncGate.java`; `coop/campaign/CoopStorageUnlockSync.java`; `coop/campaign/CoopMarketIds.java` + `CoopMemberIds.java`; `coop/campaign/CoopShipDetail.java` + `CoopPersonDetail.java` |
 | The guest's own quests, bounties and faction moves | `coop/compat/quests/CoopGuestQuestFleets.java`; `coop/compat/quests/CoopGuestQuestFleetSync.java`; `coop/campaign/CoopGuestRelationWatcher.java`; `coop/fleet/CoopNpcFleetSuppressor.java` (`shouldRemove`); `docs/ARCHON_TRACK.md` "Guest parity design" |
+| Shared abilities, map, topography, faction look, doctrine or contacts | `coop/campaign/CoopSharedKnowledge.java` (codec, merge rules, cadence); `coop/campaign/CoopSharedKnowledgeLive.java` (the game calls); `coop/net/CoopNetPump.java` (`tickSharedKnowledge`, `receiveSharedKnowledge`); `docs/ARCHON_TRACK.md` "Shared knowledge design" |
 | The host's bounties on the guest | `coop/campaign/CoopBountyAuthority.java` (capture, kill credit); `coop/campaign/CoopBountySync.java` (kill rule, reconcile, guest styling); `coop/campaign/CoopPersonBountyIntel.java`; `coop/net/CoopNetPump.java` (`handleBattleResult`, the pre-reconcile hook); `coop/combat/CoopBattleResultReconciler.java` (`survivorCaptainsFirst`); `docs/ARCHON_TRACK.md` "Shared host bounties design" |
 | Content mods, Nexerelin | `coop/compat/nex/CoopMarketOwnershipSync.java`; `coop/compat/nex/CoopNexGuestScripts.java`; `coop/fleet/CoopNpcFleetSuppressor.java`; `coop/seed/CoopSectorFingerprint.java` (what a reconnect checks); `docs/ARCHON_TRACK.md` "Nexerelin support design" |
 | Colony sync | `coop/colony/CoopColonySync.java`; `coop/colony/CoopColonyManagement.java`; `coop/colony/CoopColonyIncome.java`; `coop/rewards/CoopRewardSplitter.java`; `coop/colony/CoopExpeditionWarningSync.java`; `CoopCampaignReplicator.tickColony*` |

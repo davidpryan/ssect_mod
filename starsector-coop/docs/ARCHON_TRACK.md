@@ -41,6 +41,14 @@ still owed, and it has not yet been played Mac to Windows over the internet.
 | The guest's own quests and bounties: fleets its own missions spawn are kept and fought on the guest, and shown to the host as unengageable mirrors | `coop.compat.quests`, host policy `coop.guestQuests` | on (Archon mode) |
 | Shared host bounties: the host's person bounties show on the guest's intel screen, and the guest's kill of a target pays (the shared wallet, or the guest's own with separate wallets) | `coop.campaign.CoopBountyAuthority` / `CoopBountySync` / `CoopPersonBountyIntel`, `BOUNTY_SET`, host policy `coop.guestQuests` | on (Archon mode) |
 | The guest's own faction moves: NPC relation changes the guest's game makes (Nexerelin agents and peace, quest outcomes) are folded in by the host and shared | `coop.campaign.CoopGuestRelationWatcher`, `GUEST_REP_DELTA` type `FACTION_PAIR`, host policy `coop.guestFactionActions` | on (Archon mode) |
+| Two players at one station: while one player is docked at a market open to the player, Teleport to Partner docks the other there too; the dialog, bar and missions serve both, the shop (cargo, fleet, refit) one at a time | `coop.interaction.CoopInteractionGate` shared claims and `CoopSharedStation` shop ids, `CoopTeleport` `JOIN` answers, host policy `coop.shareStations` | on (Archon mode) |
+| The waiting player's own screens: while the partner is in a dialog or menu the world stays paused, but intel, map, cargo, fleet, refit and character open; only campaign map clicks are held | `coop.input.CoopCampaignInputBlocker` (map clicks, in `processCampaignInputPreFleetControl`) | always |
+| Shared abilities: each player learns every campaign ability the other has (Transverse Jump from the host's Galatia Academy story, Reverse Polarity and Generate Slipsurge, any a mod grants); nothing is taken away | `coop.campaign.CoopSharedKnowledge`, `KNOWLEDGE_SET`, host policy `coop.sharedAbilities` | on (Archon mode) |
+| Shared map: star systems either player has entered, and the derelicts, caches, probes, beacons and stations either has discovered, show on both maps with no second discovery XP | same, host policy `coop.sharedMapKnowledge` | on (Archon mode) |
+| Shared hyperspace topography: every reading moves both bars and each stage's reward comes to both; the Topographic Data for a full bar goes to the player whose reading fills it, and both bars restart together | same, host policy `coop.sharedTopography` | on (Archon mode) |
+| Shared faction look: the faction screen's name, flag and colours, latest edit wins | same, host policy `coop.sharedFactionIdentity` | on (Archon mode) |
+| Shared fleet doctrine: the doctrine screen's composition, quality, numbers, size and aggression, latest edit wins | same, host policy `coop.sharedFleetDoctrine` | on (Archon mode) |
+| Shared contacts: a contact either player develops becomes the other's too, at the same market | same, host policy `coop.sharedContacts` | on (Archon mode) |
 
 Everything already shared stays as shipped: planets, colonies and raids, station storage (also how
 ships move between fleets), reputation, markets, the clock and fast-forward, and the Phase 33
@@ -178,6 +186,17 @@ whether it may happen and where it lands (`CoopTeleport`):
 - Nothing inbound is read during a battle, so a request can wait in the host's queue. The guest gives
   up after 6 s and acts only on the answer to the question it is waiting for, so a late yes moves
   nobody. Neither message is reliable or survives a reconnect.
+
+**Join partner at station** (`coop.shareStations`). While the partner holds a shared dock at a
+market (see `COOP_MP_DESIGN.md` §8.5), the same press joins them there instead of being refused as
+busy. A host press reads the guest's dock from the interaction gate; a guest's request is answered
+`JOIN` with the station key and a spot beside it (the same landing rule around the station, kept
+clear of the docked partner's fleet). The clock is paused, and vanilla's jump script only advances
+while it is not, so `CoopTeleportLive.joinAt` places the fleet at once: across locations it sets the
+current location first, moves the fleet between them, clears its orbit and course and reports
+`reportFleetJumped`. Two frames later it opens the station's dialog with `showInteractionDialog`,
+retrying for 60 frames while another dialog holds the slot. If the dialog never opens the cooldown
+is given back and the player is told to press again (a press beside the station stays put and docks).
 
 The other player sees the move through the fleet stream: a location change, or any jump over 2,000
 units, is a hard cut on the mirror; a shorter one glides in a fraction of a second. Checked against
@@ -361,6 +380,40 @@ Out of scope for this pass: system bounties (each game still posts its own; the 
 `SystemBountyManager` suppression is not done), a MagicLib bounty the host took (the partner's kill of
 its target still pays nobody), and a host bounty the guest kills while the host is not connected.
 
+## Shared knowledge design (`KNOWLEDGE_SET`)
+
+What each player has learned or set for the shared faction, beyond the wallet and the levels. One
+pure core, `CoopSharedKnowledge`, holds every rule and talks to the game only through its `Engine`;
+`CoopSharedKnowledgeLive` is the adapter. The pump ticks it after the shared bounties, every 2 s.
+
+| State | Owner | How it crosses |
+| --- | --- | --- |
+| Learned abilities (`CharacterDataAPI.getAbilities`, minus the mod's own `coop_` ones) | each player; a grow-only set | the whole set; the receiver runs vanilla's `AddAbility` for each one it lacks. Reverse Polarity and Generate Slipsurge go on the in-hyperspace bar, as the topography event puts them |
+| Systems entered (`StarSystemAPI.isEnteredByPlayer`) | each player; grow-only | ids; gen-time system ids match on both engines |
+| Discoveries: custom entities whose spec is discoverable and which are no longer waiting | each player; grow-only | `CoopEntityIds` key plus entity type; the receiver clears `discoverable` and the sensor profile itself (no XP, no listeners), and adds the warning-beacon intel for a beacon. Runtime-spawned entities are skipped: their ids differ per engine |
+| Topography bar (`HyperspaceTopographyEventIntel`) | each player's own readings, counted in the save (`own`, `cycles`) | each side sends its own count; the receiver adds the partner's new readings through vanilla `setProgress` (so a stage's reward fires there), capped one below the top. Only a player's own reading fills the bar; when the partner's fill count rises, this bar restarts at the partner's new value |
+| Faction look (`FactionAPI` name, article, ship and person prefixes, logo, crest, secondary colour and segments, description) | a register; latest edit wins, a tie goes to the host | the value and a version; a value that differs from the last one this side saw is a local edit and takes a version above both sides' highest. The main colour has no setter, so it is not shared |
+| Fleet doctrine (`FactionDoctrineAPI` eight numbers) | the same register rule | the same; ship priorities belong to the shared blueprints rule (colonies thread) |
+| Developed contacts (`ContactIntel`, not potential, not lost) | each player; grow-only | person id, market id and the person's look; the receiver finds the person (important people, then the market) or makes them, adds them to the market, and develops the contact, or suspends it when it would go over the local limit |
+
+- **One message, the whole state.** `KNOWLEDGE_SET` is a body message (`KS1` header, one escaped
+  record per line). It is sent at a session's start and on resume, whenever the state changes, and
+  every 30 s anyway, so a lost copy heals itself: coalesced, not a reliable one-shot, and it survives
+  the drop edge. A side that knows nothing yet (no sector) sends nothing. Unknown or broken lines cost
+  only themselves, so a later build can add parts.
+- **Each rule has its own switch.** A rule that is off on a side neither sends that part nor merges
+  it. Each is under Archon mode on the Coop Options page.
+- **No echo, no double pay.** A value learned from the partner is recorded as seen, so the next poll
+  does not count it as news; discovery XP and Topographic Data are paid only to the player whose own
+  action earned them.
+- **First session.** Sets are unioned, the two topography bars are added together, and the host's look
+  and doctrine stand unless the guest edited its own after the rule first read it.
+
+Known limits: if both players' own readings fill the bar in the same few seconds, both get a
+Topographic Data. Losing a contact, its priority and its suspension stay each player's own. Loading an
+older save on one side can count the partner's topography readings a second time, because the
+watermark lives in that save.
+
 ## Joint battle flow
 
 1. Partner turns on `coop_ally` (Fight Alongside) and `coop_follow` (Follow Partner). Either
@@ -537,6 +590,24 @@ campaign viewport's visible rectangle onto the UI's screen size), which check 68
 | 70 | Intel (E), Coop, **Coop Partner** | the entry reads `Partner: <name>`; selecting it shows the map at their fleet with an arrow from yours, the Where / Doing / Fleet lines and a dated Recent list (jumps, battles, visits) |
 | 71 | Partner jumps into your system, then out; then switch each of the four Partner rows off on Coop Options | feed lines `Coop: <name> arrived in <system>.` and `... left <system>.`; each switch removes its helper within half a second and nothing else changes |
 
+Shared docks and free screens (2026-11-28): the waiting player's own screens, Join partner at
+station and the one-at-a-time shop. Compiled and unit-tested against the RC9 game jars; not yet run
+in a game. Open questions the checks settle: that the instant cross-location join leaves the fleet
+able to fly with no stray mirror (73), that `showInteractionDialog` docks right after the move (72,
+73), and that `closeCoreUI` returns a hotkey-opened shop to the dialog (77).
+
+| # | Check | Pass looks like |
+| --- | --- | --- |
+| 72 | Host docked at a market; the guest, in the same system, presses Teleport to Partner | host feed `Your partner is joining you at the station.`; the guest lands beside the station and its dialog opens on its own; both read the dialog at once; guest log `Coop teleport: guest fleet joins its partner at <key>` then `docked at <key> beside the partner` |
+| 73 | Same with the guest in another system, then the host joining a docked guest | the joiner's map switches system at once with no jump animation; after both leave the dock, the joiner's fleet flies when clicked and neither map shows a second copy of it |
+| 74 | Both docked; the host opens Trade, then the guest presses its Trade option | the guest's trade options are greyed with `<host> is using the shop here...`; when the host leaves Trade the guest reads `<host> has left the shop. It is yours now.` and the stock no longer has what the host bought |
+| 75 | Same the other way round: the guest trades, the host waits | the host's options grey and come back when the guest steps away; neither wallet nor stock moves twice |
+| 76 | Both docked; both open Trade on the same frame (count down together) | one gets the shop; the other is sent back to the dock dialog, not out of it, with `... is using the shop at <name>` |
+| 77 | Both docked, one in Trade; the other presses the refit or fleet hotkey | that screen closes back to the dock dialog with the same line; a second hotkey press goes to the intel tab instead |
+| 78 | One player docked; the other, not docked, opens the map, cargo, fleet, refit and character screens, then clicks the campaign map | each screen opens and works; the click does not move the fleet; feed `<name> is docked at <market>. Time is paused, but your own screens still work, and Teleport to Partner docks you there too.` |
+| 79 | One player in colony management, or at a hidden pirate base; the other presses Teleport to Partner | refused with `Your partner is in a dialog or menu`; nothing moves; the button is ready at once |
+| 80 | `Two players at one station` off on Coop Options; one docks, the other presses Teleport to Partner | refused as before; the waiting player's screens still open |
+
 Checked against the API source: `spawnFleetMember(member, location, facing, initialBurnDur)`,
 `CombatUIAPI.addMessage(int, Object...)`, `ShipAPI.setAlly(boolean)`, `CampaignFleetAPI.setMoveDestination`.
 Confirmed by the API research (`archon-coop/research/API_REFERENCE.md`): allied members sit in fleet
@@ -582,6 +653,24 @@ two machines' wall clocks, and text, numbers and case are locale-free. Two thing
 shows were fixed. Held keys in the battle view now survive a TCP retransmit (the pilot limits are 600
 and 700 ms, up from 300 and 400). The battle view's delay grows with measured arrival jitter instead of
 assuming a clean link. Live checks 65 and 66.
+
+Shared knowledge (2026-11-28): abilities, map, topography, faction look, doctrine and contacts. Each
+has its own switch under Archon mode on the Coop Options page, all on by default. Compiled and
+unit-tested against the RC9 game jars; not yet run in a game. The open questions are whether vanilla's
+`AddAbility` puts Transverse Jump on a free slot outside a dialog, whether a partner-made contact
+person keeps its portrait after a reload, and whether a doctrine change reaches the colonies' next
+patrol on the guest; checks K1, K6 and K5 settle them. The bridge's `archon` verb reports
+`knowledge.mine` and `knowledge.partner`.
+
+| # | Check | Pass looks like |
+| --- | --- | --- |
+| K1 | Host finishes the Galatia Academy story (or `AddAbility fracture_jump` in the console) | within a few seconds the guest's feed says `Co-op: you learned Transverse Jump from your partner`, the ability is on its bar and works; the guest's log has `Coop KNOWLEDGE_SET applied` |
+| K2 | Guest enters a system the host never visited, and finds a derelict probe there | the host's map shows the system explored and the probe as discovered (no "Unknown" icon); the host's experience bar does not move |
+| K3 | Both go to hyperspace; the guest takes a few topography readings (Sensor Burst near a pulsar, a slipstream, a storm) | the host's topography bar rises by the same amount within a few seconds; passing 250 gives the host Reverse Polarity too |
+| K4 | Guest's own readings fill the bar to 1000 | only the guest gets the Topographic Data in its cargo; the host's bar stays below 1000 and then restarts at the guest's new value; both bars equal |
+| K5 | Guest renames the faction and changes the flag (faction screen); then the host changes the doctrine's aggression | the host's faction screen shows the guest's name and flag; the guest's doctrine screen shows the host's aggression; feed lines on the side that changed |
+| K6 | Host develops a contact at a market; then both save, quit and reload | the guest has the same person as a contact at that market, with the same portrait, before and after the reload |
+| K7 | Switch `coop.sharedAbilities` off on Coop Options, then the host learns another ability | the guest does not get it; switching it back on brings it within a few seconds |
 
 Save pairing and the state check (2026-11-28). Core mod, not an Archon rule, so there is no switch;
 the ledger is the Phase 16 entry in `docs/COOP_MP_IMPLEMENTATION_PLAN_V1.md`. Every host save writes
