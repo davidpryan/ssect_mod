@@ -44,7 +44,8 @@ class World:
                  stream_only=False, old_build=False, shots_fail=False, no_bursts=False, burst_never_ends=False,
                  jerk_frame=40, real_clock_bursts=False, campaign_verbs=True, rules=None, xp_not_shared=False,
                  fit_lost=False, rep_stuck=False, stock_not_synced=False, no_bounty=False, one_ship=False,
-                 partner_ui=False, faction_verbs=True, designs_not_shared=False, digest_drift=False):
+                 partner_ui=False, after_pages=("recovery", "loot"), own_lost=False, loot_sticks=False,
+                 person_closes_after=None, faction_verbs=True, designs_not_shared=False, digest_drift=False):
         self.lock = threading.RLock()
         self.t = 0.0
         self.host_idle = host_idle            # the host stops answering once the guest connects (the old bug)
@@ -88,6 +89,19 @@ class World:
         # The partner line and arrow (the UI helpers branch): False for a build without them, True for
         # a working one, "stale" for one whose line never says "beside you".
         self.partner_ui = partner_ui
+        # The host's post-battle pages after a win, in vanilla's order (FleetInteractionDialogPluginImpl):
+        # "victory" (Continue after victory text), "recovery" (Consider ship recovery / Continue), "loot" (Pick
+        # through the wreckage, then its loot screen), "leave" (Leave, when there is no loot). own_lost: one of
+        # the host's own ships was disabled, so declining recovery is the person's call. loot_sticks: closing the
+        # loot screen from the bridge does nothing. person_closes_after: seconds after a YOUR TURN about the
+        # post-battle screens until the "person" finishes them (recovers, closes the loot screen).
+        self.after_pages = list(after_pages)
+        self.after_page = 0
+        self.own_lost = own_lost
+        self.loot_sticks = loot_sticks
+        self.person_closes_after = person_closes_after
+        self.after_presses = []
+        self.lost_for_good = False
         # The shared faction: False for a build without its verbs; a host design that never reaches the
         # guest; and administrators that never agree (a digest that stays apart).
         self.faction_verbs = faction_verbs
@@ -207,6 +221,7 @@ class World:
     def _end_battle(self):
         self.combat_at = None
         self.dialog = "after"
+        self.after_page = 0
         self.join_page = None
         self.view = ""
 
@@ -563,6 +578,9 @@ class World:
     def v_notice(self, name, args):
         text = " ".join(str(args.get("text", "")).split())[:160]
         self.notices.append((name, text, bool(args.get("yourTurn"))))
+        if (name == "host" and args.get("yourTurn") and self.person_closes_after is not None
+                and self.dialog == "after" and ("post-battle" in text or "loot screen" in text or "recover" in text)):
+            self._later(self.person_closes_after, self.person_finishes_after)
         return {"shown": text, "yourTurn": bool(args.get("yourTurn")) and bool(text), "messaged": False}
 
     def v_screenshot(self, name, args):
@@ -705,7 +723,9 @@ class World:
             if args.get("select") or args.get("dismiss"):
                 raise ValueError("no interaction dialog open")
             return {"open": False}
-        present = ["OPEN_COMM", "ENGAGE", "LEAVE"] if self.dialog == "encounter" else ["CONTINUE_LOOT", "LEAVE"]
+        if self.dialog == "after":
+            return self._after_dialog(args)
+        present = ["OPEN_COMM", "ENGAGE", "LEAVE"]
         select = args.get("select")
         if select:
             if select not in present:
@@ -716,7 +736,50 @@ class World:
             elif select == "LEAVE":
                 self.dialog = None
             return {"open": True, "selected": select}
-        return {"open": True, "options": present}
+        return {"open": True, "options": present, "hasOptions": True,
+                "plugin": "com.fs.starfarer.api.impl.campaign.FleetInteractionDialogPluginImpl"}
+
+    AFTER_OPTIONS = {"victory": ["CONTINUE_FROM_VICTORY_TRIGGERS"], "recovery": ["RECOVERY_SELECT", "RECOVERY_CONTINUE"],
+                     "loot": ["CONTINUE_LOOT"], "lootscreen": [], "leave": ["LEAVE"]}
+
+    def _after_page_name(self):
+        return self.after_pages[self.after_page] if self.after_page < len(self.after_pages) else None
+
+    def _after_next(self):
+        self.after_page += 1
+        if self._after_page_name() is None:
+            self.dialog = None
+
+    def _after_dialog(self, args):
+        page = self._after_page_name()
+        present = list(self.AFTER_OPTIONS[page])
+        plugin = "com.fs.starfarer.api.impl.campaign.FleetInteractionDialogPluginImpl"
+        select = args.get("select")
+        if select:
+            if select not in present:
+                raise ValueError(f"no option {select} on {plugin}")
+            self.after_presses.append(select)
+            if select == "RECOVERY_SELECT":
+                raise ValueError("the runner must not open the recovery picker")
+            if select == "RECOVERY_CONTINUE" and self.own_lost:
+                self.lost_for_good = True
+            if select == "CONTINUE_LOOT":
+                self.after_pages.insert(self.after_page + 1, "lootscreen")
+            self._after_next()
+            return {"open": True, "selected": select, "openAfter": self.dialog is not None}
+        if args.get("closeCore"):
+            self.after_presses.append("closeCore")
+            if page == "lootscreen" and not self.loot_sticks:
+                self._after_next()
+            return {"open": True, "closedCore": True, "openAfter": self.dialog is not None}
+        return {"open": True, "options": present, "hasOptions": bool(present), "plugin": plugin,
+                "postBattle": {"ownLost": 1 if self.own_lost else 0, "won": True}}
+
+    def person_finishes_after(self):
+        """The person goes through the rest of the post-battle screens by hand."""
+        if self.dialog == "after":
+            self.own_lost = False
+            self.dialog = None
 
     def v_combat(self, name, args):
         if name != "host" or not self.in_combat():

@@ -141,14 +141,16 @@ than passing.
 
 ## Tests
 
-`python3 -m unittest discover -s tests -t .` runs 115 tests: made-up healthy and broken sessions
+`python3 -m unittest discover -s tests -t .` runs 120 tests: made-up healthy and broken sessions
 (lost purchase, double XP, stuck rules, a guest that falls behind, no allies, stock fit, wrong market
 owner, lost supplies, failed step, early quit, story point counted twice), the checklist with scripted
 answers, the doctor on fake app bundles, the commands end to end, and cases from the first real Mac
 session (saves outside Contents, a copied host run inside the guest app, a one-credit rounding gap, a
 partner quitting mid-battle, Java 9 stack traces) and the second (the host following the guest, a new
 campaign after an old one, a ship lost before a retreat). `tests/test_drive.py` runs `drive` end to end
-against two fake games behind real loopback sockets (`tests/fakebridge.py`): a healthy run, a host
+against two fake games behind real loopback sockets (`tests/fakebridge.py`): a healthy run, the host's
+post-battle screens (recovery declined and the loot screen closed, victory text then Leave, the host's own
+ship to recover left to the person, a loot screen that will not close, screens nobody closes), a host
 window that stops running, a wrong token, a ship never handed over, step subsets, the guest moving
 itself away before the teleport, the step and "your turn" lines each game is sent, screenshots at each
 step and through the battle, the report zip, a driver that cannot take screenshots, a build from
