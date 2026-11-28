@@ -34,6 +34,7 @@ of Nick XR's Cooperative Combat (MIT, https://bitbucket.org/NickWWest/starsector
 | Player 2 gets their flagship automatically | Cooperative Combat fork, LunaLib `p2_AUTO_PILOT_PARTNER_FLAGSHIP` | off |
 | Shared doctrine (auto-retreat lines, stance, which fleets), set by either player on the Coop Options page | host policy `coop.joint.doctrine`; a guest's edit travels as `JOINT_DOCTRINE` | none set |
 | Fleet orders on Right Ctrl or Right Option plus your Cooperative Combat keys (Mac keys on a Mac); the fighting player orders the partner's ships on the modifier plus the navigation block (plus 8, 9, 0, backslash and delete on a Mac) | `coop.joint` (`JointKeyBindings`, `JointPlatform`) and the fork, which publishes `coop.ccKeys.p2` and ignores its keys while one of `coop.orderModifierKeys` is held | on with joint command |
+| Battle stream ("Watch and fly", beta): the partner sees the fighting player's screen inside their own game and flies their ship as Cooperative Combat player 2 | `coop.joint` (`JointStreamCombatPlugin` on the fighting machine, `JointStreamPanel` in the partner's joint dialog), `JOINT_FRAME`, settings `coop.joint.stream.*`; steps in `archon-coop/BATTLE_STREAM.md` | on with joint command (Archon mode); frames flow only while the partner's view is open |
 | Nexerelin support: market owners, sizes and new NPC colonies copied from the host; the guest stops running Nexerelin's world sims; mirrors Nexerelin's battle dialog pulls in are put back out | `coop.compat.nex`, host policy `coop.nexerelinCompat` | on (Archon mode) |
 | The guest's own quests and bounties: fleets its own missions spawn are kept and fought on the guest, and shown to the host as unengageable mirrors | `coop.compat.quests`, host policy `coop.guestQuests` | on (Archon mode) |
 | Shared host bounties: the host's person bounties show on the guest's intel screen, and the guest's kill of a target pays (the shared wallet, or the guest's own with separate wallets) | `coop.campaign.CoopBountyAuthority` / `CoopBountySync` / `CoopPersonBountyIntel`, `BOUNTY_SET`, host policy `coop.guestQuests` | on (Archon mode) |
@@ -387,8 +388,9 @@ or not their own fleet is there.
    The fork hands that ship to player 2 in its render pass (so also while combat is paused), answers
    in `coop.pilotResult.p2`, and publishes `coop.pilotedShip.p<N>` every frame. The fighting player
    is not asked; their screen says "<name> now flies <ship>".
-4. The joiner flies it on the fighting player's screen over Parsec or Steam Remote Play, or at the
-   same keyboard. The prompt then offers Pick another ship, Stop flying (the AI takes it back) and
+4. The joiner flies it from their own game with Watch and fly (the battle stream, with joint command
+   on), or on the fighting player's screen over Parsec or Steam Remote Play, or at the same keyboard.
+   The prompt then offers Watch and fly, Pick another ship, Stop flying (the AI takes it back) and
    Close. If their ship is lost, the list comes back. Not this battle or Close puts it away until the
    next battle; Cooperative Combat's own Pilot Next Ship key still works over the stream.
 

@@ -8,6 +8,7 @@ import data.scripts.coopcombat.settings.CoOpConfig;
 import data.scripts.coopcombat.settings.PlayerConfig;
 import data.scripts.coopcombat.util.Helpers;
 import data.scripts.coopcombat.util.KeyToCommand;
+import data.scripts.coopcombat.util.RemotePilot;
 import org.apache.log4j.Logger;
 import org.lwjgl.util.vector.Vector2f;
 
@@ -56,6 +57,8 @@ public final class CoOpShipAI implements ShipAIPlugin
     private double distanceToCare = Math.pow(CoOpConfig.getMaxCycleTargetRange(), 2);
 
     private final ShipAPI ship;
+    /** starsector-coop pairing: the seat, so a remote pilot's keys and mouse reach this ship. */
+    private final int playerId;
 
     private final KeyToCommand[] keysToCommand;
 
@@ -83,6 +86,7 @@ public final class CoOpShipAI implements ShipAIPlugin
         _frameCount = 0;
 
         this.ship = ship;
+        this.playerId = playerConfig == null ? 0 : playerConfig.playerId;
         this.isWeaponGroupDefaultAutoFire = isWeaponGroupDefaultAutoFire;
 
         // build the list of keys the user has defined to check for press
@@ -95,7 +99,7 @@ public final class CoOpShipAI implements ShipAIPlugin
             // look for all configs in settings.json that are ours
             ActionKeyIndex aki = playerConfig.getKeyForAction(sc.name());
             if(aki == null) continue;
-            KeyToCommand ktc = new KeyToCommand(aki.index, sc, COMMANDS_TO_TOGGLE.contains(sc.name()));
+            KeyToCommand ktc = new KeyToCommand(aki.index, sc, COMMANDS_TO_TOGGLE.contains(sc.name()), playerConfig.playerId);
 
             if(sc == ShipCommand.USE_SYSTEM){
                 system = ktc;
@@ -148,15 +152,22 @@ public final class CoOpShipAI implements ShipAIPlugin
                 enterWeaponGroup = true;
             }
 
-            // keep the active weapons pointed forward.  If we have weapons.
-            // Can't do this via setting the cursor since that messes with the shield facing
-            if (weaponGroupsCopy != null && weaponGroupIndex < weaponGroupsCopy.size()) {
+            // starsector-coop pairing: a player flying from another computer has a mouse. Its aim point
+            // is the ship's cursor, so the engine turns the selected group's turrets toward it (at their
+            // own turn rate, inside their arcs) and an omni shield faces it, exactly as for player 1.
+            Vector2f remoteAim = RemotePilot.aimNow(playerId);
+            if (remoteAim != null) {
+                ship.getMouseTarget().set(remoteAim.x, remoteAim.y);
+            } else if (weaponGroupsCopy != null && weaponGroupIndex < weaponGroupsCopy.size()) {
+                // keep the active weapons pointed forward.  If we have weapons.
+                // Can't do this via setting the cursor since that messes with the shield facing
                 for (WeaponAPI w : weaponGroupsCopy.get(weaponGroupIndex).getWeaponsCopy()) {
                     w.setCurrAngle(ship.getFacing());
                 }
             }
 
-            Vector2f inFront = getLocationInFront(1000, ship.getLocation(), ship.getFacing());
+            Vector2f inFront = remoteAim != null ? remoteAim
+                    : getLocationInFront(1000, ship.getLocation(), ship.getFacing());
 
             shieldCheckInterval.advance(amount);
 
@@ -170,7 +181,8 @@ public final class CoOpShipAI implements ShipAIPlugin
 
             // watch for system activation
             if (system != null && system.shouldGiveCommand()) {
-                Vector2f systemTarget = ship.getShipTarget() != null ? ship.getShipTarget().getLocation() : inFront;
+                Vector2f systemTarget = remoteAim != null ? remoteAim
+                        : ship.getShipTarget() != null ? ship.getShipTarget().getLocation() : inFront;
                 ship.getMouseTarget().set(systemTarget.getX(), systemTarget.getY());
                 ship.useSystem();
             }
@@ -180,8 +192,8 @@ public final class CoOpShipAI implements ShipAIPlugin
                 ship.giveCommand(ShipCommand.TOGGLE_SHIELD_OR_PHASE_CLOAK, null, 0);
             }
 
-            // aim our shield
-            if (useShieldDirectionAi && ship.getShield() != null && ship.getShield().isOn() && shieldCheckInterval.intervalElapsed()) {
+            // aim our shield (a remote pilot's mouse already aims it, above)
+            if (remoteAim == null && useShieldDirectionAi && ship.getShield() != null && ship.getShield().isOn() && shieldCheckInterval.intervalElapsed()) {
                 // get nearest threat
                 Vector2f threatLocation = getNearestPrimaryThreat(ship.getLocation());
 
@@ -266,6 +278,10 @@ public final class CoOpShipAI implements ShipAIPlugin
 
     public int getWeaponGroupIndex(){
         return weaponGroupIndex;
+    }
+
+    public int getPlayerId(){
+        return playerId;
     }
 
     //Can be called outside the AI

@@ -97,6 +97,10 @@ public class JointCommandCombatPlugin extends BaseEveryFrameCombatPlugin {
     private Boolean watchLogged;
     /** Combat clock at the last {@code advance}, so the render stand-in's clock keeps moving. */
     private float lastAdvanceNow;
+    /** The partner flying a ship from their own machine ({@link JointPilotInput}). */
+    private final JointRemotePilot remotePilot = new JointRemotePilot();
+    private int pilotPlayer = JointRemotePilot.DEFAULT_PLAYER;
+    private Boolean pilotActiveLogged;
 
     @Override
     public void init(CombatEngineAPI engine) {
@@ -111,6 +115,7 @@ public class JointCommandCombatPlugin extends BaseEveryFrameCombatPlugin {
             fighterKeys = JointHooks.fighterKeys();
             authority = new JointOrderAuthority(settings, new JointCommandPoints(settings));
             battleId = Long.toString(System.currentTimeMillis(), 36);
+            pilotPlayer = JointRemotePilot.player(JointHooks.rawSettings());
             int stale = JointHooks.drainRemoteOrders().size();
             if (stale > 0) {
                 // Orders queued before this battle were meant for an earlier one; never replay them here.
@@ -136,12 +141,13 @@ public class JointCommandCombatPlugin extends BaseEveryFrameCombatPlugin {
             if (partnerInBattle == null) {
                 partnerInBattle = partnerMirrorOnOurSide();
                 CoopLog.info(JointCommandCombatPlugin.class, "Coop joint command " + (partnerInBattle
-                        ? "active: mode " + settings.mode() + ", cp " + settings.cpMode() : "idle: no partner fleet here"));
+                        ? "active: mode " + settings.mode() + ", cp " + settings.cpMode() : "idle: no partner fleet here (a partner who joined still flies)"));
                 if (partnerInBattle) {
                     resolveKeys();
                 }
             }
             if (!partnerInBattle) {
+                flyWithoutJointCommand();
                 return;
             }
             if (engine.isCombatOver()) {
@@ -160,7 +166,7 @@ public class JointCommandCombatPlugin extends BaseEveryFrameCombatPlugin {
             keysReadBeforeCore = false;
             long nowMillis = System.currentTimeMillis();
             for (String body : JointHooks.drainRemoteOrders()) {
-                if (mapSignal(body, nowMillis)) {
+                if (remotePilot.offer(body, nowMillis) || mapSignal(body, nowMillis)) {
                     continue;
                 }
                 JointOrder order = JointOrderCodec.decode(body);
@@ -169,6 +175,7 @@ public class JointCommandCombatPlugin extends BaseEveryFrameCombatPlugin {
                 }
                 process(order, now, true);
             }
+            publishRemotePilot(nowMillis);
             if (!paused && now - doctrineAt >= DOCTRINE_INTERVAL) {
                 doctrineAt = now;
                 applyDoctrine(now);
@@ -233,7 +240,7 @@ public class JointCommandCombatPlugin extends BaseEveryFrameCombatPlugin {
             float now = Math.max(engine.getTotalElapsedTime(true),
                     lastAdvanceNow + stall.sinceAdvanceMillis(nowMillis) / 1000f);
             for (String body : JointHooks.drainRemoteOrders()) {
-                if (mapSignal(body, nowMillis)) {
+                if (remotePilot.offer(body, nowMillis) || mapSignal(body, nowMillis)) {
                     continue;
                 }
                 JointOrder order = JointOrderCodec.decode(body);
@@ -241,6 +248,7 @@ public class JointCommandCombatPlugin extends BaseEveryFrameCombatPlugin {
                     process(order, now, true);
                 }
             }
+            publishRemotePilot(nowMillis);
             maybeSendTactical(nowMillis);
         } catch (RuntimeException | LinkageError ex) {
             if (failures++ < 5) {
@@ -712,6 +720,56 @@ public class JointCommandCombatPlugin extends BaseEveryFrameCombatPlugin {
         }
     }
 
+    // ---- remote pilot ----------------------------------------------------------------------------
+
+    /**
+     * No partner fleet in this battle, so no joint command, but join any battle may still have handed
+     * the partner a ship here as Cooperative Combat player 2: their keys and mouse still count. Every
+     * other line (an order, a map line) needs joint command and is dropped, as it was before.
+     */
+    private void flyWithoutJointCommand() {
+        if (engine.isCombatOver()) {
+            finish();
+            return;
+        }
+        long nowMillis = System.currentTimeMillis();
+        for (String body : JointHooks.drainRemoteOrders()) {
+            remotePilot.offer(body, nowMillis);
+        }
+        publishRemotePilot(nowMillis);
+    }
+
+    /**
+     * Hands the partner's latest piloting input to Cooperative Combat ({@link JointRemotePilot}'s
+     * custom-data contract), or takes it away once it goes stale. A screen aim (from a video of this
+     * screen) is placed with this machine's own view.
+     */
+    private void publishRemotePilot(long nowMillis) {
+        String key = JointRemotePilot.key(pilotPlayer);
+        Map<String, Object> value = remotePilot.publishable(nowMillis, (fx, fy) -> {
+            ViewportAPI viewport = engine.getViewport();
+            if (viewport == null) {
+                return null;
+            }
+            return JointRemotePilot.screenFractionToWorld(fx, fy, viewport.getLLX(), viewport.getLLY(),
+                    viewport.getVisibleWidth(), viewport.getVisibleHeight());
+        });
+        Map<String, Object> data = engine.getCustomData();
+        if (value == null) {
+            data.remove(key);
+        } else {
+            data.put(key, value);
+        }
+        boolean active = value != null;
+        if (pilotActiveLogged == null ? active : pilotActiveLogged != active) {
+            pilotActiveLogged = active;
+            CoopLog.info(JointCommandCombatPlugin.class, "Coop joint remote pilot " + (active
+                    ? "flying as Cooperative Combat player " + pilotPlayer
+                    : "let go (no input for " + JointRemotePilot.STALE_MILLIS + " ms)")
+                    + "; lines accepted " + remotePilot.acceptedCount() + ", skipped " + remotePilot.rejectedCount());
+        }
+    }
+
     // ---- tactical stream -------------------------------------------------------------------------
 
     /** A {@link JointMapWatch} line from the partner's map; false for anything else (an order). */
@@ -790,6 +848,11 @@ public class JointCommandCombatPlugin extends BaseEveryFrameCombatPlugin {
 
     private void finish() {
         finished = true;
+        try {
+            engine.getCustomData().remove(JointRemotePilot.key(pilotPlayer));
+        } catch (RuntimeException | LinkageError ignored) {
+            // the battle is ending anyway
+        }
         if (snap != null && !stances.isEmpty()) {
             JointEngineTaskPort.restoreStances(snap.ships(), stances);
         }

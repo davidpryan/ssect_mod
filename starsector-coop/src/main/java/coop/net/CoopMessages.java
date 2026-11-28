@@ -392,7 +392,14 @@ public final class CoopMessages {
          */
         TELEPORT_REQUEST,
         /** The host's answer to one {@link #TELEPORT_REQUEST}: a landing spot, or the reason not. */
-        TELEPORT_RESULT
+        TELEPORT_RESULT,
+        /**
+         * Archon track battle stream ({@code coop.joint.JointStreamCombatPlugin}): one JPEG frame of
+         * the fighting machine's screen for the partner's "Watch and fly" view, fighter to partner,
+         * during a battle. Latest wins: coalesced, high frequency, never replayed. The sender keeps
+         * at most a few unacknowledged frames in flight, so the queue never backs up behind it.
+         */
+        JOINT_FRAME
     }
 
     /**
@@ -493,6 +500,8 @@ public final class CoopMessages {
                  // A request replayed after the guest gave up would move nobody, and a replayed
                  // answer is ignored by id, so a resend only costs the host a log line.
                  TELEPORT_REQUEST, TELEPORT_RESULT,
+                 // Archon track battle stream: a video frame is stale a tenth of a second later.
+                 JOINT_FRAME,
                  PING, PONG, UDP_PROBE, PATH_PROBE -> false;
         };
     }
