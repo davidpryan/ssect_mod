@@ -181,6 +181,11 @@ Then the shared doctrine (J8), on the Coop Options intel page, "Shared doctrine"
 - Right Ctrl is believed unbound in vanilla combat, and Parsec and Steam Remote Play are believed to
   pass it through; check on first run. If either fails, set `MODIFIER=` to another key in
   `coop.joint.partnerKeys`, and the fork follows it.
+- On a Mac, hold Right Option for orders, not a Control key: macOS takes Control plus the arrows
+  for Mission Control and Spaces, so the fighter's arrow orders would never reach the game. Over
+  Parsec, whether a Mac's Right Option arrives as Right Alt (184) or Left Alt (56) is unchecked; if
+  orders do nothing, the log shows the modifier, and `MODIFIER=56` in `coop.joint.partnerKeys`
+  moves it.
 - While anyone holds Right Ctrl the fork ignores every player's keys, so the fighting player's
   Right Ctrl orders also pause the partner's ship for that moment.
 - Stance writes `ShipAIConfig.personalityOverride` and asks for a re-evaluation; whether the ship
