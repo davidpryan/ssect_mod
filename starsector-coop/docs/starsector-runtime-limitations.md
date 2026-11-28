@@ -291,6 +291,16 @@ Ship and weapon stock on the open, black and military submarkets is rolled from 
 
 One extra source of drift: `OpenMarketPlugin.writeReplace` clears ship and weapon stock at serialization time when `okToUpdateShipsAndWeapons()` says the last roll is over 30 days old. That reads `sinceLastCargoUpdate`, a frame-dt accumulator on `BaseSubmarketPlugin`, not a campaign-clock timestamp, so clock reconciliation does not touch it; host and guest save at different moments with different accumulated play time, and a market neither has docked at recently can change across a save/load with no player action. The reroll seed is `getMonth() * 170000`, which reconciliation does keep aligned. Docking fixes both.
 
+### Two players at one station: what the shop lock does not cover
+
+`coop.shareStations` (Archon track) lets both players stand in one market's dialog and serializes only its shop: the cargo, fleet and refit screens opened from that dialog. Known costs:
+
+- **The comm directory is outside the lock.** Officer and administrator hiring is reconciled by the close-time hire diff, so two players hiring the same person at the same time can both get them.
+- **The world is paused while either player is in a menu.** That is the owner's rule (2026-11-28), not an engine limit: the host's dialog pauses its engine and the pump reads that as the host's pause intent. The waiting player keeps their own screens and cannot give fleet orders on the map.
+- **Join partner at station moves the fleet at once.** Vanilla's jump transition is an `EveryFrameScript` that does not run while paused, and the clock is always paused while the partner is docked, so `CoopTeleportLive.joinAt` makes vanilla's `SWITCHING_LOCATIONS` switch itself (`setCurrentLocation` first, then the re-parent, `setOrbit(null)`, position and `setMoveDestinationOverride`) and calls `reportFleetJumped`. There is no warp-out or warp-in effect. Unverified live on RC9.
+- **The guest's shop stock is re-requested when the host leaves the counter.** Host trades are not pushed into a guest's market, so the guest's options stay greyed until the fresh `MARKET_SNAPSHOT` lands (the sync gate's 5 s timeout still applies).
+- **A hotkey into the shop while the partner holds it** is closed back to the dialog (`VisualPanelAPI.closeCoreUI`), falling back to the intel tab; one frame of the shop screen may show.
+
 ### Mercenary level is rolled before the snapshot
 
 `OfficerManagerEvent.createOfficer` draws a mercenary's level with `Misc.random.nextInt(maxLevel + 1 - minLevel)` and the officer-vs-merc bump with `(float) Math.random() > 0.75f` (`OfficerManagerEvent.java:378,388`). Both clients roll independently. The host's pool rides the `MARKET_SNAPSHOT` as one stock line per person and the guest strips its own pool and rebuilds the host's through `OfficerManagerEvent.addAvailable`/`addAvailableAdmin`, so the divergence is visible only between the guest's market screen opening and the host's reply arriving, and only in the comm directory. Not worth a suppressor: `OfficerManagerEvent` also runs the timeout pruning that keeps stale offers from accumulating.
@@ -305,7 +315,7 @@ Offer selection runs through a `WeightedRandomPicker` with a null `Random`, whic
 
 **Injected offers never expire on the guest.** `BarEventManager.advance` is what ages `active` and drops timed-out offers, and it is what the suppressor stops. Injected events are also kept out of `barEventCreators` because `advance`'s orphan sweep deletes anything there that is not in `active`. The host's next snapshot removes them instead: when an offer expires or is accepted host-side it leaves the host pool, the pool signature changes, and the guest's rebuild drops it. An offer the guest accepts stays on the host's copy until its own timer runs out.
 
-**Acceptance is detected by disappearance, not by a listener.** The engine fires no "mission accepted" event; every acceptance path funnels through `BarEventManager.notifyWasInteractedWith(event)`, which removes the offer from `PortsideBarData`. `CoopBarAcceptanceWatcher` polls the local pool every 2 s and treats an offer that was present last poll and is gone now as accepted, raising the first-come claim (`MISSION_CLAIM_REQUEST`), with `BarEventManager.getCreatorFor(event)` on the retained reference as the discriminator between an acceptance and an expiry. Two readings it cannot make: accept-then-expire inside one poll interval reads as expiry, and a poll that lands after the manager's orphan sweep sees the offer gone with no creator and reads it as expiry. `CoopInteractionGate` claims are keyed by entity id, so two players at the same market already serialize on the market entity, bar screen included, and `visibleEntriesFor` keeps any recorded claim out of the injected set.
+**Acceptance is detected by disappearance, not by a listener.** The engine fires no "mission accepted" event; every acceptance path funnels through `BarEventManager.notifyWasInteractedWith(event)`, which removes the offer from `PortsideBarData`. `CoopBarAcceptanceWatcher` polls the local pool every 2 s and treats an offer that was present last poll and is gone now as accepted, raising the first-come claim (`MISSION_CLAIM_REQUEST`), with `BarEventManager.getCreatorFor(event)` on the retained reference as the discriminator between an acceptance and an expiry. Two readings it cannot make: accept-then-expire inside one poll interval reads as expiry, and a poll that lands after the manager's orphan sweep sees the offer gone with no creator and reads it as expiry. `CoopInteractionGate` claims are keyed by entity id; with two players at one station (`coop.shareStations`) both can be in the same bar, so the first-come `MISSION_CLAIM_REQUEST` is what keeps one offer to one player, and `visibleEntriesFor` keeps any recorded claim out of the injected set.
 
 **Contacts, contact-board missions and person bounties stay per-player (user-accepted).** Only bar events ride the pool. Contact lists, `BaseMissionHub` missions and `PersonBountyManager` are untouched, and `PersonBountyManager` is one of the scripts the Phase 9 suppressor removes guest-side, so a guest has no person bounties of its own. On the Archon track, `coop.guestQuests` shows the guest the host's person bounties (`BOUNTY_SET`) and pays the guest's kill on the host (`docs/ARCHON_TRACK.md`, "Shared host bounties design"), and `coop.sharedMissions` shows each player the other's accepted missions as read-only entries; each mission still runs only on the game that took it.
 
@@ -481,7 +491,32 @@ The host is canonical. Worth revisiting only if a shortage sticks on one side lo
 
 ### The colony editor is claimed whole
 
-The colony screen reached from the command tab (`CoreUITabId.OUTPOSTS`) docks nothing and fires no market callback, so `CoopInteractionGate`, which keys claims on the entity a dialog opened, had nothing to key on. No engine call reports which colony that tab shows and none closes the core UI, so the claim is taken for the synthetic entity id `coop:colony-management`: while either player has the tab open, the other sees "Remote player is interacting: colony management" and is bounced to the INTEL tab. The lockout is global (the second player cannot edit a different colony either) and the bounce is a tab switch, not a closed screen.
+The colony screen reached from the command tab (`CoreUITabId.OUTPOSTS`) docks nothing and fires no market callback, so `CoopInteractionGate`, which keys claims on the entity a dialog opened, had nothing to key on. No engine call reports which colony that tab shows, and the tab reached from the command UI has no dialog whose core screen could be closed, so the claim is taken for the synthetic entity id `coop:colony-management`: while either player has the tab open, the other sees "<partner> is managing a colony. Time is paused, but your own screens still work." and is bounced to the INTEL tab. The lockout is global (the second player cannot edit a different colony either) and the bounce is a tab switch, not a closed screen.
+
+### Faction state outside the colony screen lives on each engine
+
+Blueprints, saved ship designs, the custom production book and the administrator roster are each
+engine's own: `FactionAPI` known and priority sets, `SectorAPI.getAutofitVariants()` (RC9's
+`CampaignEngine.savedVariantData`: per base hull a `visible` array of four `VariantResolver` slots
+and a `recent` set, both private, reached with method handles), `FactionProductionAPI`, and
+`CharacterDataAPI.getAdmins()`. The Archon rules `coop.sharedBlueprints`, `coop.sharedDesigns`,
+`coop.sharedProduction` and `coop.sharedAdmins` copy them (`coop.colony.CoopFactionShare`). Engine
+facts those rules depend on, read from the RC9 jars:
+
+- `SavedVariantData.getVisible(hull)` creates a hull's entry on first look, seeded with the first
+  four of `getStockGoalVariants(hull)`; a saved design is a `HullVariantSpec` with an `svd_` id and
+  source `REFIT`, kept in `variantMap` by id. The refit screen saves and removes through
+  `addToVisible(int, HullVariantSpec)` and `removeFromVisible(int, HullVariantSpec)`.
+- `CoreScript.doCustomProduction` runs at the month end only, and returns at once when the
+  gathering point is null; the month's last economy step fires `EconomyTickListener.reportEconomyTick`
+  just before. Both engines would otherwise produce and charge the same orders.
+- `BaseIndustry.buildNextInQueue` refunds a queued item it cannot build to the local player, so both
+  engines pay the refund.
+- `Market.getAdmin()` creates a default person when none is set (and returns the player for a
+  player-governed colony); the governor is read from the private `admin` field instead.
+  `Market.setAdmin` clears the old administrator's `AdminData.market` but never sets the new one's.
+- Administrator salaries are in the monthly report's `ADMIN` node under `OUTPOSTS`
+  (`Misc.getAdminSalary`, from the person's `$ome_adminTier`).
 
 ## Story content gated off the guest
 

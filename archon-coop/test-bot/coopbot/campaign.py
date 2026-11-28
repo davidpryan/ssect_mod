@@ -3,9 +3,11 @@
 Step shared (right after the session check) changes one thing at a time in one game and looks for it in
 the other: the shared wallet, story points and experience, a Partner Exchange gift of supplies and of a
 ship (each sent back again), a nudge of the host's standing with one faction (and back), the host's
-person bounties on the guest's intel screen, and one vanilla system bounty the host posts, which must
-show on the guest's intel screen as the host's and end there when the host ends it (shared missions).
-With a rule off, it checks the other game did NOT follow.
+person bounties on the guest's intel screen, one vanilla system bounty the host posts, which must
+show on the guest's intel screen as the host's and end there when the host ends it (shared missions),
+and the shared faction: a blueprint the guest learns, a ship design the host saves (removed again on
+the guest) and a custom production order the guest places (cancelled again on the host), then both
+games' shared-faction digests. With a rule off, it checks the other game did NOT follow.
 
 Step trade (after the battle) docks each game at the same market in turn and makes one small trade there
 (buy five, sell them back): the other game's wallet must follow both, and a guest's trade must reach the
@@ -26,7 +28,12 @@ PASS, FAIL, SKIP, WARN = "pass", "FAIL", "skipped", "warn"
 
 # Mirrors coop.debug.CoopBridgeAccess.CAMPAIGN_VERBS.
 CAMPAIGN_VERBS = frozenset({"wallet", "xp", "storypoints", "gift", "rep", "intel", "cargo", "market", "dock",
-                            "trade", "missionseed"})
+                            "trade", "factionshare", "blueprint", "savedesign", "production", "missionseed"})
+# The shared-faction rules (coop.colony.CoopFactionShare's sources) and each source's wire id.
+FACTION_SOURCES = {"bp": "coop.sharedBlueprints", "design": "coop.sharedDesigns",
+                   "prod": "coop.sharedProduction", "admin": "coop.sharedAdmins"}
+FACTION_NAMES = {"bp": "blueprints", "design": "saved designs", "prod": "production orders",
+                 "admin": "administrators"}
 ENABLE_HINT = ("run coop-mac.sh bridge both on again and restart both games: it now also allows the campaign "
                "checks (verbs=test,campaign)")
 
@@ -154,6 +161,7 @@ class CampaignSteps:
             self._standing(),
             self._bounties(bool(force.get("coop.guestQuests"))),
             self._missions(bool(force.get("coop.sharedMissions"))),
+            *self._faction_share(force),
         ]
         self.shot("shared")
         return self._record_checks("shared", results)
@@ -464,6 +472,183 @@ class CampaignSteps:
             return self._check(label, FAIL, "; ".join(problems))
         return self._check(label, PASS, "; ".join(seen) + (" (the shot just before shows it)"))
 
+    # ---- the shared faction (coop.colony.CoopFactionShare) ----------------------------------------
+
+    def _faction_share(self, force):
+        """Blueprints, a saved design and a production order cross between the games; then the digests."""
+        h, why = self.host.poll("factionshare")
+        if h is None:
+            if _missing_verb(why):
+                return [self._check("shared faction", SKIP, "this build has no shared-faction verbs (older "
+                                                            "than the shared colonies and designs work)")]
+            return [self._check("shared faction", WARN, f"could not read the host's shared faction: {why}")]
+        on = {src: bool(force.get(rule)) for src, rule in FACTION_SOURCES.items()}
+        return [self._blueprint_share(on["bp"]), self._design_share(on["design"]),
+                self._production_share(on["prod"]), self._faction_digests(on)]
+
+    def _faction(self, bridge, **args):
+        data, _ = bridge.poll("factionshare", **args)
+        return data
+
+    def _knows(self, bridge, blueprint):
+        data = self._faction(bridge, kind="weapon", id=blueprint)
+        return None if data is None else bool(data.get("knows"))
+
+    def _blueprint_share(self, shared):
+        """The guest learns one weapon blueprint; the host must know it too (or, rule off, must not)."""
+        name = "blueprint"
+        data, why = self.guest.poll("blueprint", kind="weapon")
+        if data is None or not data.get("id"):
+            return self._check(name, SKIP if _missing_verb(why) or "already knows" in (why or "") else FAIL,
+                               f"the guest could not learn a weapon blueprint: {why}")
+        bp = data["id"]
+        try:
+            if shared:
+                seen, took, _ = self._watch(lambda: self._knows(self.host, bp), bool, SHARE_WAIT,
+                                            f"the host to learn the {bp} blueprint")
+                if not seen:
+                    return self._check(name, FAIL, f"the guest learned the {bp} blueprint and the host still does "
+                                                   f"not know it {SHARE_WAIT:.0f} s later")
+                return self._check(name, PASS, f"the guest learned the {bp} blueprint; the host knew it {took} s "
+                                               f"later")
+            self._idle(QUIET_WAIT)
+            if self._knows(self.host, bp):
+                return self._check(name, FAIL, f"coop.sharedBlueprints is off, yet the host learned {bp} from the "
+                                               f"guest")
+            return self._check(name, PASS, f"the rule is off: the host did not learn the guest's {bp} blueprint")
+        finally:
+            self._forget_blueprint(bp)
+
+    def _forget_blueprint(self, blueprint):
+        """Takes the check's blueprint back off both games. The shared set is a union that a sync never
+        shrinks, so each game forgets it, the host first (whose last copy already went out)."""
+        for _ in range(2):
+            for b in (self.host, self.guest):
+                b.poll("blueprint", kind="weapon", id=blueprint, forget=True)
+            self._idle(QUIET_WAIT)
+            if not self._knows(self.host, blueprint) and not self._knows(self.guest, blueprint):
+                return True
+        self.console.line(f"      note: the {blueprint} weapon blueprint is still known after the check")
+        return False
+
+    def _designs(self, bridge):
+        data = self._faction(bridge)
+        return None if data is None else list(data.get("designs") or [])
+
+    def _has_design(self, bridge, variant):
+        rows = self._designs(bridge)
+        return None if rows is None else any(row.split("|")[-1] == variant for row in rows)
+
+    def _design_share(self, shared):
+        """The host saves its flagship as a design; the guest must see it, and removing it there must
+        reach the host (rule off: the guest must not see it)."""
+        name = "saved design"
+        data, why = self.host.poll("savedesign")
+        if data is None or not data.get("variantId"):
+            quiet = _missing_verb(why) or any(t in (why or "") for t in ("no empty design slot", "no flagship"))
+            return self._check(name, SKIP if quiet else FAIL, f"the host could not save its flagship as a design: "
+                                                              f"{why}")
+        variant, hull = data["variantId"], data.get("hull")
+        try:
+            if not shared:
+                self._idle(QUIET_WAIT)
+                if self._has_design(self.guest, variant):
+                    return self._check(name, FAIL, f"coop.sharedDesigns is off, yet the guest got the host's "
+                                                   f"{hull} design")
+                return self._check(name, PASS, f"the rule is off: the host's {hull} design stayed on the host")
+            seen, took, _ = self._watch(lambda: self._has_design(self.guest, variant), bool, SHARE_WAIT,
+                                        f"the host's {hull} design to reach the guest")
+            if not seen:
+                return self._check(name, FAIL, f"the host saved a {hull} design ({variant}) and the guest's refit "
+                                               f"designs still lack it {SHARE_WAIT:.0f} s later")
+            gone, why = self.guest.poll("savedesign", remove=variant)
+            if gone is None or not gone.get("removed"):
+                return self._check(name, FAIL, f"the {hull} design reached the guest in {took} s, but the guest "
+                                               f"could not remove it: {why or 'not found there'}")
+            still, took_back, _ = self._watch(lambda: self._has_design(self.host, variant), lambda v: v is False,
+                                              SHARE_WAIT, f"the guest's removal to reach the host")
+            if still is not False:
+                return self._check(name, FAIL, f"the guest removed the {hull} design and the host still has it "
+                                               f"{SHARE_WAIT:.0f} s later")
+            return self._check(name, PASS, f"a {hull} design saved on the host reached the guest in {took} s; "
+                                           f"removing it on the guest reached the host in {took_back} s")
+        finally:
+            for b in (self.host, self.guest):
+                if self._has_design(b, variant):
+                    b.poll("savedesign", remove=variant)
+
+    def _orders(self, bridge, prefix):
+        data = self._faction(bridge)
+        if data is None:
+            return None
+        lines = (data.get("production") or {}).get("orders") or []
+        return sum(int(line.rsplit(":", 1)[1]) for line in lines if line.startswith(prefix))
+
+    def _production_share(self, shared):
+        """The guest orders one weapon in custom production; the host's book must show it, and cancelling it
+        there must reach the guest (rule off: the host's book must stay as it was)."""
+        name = "production order"
+        data, why = self.guest.poll("production", quantity=1)
+        if data is None or not data.get("specId"):
+            quiet = _missing_verb(why) or "knows no" in (why or "")
+            return self._check(name, SKIP if quiet else FAIL, f"the guest could not place a production order: "
+                                                              f"{why}")
+        kind, spec, count = data.get("type", "WEAPON"), data["specId"], int(data.get("count") or 0)
+        prefix = f"{kind}:{spec}:"
+        cancelled = False
+        try:
+            if not shared:
+                self._idle(QUIET_WAIT)
+                host_count = self._orders(self.host, prefix)
+                if host_count is not None and host_count >= count:
+                    return self._check(name, FAIL, f"coop.sharedProduction is off, yet the host's book shows the "
+                                                   f"guest's {spec} order")
+                return self._check(name, PASS, f"the rule is off: the guest's {spec} order stayed on the guest")
+            seen, took, _ = self._watch(lambda: self._orders(self.host, prefix), lambda v: v == count, SHARE_WAIT,
+                                        f"the guest's {spec} order to reach the host")
+            if seen != count:
+                return self._check(name, FAIL, f"the guest ordered {spec} (now {count}) and the host's book shows "
+                                               f"{_num(seen)} {SHARE_WAIT:.0f} s later")
+            cancel, why = self.host.poll("production", type=kind, specId=spec, quantity=1, cancel=True)
+            cancelled = cancel is not None
+            if not cancelled:
+                return self._check(name, FAIL, f"the order reached the host in {took} s, but the host could not "
+                                               f"cancel it: {why}")
+            back, took_back, _ = self._watch(lambda: self._orders(self.guest, prefix), lambda v: v == count - 1,
+                                             SHARE_WAIT, "the host's cancel to reach the guest")
+            if back != count - 1:
+                return self._check(name, FAIL, f"the host cancelled the {spec} order and the guest's book still "
+                                               f"shows {_num(back)} {SHARE_WAIT:.0f} s later")
+            return self._check(name, PASS, f"a {spec} order placed on the guest reached the host in {took} s; "
+                                           f"cancelling it on the host reached the guest in {took_back} s")
+        finally:
+            if not cancelled:
+                self.guest.poll("production", type=kind, specId=spec, quantity=1, cancel=True)
+
+    def _faction_digests(self, on):
+        """Each shared-faction source in force holds the same state on both games."""
+        name = "faction state in step"
+        live = [src for src, is_on in on.items() if is_on]
+        if not live:
+            return self._check(name, SKIP, "every shared-faction rule is off")
+
+        def read():
+            h, g = self._faction(self.host), self._faction(self.guest)
+            if h is None or g is None:
+                return None
+            return {src: (((h.get("sources") or {}).get(src) or {}).get("digest"),
+                          ((g.get("sources") or {}).get(src) or {}).get("digest")) for src in live}
+
+        seen, took, _ = self._watch(read, lambda v: all(a and a == b for a, b in v.values()), SHARE_WAIT,
+                                    "both games' shared faction to match")
+        if seen is None:
+            return self._check(name, WARN, "could not read both games' shared faction")
+        differ = [FACTION_NAMES[src] for src, (a, b) in seen.items() if not a or a != b]
+        if differ:
+            return self._check(name, FAIL, "the two games hold different " + ", ".join(differ) + " "
+                               f"{SHARE_WAIT:.0f} s after the last change")
+        return self._check(name, PASS, ", ".join(FACTION_NAMES[src] for src in live) + " match on both games")
+
     # ---- step: trade ------------------------------------------------------------------------------
 
     def step_trade(self):
@@ -676,6 +861,10 @@ def _fit_diff(a, b):
     if abs((a.get("hullFraction") or 0) - (b.get("hullFraction") or 0)) > 0.02:
         out.append("hull damage")
     return out
+
+
+def _num(value):
+    return "?" if value is None else value
 
 
 def _missing_verb(why):

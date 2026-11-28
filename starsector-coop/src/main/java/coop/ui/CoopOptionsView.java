@@ -148,6 +148,10 @@ public record CoopOptionsView(List<Section> sections) {
         LABELS.put(CoopOptionsRegistry.FOLLOW_DISTANCE, "Follow Partner distance");
         LABELS.put(CoopOptionsRegistry.SHARED_XP, "Shared experience (level up together)");
         LABELS.put(CoopOptionsRegistry.ALLY_RECOVERY, "Recover ships lost in your partner's battles");
+        LABELS.put(CoopOptionsRegistry.SHARED_DESIGNS, "Shared saved ship designs");
+        LABELS.put(CoopOptionsRegistry.SHARED_BLUEPRINTS, "Shared blueprints and doctrine priorities");
+        LABELS.put(CoopOptionsRegistry.SHARED_PRODUCTION, "Shared custom production orders");
+        LABELS.put(CoopOptionsRegistry.SHARED_ADMINS, "Shared colony administrators");
         LABELS.put(CoopOptionsRegistry.JOINT_MODE, "Partner commands own ships in battle");
         LABELS.put(CoopOptionsRegistry.JOINT_CP, "Command points for partner orders");
         LABELS.put(CoopOptionsRegistry.JOINT_COMMAND, "Joint command in battle (experimental)");
@@ -155,6 +159,13 @@ public record CoopOptionsView(List<Section> sections) {
         LABELS.put(CoopOptionsRegistry.SHARED_MISSIONS, "Shared missions and bounties");
         LABELS.put(CoopOptionsRegistry.GUEST_QUESTS, "Guest's own quests and bounties");
         LABELS.put(CoopOptionsRegistry.GUEST_FACTION_ACTIONS, "Guest's faction relation changes count");
+        LABELS.put(CoopOptionsRegistry.SHARE_STATIONS, "Two players at one station");
+        LABELS.put(CoopOptionsRegistry.SHARED_ABILITIES, "Shared abilities (Transverse Jump and others)");
+        LABELS.put(CoopOptionsRegistry.SHARED_MAP_KNOWLEDGE, "Shared map (explored systems, discoveries)");
+        LABELS.put(CoopOptionsRegistry.SHARED_TOPOGRAPHY, "Shared hyperspace topography survey");
+        LABELS.put(CoopOptionsRegistry.SHARED_FACTION_IDENTITY, "Shared faction name, flag and colours");
+        LABELS.put(CoopOptionsRegistry.SHARED_FLEET_DOCTRINE, "Shared fleet doctrine (doctrine screen)");
+        LABELS.put(CoopOptionsRegistry.SHARED_CONTACTS, "Shared contacts");
         LABELS.put(CoopOptionsRegistry.JOINT_DOCTRINE, "Shared doctrine");
         LABELS.put(CoopOptionsRegistry.HUD_DISABLE, "Hide the link HUD");
         LABELS.put(CoopOptionsRegistry.HUD_CORNER, "Link HUD corner");
@@ -399,11 +410,22 @@ public record CoopOptionsView(List<Section> sections) {
             CoopOptionsRegistry.SHARED_STORY_POINTS,
             CoopOptionsRegistry.FREE_RESPEC,
             CoopOptionsRegistry.ALLY_RECOVERY,
+            CoopOptionsRegistry.SHARED_DESIGNS,
+            CoopOptionsRegistry.SHARED_BLUEPRINTS,
+            CoopOptionsRegistry.SHARED_PRODUCTION,
+            CoopOptionsRegistry.SHARED_ADMINS,
             CoopOptionsRegistry.JOINT_MODE,
             CoopOptionsRegistry.SHARED_MISSIONS,
             CoopOptionsRegistry.GUEST_QUESTS,
             CoopOptionsRegistry.GUEST_FACTION_ACTIONS,
-            CoopOptionsRegistry.NEXERELIN_COMPAT);
+            CoopOptionsRegistry.SHARE_STATIONS,
+            CoopOptionsRegistry.NEXERELIN_COMPAT,
+            CoopOptionsRegistry.SHARED_ABILITIES,
+            CoopOptionsRegistry.SHARED_MAP_KNOWLEDGE,
+            CoopOptionsRegistry.SHARED_TOPOGRAPHY,
+            CoopOptionsRegistry.SHARED_FACTION_IDENTITY,
+            CoopOptionsRegistry.SHARED_FLEET_DOCTRINE,
+            CoopOptionsRegistry.SHARED_CONTACTS);
 
     /** Added to a rule that is switched on but not in force, because Archon mode is off. */
     public static final String WAITS_FOR_ARCHON = " (waits for Archon mode)";

@@ -614,6 +614,25 @@ public final class CoopSharedTreasury {
         return firstSession == FirstSession.SUM && !link.isAuthority() && !engine.seeded();
     }
 
+    /**
+     * This side's value for the periodic state check ({@link CoopStateDigest}), or {@link #NO_WALLET}
+     * while it is not settled enough to compare: no baseline yet, a change of ours unsent or sent
+     * inside the last {@link #SYNC_QUIET_MILLIS} (the partner may not have it yet), the first-session
+     * merge or seed still owed, or the guest still waiting for the host to confirm its merge. A value
+     * left out is simply not compared, so a busy wallet costs nothing but a skipped check.
+     */
+    public long valueForCheck() {
+        if (lastObserved == Long.MIN_VALUE || pending != 0L || !retry.isEmpty() || seedToSend || mergeToSend
+                || awaitingMergeConfirmation()) {
+            return NO_WALLET;
+        }
+        if (lastLocalSendMillis != Long.MIN_VALUE && link.nowMillis() - lastLocalSendMillis < SYNC_QUIET_MILLIS) {
+            return NO_WALLET;
+        }
+        long now = engine.credits();
+        return now == NO_WALLET || now != lastObserved ? NO_WALLET : now;
+    }
+
     /** Whether a partner grant reached a final state here, so the transport may acknowledge it. */
     public boolean hasSettled(String ledgerId) {
         return ledgerId != null && applied.contains(ledgerId.trim());

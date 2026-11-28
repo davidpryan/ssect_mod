@@ -447,6 +447,9 @@ public abstract class CoopDesyncDialog implements InteractionDialogPlugin, CoopD
                         ? "The guest's save is not from this co-op campaign."
                         : "This save is not from the host's co-op campaign.";
             }
+            if (reason.savesFromDifferentPoints()) {
+                return "Your save and " + partner() + "'s save are from different points in this campaign.";
+            }
             return "Your sector and " + partner() + "'s sector are not the same.";
         }
 
@@ -477,6 +480,9 @@ public abstract class CoopDesyncDialog implements InteractionDialogPlugin, CoopD
                         + " save's progress behind.");
                 return body;
             }
+            if (reason.savesFromDifferentPoints()) {
+                return savePointParagraphs();
+            }
             body.add("A co-op session needs both players in a sector built from the same seed. These"
                     + " two were built differently, so the same place is not in the same location on"
                     + " the two maps and nothing can be kept in step.");
@@ -493,6 +499,64 @@ public abstract class CoopDesyncDialog implements InteractionDialogPlugin, CoopD
             body.add("Otherwise: both of you load the co-op saves written during an earlier session."
                     + " Those already share a sector.");
             return body;
+        }
+
+        /**
+         * Same campaign, same seed, but a market's owner or size differs: the two saves were written
+         * at different points of the campaign (a colony grew, or a planet changed hands, in between).
+         * The fix is loading the matching save, never a new game, so this branch must not reach the
+         * "start a New Game" advice below.
+         */
+        private List<String> savePointParagraphs() {
+            List<String> body = new ArrayList<>();
+            coop.save.CoopSavePairing.Stamp host = reason.hostPairing();
+            coop.save.CoopSavePairing.Stamp guest = reason.guestPairing();
+            coop.save.CoopSavePairing.Verdict verdict = coop.save.CoopSavePairing.compare(host, guest);
+            String hostDate = dateText(host.tagClock());
+            String guestDate = dateText(guest.tagClock());
+            body.add("Both saves are from this campaign, but a planet's owner or a colony's size differs"
+                    + " between them, so they were written at different points and cannot be joined as they"
+                    + " are. Nothing is wrong with either save.");
+            if (verdict == coop.save.CoopSavePairing.Verdict.GUEST_OLDER) {
+                if (role == CoopConnectionRole.HOST) {
+                    body.add(partner() + "'s save is the older one: it pairs with your save from " + guestDate
+                            + ", and your last save is from " + hostDate + ". Most likely fix: they load"
+                            + " their co-op save from " + hostDate + ". If they have none, because you played"
+                            + " on without them, you load your save from " + guestDate + " instead.");
+                } else {
+                    body.add("Your save is the older one: it pairs with the host's save from " + guestDate
+                            + ", and the host's last save is from " + hostDate + ". Most likely fix: load"
+                            + " your co-op save from " + hostDate + ". If you have none, because the host"
+                            + " played on without you, the host loads their save from " + guestDate
+                            + " instead.");
+                }
+            } else if (verdict == coop.save.CoopSavePairing.Verdict.HOST_OLDER) {
+                if (role == CoopConnectionRole.HOST) {
+                    body.add("Your save is the older one: it is from " + hostDate + ", and " + partner()
+                            + "'s pairs with your later save from " + guestDate + ". Most likely fix: load"
+                            + " your co-op save from " + guestDate + ".");
+                } else {
+                    body.add("The host's save is the older one: it is from " + hostDate + ", and yours"
+                            + " pairs with the host's later save from " + guestDate + ". Most likely fix:"
+                            + " the host loads their co-op save from " + guestDate + ".");
+                }
+            } else {
+                body.add("Both saves are from " + hostDate + " but are not a matching pair; one of you"
+                        + " probably reloaded and played that day again. Load the last pair you saved"
+                        + " together in a session.");
+            }
+            body.add("Every host save tells the guest's game to save at the same moment, so the newest"
+                    + " co-op saves on both machines are normally a pair.");
+            return body;
+        }
+
+        private static String dateText(long timestamp) {
+            String text = coop.save.CoopSavePairingStore.formatDate(timestamp);
+            if (!text.isEmpty()) {
+                return text;
+            }
+            return timestamp > 0L ? "campaign day " + (timestamp / coop.save.CoopSavePairing.DAY_MILLIS)
+                    : "an unknown date";
         }
 
         @Override

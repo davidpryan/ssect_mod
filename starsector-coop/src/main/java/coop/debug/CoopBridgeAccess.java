@@ -50,14 +50,15 @@ public final class CoopBridgeAccess {
     /**
      * The shared-campaign checks ({@code coopbot drive}, steps shared and trade): a bounded wallet,
      * XP or story point change, a Partner Exchange gift, a host standing nudge, a scripted trade at
-     * the market this game is docked at, a vanilla system bounty posted and ended for the
+     * the market this game is docked at, a blueprint, saved design or production order for the shared
+     * faction ({@link CoopTestFactionShare}), a vanilla system bounty posted and ended for the
      * shared-missions check, and the reads that check them. The runner undoes each
      * change it makes (XP aside, which vanilla cannot take back). Still left out: memory writes,
      * cargo and ship grants from nowhere, net faults, spawners and every other QA lever.
      */
     public static final Set<String> CAMPAIGN_VERBS = Collections.unmodifiableSet(new TreeSet<>(Set.of(
             "wallet", "xp", "storypoints", "gift", "rep", "intel", "cargo", "market", "dock", "trade",
-            "missionseed")));
+            "factionshare", "blueprint", "savedesign", "production", "missionseed")));
 
     /** Verbs a game answers while a battle is on screen; the campaign is not running then. */
     public static final Set<String> COMBAT_VERBS = Collections.unmodifiableSet(new TreeSet<>(Set.of(

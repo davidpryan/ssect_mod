@@ -61,7 +61,14 @@ import com.fs.starfarer.api.campaign.OptionPanelAPI;
 import com.fs.starfarer.api.campaign.TextPanelAPI;
 import com.fs.starfarer.api.campaign.comm.IntelInfoPlugin;
 import com.fs.starfarer.api.campaign.comm.IntelManagerAPI;
+import coop.colony.CoopAdminShare;
+import coop.colony.CoopBlueprintShare;
 import coop.colony.CoopColonyIncome;
+import coop.colony.CoopConstructionRefunds;
+import coop.colony.CoopDesignShare;
+import coop.colony.CoopFactionShare;
+import coop.colony.CoopProductionHold;
+import coop.colony.CoopProductionShare;
 import coop.compat.nex.CoopLiveMarketEngine;
 import coop.compat.nex.CoopMarketOwnershipSync;
 import coop.compat.nex.CoopNexCompat;
@@ -384,6 +391,35 @@ public final class CoopCampaignReplicator
     static final long COLONY_MGMT_POLL_INTERVAL_MILLIS = 2000L;
     private long lastColonyMgmtPollMillis;
 
+    // Archon track: the shared faction's own state outside the colony screen -- blueprints, saved
+    // ship designs, custom production and administrators -- one Archon rule each. Each report rides
+    // COLONY_MGMT under its own "share" field (CoopMessages.factionShare), so it is reliable with no
+    // new message type. See CoopFactionShare; the engine side is CoopFactionShareLive.
+    private final CoopFactionShareLive.Production productionEngine = new CoopFactionShareLive.Production();
+    private final CoopFactionShareLive.Designs designEngine = new CoopFactionShareLive.Designs();
+    /** Guest only: empties the gathering point for the one month-end call, so the host produces once. */
+    private final CoopProductionHold productionHold = new CoopProductionHold(productionEngine,
+            () -> isGuest() && factionRuleOn(coop.config.CoopOptionsRegistry.SHARED_PRODUCTION));
+    private final CoopAdminShare adminShare = new CoopAdminShare(new CoopFactionShareLive.Admins(),
+            () -> factionRuleOn(coop.config.CoopOptionsRegistry.SHARED_ADMINS));
+    private final CoopFactionShare factionShare = new CoopFactionShare(new FactionShareLink(), List.of(
+            new CoopBlueprintShare(new CoopFactionShareLive.Blueprints(),
+                    () -> factionRuleOn(coop.config.CoopOptionsRegistry.SHARED_BLUEPRINTS)),
+            new CoopDesignShare(designEngine,
+                    () -> factionRuleOn(coop.config.CoopOptionsRegistry.SHARED_DESIGNS)),
+            new CoopProductionShare(productionEngine,
+                    () -> factionRuleOn(coop.config.CoopOptionsRegistry.SHARED_PRODUCTION)),
+            adminShare));
+    private long lastFactionSharePollMillis;
+    private boolean productionHoldRegistered;
+    /** Splits an engine-aborted construction's refund, which both engines pay. */
+    private final CoopConstructionRefunds constructionRefunds =
+            new CoopConstructionRefunds(new CoopFactionShareLive.Refunds());
+
+    {
+        productionEngine.setHold(productionHold);
+    }
+
     // Phase 24 milestone 3: colony income. No money crosses the wire -- both engines pay their own
     // player the full local colony net at month end, and each deducts its own half. COLONY_INCOME
     // carries the host's figure for drift logging only. See CoopColonyIncome.
@@ -551,6 +587,22 @@ public final class CoopCampaignReplicator
             CoopLog.warn(CoopCampaignReplicator.class,
                     "Could not register coop economy month-end listener; colony income will not split", ex);
         }
+        // Archon track: the shared faction state starts over with every session (the host's copy
+        // wins on reconnect), and the guest's month-end production hold needs the same listener
+        // manager. The hold does nothing on the host, or with coop.sharedProduction off.
+        factionShare.start();
+        designEngine.clearCache();
+        lastFactionSharePollMillis = 0L;
+        constructionRefunds.reset();
+        try {
+            sector.getListenerManager().addListener(productionHold, true);
+            productionHoldRegistered = true;
+        } catch (RuntimeException | LinkageError ex) {
+            productionHoldRegistered = false;
+            CoopLog.warn(CoopCampaignReplicator.class,
+                    "Could not register the coop production hold; with shared production on, the guest's"
+                            + " game would produce the orders too", ex);
+        }
         // Phase 24 M3: a (re)start re-arms the host's warning rebroadcast so a fresh connection gets
         // the full set, and drops any management baseline left over from the last session. The
         // management poll re-arms too: a hash from the last session says nothing about what the peer
@@ -618,6 +670,19 @@ public final class CoopCampaignReplicator
             colonyIncomeCapture.reset();
         }
         colonyIncomeCapture = null;
+        productionHold.release();
+        if (sector != null && productionHoldRegistered) {
+            try {
+                sector.getListenerManager().removeListener(productionHold);
+            } catch (RuntimeException | LinkageError ex) {
+                CoopLog.warn(CoopCampaignReplicator.class, "Failed to remove the coop production hold", ex);
+            }
+        }
+        productionHoldRegistered = false;
+        factionShare.reset();
+        designEngine.clearCache();
+        lastFactionSharePollMillis = 0L;
+        constructionRefunds.reset();
         colonyMgmtDiff.reset();
         colonyMgmtPoll.reset();
         lastColonyMgmtPollMillis = 0L;
@@ -655,6 +720,9 @@ public final class CoopCampaignReplicator
         listener = null;
         factionRelationsSeeded = false;
         lastPlayerRepSyncMillis = 0L;
+        lastStateDigestMillis = 0L;
+        relationSetOwed = true;
+        stateTracker.reset();
         lastSkeletonPollMillis = 0L;
         resetOrbitSweep();
         storageUnlockSync.reset();
@@ -687,7 +755,11 @@ public final class CoopCampaignReplicator
         marketOpenRequestedFor = null;
         appliedMarketTxns.clear();
         // Same rule as tickMarketSyncGate: put the trade options back before forgetting the gate,
-        // or a teardown mid-dock leaves them greyed out with nothing left to re-enable them.
+        // or a teardown mid-dock leaves them greyed out with nothing left to re-enable them. A
+        // partner who was at this station's shop is gone with the session too.
+        if (partnerAtShop) {
+            setPartnerAtShop(false);
+        }
         if (marketSyncGate.pendingMarketId() != null) {
             releaseMarketSyncGate("session teardown");
             marketSyncGate.clear();
@@ -739,6 +811,9 @@ public final class CoopCampaignReplicator
             case ABILITY_ACTIVATE -> hostHandleAbilityActivate(message);
             case ORBIT_SNAPSHOT -> applyOrbitSnapshot(message);
             case CREDITS_GRANT -> handleCreditsGrant(message);
+            case STATE_DIGEST -> guestCompareStateDigest(message);
+            case STATE_REPAIR -> hostRepairState(message);
+            case FACTION_REL_SET -> applyFactionRelSet(message);
             default -> {
                 return false;
             }
@@ -1107,6 +1182,319 @@ public final class CoopCampaignReplicator
         }
     }
 
+    // ---- The periodic state check (CoopStateDigest) -------------------------------------------
+
+    /** Guest: the per-domain mismatch streaks; reset with the session. */
+    private final CoopStateDigest.Tracker stateTracker = new CoopStateDigest.Tracker();
+    private long lastStateDigestMillis;
+
+    /**
+     * Host: the whole faction relation set is owed to the guest at the start of every session and
+     * on every resume (the guest may be a fresh process on an older save). FACTION_REL_DELTA only
+     * carries changes, so before this a war one save had and the other did not stayed for good.
+     */
+    private boolean relationSetOwed = true;
+
+    /**
+     * Host, every frame: the session's relation set first, then once a minute the digest of every
+     * shared part of the game this engine can read now. The first digest waits one interval, so the
+     * session's opening burst (seeds, baselines, the relation set itself) has landed before it.
+     */
+    public void tickStateDigest() {
+        if (!isHost() || replayGuard.isReplaying() || !isActive()) {
+            return;
+        }
+        if (relationSetOwed) {
+            relationSetOwed = false;
+            sendFactionRelationSet("session start");
+        }
+        long nowMillis = now();
+        if (lastStateDigestMillis == 0L) {
+            lastStateDigestMillis = nowMillis;
+            return;
+        }
+        if (nowMillis - lastStateDigestMillis < CoopStateDigest.HOST_INTERVAL_MILLIS) {
+            return;
+        }
+        lastStateDigestMillis = nowMillis;
+        try {
+            String digest = CoopStateDigest.encode(localStateDigests());
+            if (!digest.isEmpty()) {
+                send(CoopMessages.stateDigest(session.sessionId(), service.nextSeq(), nowMillis, digest));
+            }
+        } catch (RuntimeException | LinkageError ex) {
+            CoopStateDigest.warnFailure("the host digest failed", ex);
+        }
+    }
+
+    /**
+     * This engine's digests. A domain it cannot read settled this frame (a counter with a change in
+     * flight, a feature switched off) is left out, and left out means "not compared".
+     */
+    Map<CoopStateDigest.Domain, String> localStateDigests() {
+        Map<CoopStateDigest.Domain, String> out = new java.util.EnumMap<>(CoopStateDigest.Domain.class);
+        try {
+            SectorAPI sector = Global.getSector();
+            if (sector == null) {
+                return out;
+            }
+            Map<String, Float> pairs = currentFactionPairs(sector);
+            if (!pairs.isEmpty()) {
+                out.put(CoopStateDigest.Domain.RELATIONS, CoopStateDigest.hashRelations(pairs));
+            }
+            Map<String, Float> standings = currentPlayerStandings(sector);
+            if (!standings.isEmpty()) {
+                out.put(CoopStateDigest.Domain.STANDINGS, CoopStateDigest.hashRelations(standings));
+            }
+            if (treasuryRunning) {
+                putCounter(out, CoopStateDigest.Domain.TREASURY, sharedTreasury.valueForCheck());
+            }
+            if (xpRunning) {
+                putCounter(out, CoopStateDigest.Domain.XP, sharedXp.valueForCheck());
+            }
+            if (spRunning) {
+                putCounter(out, CoopStateDigest.Domain.STORY_POINTS, sharedStoryPoints.valueForCheck());
+            }
+            String fingerprint = coop.seed.CoopSeedSync.currentSectorFingerprint();
+            if (!fingerprint.isEmpty()) {
+                out.put(CoopStateDigest.Domain.MARKETS, fingerprint.length() > 16 ? fingerprint.substring(0, 16)
+                        : fingerprint);
+            }
+        } catch (RuntimeException | LinkageError ex) {
+            CoopStateDigest.warnFailure("could not read this game's state", ex);
+        }
+        return out;
+    }
+
+    private static void putCounter(Map<CoopStateDigest.Domain, String> out, CoopStateDigest.Domain domain,
+                                   long value) {
+        if (value != CoopSharedTreasury.NO_WALLET) {
+            out.put(domain, Long.toString(value));
+        }
+    }
+
+    /** Every faction-to-faction relation, player faction aside, keyed by {@link CoopFactionRelations#pairKey}. */
+    private static Map<String, Float> currentFactionPairs(SectorAPI sector) {
+        Map<String, Float> pairs = new java.util.TreeMap<>();
+        FactionAPI playerFaction = sector.getPlayerFaction();
+        String playerFactionId = playerFaction == null ? null : playerFaction.getId();
+        List<FactionAPI> factions = sector.getAllFactions();
+        for (int i = 0; i < factions.size(); i++) {
+            FactionAPI a = factions.get(i);
+            if (a == null || a.getId() == null || a.getId().equals(playerFactionId)) {
+                continue;
+            }
+            for (int j = i + 1; j < factions.size(); j++) {
+                FactionAPI b = factions.get(j);
+                if (b == null || b.getId() == null || b.getId().equals(playerFactionId)) {
+                    continue;
+                }
+                pairs.put(CoopFactionRelations.pairKey(a.getId(), b.getId()), a.getRelationship(b.getId()));
+            }
+        }
+        return pairs;
+    }
+
+    /** The player faction's standing with every other faction. */
+    private static Map<String, Float> currentPlayerStandings(SectorAPI sector) {
+        Map<String, Float> standings = new java.util.TreeMap<>();
+        FactionAPI player = sector.getPlayerFaction();
+        if (player == null) {
+            return standings;
+        }
+        for (FactionAPI faction : sector.getAllFactions()) {
+            if (faction == null || faction.getId() == null || faction.getId().equals(player.getId())) {
+                continue;
+            }
+            standings.put(faction.getId(), player.getRelationship(faction.getId()));
+        }
+        return standings;
+    }
+
+    /** Guest: compare the host's digest with this game, and ask for repairs that are due. */
+    private void guestCompareStateDigest(CoopMessages.Message message) {
+        if (!isGuest() || !isActive()) {
+            return;
+        }
+        try {
+            Map<CoopStateDigest.Domain, String> host = CoopStateDigest.decode(
+                    CoopMessages.requiredPayloadString(message, "digest"));
+            Map<CoopStateDigest.Domain, String> local = localStateDigests();
+            CoopStateDigest.Outcome outcome = stateTracker.compare(host, local);
+            if (!outcome.differing().isEmpty() && outcome.repair().isEmpty()) {
+                CoopLog.info(CoopCampaignReplicator.class, "Coop state check: "
+                        + CoopStateDigest.encodeDomains(outcome.differing())
+                        + " differ from the host this time; asking for a repair if the next check agrees");
+            }
+            if (outcome.quiet()) {
+                return;
+            }
+            CoopLog.info(CoopCampaignReplicator.class, CoopStateDigest.logLine(outcome));
+            if (!outcome.repair().isEmpty() || !outcome.warn().isEmpty() || !outcome.recovered().isEmpty()) {
+                send(CoopMessages.stateRepair(session.sessionId(), service.nextSeq(), now(),
+                        CoopStateDigest.encodeDomains(outcome.repair()),
+                        CoopStateDigest.encodeDomains(outcome.warn()),
+                        CoopStateDigest.encodeDomains(outcome.recovered())));
+            }
+            if (outcome.repair().contains(CoopStateDigest.Domain.XP)) {
+                lastXpRaiseMillis = 0L; // shared XP is raised by whoever is ahead, so this side too
+            }
+            if (!outcome.warn().isEmpty()) {
+                warnStateCheck(outcome.warn(), false);
+            }
+            if (!outcome.recovered().isEmpty()) {
+                CoopFeed.post(CoopStateDigest.recoveredNotice(outcome.recovered(), false,
+                        session.remoteName()), null);
+            }
+        } catch (RuntimeException | LinkageError ex) {
+            CoopStateDigest.warnFailure("could not compare the host's digest", ex);
+        }
+    }
+
+    /** Host: answer a guest's repair request with each domain's whole state. */
+    private void hostRepairState(CoopMessages.Message message) {
+        if (!isHost() || !isActive()) {
+            return;
+        }
+        try {
+            java.util.Set<CoopStateDigest.Domain> domains = CoopStateDigest.decodeDomains(
+                    CoopMessages.requiredPayloadString(message, "domains"));
+            java.util.Set<CoopStateDigest.Domain> warn = CoopStateDigest.decodeDomains(
+                    CoopMessages.optionalPayloadString(message, "warn", ""));
+            java.util.Set<CoopStateDigest.Domain> recovered = CoopStateDigest.decodeDomains(
+                    CoopMessages.optionalPayloadString(message, "recovered", ""));
+            if (!domains.isEmpty()) {
+                CoopLog.info(CoopCampaignReplicator.class, "Coop state check: the guest asked for a repair of "
+                        + CoopStateDigest.encodeDomains(domains));
+            }
+            for (CoopStateDigest.Domain domain : domains) {
+                switch (domain) {
+                    case RELATIONS -> sendFactionRelationSet("state check repair");
+                    case STANDINGS -> forceResendPlayerRepSnapshot();
+                    case TREASURY -> lastTreasurySyncMillis = 0L;
+                    case XP -> lastXpRaiseMillis = 0L;
+                    case STORY_POINTS -> lastStoryPointSyncMillis = 0L;
+                    case MARKETS -> {
+                        if (CoopNexCompat.enabled()) {
+                            npcMarketSync.rearm(true);
+                        }
+                    }
+                    default -> {
+                    }
+                }
+            }
+            if (!warn.isEmpty()) {
+                warnStateCheck(warn, true);
+            }
+            if (!recovered.isEmpty()) {
+                CoopLog.info(CoopCampaignReplicator.class, "Coop state check: back in step with the guest: "
+                        + CoopStateDigest.encodeDomains(recovered));
+                CoopFeed.post(CoopStateDigest.recoveredNotice(recovered, true, session.remoteName()), null);
+            }
+        } catch (RuntimeException | LinkageError ex) {
+            CoopStateDigest.warnFailure("could not repair the guest's state", ex);
+        }
+    }
+
+    /** One warning per domain per streak, on this side's screen and in its log. */
+    private void warnStateCheck(java.util.Set<CoopStateDigest.Domain> domains, boolean forHost) {
+        String text = CoopStateDigest.warning(domains, forHost, session.remoteName());
+        CoopLog.warn(CoopCampaignReplicator.class, text);
+        CoopFeed.post(text, java.awt.Color.ORANGE);
+        if (domains.contains(CoopStateDigest.Domain.MARKETS)) {
+            // The two logs then hold the two canonical fingerprints, one line per market, to diff.
+            CoopLog.warn(CoopCampaignReplicator.class, "Coop state check: this game's market fingerprint"
+                    + " lines follow, to compare with the other log:\n"
+                    + coop.seed.CoopSeedSync.currentSectorFingerprintCanonical());
+        }
+    }
+
+    /** Host: pull the next relation set forward (a queue overflow dropped the last one). */
+    public void forceResendFactionRelations() {
+        if (isHost() && isActive()) {
+            sendFactionRelationSet("resend after a dropped copy");
+        }
+    }
+
+    /** Host: every faction-to-faction relation, as one FACTION_REL_SET. */
+    private void sendFactionRelationSet(String why) {
+        if (!isHost() || !isActive()) {
+            return;
+        }
+        try {
+            SectorAPI sector = Global.getSector();
+            if (sector == null) {
+                return;
+            }
+            Map<String, Float> pairs = currentFactionPairs(sector);
+            for (Map.Entry<String, Float> entry : pairs.entrySet()) {
+                String[] ids = entry.getKey().split("\\|", 2);
+                if (ids.length == 2) {
+                    factionRelations.applyResult(ids[0], ids[1], entry.getValue());
+                }
+            }
+            send(CoopMessages.factionRelSet(session.sessionId(), service.nextSeq(), now(),
+                    CoopStateDigest.encodeRelations(pairs)));
+            CoopLog.info(CoopCampaignReplicator.class, "Coop sent FACTION_REL_SET (" + why + "): "
+                    + pairs.size() + " faction pairs");
+        } catch (RuntimeException | LinkageError ex) {
+            CoopLog.warn(CoopCampaignReplicator.class, "Failed to send the faction relation set", ex);
+        }
+    }
+
+    /**
+     * Guest: adopt every relation in the host's set that differs here. A move this game made since
+     * the last guest scan is reported first, exactly as {@link #applyFactionRelDelta} does, so the
+     * host's set never erases a player's own diplomacy.
+     */
+    private void applyFactionRelSet(CoopMessages.Message message) {
+        if (!isGuest()) {
+            return;
+        }
+        Map<String, Float> pairs = CoopStateDigest.decodeRelations(
+                CoopMessages.requiredPayloadString(message, "pairs"));
+        int changed = 0;
+        replayGuard.begin();
+        try {
+            SectorAPI sector = Global.getSector();
+            if (sector == null) {
+                return;
+            }
+            for (Map.Entry<String, Float> entry : pairs.entrySet()) {
+                String[] ids = entry.getKey().split("\\|", 2);
+                if (ids.length != 2) {
+                    continue;
+                }
+                float resulting = entry.getValue();
+                factionRelations.applyResult(ids[0], ids[1], resulting);
+                FactionAPI a = sector.getFaction(ids[0]);
+                if (a == null || sector.getFaction(ids[1]) == null) {
+                    continue;
+                }
+                float local = a.getRelationship(ids[1]);
+                CoopGuestRelationWatcher.Change pending = guestRelations.noteHost(ids[0], ids[1], resulting, local);
+                if (pending != null && guestFactionActionsReportable()) {
+                    sendGuestPairMove(pending);
+                }
+                if (Math.abs(local - resulting) > 0.0001f) {
+                    a.setRelationship(ids[1], resulting);
+                    changed++;
+                }
+            }
+        } catch (RuntimeException | LinkageError ex) {
+            CoopLog.warn(CoopCampaignReplicator.class, "Failed to apply FACTION_REL_SET", ex);
+        } finally {
+            replayGuard.end();
+        }
+        CoopLog.info(CoopCampaignReplicator.class, "Coop applied FACTION_REL_SET: " + changed + " of "
+                + pairs.size() + " faction pairs corrected to the host's values");
+    }
+
+    /** Guest's state check counters; tests and the bridge. */
+    CoopStateDigest.Tracker stateTrackerForTest() {
+        return stateTracker;
+    }
+
     // ---- Faction-to-faction relations ---------------------------------------------------------
     // No vanilla event reports inter-faction standing changes, so the host diffs all faction pairs
     // on each economy tick (bounded by faction count, daily cadence) and broadcasts only changes.
@@ -1225,6 +1613,8 @@ public final class CoopCampaignReplicator
                     }
                 }
             }
+            // The seeding scan records silently: the session's whole set already went out from
+            // tickStateDigest (relationSetOwed), so the guest starts from the host's values.
             factionRelationsSeeded = true;
         } catch (RuntimeException | LinkageError ex) {
             CoopLog.warn(CoopCampaignReplicator.class, "Failed to capture faction relation changes", ex);
@@ -1310,70 +1700,107 @@ public final class CoopCampaignReplicator
                 return;
             }
             marketOpenRequestedFor = market.getId();
-            // Drop the hire baseline before asking for a fresh one. It is a claim generator: every
-            // person still in it at market-close that is no longer hireable is reported to the host
-            // as "the guest hired them", and the host deletes them from the canonical pool. A
-            // baseline left over from an earlier snapshot (the host docking here, or a previous
-            // visit) describes people this client's own OfficerManagerEvent may since have pruned,
-            // so if the reply does not land before the screen closes the guest silently wipes the
-            // host's pool. No snapshot, no claim.
-            // ...but diff it first. The vanilla open callback fires more than once per dock session
-            // (CampaignState.showInteractionDialog on the dock dialog, then the core Crew/Cargo
-            // screen's own reportPlayerOpenedMarketAndCargoUpdated), and a hire made in between --
-            // the comm directory is reachable from the dock dialog -- would otherwise never be
-            // diffed at close, while the second snapshot re-added the hired person to the pool.
-            if (appliedHireables.containsKey(market.getId())) {
-                try {
-                    reportHiresOnClose(market);
-                } catch (RuntimeException | LinkageError ex) {
-                    CoopLog.warn(CoopCampaignReplicator.class,
-                            "Failed to diff hireable pool on market re-open", ex);
-                }
-            }
-            appliedHireables.remove(market.getId());
-            if (holdUntilBasePaired(market.getId())) {
-                // An unpaired hidden base: the only id this engine has for it is a local genUID the
-                // host's economy resolves nothing by, so the request would be answered with a debug
-                // line and no snapshot (red-team P0-2). Say nothing rather than name a market that
-                // does not exist over there, and leave the gate disarmed so the shop opens on this
-                // engine's own stock instead of greying out for the full timeout. The next dock
-                // after CoopBaseAuthority pairs the base asks normally.
-                CoopLog.info(CoopCampaignReplicator.class, "Coop MARKET_OPEN skipped: hidden base"
-                        + " not paired yet market=" + market.getId());
-                return;
-            }
-            // Phase 32 addition A: a mirrored hidden base is the one market whose local id the
-            // host's economy cannot resolve, so the request names the host's id for it. Identity for
-            // everything else.
-            String wireMarketId = marketIds.toWire(market.getId());
-            send(CoopMessages.marketOpen(session.sessionId(), service.nextSeq(), now(),
-                    wireMarketId, CoopMessages.SUBMARKET_ALL, session.localPlayerId()));
-            CoopLog.info(CoopCampaignReplicator.class, "Coop MARKET_OPEN requested market="
-                    + wireMarketId + localSuffix(market.getId(), wireMarketId));
-            // Phase 20 M6: hold the trade screens shut until that reply lands. Only for a market that
-            // actually has stock to be wrong about -- a procgen derelict never gets a snapshot back,
-            // and there is nothing on its dialog for the gate to disable anyway.
-            //
-            // Hidden markets were excluded for the same reason, one step further along: a pirate
-            // or Luddic-path base market is minted locally with Misc.genUID() (vanilla
-            // PirateBaseIntel / LuddicPathBaseIntel), so the guest's mirrored copy carried an id the
-            // host's economy could not resolve. The old predicate armed the gate on every dock at a
-            // hidden base and held the shop shut for the full timeout with no snapshot ever on its
-            // way.
-            //
-            // Phase 32 addition A: once CoopBaseAuthority has paired this base with the host's, a
-            // snapshot *is* on its way, so the gate arms for it like any other market. An unmapped
-            // hidden base -- a base the guest has not reconciled yet, or one the host does not have
-            // -- keeps the old exclusion, because for that one nothing is coming back.
-            if (hasSharedSubmarket(market)
-                    && (!isHiddenMarket(market) || marketIds.isMappedLocal(market.getId()))) {
-                marketSyncGate.onOpenRequested(market.getId(), now());
-            }
+            requestGuestMarketSnapshot(market);
         }
         // When the host opens, its engine market is already canonical; the guest (if it later opens
         // the same market) pulls it via MARKET_OPEN. Simultaneous same-market use is prevented by
         // the Phase 10 gate, whose WAN race Phase 18 closes (the per-submarket mutex that this line
         // used to promise was cancelled on 2026-08-20 — see the Phase 18 banner).
+    }
+
+    /**
+     * Guest: ask the host for this market's stock as it is now, and hold the trade options shut until
+     * it lands. Called once per dock from {@link #onPlayerOpenedMarket}, and again by
+     * {@link #refreshGuestMarketSnapshot} when the partner steps away from the shop of a station both
+     * players are docked at: the host's trades there were never sent to this client.
+     */
+    private void requestGuestMarketSnapshot(MarketAPI market) {
+        // Drop the hire baseline before asking for a fresh one. It is a claim generator: every
+        // person still in it at market-close that is no longer hireable is reported to the host
+        // as "the guest hired them", and the host deletes them from the canonical pool. A
+        // baseline left over from an earlier snapshot (the host docking here, or a previous
+        // visit) describes people this client's own OfficerManagerEvent may since have pruned,
+        // so if the reply does not land before the screen closes the guest silently wipes the
+        // host's pool. No snapshot, no claim.
+        // ...but diff it first. The vanilla open callback fires more than once per dock session
+        // (CampaignState.showInteractionDialog on the dock dialog, then the core Crew/Cargo
+        // screen's own reportPlayerOpenedMarketAndCargoUpdated), and a hire made in between --
+        // the comm directory is reachable from the dock dialog -- would otherwise never be
+        // diffed at close, while the second snapshot re-added the hired person to the pool.
+        if (appliedHireables.containsKey(market.getId())) {
+            try {
+                reportHiresOnClose(market);
+            } catch (RuntimeException | LinkageError ex) {
+                CoopLog.warn(CoopCampaignReplicator.class,
+                        "Failed to diff hireable pool on market re-open", ex);
+            }
+        }
+        appliedHireables.remove(market.getId());
+        if (holdUntilBasePaired(market.getId())) {
+            // An unpaired hidden base: the only id this engine has for it is a local genUID the
+            // host's economy resolves nothing by, so the request would be answered with a debug
+            // line and no snapshot (red-team P0-2). Say nothing rather than name a market that
+            // does not exist over there, and leave the gate disarmed so the shop opens on this
+            // engine's own stock instead of greying out for the full timeout. The next dock
+            // after CoopBaseAuthority pairs the base asks normally.
+            CoopLog.info(CoopCampaignReplicator.class, "Coop MARKET_OPEN skipped: hidden base"
+                    + " not paired yet market=" + market.getId());
+            return;
+        }
+        // Phase 32 addition A: a mirrored hidden base is the one market whose local id the
+        // host's economy cannot resolve, so the request names the host's id for it. Identity for
+        // everything else.
+        String wireMarketId = marketIds.toWire(market.getId());
+        send(CoopMessages.marketOpen(session.sessionId(), service.nextSeq(), now(),
+                wireMarketId, CoopMessages.SUBMARKET_ALL, session.localPlayerId()));
+        CoopLog.info(CoopCampaignReplicator.class, "Coop MARKET_OPEN requested market="
+                + wireMarketId + localSuffix(market.getId(), wireMarketId));
+        // Phase 20 M6: hold the trade screens shut until that reply lands. Only for a market that
+        // actually has stock to be wrong about -- a procgen derelict never gets a snapshot back,
+        // and there is nothing on its dialog for the gate to disable anyway.
+        //
+        // Hidden markets were excluded for the same reason, one step further along: a pirate
+        // or Luddic-path base market is minted locally with Misc.genUID() (vanilla
+        // PirateBaseIntel / LuddicPathBaseIntel), so the guest's mirrored copy carried an id the
+        // host's economy could not resolve. The old predicate armed the gate on every dock at a
+        // hidden base and held the shop shut for the full timeout with no snapshot ever on its
+        // way.
+        //
+        // Phase 32 addition A: once CoopBaseAuthority has paired this base with the host's, a
+        // snapshot *is* on its way, so the gate arms for it like any other market. An unmapped
+        // hidden base -- a base the guest has not reconciled yet, or one the host does not have
+        // -- keeps the old exclusion, because for that one nothing is coming back.
+        if (hasSharedSubmarket(market)
+                && (!isHiddenMarket(market) || marketIds.isMappedLocal(market.getId()))) {
+            marketSyncGate.onOpenRequested(market.getId(), now());
+        }
+    }
+
+    /**
+     * Guest, two players at one station: the partner has just left this station's shop, so the stock
+     * this client was given at dock is out of date. Asks for a fresh snapshot of the market whose
+     * dialog is open; a no-op with no market dialog open.
+     */
+    public void refreshGuestMarketSnapshot() {
+        if (!isGuest() || !isActive() || replayGuard.isReplaying()) {
+            return;
+        }
+        try {
+            SectorAPI sector = Global.getSector();
+            CampaignUIAPI ui = sector == null ? null : sector.getCampaignUI();
+            InteractionDialogAPI dialog = ui == null ? null : ui.getCurrentInteractionDialog();
+            SectorEntityToken target = dialog == null ? null : dialog.getInteractionTarget();
+            MarketAPI market = target == null ? null : target.getMarket();
+            if (market == null) {
+                return;
+            }
+            CoopLog.info(CoopCampaignReplicator.class, "Coop partner left the shop; asking for fresh"
+                    + " stock market=" + market.getId());
+            requestGuestMarketSnapshot(market);
+        } catch (RuntimeException | LinkageError ex) {
+            CoopLog.warn(CoopCampaignReplicator.class, "Failed to refresh the market after the partner"
+                    + " left its shop", ex);
+        }
     }
 
     /**
@@ -1510,8 +1937,46 @@ public final class CoopCampaignReplicator
         }
     }
 
+    // ---- Archon track: two players at one station, one at the shop -----------------------------
+
+    /** Whether the partner was at the shop of the station this player is docked at, last frame. */
+    private boolean partnerAtShop;
+
+    /**
+     * Per frame (both roles), from the pump's interaction gate: is the partner at the shop counter of
+     * the station this player is docked at? While they are, the dock dialog's trade, ship and refit
+     * options are held greyed (re-asserted every frame, like the sync gate, because the rule engine
+     * rebuilds the option panel on its own schedule). When they step away the options come back,
+     * unless the sync gate is still waiting for a snapshot.
+     */
+    public void setPartnerAtShop(boolean atShop) {
+        boolean was = partnerAtShop;
+        partnerAtShop = atShop;
+        if (!atShop && !was) {
+            return;
+        }
+        try {
+            OptionPanelAPI options = currentOptionPanel();
+            if (options == null) {
+                return;
+            }
+            if (atShop) {
+                setTradeOptionsEnabled(options, false);
+            } else if (was && !marketSyncGate.isBlocking(now())) {
+                setTradeOptionsEnabled(options, true);
+            }
+        } catch (RuntimeException | LinkageError ex) {
+            CoopLog.warn(CoopCampaignReplicator.class, "Failed to hold the shop for the partner", ex);
+        }
+    }
+
     /** Re-enable whatever the gate disabled. Total: a missing dialog just means nothing to restore. */
     private void releaseMarketSyncGate(String reason) {
+        if (partnerAtShop) {
+            // The partner is at this station's shop: the options stay greyed for that reason, and
+            // setPartnerAtShop puts them back when the partner steps away.
+            return;
+        }
         try {
             OptionPanelAPI options = currentOptionPanel();
             if (options != null) {
@@ -4041,6 +4506,117 @@ public final class CoopCampaignReplicator
     }
 
     /**
+     * Archon track, every frame: the shared faction state (blueprints, saved designs, custom
+     * production, administrators) on the colony-management cadence, plus two per-frame duties that
+     * must not wait for it: putting back a held gathering point, and splitting an engine-aborted
+     * construction refund. Timed with the colony-management section, its nearest neighbour.
+     */
+    public void tickFactionShare() {
+        productionHold.release();
+        if (!isActive()) {
+            return;
+        }
+        constructionRefunds.tick(colonyScreenOpenOrPaused());
+        long nowMillis = now();
+        if (nowMillis - lastFactionSharePollMillis < CoopFactionShare.POLL_INTERVAL_MILLIS) {
+            return;
+        }
+        lastFactionSharePollMillis = nowMillis;
+        try {
+            factionShare.tick();
+        } catch (RuntimeException | LinkageError ex) {
+            CoopLog.warn(CoopCampaignReplicator.class, "Coop faction share: poll failed", ex);
+        }
+    }
+
+    /**
+     * True while no engine construction can finish: the game is paused, or the local player has the
+     * colony screen open (where removing a queued item is refunded by vanilla to whoever removed it).
+     */
+    private static boolean colonyScreenOpenOrPaused() {
+        try {
+            SectorAPI sector = Global.getSector();
+            if (sector == null || sector.isPaused()) {
+                return true;
+            }
+            com.fs.starfarer.api.campaign.CampaignUIAPI ui = sector.getCampaignUI();
+            return ui != null && ui.getCurrentCoreTab() == com.fs.starfarer.api.campaign.CoreUITabId.OUTPOSTS;
+        } catch (RuntimeException | LinkageError ex) {
+            return true;
+        }
+    }
+
+    private static boolean factionRuleOn(String key) {
+        try {
+            return coop.config.CoopArchonMode.on(coop.config.CoopOptionsPolicy.active(), key);
+        } catch (RuntimeException | LinkageError ex) {
+            return false;
+        }
+    }
+
+    /** The shared-faction state's wire, on this replicator's session. */
+    private final class FactionShareLink implements CoopFactionShare.Link {
+        @Override
+        public boolean canSend() {
+            return isActive();
+        }
+
+        @Override
+        public boolean isHost() {
+            return CoopCampaignReplicator.this.isHost();
+        }
+
+        @Override
+        public String localPlayerId() {
+            return session.localPlayerId();
+        }
+
+        @Override
+        public void send(String encodedReport) {
+            CoopCampaignReplicator.this.send(CoopMessages.factionShare(session.sessionId(), service.nextSeq(),
+                    now(), encodedReport));
+        }
+
+        @Override
+        public long nowMillis() {
+            return now();
+        }
+    }
+
+    /** Bridge and tests: what each shared-faction source holds. */
+    public Map<String, CoopFactionShare.Summary> factionShareSummary() {
+        return factionShare.summary();
+    }
+
+    /** Bridge: every saved design that is not a stock variant, as "hull|slot|variantId". */
+    public List<String> savedDesignsForBridge() {
+        List<String> out = new ArrayList<>();
+        Map<String, List<CoopDesignShare.Slot>> designs = designEngine.designs();
+        if (designs == null) {
+            return out;
+        }
+        for (Map.Entry<String, List<CoopDesignShare.Slot>> hull : new java.util.TreeMap<>(designs).entrySet()) {
+            for (int i = 0; i < hull.getValue().size(); i++) {
+                CoopDesignShare.Slot slot = hull.getValue().get(i);
+                if (slot.kind() == CoopDesignShare.SlotKind.CUSTOM) {
+                    out.add(hull.getKey() + "|" + i + "|" + slot.variantId());
+                }
+            }
+        }
+        return out;
+    }
+
+    /** Bridge: saves a copy of a variant as a design, as the refit screen does; "hull|slot|id" or null. */
+    public String saveDesignForBridge(com.fs.starfarer.api.combat.ShipVariantAPI variant) throws Throwable {
+        return designEngine.saveDesign(variant);
+    }
+
+    /** Bridge: removes a saved design, as the refit screen does. */
+    public boolean removeDesignForBridge(String variantId) throws Throwable {
+        return designEngine.removeDesign(variantId);
+    }
+
+    /**
      * Re-drives the inbound reports whose apply failed. The case this pays for is a market caught
      * mid-teardown or mid-registration: a second or two later the same absolute state applies
      * cleanly. When the budget runs out the report is abandoned but the market stays suppressed --
@@ -4092,6 +4668,8 @@ public final class CoopCampaignReplicator
      * exactly the case the caller must not record as synced.
      */
     private boolean applyColonyMgmt(CoopColonyManagement.State state) {
+        // The partner's queue replaces ours: a queued item that leaves because of it is not an abort.
+        constructionRefunds.forget(state.marketId());
         replayGuard.begin();
         try {
             return colonyMgmtApply.test(state);
@@ -4124,6 +4702,18 @@ public final class CoopCampaignReplicator
     }
 
     private void handleColonyMgmt(CoopMessages.Message message) {
+        // Archon track: a shared-faction report rides this type under its own field and is not a
+        // colony edit at all. Routed first, so it never reaches the colony decoder.
+        String share = CoopMessages.optionalPayloadString(message, CoopMessages.FACTION_SHARE_FIELD, null);
+        if (share != null) {
+            replayGuard.begin();
+            try {
+                factionShare.receive(share);
+            } finally {
+                replayGuard.end();
+            }
+            return;
+        }
         CoopColonyManagement.State state = CoopColonyManagement.decode(
                 CoopMessages.requiredPayloadString(message, "mgmt"));
         boolean firstApply = colonyMgmtLedger.apply(state);
@@ -4159,6 +4749,12 @@ public final class CoopCampaignReplicator
     @Override
     public boolean shouldSplitColonyIncome() {
         return isActive() && !replayGuard.isReplaying();
+    }
+
+    /** Archon track: with one shared administrator roster, both games charge every salary. */
+    @Override
+    public boolean countAdminSalaries() {
+        return factionRuleOn(coop.config.CoopOptionsRegistry.SHARED_ADMINS);
     }
 
     /**
@@ -5423,6 +6019,8 @@ public final class CoopCampaignReplicator
      * military-submarket access clause read the wrong answer until the host's next commission change.
      */
     public void rearmSessionBaselines() {
+        relationSetOwed = true;
+        stateTracker.reset();
         storageUnlockSync.reset();
         commissionSync.reset();
         if (CoopNexCompat.enabled() && isActive()) {
@@ -7198,7 +7796,7 @@ public final class CoopCampaignReplicator
                 + " people=" + applied.size());
     }
 
-    private PersonAPI buildPerson(CoopPersonDetail detail) {
+    static PersonAPI buildPerson(CoopPersonDetail detail) {
         try {
             PersonAPI person = Global.getFactory().createPerson();
             person.setId(detail.personId());
@@ -7857,10 +8455,24 @@ public final class CoopCampaignReplicator
         teleportEngine.setPartnerState(inBattle, busy);
     }
 
-    /** Per campaign frame in a live session: gives up on a teleport answer that is not coming. */
+    /**
+     * Wired by the pump, which owns the interaction gate (host only; both answer null on the guest):
+     * the shareable station the guest is docked at, and the one the host is docked at. Teleport to
+     * Partner turns into Join partner at station while either is set.
+     */
+    public void setTeleportStationState(java.util.function.Supplier<String> partnerStation,
+                                        java.util.function.Supplier<String> selfStation) {
+        teleportEngine.setStationState(partnerStation, selfStation);
+    }
+
+    /**
+     * Per campaign frame in a live session: gives up on a teleport answer that is not coming, and
+     * opens the station's dialog for a Join partner at station in flight.
+     */
     public void tickTeleport() {
         try {
             teleport.tick();
+            teleportEngine.tickPendingDock();
         } catch (RuntimeException | LinkageError ex) {
             CoopLog.warn(CoopCampaignReplicator.class, "Coop teleport timeout check failed", ex);
         }

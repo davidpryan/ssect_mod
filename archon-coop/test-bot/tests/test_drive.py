@@ -290,6 +290,51 @@ class DriveTest(unittest.TestCase):
         self.assertNotIn("finish the post-battle screens", text)
         self.assertLess(world.t, 30, "the after step waited on a dialog no battle opened")
 
+    # ---- the host's post-battle screens -----------------------------------------------------------
+    def _after_step(self, **world_kw):
+        world, games = self.start(**world_kw)
+        code, run, text = _run(world, games, self.out, fight_seconds=20,
+                               steps=["games", "connect", "battle", "join", "fly", "after"])
+        after = next(s for s in run.steps if s["step"] == "after")
+        return world, run, text, after
+
+    def test_the_runner_declines_recovery_and_closes_the_loot_screen_by_itself(self):
+        world, run, text, after = self._after_step()
+        self.assertEqual(drive.PASS, after["status"], text)
+        self.assertIsNone(world.dialog)
+        self.assertEqual(["RECOVERY_CONTINUE", "CONTINUE_LOOT", "closeCore"], world.after_presses)
+        self.assertIn("declined ship recovery (Continue) on the host", text)
+        self.assertIn("closed the loot screen on the host, leaving the salvage", text)
+        self.assertIn("declined ship recovery", after["detail"])
+        self.assertEqual(["declined ship recovery (Continue)", "opened the loot screen (Pick through the wreckage)",
+                          "closed the loot screen, leaving the salvage"], after["evidence"]["postBattle"])
+        self.assertNotIn("finish the post-battle screens", text)
+
+    def test_victory_text_then_leave_without_loot(self):
+        world, run, text, after = self._after_step(after_pages=("victory", "leave"))
+        self.assertEqual(drive.PASS, after["status"], text)
+        self.assertEqual(["CONTINUE_FROM_VICTORY_TRIGGERS", "LEAVE"], world.after_presses)
+
+    def test_own_ships_to_recover_are_left_to_the_person(self):
+        world, run, text, after = self._after_step(own_lost=True, person_closes_after=5.0)
+        self.assertEqual(drive.PASS, after["status"], text)
+        self.assertNotIn("RECOVERY_CONTINUE", world.after_presses, "the runner threw away the host's own ship")
+        self.assertFalse(world.lost_for_good)
+        self.assertIn("YOUR TURN in the HOST window: one of your own ships was disabled", text)
+        host_turns = [t for g, t, turn in world.notices if g == "host" and turn]
+        self.assertIn(drive.TURN_DONE, host_turns, "the feed still ends on the old request")
+
+    def test_a_loot_screen_that_will_not_close_goes_to_the_person(self):
+        world, run, text, after = self._after_step(loot_sticks=True, person_closes_after=3.0)
+        self.assertEqual(drive.PASS, after["status"], text)
+        self.assertEqual(drive.LOOT_CLOSE_TRIES, world.after_presses.count("closeCore"))
+        self.assertIn("YOUR TURN in the HOST window: close the loot screen", text)
+
+    def test_post_battle_screens_nobody_closes_fail_the_after_step(self):
+        world, run, text, after = self._after_step(own_lost=True)
+        self.assertEqual(drive.FAIL, after["status"], text)
+        self.assertIn("post-battle dialog was left open", after["detail"])
+
     def test_a_build_without_the_battle_view_has_player_2_fly_on_the_host_screen(self):
         world, games = self.start(no_view=True)
         code, run, text = _run(world, games, self.out, fight_seconds=20)
@@ -316,7 +361,7 @@ class DriveTest(unittest.TestCase):
                    "notice", "moveaway", "screenshot", "screenshotget", "burst", "burstget", "missions"}
         # CoopBridgeAccess.CAMPAIGN_VERBS, which coop-mac.sh bridge both on adds (verbs=test,campaign)
         allowed |= {"wallet", "xp", "storypoints", "gift", "rep", "intel", "cargo", "market", "dock", "trade",
-                    "missionseed"}
+                    "factionshare", "blueprint", "savedesign", "production", "missionseed"}
         self.assertTrue(sent <= allowed, sent - allowed)
 
     def test_a_host_that_stops_running_is_named_as_the_connect_failure(self):

@@ -2,8 +2,12 @@ package coop.debug;
 
 import com.fs.starfarer.api.Global;
 import com.fs.starfarer.api.campaign.CampaignFleetAPI;
+import com.fs.starfarer.api.campaign.BattleAPI;
 import com.fs.starfarer.api.campaign.CampaignUIAPI;
 import com.fs.starfarer.api.campaign.CargoAPI;
+import com.fs.starfarer.api.campaign.FleetEncounterContextPlugin.DataForEncounterSide;
+import com.fs.starfarer.api.campaign.FleetEncounterContextPlugin.FleetMemberData;
+import com.fs.starfarer.api.campaign.FleetEncounterContextPlugin.Status;
 import com.fs.starfarer.api.campaign.FleetAssignment;
 import com.fs.starfarer.api.campaign.InteractionDialogAPI;
 import com.fs.starfarer.api.campaign.InteractionDialogPlugin;
@@ -17,6 +21,7 @@ import com.fs.starfarer.api.characters.PersonAPI;
 import com.fs.starfarer.api.combat.ShipVariantAPI;
 import com.fs.starfarer.api.fleet.FleetMemberAPI;
 import com.fs.starfarer.api.fleet.FleetMemberType;
+import com.fs.starfarer.api.impl.campaign.FleetEncounterContext;
 import com.fs.starfarer.api.impl.campaign.FleetInteractionDialogPluginImpl;
 import com.fs.starfarer.api.impl.campaign.ids.MemFlags;
 import com.fs.starfarer.api.impl.campaign.ids.Tags;
@@ -75,7 +80,9 @@ import java.util.TreeSet;
  *   <tr><td>refit</td><td>{addHullmod, memberId?}</td><td>adds a hullmod to a non-flagship ship's variant, as the refit screen does</td></tr>
  *   <tr><td>gift</td><td>{memberId} or {commodity, quantity}</td><td>the Partner Exchange's own send calls, after its picker</td></tr>
  *   <tr><td>lobby</td><td>{press?}</td><td>read the lobby, or press ready / notready / start / startanyway / confirm / back / cancel</td></tr>
- *   <tr><td>dialog</td><td>{select?, candidates?, dismiss?}</td><td>read or drive the open interaction dialog</td></tr>
+ *   <tr><td>dialog</td><td>{select?, candidates?, dismiss?, closeCore?}</td><td>read or drive the open interaction dialog; after a
+ *       battle also how many of the player's own ships were lost (recovery needs the person), and closeCore shuts
+ *       the loot screen the way its own close button does</td></tr>
  *   <tr><td>battle</td><td>{variants?, faction?, killEnemiesAfter?, killPartnerShips?, endAfter?, open?}</td><td>host: spawn a hostile fleet beside the player, arm the combat script, open the encounter</td></tr>
  *   <tr><td>combatscript</td><td>{clear?}</td><td>the armed script's state, or disarm it</td></tr>
  *   <tr><td>cleanup</td><td>none</td><td>despawn every fleet {@code battle} spawned</td></tr>
@@ -95,14 +102,23 @@ public final class CoopTestHarness {
             "coop.sharedTreasury.seeded", "coop.sharedXp.seeded", "coop.sharedStoryPoints.seeded",
             "coop.sharedTreasury.settledMonth"};
 
-    /** Rules {@code archon} reports as in force or not (a covered one needs Archon mode and its own switch). */
+    /**
+     * Rules {@code archon} reports as in force or not (a covered one needs Archon mode and its own
+     * switch). Every {@code CoopArchonMode.COVERED_ORDER} rule belongs here; a test holds it to that.
+     */
     static final String[] RULES = {
             CoopOptionsRegistry.ARCHON_MODE, CoopOptionsRegistry.SHARED_TREASURY,
             CoopOptionsRegistry.SHARED_XP, CoopOptionsRegistry.SHARED_STORY_POINTS,
             CoopOptionsRegistry.FREE_RESPEC, CoopOptionsRegistry.ALLY_RECOVERY,
+            CoopOptionsRegistry.SHARED_DESIGNS, CoopOptionsRegistry.SHARED_BLUEPRINTS,
+            CoopOptionsRegistry.SHARED_PRODUCTION, CoopOptionsRegistry.SHARED_ADMINS,
             CoopOptionsRegistry.SHARED_MISSIONS,
             CoopOptionsRegistry.GUEST_QUESTS, CoopOptionsRegistry.GUEST_FACTION_ACTIONS,
-            CoopOptionsRegistry.NEXERELIN_COMPAT, CoopOptionsRegistry.JOINT_COMMAND};
+            CoopOptionsRegistry.SHARE_STATIONS,
+            CoopOptionsRegistry.NEXERELIN_COMPAT, CoopOptionsRegistry.SHARED_ABILITIES,
+            CoopOptionsRegistry.SHARED_MAP_KNOWLEDGE, CoopOptionsRegistry.SHARED_TOPOGRAPHY,
+            CoopOptionsRegistry.SHARED_FACTION_IDENTITY, CoopOptionsRegistry.SHARED_FLEET_DOCTRINE,
+            CoopOptionsRegistry.SHARED_CONTACTS, CoopOptionsRegistry.JOINT_COMMAND};
 
     /** Largest single wallet, XP or story point write, so a typo cannot wreck a save. */
     static final long MAX_WALLET_DELTA = 100_000_000L;
@@ -166,6 +182,48 @@ public final class CoopTestHarness {
         return out;
     }
 
+    /** {@code archon}'s {@code knowledge} block: counts and the registers, mine and the partner's. */
+    static JSONObject knowledgeJson(CoopNetPump pump) throws JSONException {
+        JSONObject out = new JSONObject();
+        coop.campaign.CoopSharedKnowledge knowledge = pump == null ? null : pump.sharedKnowledge();
+        if (knowledge == null) {
+            return out;
+        }
+        out.put("mine", knowledgeStateJson(knowledge.localState()));
+        coop.campaign.CoopSharedKnowledge.State partner = knowledge.lastReceived();
+        out.put("partner", partner == null ? JSONObject.NULL : knowledgeStateJson(partner));
+        return out;
+    }
+
+    static JSONObject knowledgeStateJson(coop.campaign.CoopSharedKnowledge.State state) throws JSONException {
+        JSONObject out = new JSONObject();
+        out.put("abilities", new org.json.JSONArray(state.abilities()));
+        out.put("systems", state.systems().size());
+        out.put("discovered", state.discovered().size());
+        if (state.topography() != null) {
+            JSONObject topo = new JSONObject();
+            topo.put("own", state.topography().own());
+            topo.put("cycles", state.topography().cycles());
+            topo.put("progress", state.topography().progress());
+            out.put("topography", topo);
+        }
+        if (state.identity() != null && state.identity().value() != null) {
+            JSONObject identity = new JSONObject();
+            identity.put("version", state.identity().version());
+            identity.put("name", state.identity().value().displayName());
+            identity.put("crest", state.identity().value().crest());
+            out.put("identity", identity);
+        }
+        if (state.doctrine() != null && state.doctrine().value() != null) {
+            JSONObject doctrine = new JSONObject();
+            doctrine.put("version", state.doctrine().version());
+            doctrine.put("value", String.valueOf(state.doctrine().value()));
+            out.put("doctrine", doctrine);
+        }
+        out.put("contacts", new org.json.JSONArray(state.contacts().keySet()));
+        return out;
+    }
+
     static JSONObject archon(JSONObject args, CoopAgentCommands.Context context) throws JSONException {
         SectorAPI sector = requireSector(context);
         CoopNetPump pump = context.pump();
@@ -193,6 +251,8 @@ public final class CoopTestHarness {
         out.put("treasuryRunning", CoopSharedTreasury.isRunning());
         // Archon track: what the partner helpers read (HUD line, arrow, intel entry), for screenshot steps.
         out.put("partnerUi", coop.ui.CoopPartnerWatch.bridgeJson());
+        // Archon track shared knowledge: this side's learned state and the partner's last one.
+        out.put("knowledge", knowledgeJson(pump));
 
         JSONObject seeded = new JSONObject();
         Map<String, Object> persistent = sector.getPersistentData();
@@ -554,7 +614,22 @@ public final class CoopTestHarness {
             }
         }
         out.put("options", present);
+        // A fleet encounter clears its options while its loot screen is up, so "open, no options" is how
+        // the runner tells that screen apart from the dialog's own pages.
+        out.put("hasOptions", options != null && options.hasOptions());
+        if (plugin instanceof FleetInteractionDialogPluginImpl encounter) {
+            out.put("postBattle", postBattle(encounter, sector.getPlayerFleet()));
+        }
 
+        if (args.optBoolean("closeCore", false)) {
+            // The loot screen's own close path: it confirms what was moved (nothing, here) and calls the
+            // encounter's listener, which applies the battle's after-effects and closes the dialog.
+            dialog.getVisualPanel().closeCoreUI();
+            out.put("closedCore", true);
+            out.put("openAfter", currentDialog(sector) != null);
+            CoopLog.info(CoopTestHarness.class, "Coop harness closed the core screen on " + out.optString("plugin"));
+            return out;
+        }
         if (args.optBoolean("dismiss", false)) {
             dialog.dismiss();
             out.put("dismissed", true);
@@ -574,6 +649,60 @@ public final class CoopTestHarness {
             out.put("openAfter", after != null);
         }
         return out;
+    }
+
+    /**
+     * What the runner needs after a battle: how many of the player's own ships (not allies') were
+     * disabled or destroyed. Declining recovery loses those for good, so the runner leaves that choice
+     * to the person. Empty before a battle has been fought; never throws.
+     */
+    static JSONObject postBattle(FleetInteractionDialogPluginImpl encounter, CampaignFleetAPI player)
+            throws JSONException {
+        JSONObject out = new JSONObject();
+        try {
+            Object raw = encounter.getContext();
+            if (!(raw instanceof FleetEncounterContext context) || player == null) {
+                return out;
+            }
+            BattleAPI battle = context.getBattle();
+            CampaignFleetAPI side = battle == null ? null : battle.getCombinedFor(player);
+            DataForEncounterSide ours = null;
+            for (DataForEncounterSide data : new DataForEncounterSide[]{context.getWinnerData(), context.getLoserData()}) {
+                if (data != null && side != null && data.getFleet() == side) {
+                    ours = data;
+                }
+            }
+            if (ours == null) {
+                return out;
+            }
+            JSONArray names = new JSONArray();
+            out.put("ownLost", ownLosses(ours.getOwnCasualties(), names));
+            out.put("ownLostNames", names);
+            out.put("won", context.didPlayerWinLastEngagement());
+        } catch (RuntimeException | LinkageError ex) {
+            out.put("error", String.valueOf(ex));
+        }
+        return out;
+    }
+
+    /** Own (non-allied) ships disabled or destroyed, with their names added to {@code names}. */
+    static int ownLosses(List<FleetMemberData> casualties, JSONArray names) {
+        int lost = 0;
+        if (casualties == null) {
+            return 0;
+        }
+        for (FleetMemberData data : casualties) {
+            FleetMemberAPI member = data == null ? null : data.getMember();
+            Status status = data == null ? null : data.getStatus();
+            if (member == null || member.isAlly() || (status != Status.DISABLED && status != Status.DESTROYED)) {
+                continue;
+            }
+            lost++;
+            if (names != null) {
+                names.put(String.valueOf(member.getShipName()));
+            }
+        }
+        return lost;
     }
 
     /** The option's data for a name: a fleet-encounter OptionId by name, else the string itself. */

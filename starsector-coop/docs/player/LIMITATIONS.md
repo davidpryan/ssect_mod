@@ -14,10 +14,11 @@ solo play and the preview features that still need in-game checking.
 - **Sensor ghosts stay local.** The guest runs a restricted cosmetic subset; the host's ghosts are
   not mirrored. Star-corona and pulsar flares also remain local.
 - **The Galatia Academy chain is the host's.** The mod removes the guest's entry points.
-  Contacts are local to each player. With the host's **Shared missions and bounties** option, each
-  of you sees the other's missions, bounties and story steps, and the guest's battles count for the
-  host's; every reward is paid once. With **Guest's own quests and bounties**, the guest's quest and
-  bounty fleets survive and the host sees them, and either kill pays the host's person bounties.
+  Contacts are shared while the host's **Shared contacts** rule is on (the default on the Archon
+  track). With the host's **Shared missions and bounties** option, each of you sees the other's
+  missions, bounties and story steps, and the guest's battles count for the host's; every reward is
+  paid once. With **Guest's own quests and bounties**, the guest's quest and bounty fleets survive and
+  the host sees them, and either kill pays the host's person bounties.
 - **No trade screen between the two of you.** Cargo goes by jettisoned pod, ships through shared
   storage, credits through a row on the Coop Options page.
 - **The host's save is the campaign.** The guest's save is co-op material and needs the mod and a
@@ -85,6 +86,25 @@ so two campaigns' autosaves cannot be confused. Load a save from a different cam
 has never been in a co-op session, and the mod says so in game and names the right one; it is a
 warning you close, not a refusal.
 
+**Both of you load the newest pair.** Every host save makes the guest's game save at the same moment,
+and both files carry the same pair tag. When you connect, the two tags are compared. If one of you
+loaded an older save, both of you get a message once the lobby closes, saying whose save is older,
+by game date, and which save to load. It is a warning: carry on and the world, the wallet and your
+standings follow the host's game, the guest's clock follows the host's (it jumps forward when
+behind, and runs slow when ahead, never backwards), and the guest's own fleet keeps what its save
+had. When the gap changed a planet's owner or a colony's size, the
+connection is refused instead, with "Your save and the host's save are from different points in this
+campaign." and the save to load; it never tells you to start over. Saves from before this check carry
+no tag, so they are not judged.
+
+**A check once a minute.** While you play, the host's game sends a short fingerprint of what you
+share: relations between factions, your standings, the shared wallet, experience and story points,
+and planet owners and colony sizes. If the guest's game differs two checks in a row, the host sends
+that part over again in full. If it still differs after three tries, both of you are told once which
+part disagrees, and told again when it is back in step. Relations between factions are also sent in
+full at the start of every session, so a war one save had and the other did not cannot outlive the
+first minute.
+
 **A mod update can end a campaign in progress.** Save compatibility across releases is not promised,
 because the co-op state written into a save is versioned with the code that wrote it. Unless a
 release note says a save carries over, finish a campaign on the build you started it on. And update
@@ -140,6 +160,28 @@ toggle mode on until the next session ends or you restart the game, and opening 
 menu during a session and clicking apply writes the forced value into your settings file. Neither
 breaks anything; both explain a "my Shift became a toggle" surprise.
 
+## While your partner is in a menu
+
+Time stops for both of you while either of you is in a dialog or a menu. A market is traded against
+the stock it had when it opened, so the world cannot move underneath it. The one waiting is not
+locked out of their own game, though: the intel screen, the map, cargo, the fleet, refit and the
+character screen all still open, so you can plan, sort cargo or read intel while you wait. Only
+clicks on the campaign map itself are held, so your fleet does not set off, and a feed line says what
+your partner is doing.
+
+**Two of you can be docked at one market.** While your partner is docked at a market that is not
+hostile to you, press Teleport to Partner: your fleet lands beside the station and docks there too.
+You can both read the dialog, visit the bar and take missions at the same time. The shop (trade,
+buying and selling ships, refit at the dock) serves one of you at a time. The second to open it is
+sent back to the dock with a line naming who has it, and the trade options stay greyed until they
+step away; then your copy of the stock is refreshed, so what they bought is gone. The host can turn
+this off with `Two players at one station` in the Archon mode section of Coop Options, and then the
+second player waits outside as before.
+
+What it does not cover: a hidden base, a market hostile to you and colony management still take one
+player at a time, and Teleport to Partner while your partner is in any other dialog or menu is still
+refused.
+
 ---
 
 ## Shared, per-player, and neither
@@ -147,7 +189,10 @@ breaks anything; both explain a "my Shift became a toggle" surprise.
 **Shared.** Host-owned campaign state: NPC fleets, markets and their stock, colonies and their
 industries, survey levels, explored ruins, salvaged wrecks, faction reputation, and the campaign
 clock. Markets share four counters, not one: the open market, the black market, the military
-submarket and the storage locker.
+submarket and the storage locker. On the Archon track, with Archon mode on, its rules also share the
+abilities either of you learns, the systems and discoveries either explores, one hyperspace
+topography survey, the faction's name, flag and colours, the fleet doctrine and contacts; each has
+its own switch on the Coop Options page.
 
 **Per-player.** Your fleet, your cargo, your officers and which skills you pick. On the Archon track
 with Archon mode on (the default in a new campaign) your credits, experience level and story points
@@ -155,10 +200,22 @@ are shared; with it off they are yours alone, and the Coop Options page's Send c
 thing that moves money between you. The player who salvages keeps the loot; consuming a shared wreck
 removes it from the other map. Survey data stays with the player who performed the survey.
 
-**Neither, in this release.** Contacts are local to each player, and a mission runs on the game of
-whoever took it. The guest's game posts no person bounties or system bounties of its own; the scripts
-that generate them are among the ones held back so they do not spawn a second copy of the host's
-world. With the options below on, the guest sees the host's instead and its kills in them pay.
+**The faction you run together.** With Archon mode on, the rest of the player faction is one for
+both of you as well: the blueprints you know (and the priorities and auto-enable switches on the
+Doctrine and Blueprints screen), the ship designs you save on the refit screen, the custom production
+order book, and the colony administrators. Either of you can learn, save, order, hire, let go or
+assign, and the other's game follows within a few seconds. Each has its own switch under Archon mode
+on the Coop Options page. Custom production is made once, by the host's game, at the month's end, and
+paid once from the shared wallet (with separate wallets the host pays for the whole order); the
+production report appears only on the host's screen. Administrators' salaries are paid once between
+you. Sharing never takes a blueprint away: once either of you knows one, both do. The refit screen's
+recently-removed list and the autofit settings stay your own.
+
+**Neither, in this release.** A mission runs on the game of whoever took it, and each game offers its
+own missions (with **Shared contacts** on you both have the contact, but not the same offers). The
+guest's game posts no person bounties or system bounties of its own; the scripts that generate them
+are among the ones held back so they do not spawn a second copy of the host's world. With the options
+below on, the guest sees the host's instead and its kills in them pay.
 
 **The guest's own quests and bounties** need the host's option of that name (`coop.guestQuests`,
 Archon track), which Archon mode turns on in a new campaign. Without it the guest's game removes every NPC fleet the host did not send it, a
@@ -222,8 +279,8 @@ appears on your partner's map for them to pick up.
 that market's storage for both, and from then on what one of you parks the other can take out. A ship
 comes back the way it went in: refit, weapon groups, hull damage, modules. Two things follow from
 sharing it. Each game bills its own monthly storage fee against the same contents, so one locker
-costs two fees. And it is behind the same one-player-at-a-time lockout as the rest of the dock, so
-you take turns.
+costs two fees. And it opens from the trade screen, which serves one of you at a time even when you
+are both docked, so you take turns.
 
 **The black market and the military submarket are shared as well.** You buy from the same shelf your
 partner does, refreshed from the host's game each time either of you docks, so what they bought is
@@ -270,14 +327,20 @@ the same spacing to the guest.
 
 **Colonies.** Both of you govern the same colonies under one faction. Only one of you can have the
 colony screen open at a time: the second player to open it is bounced back to the intel tab with a
-banner naming `colony management`, the same way two players cannot dock at one market at once. Walk
-back in once the other player leaves.
+banner naming `colony management`, the same way the second of you at a market's trade screen is sent
+back to the dock. Walk back in once the other player leaves.
 
 Two things still do not line up. A construction bar can read differently on the two screens until the
 industry finishes, at which point the lagging side is forced to completion; the drift never grows
 past the gap between the two starts. And a colony's commodity shortage markers can disagree, because
 each engine solves supply for the whole sector on its own schedule. The host's reading is the one to
 trust.
+
+An open refit or custom production screen may not show your partner's change until you close and
+reopen it. A blueprint or saved design from a mod only one of you runs stays on that player's game.
+When the game drops a queued construction it can no longer build, it refunds the cost; each game
+keeps half, so the shared wallet gets the refund back once (with separate wallets, each of you gets
+half).
 
 The guest has no hostile-activity meter. Its own copy predicted nothing real, because the fleets it
 would have spawned are suppressed, so the mod ends it. The co-op expedition warning, the one with a
