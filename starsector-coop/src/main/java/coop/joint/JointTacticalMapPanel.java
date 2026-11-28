@@ -17,8 +17,8 @@ import java.util.List;
  * <p>Controls: left click or drag selects your ships, shift adds; right click gives the obvious
  * order; keys arm an order then left click its target: E engage, S escort, D defend, C capture,
  * G rally, R retreat, X cancel, A full assault, F full retreat; Ctrl+A (Cmd+A on a Mac) selects
- * all; Esc disarms, then closes the map; mouse wheel zooms; middle drag pans; Home (fn + Left on a
- * Mac keyboard) fits the map.
+ * all; Esc disarms, then closes the map; Tab switches to the battle stream; mouse wheel zooms;
+ * middle drag pans; Home (fn + Left on a Mac keyboard) fits the map.
  *
  * <p>Drawing is plain GL11 like {@code CoopBitmapFont}: untested in game, so the first live check
  * is just "does it draw" (see the probe checklist in HOOKS.md).
@@ -34,6 +34,7 @@ public class JointTacticalMapPanel implements CustomUIPanelPlugin {
     private float mouseX;
     private float mouseY;
     private Runnable onEscape;
+    private Runnable onTab;
 
     public JointTacticalMapPanel(JointRemoteMapSession session) {
         this.session = session;
@@ -42,6 +43,11 @@ public class JointTacticalMapPanel implements CustomUIPanelPlugin {
     /** What Esc does when no order is armed (the host dialog closes the map with it). */
     public void setOnEscape(Runnable onEscape) {
         this.onEscape = onEscape;
+    }
+
+    /** What Tab does (the host dialog switches to the battle stream with it); null leaves Tab alone. */
+    public void setOnTab(Runnable onTab) {
+        this.onTab = onTab;
     }
 
     public JointRemoteMapSession session() {
@@ -251,6 +257,10 @@ public class JointTacticalMapPanel implements CustomUIPanelPlugin {
                 return true;
             }
             return false;
+        }
+        if (key == Keyboard.KEY_TAB && onTab != null) {
+            onTab.run();
+            return true;
         }
         if (key == Keyboard.KEY_HOME) {
             m.fitToMap();

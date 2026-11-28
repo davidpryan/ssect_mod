@@ -4793,6 +4793,8 @@ public class CoopNetPump implements EveryFrameScript {
                  READY_STATE, FLEET_ROSTER_REQUEST, LINK_STATUS,
                  // Archon track joint command: about a battle and a map that the drop ended.
                  JOINT_ORDER, JOINT_ORDER_ACK, JOINT_TACTICAL, JOINT_FLEET_REQUEST, JOINT_FLEET_REPLY,
+                 // Archon track battle stream: a picture of a moment the drop already ended.
+                 JOINT_FRAME,
                  PING, PONG, UDP_PROBE, PATH_PROBE -> false;
         };
     }
@@ -5509,7 +5511,7 @@ public class CoopNetPump implements EveryFrameScript {
             case ALLY_BATTLE_JOIN -> handleAllyBattleJoin(message);
             case ALLY_BATTLE_RESULT -> handleAllyBattleResult(message);
             case JOINT_ORDER, JOINT_ORDER_ACK, JOINT_TACTICAL, JOINT_FLEET_REQUEST, JOINT_FLEET_REPLY,
-                 JOINT_DOCTRINE -> {
+                 JOINT_DOCTRINE, JOINT_FRAME -> {
                 if (isGameplaySessionActive()) {
                     offerJoint(message);
                 }
@@ -9124,6 +9126,13 @@ public class CoopNetPump implements EveryFrameScript {
                 // does for BATTLE_STATUS, on the same game thread.
                 service.flushOutbound();
             });
+            // Battle stream: a video frame can outgrow the socket buffer, so the stream plugin
+            // flushes again on later combat frames until the rest of it is written.
+            coop.joint.JointHooks.setFlush(() -> {
+                if (isGameplaySessionActive()) {
+                    service.flushOutbound();
+                }
+            });
             // Design J8: the host's policy keeps the shared doctrine; a guest's edit arrives as
             // JOINT_DOCTRINE and is written here. A guest holds no copy, so it ignores one.
             coop.joint.JointHooks.setDoctrineWriter(() -> service.role() != CoopConnectionRole.GUEST, line -> {
@@ -9156,6 +9165,7 @@ public class CoopNetPump implements EveryFrameScript {
             case JOINT_ORDER -> coop.joint.JointHooks.offerRemoteOrder(body);
             case JOINT_ORDER_ACK -> coop.joint.JointHooks.offerOrderAck(body);
             case JOINT_TACTICAL -> coop.joint.JointHooks.offerTactical(body);
+            case JOINT_FRAME -> coop.joint.JointHooks.offerFrame(body);
             case JOINT_FLEET_REQUEST -> coop.joint.JointHooks.offerFleetRequest(body);
             case JOINT_FLEET_REPLY -> coop.joint.JointHooks.offerFleetReply(body);
             // Only the host owns the policy; JointHooks.offerDoctrine also refuses on a guest.
@@ -10862,6 +10872,7 @@ public class CoopNetPump implements EveryFrameScript {
                 || type == CoopMessages.Type.STORM_CONTROL
                 || type == CoopMessages.Type.STREAM_ADD
                 || type == CoopMessages.Type.BATTLE_STATUS
-                || type == CoopMessages.Type.JOINT_TACTICAL;
+                || type == CoopMessages.Type.JOINT_TACTICAL
+                || type == CoopMessages.Type.JOINT_FRAME;
     }
 }

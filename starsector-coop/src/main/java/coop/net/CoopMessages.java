@@ -380,7 +380,14 @@ public final class CoopMessages {
          * Archon track joint command: a guest's edit of the shared doctrine, guest to host, the whole
          * {@code JD1} line. Latest wins; the host's options snapshot carries the result back.
          */
-        JOINT_DOCTRINE
+        JOINT_DOCTRINE,
+        /**
+         * Archon track battle stream ({@code coop.joint.JointStreamCombatPlugin}): one JPEG frame of
+         * the fighting machine's screen for the partner's "Watch and fly" view, fighter to partner,
+         * during a battle. Latest wins: coalesced, high frequency, never replayed. The sender keeps
+         * at most a few unacknowledged frames in flight, so the queue never backs up behind it.
+         */
+        JOINT_FRAME
     }
 
     /**
@@ -474,6 +481,8 @@ public final class CoopMessages {
                  FLEET_REFIT,
                  // Whole state, latest wins, and the options snapshot is the durable copy.
                  JOINT_DOCTRINE,
+                 // Archon track battle stream: a video frame is stale a tenth of a second later.
+                 JOINT_FRAME,
                  PING, PONG, UDP_PROBE, PATH_PROBE -> false;
         };
     }
