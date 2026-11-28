@@ -90,6 +90,21 @@ class CoopBridgeAccessTest {
     }
 
     @Test
+    void theCampaignPresetAddsTheSharedCampaignChecksAndStillNoQaLevers() {
+        CoopBridgeAccess access = new CoopBridgeAccess(null, "test,campaign");
+        for (String verb : new String[]{"hello", "lobby", "battle", "screenshot", "wallet", "xp", "storypoints",
+                "gift", "rep", "intel", "cargo", "market", "dock", "trade"}) {
+            assertTrue(access.allows(verb), verb);
+        }
+        for (String verb : new String[]{"memory", "give", "addship", "netfault", "setcr", "option", "refit",
+                "teleport", "lightspawn", "wreckspawn", "encounterspawn", "objective", "expedition"}) {
+            assertFalse(access.allows(verb), verb);
+        }
+        assertFalse(new CoopBridgeAccess(null, "test").allows("dock"), "the plain test list makes no campaign edits");
+        assertTrue(new CoopBridgeAccess(null, "campaign").allows("hello"), "hello answers on any list");
+    }
+
+    @Test
     void everyTestVerbExistsInTheLiveRegistry() {
         Set<String> live = new CoopAgentCommands(CoopAgentCommands.liveHandlers(), CoopBridgeAccess.open()).verbs();
         for (String verb : CoopBridgeAccess.TEST_VERBS) {
@@ -97,6 +112,9 @@ class CoopBridgeAccessTest {
         }
         for (String verb : CoopBridgeAccess.COMBAT_VERBS) {
             assertTrue(live.contains(verb), "the combat set names a verb nothing answers: " + verb);
+        }
+        for (String verb : CoopBridgeAccess.CAMPAIGN_VERBS) {
+            assertTrue(live.contains(verb), "the campaign set names a verb nothing answers: " + verb);
         }
     }
 

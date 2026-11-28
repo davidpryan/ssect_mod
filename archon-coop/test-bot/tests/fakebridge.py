@@ -7,6 +7,7 @@ same shapes as coop.debug.CoopTestDrive / CoopTestHarness / CoopAgentCommands, a
 """
 
 import base64
+import copy
 import json
 import socket
 import socketserver
@@ -18,6 +19,11 @@ COMBAT_VERBS = {"hello", "combat", "combatscript", "harness", "connect", "notice
 # The verbs the drive runner added after the first Mac build; a build from before them refuses them the
 # way the game does.
 NEW_VERBS = {"notice", "moveaway", "screenshot", "screenshotget", "burst", "burstget"}
+# coop.debug.CoopBridgeAccess.CAMPAIGN_VERBS: refused unless the launch line says verbs=test,campaign.
+CAMPAIGN_VERBS = {"wallet", "xp", "storypoints", "gift", "rep", "intel", "cargo", "market", "dock", "trade"}
+# The fake market's prices for one unit: what the player pays, and what it gets back.
+BUY_PRICE = 26
+SELL_PRICE = 14
 # The game's burst pages (coop.debug.CoopTestBurst).
 BURST_ROWS_PER_FETCH = 1000
 BURST_EVENTS_PER_FETCH = 2000
@@ -30,7 +36,8 @@ class World:
     def __init__(self, host_idle=False, never_hand_over=False, deploy_after=3.0, old_stage=False,
                  start_together=False, guest_moves_after=None, wallet_lag=0.0, no_view=False,
                  stream_only=False, old_build=False, shots_fail=False, no_bursts=False, burst_never_ends=False,
-                 jerk_frame=40, real_clock_bursts=False):
+                 jerk_frame=40, real_clock_bursts=False, campaign_verbs=True, rules=None, xp_not_shared=False,
+                 fit_lost=False, rep_stuck=False, stock_not_synced=False, no_bounty=False, one_ship=False):
         self.lock = threading.RLock()
         self.t = 0.0
         self.host_idle = host_idle            # the host stops answering once the guest connects (the old bug)
@@ -58,6 +65,40 @@ class World:
         self.jerk_frame = jerk_frame
         # The CLI runs on the real clock while this world's clock stands still: bursts end at once.
         self.real_clock_bursts = real_clock_bursts
+        # The shared-campaign half: a bridge on the plain test list refuses the campaign verbs; the host's
+        # rules in force; and bugs to plant: a share that never reaches the other game, a ship gift that
+        # loses its D-mods, standings that never reach the guest, a guest trade the host's shop never sees.
+        self.campaign_verbs = campaign_verbs
+        self.rules = {"coop.archonMode": True, "coop.sharedTreasury": True, "coop.sharedXp": True,
+                      "coop.sharedStoryPoints": True, "coop.guestQuests": True}
+        self.rules.update(rules or {})
+        self.xp_not_shared = xp_not_shared
+        self.fit_lost = fit_lost
+        self.rep_stuck = rep_stuck
+        self.stock_not_synced = stock_not_synced
+        self.no_bounty = no_bounty
+        self.pending = []                     # (at, fn): a change on its way to the other game
+        self.wallet = {"host": 64000, "guest": 32000}
+        self.merged = False
+        self.xp = {"host": 12000, "guest": 12000}
+        self.story_points = {"host": 3, "guest": 3}
+        self.supplies = {"host": 100, "guest": 80}
+        self.relations = {g: {"hegemony": 0.0, "tritachyon": -0.15, "pirates": -0.5} for g in ("host", "guest")}
+        self.next_member = 100
+        self.ships = {"host": [self._ship("h1", "Hammer", "eagle", flagship=True, officer=True)],
+                      "guest": [self._ship("g1", "Spear", "lasher", flagship=True, officer=True)]}
+        if not one_ship:
+            self.ships["guest"] += [self._ship("g2", "Broken", "hound", officer=True),
+                                    self._ship("g3", "Mule", "buffalo", dmods=["degraded_engines"], hull=0.8)]
+        self.markets = {"jangala": {"name": "Jangala", "locationId": "system:corvus", "x": 500.0, "y": 0.0},
+                        "sindria": {"name": "Sindria", "locationId": "system:askonia", "x": 9500.0, "y": 0.0}}
+        self.stock = {"host": {"jangala": {"supplies": 120, "fuel": 300}, "sindria": {"supplies": 60, "fuel": 90}},
+                      "guest": {}}
+        self.docked = {"host": None, "guest": None}
+        self.jumping = {"host": None, "guest": None}
+        self.stock_ready_at = None
+        self.trades = []                      # (game, market, commodity, quantity)
+        self.saved_at = None
         self.bursts = {}                      # game -> the latest burst
         self.burst_log = []                   # (game, label, seconds, fps, where)
         self.follow = {"host": False, "guest": False}
@@ -84,9 +125,36 @@ class World:
         self.cleanups = 0
         self.calls = []
 
+    @staticmethod
+    def _ship(member, name, hull_id, flagship=False, officer=False, dmods=None, hull=1.0):
+        dmods = list(dmods or [])
+        return {"memberId": member, "shipName": f"ISS {name}", "hullId": hull_id, "flagship": flagship,
+                "officer": officer, "hullmods": sorted(["heavyarmor"] + dmods), "dmods": dmods, "smods": [],
+                "weapons": {"WS 001": "lightmortar"}, "wings": [], "hullFraction": hull, "cr": 0.7}
+
+    def _later(self, delay, fn):
+        self.pending.append((self.t + delay, fn))
+
+    def _settle(self):
+        settled = self.session and (self.session_at is None or self.t - self.session_at >= self.wallet_lag)
+        if settled and not self.merged:
+            self.wallet["guest"] = self.wallet["host"]
+            self.merged = True
+
     def advance(self, seconds):
         with self.lock:
             self.t += seconds
+            due = [p for p in self.pending if p[0] <= self.t]
+            self.pending = [p for p in self.pending if p[0] > self.t]
+            for _, fn in due:
+                fn()
+            self._settle()
+            for game, until in self.jumping.items():
+                if until is not None and self.t >= until[0]:
+                    market = self.markets[until[1]]
+                    pos = self.host_pos if game == "host" else self.guest_pos
+                    pos.update({"locationId": market["locationId"], "x": market["x"] + 400, "y": market["y"]})
+                    self.jumping[game] = None
             if (self.guest_moves_after is not None and self.session
                     and self.guest_pos["locationId"] == self.host_pos["locationId"]
                     and abs(self.guest_pos["x"] - self.host_pos["x"]) < 1500):
@@ -139,7 +207,8 @@ class World:
                 return None   # title screen: the bridge does not exist yet
             if name == "host" and self.host_idle and self.guest_tcp() and not self.session:
                 return "hang"
-            if (self.old_build and cmd in NEW_VERBS) or (self.no_bursts and cmd in ("burst", "burstget")):
+            if ((self.old_build and cmd in NEW_VERBS) or (self.no_bursts and cmd in ("burst", "burstget"))
+                    or (not self.campaign_verbs and cmd in CAMPAIGN_VERBS)):
                 return {"ok": False, "error": f"SecurityException: verb '{cmd}' is not allowed here "
                                               "(coop.debug.bridge.verbs=test)"}
             combat = name == "host" and self.in_combat()
@@ -199,11 +268,155 @@ class World:
                 "paused": False, "clock": {"date": "c206.03.01"}, "playerFleet": dict(pos)}
 
     def v_archon(self, name, args):
-        settled = self.session and (self.session_at is None or self.t - self.session_at >= self.wallet_lag)
-        credits = 64000 if name == "host" or settled else 32000
-        return {"inForce": {"coop.archonMode": True, "coop.sharedTreasury": True}, "credits": credits,
-                "jointMode": "CO_ADMIRALS",
+        self._settle()
+        return {"inForce": dict(self.rules), "credits": self.wallet[name], "supplies": self.supplies[name],
+                "stats": {"xp": self.xp[name], "storyPoints": self.story_points[name], "level": 10},
+                "relations": dict(self.relations[name]), "jointMode": "CO_ADMIRALS",
                 "abilities": {"coop_teleport": {"present": True, "usable": True}}}
+
+    # ---- shared campaign verbs (CoopTestHarness, CoopAgentCommands, CoopTestCampaign) ----------------
+    @staticmethod
+    def _other(name):
+        return "guest" if name == "host" else "host"
+
+    def _share(self, table, name, delta, rule, broken=False):
+        table[name] += delta
+        if self.rules.get(rule) and not broken:
+            other = self._other(name)
+            self._later(2.0, lambda: table.__setitem__(other, table[other] + delta))
+
+    def v_wallet(self, name, args):
+        self._settle()
+        before = self.wallet[name]
+        if "add" in args:
+            self._share(self.wallet, name, int(args["add"]), "coop.sharedTreasury")
+        return {"before": before, "after": self.wallet[name]}
+
+    def v_xp(self, name, args):
+        add = int(args.get("add", 0))
+        if add <= 0:
+            raise ValueError("xp add must be positive")
+        before = {"xp": self.xp[name]}
+        self._share(self.xp, name, add, "coop.sharedXp", broken=self.xp_not_shared)
+        return {"before": before, "after": {"xp": self.xp[name]}}
+
+    def v_storypoints(self, name, args):
+        add = int(args.get("add", 0))
+        if add == 0 or self.story_points[name] + add < 0:
+            raise ValueError("storypoints add must not be 0 or spend more than there is")
+        before = self.story_points[name]
+        self._share(self.story_points, name, add, "coop.sharedStoryPoints")
+        return {"before": before, "after": self.story_points[name]}
+
+    def v_ships(self, name, args):
+        return {"fleet": "own", "count": len(self.ships[name]), "ships": copy.deepcopy(self.ships[name])}
+
+    def v_gift(self, name, args):
+        if not self.session:
+            raise ValueError("no partner exchange installed (no session?)")
+        other = self._other(name)
+        if "memberId" in args:
+            ship = next((s for s in self.ships[name] if s["memberId"] == args["memberId"]), None)
+            if ship is None or len(self.ships[name]) < 2:
+                raise ValueError("no such ship, or the last ship stays with you")
+            self.ships[name].remove(ship)
+            arrived = copy.deepcopy(ship)
+            self.next_member += 1
+            arrived.update({"memberId": f"m{self.next_member}", "flagship": False, "officer": False})
+            if self.fit_lost:
+                arrived.update({"dmods": [], "hullmods": ["heavyarmor"]})
+            self._later(1.0, lambda: self.ships[other].append(arrived))
+            return {"canSend": True, "sent": True, "ship": ship}
+        quantity = int(args.get("quantity", 0))
+        if self.supplies[name] < quantity:
+            raise ValueError(f"only {self.supplies[name]} supplies aboard")
+        self.supplies[name] -= quantity
+        self._later(1.0, lambda: self.supplies.__setitem__(other, self.supplies[other] + quantity))
+        return {"canSend": True, "sent": True, "commodity": "supplies", "quantity": float(quantity)}
+
+    def v_rep(self, name, args):
+        if name != "host":
+            raise ValueError("rep is host-only")
+        faction, value = args["factionId"], float(args["value"])
+        before = self.relations["host"][faction]
+        self.relations["host"][faction] = value
+        if not self.rep_stuck:
+            self._later(12.0, lambda: self.relations["guest"].__setitem__(faction, value))
+        return {"factionId": faction, "before": before, "after": value}
+
+    def v_intel(self, name, args):
+        rows = []
+        if not self.no_bounty and (name == "host" or self.rules.get("coop.guestQuests")):
+            rows.append({"class": "PersonBountyIntel" if name == "host" else "CoopPersonBountyIntel",
+                         "title": "Personal Bounty - Jane Doe"})
+        return {"filter": args.get("filter", ""), "count": len(rows), "intel": rows}
+
+    def v_dock(self, name, args):
+        if not self.session:
+            raise ValueError("dock needs a session past the lobby")
+        wanted = args.get("marketId")
+        if self.docked[name]:
+            if not wanted or wanted == self.docked[name]:
+                return {"marketId": self.docked[name], "marketName": self.markets[self.docked[name]]["name"],
+                        "docked": True, "already": True}
+            raise ValueError("close the open dialog first")
+        if self.jumping[name]:
+            return {"jumping": True, "docked": False}
+        pos = self.host_pos if name == "host" else self.guest_pos
+        if wanted:
+            market_id = wanted
+        else:
+            here = [m for m, v in self.markets.items() if v["locationId"] == pos["locationId"]]
+            market_id = here[0] if here else (sorted(self.markets)[0] if args.get("jump") else None)
+            if market_id is None:
+                raise ValueError("no market here trades with the player")
+        market = self.markets[market_id]
+        if market["locationId"] != pos["locationId"]:
+            if not args.get("jump"):
+                raise ValueError(f"{market['name']} is in {market['locationId']}; pass jump:true")
+            self.jumping[name] = (self.t + 3.0, market_id)
+            return {"marketId": market_id, "marketName": market["name"], "jumping": True, "docked": False}
+        pos.update({"x": market["x"] + 400, "y": market["y"]})
+        self.docked[name] = market_id
+        if name == "guest":
+            self.stock["guest"][market_id] = copy.deepcopy(self.stock["host"][market_id])
+            self.stock_ready_at = self.t + 1.0
+        return {"marketId": market_id, "marketName": market["name"], "locationId": market["locationId"],
+                "docked": True, "jumping": False}
+
+    def v_market(self, name, args):
+        stock = self.stock[name].get(args.get("marketId"))
+        if stock is None:
+            return {"stocked": False}
+        return {"stocked": True, "items": [{"kind": "COMMODITY", "itemId": k, "quantity": v} for k, v in stock.items()]}
+
+    def v_trade(self, name, args):
+        market_id = self.docked[name]
+        if market_id is None:
+            raise ValueError("dock at a market first (dock)")
+        if name == "guest" and self.t < self.stock_ready_at:
+            raise ValueError(f"still waiting for the host's stock of {market_id}")
+        quantity = int(args["quantity"])
+        item = args.get("commodity") or "supplies"
+        shop = self.stock[name][market_id]
+        before = shop[item]
+        shop[item] -= quantity
+        price = abs(quantity) * (BUY_PRICE if quantity > 0 else SELL_PRICE)
+        self._share(self.wallet, name, -price if quantity > 0 else price, "coop.sharedTreasury")
+        if name == "guest" and not self.stock_not_synced:
+            host_shop = self.stock["host"][market_id]
+            self._later(1.0, lambda: host_shop.__setitem__(item, host_shop[item] - quantity))
+        self.trades.append((name, market_id, item, quantity))
+        return {"marketId": market_id, "commodity": item, "quantity": quantity, "price": price,
+                "shopBefore": float(before), "shopAfter": float(shop[item])}
+
+    def v_save(self, name, args):
+        if name == "guest" and not args.get("force"):
+            raise ValueError("an unforced guest save is refused")
+        if self.docked[name] or (name == "host" and self.dialog is not None):
+            raise ValueError("autosave() is silently skipped unless the campaign is on screen with no dialog open")
+        self.saved_at = self.t
+        return {"requested": True, "performed": True, "role": name.upper()}
 
     def v_ability(self, name, args):
         if args.get("abilityId") == "coop_teleport" and name == "guest" and self.session:
@@ -357,6 +570,13 @@ class World:
         return {"fleetId": "fleet-1", "dialogShown": True}
 
     def v_dialog(self, name, args):
+        if self.session and self.docked.get(name):
+            market = self.markets[self.docked[name]]
+            if args.get("dismiss"):
+                self.docked[name] = None
+                return {"open": True, "dismissed": True, "options": []}
+            return {"open": True, "plugin": "RuleBasedInteractionDialogPluginImpl", "targetName": market["name"],
+                    "options": []}
         if not self.session:
             # The co-op lobby is an interaction dialog with no fleet-encounter options.
             if args.get("select"):
@@ -367,7 +587,7 @@ class World:
                 raise ValueError("no option " + str(args.get("select")))
             return {"open": True, "options": []}
         if name != "host" or self.dialog is None:
-            if args.get("select"):
+            if args.get("select") or args.get("dismiss"):
                 raise ValueError("no interaction dialog open")
             return {"open": False}
         present = ["OPEN_COMM", "ENGAGE", "LEAVE"] if self.dialog == "encounter" else ["CONTINUE_LOOT", "LEAVE"]

@@ -21,8 +21,10 @@ import java.util.TreeSet;
  *       it.</li>
  *   <li>{@code -Dcoop.debug.bridge.verbs=test|all|a,b,c}: the verbs this game answers.
  *       {@code test} is {@link #TEST_VERBS}, the reads and the few presses the test runner needs;
- *       {@code all} (and an absent property, which keeps the upstream MCP tool working) is every
- *       verb. The test runner's launch line always says {@code test}.</li>
+ *       {@code campaign} in a comma list adds {@link #CAMPAIGN_VERBS}, the small reversible edits
+ *       the runner's shared-campaign and trade checks make; {@code all} (and an absent property,
+ *       which keeps the upstream MCP tool working) is every verb. {@code coop-mac.sh bridge both on}
+ *       writes {@code test,campaign}; {@code bridge both basic} writes {@code test}.</li>
  * </ul>
  *
  * <p>Both are read once, when the bridge is built (a campaign load). Pure apart from
@@ -44,6 +46,16 @@ public final class CoopBridgeAccess {
             "lobby", "dialog", "press", "battle", "combatscript", "cleanup", "combat",
             "ability", "pause", "save", "mark", "notice", "moveaway", "screenshot", "screenshotget", "burst",
             "burstget")));
+
+    /**
+     * The shared-campaign checks ({@code coopbot drive}, steps shared and trade): a bounded wallet,
+     * XP or story point change, a Partner Exchange gift, a host standing nudge, a scripted trade at
+     * the market this game is docked at, and the reads that check them. The runner undoes each
+     * change it makes (XP aside, which vanilla cannot take back). Still left out: memory writes,
+     * cargo and ship grants from nowhere, net faults, spawners and every other QA lever.
+     */
+    public static final Set<String> CAMPAIGN_VERBS = Collections.unmodifiableSet(new TreeSet<>(Set.of(
+            "wallet", "xp", "storypoints", "gift", "rep", "intel", "cargo", "market", "dock", "trade")));
 
     /** Verbs a game answers while a battle is on screen; the campaign is not running then. */
     public static final Set<String> COMBAT_VERBS = Collections.unmodifiableSet(new TreeSet<>(Set.of(
@@ -83,6 +95,8 @@ public final class CoopBridgeAccess {
             String verb = part.trim().toLowerCase(Locale.ROOT);
             if ("test".equals(verb)) {
                 out.addAll(TEST_VERBS);
+            } else if ("campaign".equals(verb)) {
+                out.addAll(CAMPAIGN_VERBS);
             } else if (!verb.isEmpty()) {
                 out.add(verb);
             }

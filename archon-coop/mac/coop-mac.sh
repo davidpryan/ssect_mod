@@ -9,7 +9,8 @@
 #   coop-mac.sh logs                   zip both logs and recordings onto the Desktop, to send back
 #
 # The semi-automated test (the runner drives both games through the mod's in-game test bridge):
-#   coop-mac.sh bridge both on         give both copies the test bridge (loopback only, random token)
+#   coop-mac.sh bridge both on         give both copies the test bridge (loopback only, random token);
+#                                      "basic" instead of "on" leaves out the campaign checks' verbs
 #   coop-mac.sh launch both            start both games, then load the campaign in each
 #   coop-mac.sh drive                  run the test; it says when it needs you and in which window
 #   coop-mac.sh burst                  record every frame both games draw for 4 s (fly or follow first)
@@ -22,9 +23,12 @@
 #   coop-mac.sh setup   [APP]          install, then make the guest copy if there is none, then set the
 #                                      host and guest roles
 #   coop-mac.sh selftest APP record|script|off   the test bot's recorder flag (see archon-coop/test-bot)
-#   coop-mac.sh bridge  host|guest|both|APP on|off [PORT]   the mod's in-game test bridge on this copy's
-#                                      launch line: 127.0.0.1 only, a fresh random token, the test verbs
-#                                      only (host 7801, guest 7802). Off removes all three flags
+#   coop-mac.sh bridge  host|guest|both|APP on|basic|off [PORT]   the mod's in-game test bridge on this
+#                                      copy's launch line: 127.0.0.1 only, a fresh random token (host 7801,
+#                                      guest 7802). On allows the runner's verbs and the campaign checks'
+#                                      small wallet, gift, standing and trade changes (verbs=test,campaign);
+#                                      basic allows the runner's verbs only (verbs=test). Off removes all
+#                                      three flags
 #   coop-mac.sh drive   [OPTIONS]      run the semi-automated test (coopbot drive; --help lists options)
 #   coop-mac.sh burst   [OPTIONS]      one motion burst in both games now, to measure jerkiness
 #                                      (coopbot burst; --help lists options)
@@ -287,19 +291,21 @@ PY2
   say "Stream:       ${flags:-defaults (medium, on)}"
 }
 
-# Sets the in-game test bridge's three flags on this copy's launch line (on) or removes them (off).
+# Sets the in-game test bridge's three flags on this copy's launch line (on, basic) or removes them (off).
 # Same edit as set_selftest. A fresh random token every time, so only the runner, which reads it back
-# from this same line, can use the bridge; verbs=test keeps it to the runner's verbs.
+# from this same line, can use the bridge. verbs=test keeps it to the runner's verbs; on adds the
+# campaign checks' verbs (verbs=test,campaign: bounded wallet, XP, story point, gift, standing and
+# trade changes, each one undone by the runner).
 set_bridge() {
-  local mode="$1" port="${2:-7801}" flags="" token=""
-  case "$mode" in on|off) ;; *) die "bridge must be on or off" ;; esac
+  local mode="$1" port="${2:-7801}" flags="" token="" verbs="test,campaign"
+  case "$mode" in on|off) ;; basic) verbs="test" ;; *) die "bridge must be on, basic or off" ;; esac
   case "$port" in ""|*[!0-9]*) die "'$port' is not a port number" ;; esac
   [ "$port" -ge 1024 ] && [ "$port" -le 65535 ] || die "pick a port between 1024 and 65535"
   [ -n "$LAUNCH" ] || die "could not find the file that starts the game"
   [ -f "$LAUNCH.coop-backup" ] || cp "$LAUNCH" "$LAUNCH.coop-backup"
-  if [ "$mode" = on ]; then
+  if [ "$mode" != off ]; then
     token="$(python3 -c 'import secrets; print(secrets.token_hex(16))')"
-    flags="-Dcoop.debug.bridge=$port -Dcoop.debug.bridge.token=$token -Dcoop.debug.bridge.verbs=test"
+    flags="-Dcoop.debug.bridge=$port -Dcoop.debug.bridge.token=$token -Dcoop.debug.bridge.verbs=$verbs"
   fi
   python3 - "$LAUNCH" "$flags" <<'PY3'
 import re, sys
@@ -312,7 +318,8 @@ if flags:
         sys.exit('STOP: no -classpath or -cp found in ' + path)
 open(path, 'w', encoding='utf-8', errors='surrogateescape').write(s)
 PY3
-  if [ "$mode" = on ]; then say "Test bridge:  on, 127.0.0.1:$port (fresh token, test verbs only)"
+  if [ "$mode" = on ]; then say "Test bridge:  on, 127.0.0.1:$port (fresh token, test and campaign-check verbs)"
+  elif [ "$mode" = basic ]; then say "Test bridge:  on, 127.0.0.1:$port (fresh token, test verbs only)"
   else say "Test bridge:  off"; fi
 }
 
@@ -324,7 +331,7 @@ bridge_cmd() {
     both)  need_guest_copy
            resolve_app "$HOST_APP"; set_bridge "$mode" 7801
            resolve_app "$GUEST_APP"; set_bridge "$mode" 7802 ;;
-    "")    die "say which copy: coop-mac.sh bridge host|guest|both|APP on|off" ;;
+    "")    die "say which copy: coop-mac.sh bridge host|guest|both|APP on|basic|off" ;;
     *)     resolve_app "$which"; set_bridge "$mode" "${port:-7801}" ;;
   esac
   [ "$mode" = off ] || say "Restart the game(s) for it to take effect. Then: coop-mac.sh drive"

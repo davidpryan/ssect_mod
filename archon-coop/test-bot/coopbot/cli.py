@@ -265,7 +265,7 @@ def cmd_drive(args):
                     load_wait=args.load_wait, connect_wait=args.connect_wait, teleport=not args.no_teleport,
                     collect=_drive_collector(directory, args), shots=not args.no_shots,
                     shot_every=args.shot_every, zip_report=not args.no_zip, bursts=not args.no_bursts,
-                    burst_seconds=args.burst_seconds, burst_fps=args.burst_fps)
+                    burst_seconds=args.burst_seconds, burst_fps=args.burst_fps, campaign=not args.no_campaign)
     return run.run(steps)
 
 
@@ -331,6 +331,10 @@ def parser():
     p.add_argument("--load-wait", type=float, default=900.0, help="seconds to wait for both campaigns to load")
     p.add_argument("--connect-wait", type=float, default=180.0, help="seconds to wait for the session to start")
     p.add_argument("--no-teleport", action="store_true", help="skip the Teleport to Partner step")
+    p.add_argument("--no-campaign", action="store_true",
+                   help="skip the shared and trade steps (by default the run moves a few credits, story points, "
+                        "supplies, a ship and one standing between the games and back, adds 200 experience and "
+                        "trades 5 units at a market in each game)")
     p.add_argument("--no-shots", action="store_true",
                    help="take no in-game screenshots (by default both games picture their own window at every "
                         "step and every few seconds of the battle, into shots/ in the report)")

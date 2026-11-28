@@ -2,7 +2,10 @@
 
 You start both games and load the campaign; the runner does the rest it can do from inside the games:
 the lobby presses, the session check, Teleport to Partner, a test battle on the host, the guest joining
-it and opening the battle view, the checks after the battle and the log collection. Where only a person
+it and opening the battle view, the checks after the battle and the log collection. Around the battle it
+checks what the two players share in the campaign (coopbot/campaign.py): the shared wallet, story points
+and experience, Partner Exchange gifts, faction standing and bounties, a trade at a market in each game,
+and a co-op save. Where only a person
 can act (the deployment screen, flying), it says exactly what to do in which window and carries on as
 soon as the game shows it was done.
 
@@ -31,17 +34,20 @@ import time
 
 from coopbot import burst as bursts
 from coopbot.bridge import BridgeDown, BridgeRefused
+from coopbot.campaign import CampaignSteps
 from coopbot.util import say, write_json
 
 PASS, FAIL, SKIP, WARN = "pass", "FAIL", "skipped", "warn"
 
 # Seconds the session step gives the shared wallet to settle after the lobby releases.
 SETTLE_SECONDS = 20.0
-STEP_ORDER = ["preflight", "games", "connect", "session", "teleport", "motion", "battle", "join", "fly", "after",
-              "logs"]
+STEP_ORDER = ["preflight", "games", "connect", "session", "shared", "teleport", "motion", "battle", "join", "fly",
+              "after", "trade", "save", "logs"]
 # What each game's screen says the run is doing.
 STEP_TITLES = {"preflight": "checking the setup", "games": "waiting for both campaigns",
                "connect": "connecting the two games", "session": "checking the shared session",
+               "shared": "the shared wallet, story points, experience, gifts and standing",
+               "trade": "a trade at a market in each game", "save": "a co-op save",
                "motion": "recording the partner fleet on the move",
                "teleport": "Teleport to Partner", "battle": "a test battle on the host",
                "join": "the guest joins the battle", "fly": "flying in the battle",
@@ -124,12 +130,12 @@ class Console:
         return text[:1]
 
 
-class Run:
+class Run(CampaignSteps):
     def __init__(self, host, guest, out_dir, console=None, clock=time.monotonic, sleep=time.sleep,
                  fight_seconds=90.0, view="view", every=1.0, load_wait=900.0, connect_wait=180.0,
                  teleport=True, collect=None, apps=None, shots=True, shot_every=SHOT_EVERY_SECONDS,
                  shot_width=SHOT_WIDTH, zip_report=True, bursts=True, burst_seconds=BURST_SECONDS,
-                 burst_fps=BURST_FPS):
+                 burst_fps=BURST_FPS, campaign=True):
         self.host = host
         self.guest = guest
         self.out_dir = out_dir
@@ -145,6 +151,9 @@ class Run:
         self.collect = collect
         self.apps = apps or {}
         self.steps = []
+        self.checks = []
+        self.campaign_on = bool(campaign)
+        self._campaign_why = "unasked"
         self.facts = {}
         self.started = time.strftime("%Y-%m-%d %H:%M:%S")
         self.shots_on = bool(shots)
@@ -185,7 +194,8 @@ class Run:
             return
         os.makedirs(self.out_dir, exist_ok=True)
         write_json(os.path.join(self.out_dir, "report.json"),
-                   {"started": self.started, "steps": self.steps, "facts": self.facts, "shots": self.shots,
+                   {"started": self.started, "steps": self.steps, "checks": self.checks, "facts": self.facts,
+                    "shots": self.shots,
                     "bursts": [_burst_brief(b) for b in self.bursts],
                     "bridges": {"host": self.host.describe(), "guest": self.guest.describe()}})
         lines = [f"# Coop test run, {self.started}", "",
@@ -194,6 +204,11 @@ class Run:
         for s in self.steps:
             detail = str(s["detail"]).replace("|", "/").replace("\n", " ")
             lines.append(f"| {s['step']} | {s['status']} | {detail} |")
+        if self.checks:
+            lines += ["", "## Campaign checks", "", "| Step | Check | Result | Detail |", "| --- | --- | --- | --- |"]
+            for c in self.checks:
+                detail = str(c["detail"]).replace("|", "/").replace("\n", " ")
+                lines.append(f"| {c['step']} | {c['check']} | {c['status']} | {detail} |")
         if self.shots:
             saved = [s for s in self.shots if s.get("file")]
             lines += ["", f"## Screenshots ({len(saved)} saved, open {SHOT_DIR}/index.html to page through them)", ""]
@@ -531,11 +546,18 @@ class Run:
     # 1 ------------------------------------------------------------------------------------------------
     def step_preflight(self):
         problems = []
+        basic = []
         for b in (self.host, self.guest):
             if not b.token:
                 problems.append(f"{b.name} has no bridge token on its launch line")
-            if b.verbs not in ("test",):
-                problems.append(f"{b.name} bridge answers verbs={b.verbs}; the test list is safer (verbs=test)")
+            if b.verbs == "test":
+                basic.append(b.name)
+            elif b.verbs not in ("test,campaign",):
+                problems.append(f"{b.name} bridge answers verbs={b.verbs}; the test lists are safer "
+                                "(verbs=test,campaign)")
+        if basic and self.campaign_on:
+            problems.append(" and ".join(basic) + " answer only the test list (verbs=test), so the campaign checks "
+                            "will be skipped; coop-mac.sh bridge both on adds them")
         if self.host.port == self.guest.port:
             return self.record("preflight", FAIL, f"both copies use bridge port {self.host.port}; "
                                "run coop-mac.sh bridge both on (host 7801, guest 7802)")
@@ -1118,7 +1140,11 @@ class Run:
         detail = f"logs and recordings copied to {folder}"
         if problems:
             detail += "; problem lines: " + ", ".join(f"{k} {v}" for k, v in problems.items())
-        return self.record("logs", PASS, detail, {"folder": folder, "problems": problems})
+        paired = self._paired_save(folder)
+        if paired:
+            detail += f"; guest paired save: {paired[1]}"
+        return self.record("logs", WARN if paired and paired[1] == FAIL else PASS, detail,
+                           {"folder": folder, "problems": problems})
 
 
 def where_words(window, short=False):

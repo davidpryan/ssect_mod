@@ -2,7 +2,7 @@
 
 The bridge lives inside the coop mod, listens on 127.0.0.1 only, and exists only when the game's launch
 line carries -Dcoop.debug.bridge=<port>. `coop-mac.sh bridge APP on` adds that, a random
--Dcoop.debug.bridge.token=<secret> and -Dcoop.debug.bridge.verbs=test (the runner's verbs only). This
+-Dcoop.debug.bridge.token=<secret> and -Dcoop.debug.bridge.verbs=test,campaign (the runner's verbs only). This
 module reads all three back from the same launch line, so nothing has to be copied by hand.
 
 Nothing here touches the Mac: no keys, no mouse, no other app. One newline-delimited JSON request per

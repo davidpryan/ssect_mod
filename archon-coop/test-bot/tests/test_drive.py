@@ -18,9 +18,10 @@ class _NoInput:
 
 def _run(world, games, out_dir, **kw):
     steps = kw.pop("steps", None)
-    host = bridge.Bridge("host", games.port("host"), token=kw.pop("host_token", TOKEN["host"]), verbs="test",
+    verbs = kw.pop("verbs", "test,campaign")
+    host = bridge.Bridge("host", games.port("host"), token=kw.pop("host_token", TOKEN["host"]), verbs=verbs,
                          timeout=0.4)
-    guest = bridge.Bridge("guest", games.port("guest"), token=TOKEN["guest"], verbs="test", timeout=0.4)
+    guest = bridge.Bridge("guest", games.port("guest"), token=TOKEN["guest"], verbs=verbs, timeout=0.4)
     out = io.StringIO()
     run = drive.Run(host, guest, out_dir, console=drive.Console(out=out, stdin=_NoInput()),
                     clock=lambda: world.t, sleep=world.advance,
@@ -73,8 +74,8 @@ class DriveTest(unittest.TestCase):
         _run(world, games, self.out, fight_seconds=20)
         for game in ("host", "guest"):
             lines = [t for g, t, _ in world.notices if g == game]
-            self.assertIn("Coop test run, step 3 of 11: connecting the two games", lines)
-            self.assertTrue(lines[-1].startswith("Coop test run finished: 11 pass, 0 fail"), lines[-1])
+            self.assertIn("Coop test run, step 3 of 14: connecting the two games", lines)
+            self.assertTrue(lines[-1].startswith("Coop test run finished: 14 pass, 0 fail"), lines[-1])
         turns = [(g, t) for g, t, turn in world.notices if turn]
         self.assertIn(("host", "YOUR TURN in this window: deploy your ships and press Done; the battle then starts "
                                "by itself"), turns)
@@ -83,7 +84,7 @@ class DriveTest(unittest.TestCase):
                                 "starts by itself", False), world.notices)
         after_deploy = world.notices[world.notices.index(("host", "YOUR TURN in this window: deploy your ships and "
                                                                   "press Done; the battle then starts by itself", True)) + 2:]
-        self.assertIn(("host", "Coop test run, step 7 of 11: a test battle on the host", False), after_deploy,
+        self.assertIn(("host", "Coop test run, step 8 of 14: a test battle on the host", False), after_deploy,
                       "once the person has done it, the window goes back to the step's line")
 
     def test_both_games_take_screenshots_at_each_step_and_through_the_battle(self):
@@ -313,6 +314,8 @@ class DriveTest(unittest.TestCase):
         allowed = {"hello", "connect", "status", "screen", "harness", "archon", "ships", "feed", "lobby", "dialog",
                    "press", "battle", "combatscript", "cleanup", "combat", "ability", "pause", "save", "mark",
                    "notice", "moveaway", "screenshot", "screenshotget", "burst", "burstget"}
+        # CoopBridgeAccess.CAMPAIGN_VERBS, which coop-mac.sh bridge both on adds (verbs=test,campaign)
+        allowed |= {"wallet", "xp", "storypoints", "gift", "rep", "intel", "cargo", "market", "dock", "trade"}
         self.assertTrue(sent <= allowed, sent - allowed)
 
     def test_a_host_that_stops_running_is_named_as_the_connect_failure(self):
@@ -368,7 +371,7 @@ class DriveTest(unittest.TestCase):
 
     def test_parse_steps(self):
         self.assertEqual(drive.STEP_ORDER, drive.parse_steps(None))
-        self.assertEqual(["connect", "session", "teleport"], drive.parse_steps("connect-teleport"))
+        self.assertEqual(["connect", "session", "shared", "teleport"], drive.parse_steps("connect-teleport"))
         self.assertEqual(["battle", "logs"], drive.parse_steps("battle, logs"))
         with self.assertRaises(ValueError):
             drive.parse_steps("dance")

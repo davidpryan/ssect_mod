@@ -121,7 +121,7 @@ class CoopTestScreenshotTest {
         Pattern javaIo = Pattern.compile("java\\.io\\.([A-Za-z]+)");
         List<String> offenders = new ArrayList<>();
         for (String name : List.of("CoopTestScreenshot", "CoopTestScreenshotHook", "CoopTestScreenshotCombatPlugin",
-                "CoopTestBurst", "CoopTestBurstFrame")) {
+                "CoopTestBurst", "CoopTestBurstFrame", "CoopTestCampaign")) {
             Path p = Path.of("src/main/java/coop/debug/" + name + ".java");
             String text = Files.readString(p, StandardCharsets.UTF_8);
             Matcher m = javaIo.matcher(text);
