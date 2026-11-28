@@ -284,7 +284,7 @@ class World:
         where = them["locationId"].split(":")[-1].title()
         same = me["locationId"] == them["locationId"]
         distance = ((me["x"] - them["x"]) ** 2 + (me["y"] - them["y"]) ** 2) ** 0.5 if same else None
-        beside = same and distance < 1500 and self.partner_ui != "stale"
+        beside = same and distance <= 600 and self.partner_ui != "stale"  # PR #31: beside within 600 su
         partner = "Guest" if name == "host" else "Host"
         line = f"Partner {partner} · " + ("beside you" if beside else f"{where}, {distance / 1000:.1f}k su E"
                                           if same else where)
