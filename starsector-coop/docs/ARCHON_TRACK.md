@@ -356,14 +356,13 @@ Follow Partner smoothing (2026-11-28). The first version steered only from outsi
 go the moment it was back inside, so behind a moving partner it flipped between steered and released
 many times a second: the "jerky" report. `CoopFollowSteering` now steers every frame while the partner
 moves (smoothed velocity, moving above 12 su/s and stopped below 6), toward a station half the ring
-behind them along their heading, led by `v^2 / 2a` from the follower's own `getAcceleration()` plus a
-slow trim that holds the trailing distance whatever the engine's braking curve is. The station swings
-at most 90 degrees a second. With the partner stopped (for 0.75 s) the old ring rule applies, and on
-letting go it calls `setMoveDestination` on the last aim point so the fleet coasts to a stop there
-instead of turning back to an older click. The click that switches the toggle on is not taken as the
-player steering. Unit-tested against a fleet model with two braking curves; unverified in the game:
-that the player fleet's own destination persists after the override stops (vanilla
-`HassleNPCScript` re-issues the override every frame, which suggests it lasts one frame), and that a
-fleet brakes smoothly into a moving destination. A click on a UI button while following still leaves
-the fleet heading for its previous destination for the 2 s yield. In the same pass the interpolation
-delay now narrows only after 30 s without a wider ask (`CoopNetPump.INTERP_DELAY_NARROW_CALM_MILLIS`).
+behind them along their heading. The station is led by the game's own steering lag, `v^2 / 3a + v / 4`
+(from `SmoothMovementModule.advance` in the RC9 jar, with `a` = the follower's `getAcceleration()`),
+plus a slow trim that holds the trailing distance. The station swings at most 90 degrees a second.
+When the partner slows, the aim never comes closer than where the follower would glide to, so it
+does not overshoot and back up. With the partner stopped (for 0.75 s) the old ring rule applies. The
+click that switches the toggle on is not taken as the player steering. Verified in the RC9 bytecode:
+`setMoveDestinationOverride` writes the fleet's own move destination, and the override flag is
+cleared after each movement step, so the destination persists after following lets go. Unit-tested
+against a model of that steering; not yet run in the game. In the same pass the interpolation delay
+now narrows only after 30 s without a wider ask (`CoopNetPump.INTERP_DELAY_NARROW_CALM_MILLIS`).
