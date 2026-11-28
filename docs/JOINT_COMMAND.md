@@ -2,7 +2,7 @@
 
 Archon track add-on, package `coop.joint`, 2026-11-28. Lets both players command the two fleets in a
 shared battle and steer each other's fleets on the campaign map. **Not yet run in a live game.** All
-code compiles against the 0.98a-RC7 API source (github.com/jaghaimo/starsector-api) and 118 unit
+code compiles against the 0.98a-RC7 API source (github.com/jaghaimo/starsector-api) and 134 unit
 tests pass; engine behaviour behind the calls is unverified until the probe below runs.
 
 Design answers (2026-11-28) this follows: partner commands through hotkeys over the
@@ -133,10 +133,11 @@ Then the partner's map. It needs the `JOINT_*` messages on the wire (HOOKS step 
 | Do this | Pass | Fail |
 | --- | --- | --- |
 | Joint command on. The partner's fleet joins the other player's battle | the partner's machine shows "Open tactical map" or "Close", and the log has `Coop joint map will be offered for this battle` | no dialog |
-| Open tactical map | the battle draws with own, partner and visible enemy ships, and `Coop joint map opened WxH` is logged | blank panel, or the game errors out |
+| Before anyone opens the map | the fighter's log has `Coop joint map not open on the partner's side: tactical every 1000 ms` | no such line |
+| Open tactical map | the battle draws with own, partner and visible enemy ships, and `Coop joint map opened WxH` is logged; the fighter's log switches to `tactical every 150 ms` | blank panel, the game errors out, or the fighter stays at 1000 ms |
 | Select own ships, right-click an enemy | `Coop joint order PARTNER ENGAGE ... applied to N` on the fighter's log, and "accepted" on the map's status line | `refused`, or no answer within 3 s |
 | Fighter pauses combat for a minute while the partner gives orders | the orders still apply, and no `no BATTLE_STATUS for` warning appears on the partner's log | the partner's world unfreezes or shows a battle-over banner |
-| Esc twice, then Close | the map closes, then the dialog closes, and no second offer comes this battle | it reopens |
+| Esc twice, then Close | the map closes, then the dialog closes, and no second offer comes this battle; the fighter's log goes back to `tactical every 1000 ms` | it reopens, or the fighter stays at 150 ms |
 | Battle ends with the map open | the map and dialog close by themselves | they stay up |
 
 Then the shared doctrine (J8), on the Coop Options intel page, "Shared doctrine" block:
