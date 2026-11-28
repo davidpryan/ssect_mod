@@ -326,8 +326,8 @@ GUEST · session active · paused by host · guest 2h behind · 118 ms · loss 3
   more of game time. It should shrink on its own.
 - **Round trip and loss** are the live link measurements.
 - **udp** or **tcp fallback** is the transport carrying fleet positions.
-- **A rate in Hz** appears only when the mod has moved off its usual 10 Hz update rate, which it does
-  on a link with sustained loss.
+- **A rate in Hz** appears only when the mod has moved off its usual 10 Hz update rate: 20 Hz after
+  half a minute on a clean link, 5 Hz on a link with sustained loss or a slow round trip.
 
 ### The "Coop Session" intel page
 
