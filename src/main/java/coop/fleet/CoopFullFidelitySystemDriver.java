@@ -79,7 +79,13 @@ public final class CoopFullFidelitySystemDriver {
             Boolean.parseBoolean(System.getProperty(ENABLED_PROPERTY, "true"));
 
     /** The unused second parameter of {@code BaseLocation.advance} on 0.98.5a-RC9. */
-    private static final String ADVANCE_PARAM_CLASS = "com.fs.starfarer.util.oOOO$new";
+    /**
+     * The obfuscated second parameter of {@code StarSystem.advance(float, X)}: {@code util.super.B}
+     * on 0.98.5a-RC9 (checked with javap against the RC9 jar, 2026-11-28), {@code util.oOOO$new}
+     * before it. The first one that loads is used.
+     */
+    private static final String[] ADVANCE_PARAM_CLASSES = {
+            "com.fs.starfarer.util.super.B", "com.fs.starfarer.util.oOOO$new"};
 
     private static boolean handlesResolved;
     private static boolean permanentlyDisabled;
@@ -332,6 +338,18 @@ public final class CoopFullFidelitySystemDriver {
 
     // ---- MethodHandle resolution ------------------------------------------------------------------
 
+    static Class<?> advanceParamClass(ClassLoader loader) throws ClassNotFoundException {
+        ClassNotFoundException first = null;
+        for (String name : ADVANCE_PARAM_CLASSES) {
+            try {
+                return Class.forName(name, false, loader);
+            } catch (ClassNotFoundException miss) {
+                if (first == null) first = miss; else first.addSuppressed(miss);
+            }
+        }
+        throw first;
+    }
+
     private static synchronized boolean resolveHandles(SectorAPI sector, LocationAPI system) {
         if (handlesResolved) {
             return !permanentlyDisabled;
@@ -340,8 +358,7 @@ public final class CoopFullFidelitySystemDriver {
         try {
             Class<?> engineClass = sector.getClass();
             Class<?> systemClass = system.getClass();
-            Class<?> advanceParam = Class.forName(
-                    ADVANCE_PARAM_CLASS, false, systemClass.getClassLoader());
+            Class<?> advanceParam = advanceParamClass(systemClass.getClassLoader());
 
             starSystemsGetter = findGetter(engineClass, "starSystems", List.class)
                     .asType(MethodType.methodType(List.class, Object.class));
