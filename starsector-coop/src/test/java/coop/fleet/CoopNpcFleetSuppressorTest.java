@@ -550,6 +550,57 @@ class CoopNpcFleetSuppressorTest {
                 "a session (re)start sweeps immediately rather than an interval later");
     }
 
+    // ---- Archon track: the keeper exception (coop.guestQuests) --------------------------------
+
+    @Test
+    void theKeeperKeepsWhatItSaysAndTheRestIsStillSwept() {
+        SweepSector sector = new SweepSector(); // one plain fleet
+        sector.corvus.fleets.add(new FakeSweptFleet(Map.of("$keep", true)));
+        CoopNpcFleetSuppressor suppressor = new CoopNpcFleetSuppressor();
+        suppressor.setKeeper((fleet, player) -> fleet.getMemoryWithoutUpdate().getBoolean("$keep"));
+
+        suppressor.tick(sector.proxy(), 1_000L);
+
+        assertEquals(1, sector.corvus.removed.size(), "only the plain fleet goes");
+        assertEquals(1, sector.corvus.fleets.size(), "the kept one stays");
+    }
+
+    @Test
+    void theKeeperIsOnlyAskedAboutFleetsTheSweepWouldRemove() {
+        SweepSector sector = new SweepSector();
+        sector.corvus.fleets.clear();
+        sector.corvus.fleets.add(FakeSweptFleet.mirror());
+        List<CampaignFleetAPI> asked = new ArrayList<>();
+        CoopNpcFleetSuppressor suppressor = new CoopNpcFleetSuppressor();
+        suppressor.setKeeper((fleet, player) -> {
+            asked.add(fleet);
+            return false;
+        });
+        suppressor.tick(sector.proxy(), 1_000L);
+        assertTrue(asked.isEmpty(), "a host mirror never reaches the exception");
+    }
+
+    @Test
+    void aThrowingKeeperKeepsNothing() {
+        SweepSector sector = new SweepSector();
+        CoopNpcFleetSuppressor suppressor = new CoopNpcFleetSuppressor();
+        suppressor.setKeeper((fleet, player) -> {
+            throw new IllegalStateException("engine says no");
+        });
+        suppressor.tick(sector.proxy(), 1_000L);
+        assertEquals(1, sector.corvus.removed.size(), "the sweep's old rule is the safe default");
+    }
+
+    @Test
+    void withNoKeeperTheSweepIsUnchanged() {
+        SweepSector sector = new SweepSector();
+        sector.corvus.fleets.add(new FakeSweptFleet(Map.of("$keep", true)));
+        CoopNpcFleetSuppressor suppressor = new CoopNpcFleetSuppressor();
+        suppressor.setKeeper(null);
+        suppressor.tick(sector.proxy(), 1_000L);
+        assertEquals(2, sector.corvus.removed.size());
+    }
+
     @Test
     void aLocationWithNothingToRemoveIsNotCopied() {
         // The whole point of the gate plus the detect-before-copy pass: on a suppressed guest almost

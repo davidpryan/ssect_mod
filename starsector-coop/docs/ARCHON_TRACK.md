@@ -32,6 +32,8 @@ of Nick XR's Cooperative Combat (MIT, https://bitbucket.org/NickWWest/starsector
 | Shared doctrine (auto-retreat lines, stance, which fleets), set by either player on the Coop Options page | host policy `coop.joint.doctrine`; a guest's edit travels as `JOINT_DOCTRINE` | none set |
 | Fleet orders on Right Ctrl or Right Option plus your Cooperative Combat keys (Mac keys on a Mac); the fighting player orders the partner's ships on the modifier plus the navigation block (plus 8, 9, 0, backslash and delete on a Mac) | `coop.joint` (`JointKeyBindings`, `JointPlatform`) and the fork, which publishes `coop.ccKeys.p2` and ignores its keys while one of `coop.orderModifierKeys` is held | on with joint command |
 | Nexerelin support: market owners, sizes and new NPC colonies copied from the host; the guest stops running Nexerelin's world sims; mirrors Nexerelin's battle dialog pulls in are put back out | `coop.compat.nex`, host policy `coop.nexerelinCompat` | off |
+| The guest's own quests and bounties: fleets its own missions spawn are kept and fought on the guest, and shown to the host as unengageable mirrors | `coop.compat.quests`, host policy `coop.guestQuests` | off |
+| The guest's own faction moves: NPC relation changes the guest's game makes (Nexerelin agents and peace, quest outcomes) are folded in by the host and shared | `coop.campaign.CoopGuestRelationWatcher`, `GUEST_REP_DELTA` type `FACTION_PAIR`, host policy `coop.guestFactionActions` | off |
 
 Everything already shared stays as shipped: planets, colonies and raids, station storage (also how
 ships move between fleets), reputation, markets, the clock and fast-forward, and the Phase 33
@@ -217,6 +219,53 @@ Known gaps, by design for this pass:
 - A host that plays the campaign without the guest moves markets the guest's save does not have, and
   the next reconnect is refused, exactly as it would be for a decivilization.
 
+## Guest parity design (`coop.compat.quests`, `coop.guestFactionActions`)
+
+Branch `archon/guest-parity`. Goal: what the host can do on its own game, the guest can too, with the
+host still the one authority for the shared world. Feasibility report:
+`archon-coop/research/GUEST_PARITY.md` in the project files.
+
+| State | Owner | How it crosses |
+| --- | --- | --- |
+| A quest or bounty fleet the guest's own game spawned | the guest, which simulates it and fights it | guest to host as `NPC_FLEET_SET` with `guest:` ids, once a second while there are any and once more when the last one goes; the host mirrors them in a second registry that its own replicator skips and never lowers the engagement shield of |
+| Which guest fleets count | the guest's sweep | `CoopGuestQuestFleets.judge`: a local NPC fleet (not the player, a station, a coop mirror or a staged encounter) that is `$missionImportant`, has an `IntelInfoPlugin` among its event listeners, or carries `$coopGuestOwned` or the sticky `$coopGuestQuestFleet` stamp |
+| An NPC pair relation the guest's game moved | the host | guest to host as `GUEST_REP_DELTA` type `FACTION_PAIR`, target the pair key, the *difference* since the host's or the guest's last word; the host folds it in clamped and answers with `FACTION_REL_DELTA` |
+
+- **Why the guest keeps the fleet instead of the host simulating it.** The quest's logic (HubMission
+  stages, `PersonBountyIntel`, MagicLib's `ActiveBounty`, a faction mod's script) lives in the guest's
+  memory and listens to that fleet object. Re-creating the fleet on the host would leave the guest's
+  quest watching a mirror whose death the guest's game never reports to it. Kept local, the battle is
+  an ordinary vanilla battle on the guest and the quest completes the way it does solo.
+- **Why the host cannot engage it.** Two simulations of one fleet would disagree about who killed
+  it. `tickHost` passes a null interaction target to `assertEngagementShields`, so the shield is
+  always up; the host joins the guest's battle with Fight Alongside instead.
+- **Safety.** `acceptedFromGuest` drops every entry without the prefix, so a guest can never address
+  a host fleet through this channel; the second registry means it could not anyway. The sweep asks
+  the keeper only about fleets it would remove, and a keeper that throws keeps nothing.
+- **Differences, not values, for relations.** A host change and a guest change to the same pair in the
+  same moment add up. The guest's watcher records every host value it applies, so nothing is echoed;
+  a guest move not yet scanned when a host value lands is sent first (`noteHost`). The first scan of
+  a session, a faction that appears, and a policy turned back on all record a baseline silently.
+  With Nexerelin enabled and `coop.nexerelinCompat` off the guest reports nothing, because its own
+  Nexerelin diplomacy is then running. Pairs with the player's faction stay on the existing
+  player-reputation path.
+- **No new message types.** `CoopMessageTypePolicyTest` is unchanged; `NPC_FLEET_SET` simply flows
+  the other way too, and `CoopRepDelta.TargetType` gains `FACTION_PAIR`.
+- **Off.** Both policies default off. With `coop.guestQuests` off the sweep is unchanged and the host
+  drops any guest mirrors on its next frame; with `coop.guestFactionActions` off the host ignores
+  `FACTION_PAIR` and the guest's watcher is reset.
+
+Known gaps, by design for this pass:
+
+- A host-posted bounty the guest kills pays nobody (the reconciler despawns the host fleet with no
+  battle parameter, so the host's intel does not pay, and the guest's game never had the intel).
+- Vanilla person bounties for the guest stay off: `PersonBountyManager` is a suppressed spawner.
+- A quest fleet with none of the marks is still swept; a mod can opt it in with `$coopGuestOwned`.
+- Host mirrors of guest fleets glide on 1 Hz samples; under fast-forward they step about once a
+  second.
+- Nexerelin alliances, an agent's market effects (destabilize, sabotage, rebellion), and Nexerelin's
+  intel for the host's invasions stay on the engine that made them.
+
 ## Joint battle flow
 
 1. Partner turns on `coop_ally` (Fight Alongside) and `coop_follow` (Follow Partner). Either
@@ -261,6 +310,25 @@ Known gaps, by design for this pass:
 | 23 | Guest engages an NPC with another NPC fleet close by | guest log `Coop put mirror ... back out of the local battle`; the battle has one enemy fleet |
 | 24 | Nexerelin on, policy off | host feed line and log warning once per session; nothing else changes |
 | 25 | Either player changes the shared doctrine on the Coop Options page, then a joint battle | both pages agree; a ship under the hull line retreats by itself; as in `docs/JOINT_COMMAND.md` "Then the shared doctrine" |
+| 26 | `coop.guestQuests` on: the guest takes a contact mission that spawns a target fleet (or a MagicLib bounty) | guest log `Coop guest quest fleet kept: ... mission-important`; the fleet stays on the guest's map |
+| 27 | Same, on the host | host log `Coop guest quest fleets on the host: 1 [guest:...]`; the fleet is on the host's map near where the guest sees it, tooltip "the partner's quest"; clicking it starts no battle |
+| 28 | Guest fights and kills that fleet, host with Fight Alongside on | an ordinary battle on the guest; the quest completes and pays the guest; the host's mirror goes within about a second (log count drops to 0) |
+| 29 | Save and reload the guest with the quest fleet alive | the fleet is still there after the load, with no second `kept` line; the host shows it again within a second of the reconnect |
+| 30 | `coop.guestQuests` off | the quest fleet is gone on the guest within a second of spawning, as before |
+| 31 | `coop.guestFactionActions` and `coop.nexerelinCompat` on: a Nexerelin agent on the guest lowers relations between two NPC factions | guest log `Coop GUEST_REP_DELTA faction pair=a\|b delta=...`; host log `Coop applied the guest's faction relation move`; both games show the same relation in the intel faction screen |
+| 32 | Host's Nexerelin diplomacy changes the same pair a moment later | the guest takes the host's value; no `GUEST_REP_DELTA faction pair` line follows it (no echo) |
+| 33 | `coop.guestFactionActions` on, Nexerelin on, `coop.nexerelinCompat` off | no `faction pair` lines from the guest |
+
+Unverified until checks 26 to 33 run: that vanilla, MagicLib and the common faction mods mark
+their quest targets `$missionImportant` or listen to them from an intel at the moment the fleet joins
+its location (the sweep runs every 250 ms, so a mark set later than that is too late); that a guest
+quest fleet's AI leaves the host's player mirror and the host's NPC mirrors alone on the guest; that
+`CoopFleetMirror` builds a correct fleet on the host from a guest snapshot. Checked against the
+Nexerelin source (0.12.3): the agents' `RaiseRelations` / `LowerRelations` go through
+`DiplomacyManager.adjustRelations`, which calls `FactionAPI.adjustRelationship` and reads the manager
+from sector persistent data, so it still works on the guest after the manager's script is removed.
+Its commissioner side effect on the player's own standing is a raw `adjustRelationship` that fires no
+reputation listener, so that part is lost: the host's 30 s standings snapshot puts the old value back.
 
 Unverified until checks 19 to 24 run: that `ListenerManagerAPI.removeListenerOfClass` removes a
 listener registered as that exact class; that the guest's `NexFleetInteractionDialogPluginImpl` is the

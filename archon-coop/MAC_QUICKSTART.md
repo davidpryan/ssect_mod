@@ -98,9 +98,9 @@ These commands set up the two windows:
 
 Two games need a lot of memory, so close other apps first. Then:
 
-1. Open the host app (`open /Applications/Starsector.app`), press **Play**, and start a **New
+1. Open the host app with `./archon-coop/mac/coop-mac.sh launch host`, press **Play**, and start a **New
    Game**.
-2. Open the guest app (`open -n ~/Applications/Starsector-Guest.app`), press **Play**, and start a
+2. Open the guest app with `./archon-coop/mac/coop-mac.sh launch guest`, press **Play**, and start a
    **New Game**.
 3. Both games load paused into the co-op lobby. In the host window, press **Start**.
 
@@ -128,6 +128,12 @@ treasury`, `gift`, `follow` and `joint` when a check fails.
   output names the launch file.
 - To remove the mods, delete `mods/coop` and `mods/CoOpCombat`.
 - To remove the second game, delete `~/Applications/Starsector-Guest.app`.
+
+## If a window opens but nothing can be clicked
+
+A game opened from Terminal can come up without focus, so clicks do nothing. `launch` brings the
+window to the front after 8 seconds. If that does not work, click the game's icon in the Dock once
+(or Cmd+Tab to it). Opening the app from Finder also works.
 
 ## If macOS refuses to open a copy
 

@@ -707,6 +707,12 @@ public class CoopNetPump implements EveryFrameScript {
     private final CoopNpcFleetSuppressor npcFleetSuppressor = new CoopNpcFleetSuppressor();
     /** Archon track ({@code coop.nexerelinCompat}): the mirror battle guard and the off-switch warning. */
     private final coop.compat.nex.CoopNexCompat nexCompat = new coop.compat.nex.CoopNexCompat();
+    /**
+     * Archon track ({@code coop.guestQuests}): the guest keeps the quest and bounty fleets its own
+     * game makes, and the host shows them as unengageable mirrors. Built in the constructor so it
+     * shares the pump's injected clock.
+     */
+    private coop.compat.quests.CoopGuestQuestFleetSync questFleets;
     private final CoopBarGenerationSuppressor barGenerationSuppressor = new CoopBarGenerationSuppressor();
     private final CoopNpcFleetReplicator npcFleetReplicator;
     private final CoopBaseAuthority baseAuthority;
@@ -957,6 +963,9 @@ public class CoopNetPump implements EveryFrameScript {
         this.timeLock.setPauseCoordinator(pauseCoordinator);
         this.timeLock.setFastForwardLock(fastForwardLock);
         this.npcFleetRegistry = new CoopFleetMirrorRegistry(CoopFleetMirror::new, clockMillis);
+        this.questFleets = new coop.compat.quests.CoopGuestQuestFleetSync(clockMillis);
+        // The sweep asks only about fleets it would remove; with the policy off the answer is no.
+        this.npcFleetSuppressor.setKeeper(questFleets::keepLocal);
         this.campaignReplicator = new CoopCampaignReplicator(service, sessionState, clockMillis);
         this.battleBridge = new CoopBattleBridge(service, sessionState, clockMillis, pauseCoordinator);
         installJointHooks();
@@ -3650,6 +3659,8 @@ public class CoopNetPump implements EveryFrameScript {
         tickNpcThreatWatcher();
         // Archon track: Nexerelin support's battle guard, timed with the threat watcher's eject.
         tickNexCompat();
+        // Archon track: the guest's own quest fleets, timed with the NPC work they belong to.
+        tickGuestQuestFleets();
         t = profiler.split(SECTION_NPC_THREAT_WATCHER, t);
         syncBaseReplication();
         t = profiler.split(SECTION_BASE_REPLICATION, t);
@@ -3666,6 +3677,8 @@ public class CoopNetPump implements EveryFrameScript {
         campaignReplicator.tickOrbitSync();
         t = profiler.split(SECTION_REPLICATOR_ORBIT_SYNC, t);
         campaignReplicator.tickPlayerRepSync();
+        // Archon track (coop.guestFactionActions): the guest's own relation moves, to the host.
+        campaignReplicator.tickGuestRelations();
         t = profiler.split(SECTION_REPLICATOR_REP_SYNC, t);
         // Before tickBarPool on purpose: the acceptance watcher names the offer that vanished
         // from the local pool, and on the host the claim it raises has to land while that
@@ -4370,6 +4383,8 @@ public class CoopNetPump implements EveryFrameScript {
             switch (type) {
                 case NPC_FLEET_SET -> {
                     npcFleetReplicator.forceResendSet();
+                    // Archon track: on the guest the dropped copy may be its quest fleets' last set.
+                    questFleets.forceResend();
                     overflowSnapshotResendsForced.add(type);
                 }
                 case MISSION_POOL_SNAPSHOT -> {
@@ -7939,6 +7954,10 @@ public class CoopNetPump implements EveryFrameScript {
     }
 
     private void handleNpcFleetSet(CoopMessages.Message message) {
+        if (service.role() == CoopConnectionRole.HOST && isGameplaySessionActive()) {
+            handleGuestQuestFleetSet(message);
+            return;
+        }
         if (service.role() != CoopConnectionRole.GUEST || !isGameplaySessionActive()) {
             return;
         }
@@ -7965,6 +7984,25 @@ public class CoopNetPump implements EveryFrameScript {
             profiler.noteNpcSetApply(encoded.length(), decodeStart, applyStart);
         } catch (RuntimeException ex) {
             CoopLog.warn(CoopNetPump.class, "Failed to apply NPC_FLEET_SET", ex);
+        }
+    }
+
+    /**
+     * Archon track ({@code coop.guestQuests}): the same message going the other way carries the
+     * guest's own quest fleets. Only {@code guest:} ids are accepted (see
+     * {@code CoopGuestQuestFleets#acceptedFromGuest}), and they land in a registry of their own, so
+     * nothing the guest sends can touch a fleet the host simulates.
+     */
+    private void handleGuestQuestFleetSet(CoopMessages.Message message) {
+        try {
+            java.util.Map<String, Object> payload = CoopMessages.decodePayload(message);
+            long stampMillis = payload.get("gameTimeMillis") instanceof Number n ? n.longValue() : -1L;
+            if (stampMillis < 0L) {
+                return;
+            }
+            questFleets.applyFromGuest(String.valueOf(payload.getOrDefault("set", "")), stampMillis / 1000.0);
+        } catch (RuntimeException | LinkageError ex) {
+            CoopLog.warn(CoopNetPump.class, "Failed to apply the guest's quest fleets", ex);
         }
     }
 
@@ -8015,6 +8053,7 @@ public class CoopNetPump implements EveryFrameScript {
             npcFleetSuppressor.reset();
             npcThreatWatcher.reset();
             nexCompat.reset();
+            questFleets.sessionStarted();
             battleResultReconciler.reset();
             wiretap.sessionStarted();
             npcReplicationStreaming = true;
@@ -8023,6 +8062,7 @@ public class CoopNetPump implements EveryFrameScript {
             // Evaluated every frame rather than only on the drop edge, so the teardown still runs
             // exactly once when a window expires minutes after isConnected() went false.
             npcFleetRegistry.disposeAll();
+            questFleets.sessionEnded();
             // Final size summary while the numbers still exist — this is the Phase 20.1 histogram.
             wiretap.sessionEnded();
             npcReplicationStreaming = false;
@@ -9815,6 +9855,27 @@ public class CoopNetPump implements EveryFrameScript {
         }
     }
 
+    /**
+     * Archon track ({@code coop.guestQuests}), both roles while the session streams: the guest sends
+     * the quest fleets it keeps; the host moves their mirrors and keeps them unengageable.
+     */
+    private void tickGuestQuestFleets() {
+        if (!shouldStreamFleet()) {
+            return;
+        }
+        try {
+            if (service.role() == CoopConnectionRole.HOST) {
+                questFleets.tickHost();
+            } else if (service.role() == CoopConnectionRole.GUEST) {
+                questFleets.tickGuest(Global.getSector(), encoded -> service.send(CoopMessages.npcFleetSet(
+                        sessionState.sessionId(), service.nextSeq(), clockMillis.getAsLong(),
+                        streamClock.gameTimeMillis(), encoded)));
+            }
+        } catch (RuntimeException | LinkageError ex) {
+            CoopLog.warn(CoopNetPump.class, "Failed to tick coop guest quest fleets", ex);
+        }
+    }
+
     private void tickNpcThreatWatcher() {
         if (!shouldStreamFleet() || service.role() != CoopConnectionRole.HOST) {
             return;
@@ -10121,6 +10182,12 @@ public class CoopNetPump implements EveryFrameScript {
      * Test seam: swaps in a registry built over fake mirrors, so a test can watch what a drop does
      * and does not dispose without standing up an engine fleet.
      */
+    /** Archon track: a quest-fleet sync over headless mirrors; re-binds the sweep's exception too. */
+    void installGuestQuestFleetsForTest(coop.compat.quests.CoopGuestQuestFleetSync sync) {
+        this.questFleets = Objects.requireNonNull(sync, "sync");
+        this.npcFleetSuppressor.setKeeper(sync::keepLocal);
+    }
+
     void installNpcFleetRegistryForTest(CoopFleetMirrorRegistry registry) {
         this.npcFleetRegistry = Objects.requireNonNull(registry, "registry");
     }

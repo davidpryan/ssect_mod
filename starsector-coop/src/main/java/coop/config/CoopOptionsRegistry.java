@@ -280,6 +280,18 @@ public final class CoopOptionsRegistry {
      */
     public static final String NEXERELIN_COMPAT = "coop.nexerelinCompat";
     /**
+     * Archon track: the guest's own quests and bounties. The guest keeps the fleets its own missions
+     * spawn instead of sweeping them, and the host shows them as mirrors. Read by
+     * {@code coop.compat.quests.CoopGuestQuestFleetSync}.
+     */
+    public static final String GUEST_QUESTS = "coop.guestQuests";
+    /**
+     * Archon track: faction relations the guest's own game changes (Nexerelin diplomacy and agents,
+     * mod quests) are sent to the host, which applies them and shares the result. Read by
+     * {@code coop.campaign.CoopGuestRelationWatcher}'s callers in the campaign replicator.
+     */
+    public static final String GUEST_FACTION_ACTIONS = "coop.guestFactionActions";
+    /**
      * Archon track: the shared doctrine, {@code coop.joint.JointDoctrine}'s {@code JD1} line. Either
      * player edits it on the options page (design J8); a guest's edit reaches the host as
      * {@code JOINT_DOCTRINE}.
@@ -462,6 +474,17 @@ public final class CoopOptionsRegistry {
                         + " Nexerelin's invasions, diplomacy and colony growth, and fleets pulled into"
                         + " a battle by Nexerelin's dialog are put back out. Guest captures of a market"
                         + " for the player's faction are kept. false leaves Nexerelin unsupported."));
+        options.add(boolOption(GUEST_QUESTS, Tier.POLICY, "false", "Archon track",
+                "immediately", ApplyBoundary.IMMEDIATE,
+                "true lets the guest take quests and bounties on its own game: a fleet the guest's"
+                        + " missions spawn (marked mission-important, watched by a bounty or quest intel,"
+                        + " or opted in by a mod) is kept and fought on the guest, and the host sees it"
+                        + " as a fleet it cannot engage. false sweeps every fleet the host did not send."));
+        options.add(boolOption(GUEST_FACTION_ACTIONS, Tier.POLICY, "false", "Archon track",
+                "next economy tick", ApplyBoundary.IMMEDIATE,
+                "true sends faction relation changes the guest's own game makes (Nexerelin diplomacy"
+                        + " and agent actions, quest outcomes) to the host, which applies them and"
+                        + " shares the result with both players. false keeps the host's relations only."));
         options.add(stringOption(JOINT_DOCTRINE, Tier.POLICY, "", true, "Archon track",
                 "next battle", ApplyBoundary.IMMEDIATE,
                 "The shared doctrine for joint battles: retreat ships below a hull or combat-readiness"

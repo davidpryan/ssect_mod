@@ -182,6 +182,17 @@
 	# true|false | applies: immediately | Archon track
 	"coop.nexerelinCompat":false,
 
+	# Archon track. true lets the guest take quests and bounties on its own game: fleets its own
+	# missions spawn are kept and fought on the guest, and the host sees them as fleets it cannot
+	# engage. false sweeps every fleet the host did not send.
+	# true|false | applies: immediately | Archon track
+	"coop.guestQuests":false,
+
+	# Archon track. true sends faction relation changes the guest's own game makes (Nexerelin
+	# diplomacy and agents, quest outcomes) to the host, which applies and shares them.
+	# true|false | applies: next economy tick | Archon track
+	"coop.guestFactionActions":false,
+
 	# Archon track. The shared doctrine for joint battles: retreat ships below a hull or
 	# combat-readiness line, a combat stance, and which fleets it covers. Either player sets it
 	# on the Coop Options page. Empty means none.
