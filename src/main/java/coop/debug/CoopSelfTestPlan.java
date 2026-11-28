@@ -129,7 +129,7 @@ public final class CoopSelfTestPlan {
     /**
      * Where writeJSONToCommon puts a file, as a full path for the log: the saves folder from the
      * launch line, relative to the game's working folder unless it is absolute. Plain strings only,
-     * because the script classloader refuses java.io.File.
+     * because the script classloader refuses the java.io File class.
      */
     public static String commonPath(String workingDir, String savesSetting, String fileName) {
         String saves = savesSetting == null || savesSetting.isBlank() ? "saves" : savesSetting.trim().replace('\\', '/');
