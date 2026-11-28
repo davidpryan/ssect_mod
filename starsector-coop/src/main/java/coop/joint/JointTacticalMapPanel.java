@@ -128,7 +128,8 @@ public class JointTacticalMapPanel implements CustomUIPanelPlugin {
                 if (!e.alive()) {
                     continue;
                 }
-                float[] s = toPanel(m.worldToScreen(e.x(), e.y()));
+                float[] at = m.shown(e);
+                float[] s = toPanel(m.worldToScreen(at[0], at[1]));
                 float size = 4f + e.hullSize() * 2f;
                 switch (e.owner()) {
                     case PARTNER_FLEET -> color(0.45f, 0.85f, 1f, alphaMult);
@@ -136,7 +137,7 @@ public class JointTacticalMapPanel implements CustomUIPanelPlugin {
                     case NPC_ALLY -> color(0.6f, 0.8f, 0.6f, alphaMult * 0.7f);
                     case ENEMY -> color(1f, 0.4f, 0.35f, alphaMult);
                 }
-                ship(s[0], s[1], size, e.facing(), e.retreating());
+                ship(s[0], s[1], size, at[2], e.retreating());
                 if (m.selected().contains(e.key())) {
                     color(1f, 1f, 1f, alphaMult);
                     rect(s[0] - size - 3f, s[1] - size - 3f, size * 2f + 6f, size * 2f + 6f, false);

@@ -277,8 +277,11 @@ Three failures are named on the screen rather than left spinning:
   retrying every 5 seconds; Cancel to stop.` when it can, and `The host's own words are below.
   Nothing here retries on its own - fix it and relaunch.` when it cannot.
 - `The host's port answered but the session never started.` after 30 seconds with no answer from the
-  lobby, then `Nothing arrived in 30 seconds. Check that the host is still on the lobby screen, then
-  try again.`
+  lobby, then `Nothing arrived in 30 seconds. This keeps waiting for the host; Cancel to stop. Check
+  that the host is on the lobby screen. With both games on one computer, click once in the host's
+  window.` The connection stays open, so a host that answers late still lets you in. A co-op launch
+  keeps running while its window is in the background (vanilla stops a paused game whose window is
+  not active, and the lobby is paused); `-Dcoop.idleInBackground=true` turns that off.
 
 Seed and install mismatches do not stop here. They take the screen over with a dialog of their own,
 covered under "The refusal dialogs".
@@ -323,8 +326,8 @@ GUEST · session active · paused by host · guest 2h behind · 118 ms · loss 3
   more of game time. It should shrink on its own.
 - **Round trip and loss** are the live link measurements.
 - **udp** or **tcp fallback** is the transport carrying fleet positions.
-- **A rate in Hz** appears only when the mod has moved off its usual 10 Hz update rate, which it does
-  on a link with sustained loss.
+- **A rate in Hz** appears only when the mod has moved off its usual 10 Hz update rate: 20 Hz after
+  half a minute on a clean link, 5 Hz on a link with sustained loss or a slow round trip.
 
 ### The "Coop Session" intel page
 

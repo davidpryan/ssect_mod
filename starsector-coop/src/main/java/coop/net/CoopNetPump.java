@@ -4002,6 +4002,9 @@ public class CoopNetPump implements EveryFrameScript {
         lobbyHelloSent = false;
         handshakeManifestSent = false;
         seedLockRequestSent = false;
+        // The lobby holds the campaign paused, and vanilla stops a paused game whose window is not
+        // active: without this the window without focus never accepts, answers or reads anything.
+        coop.ui.CoopBackgroundRun.keepRunningInBackground("took the " + role + " role");
     }
 
     /**
@@ -8084,7 +8087,7 @@ public class CoopNetPump implements EveryFrameScript {
         try {
             // One payload parse for both fields — the set blob is large and this path is profiled.
             java.util.Map<String, Object> payload = CoopMessages.decodePayload(message);
-            String encoded = String.valueOf(payload.getOrDefault("set", ""));
+            String encoded = CoopMessages.npcFleetSetBody(payload);
             // The sender's stream-time stamp (Phase 29 M1) so set-fed positions land in the same
             // interpolation buffers the UDP motion sections fill. Validated exactly as the datagram
             // sections' stamps are (red-team A8) - same field, same failure, different wire.
@@ -8120,7 +8123,7 @@ public class CoopNetPump implements EveryFrameScript {
             if (stampMillis < 0L) {
                 return;
             }
-            questFleets.applyFromGuest(String.valueOf(payload.getOrDefault("set", "")), stampMillis / 1000.0);
+            questFleets.applyFromGuest(CoopMessages.npcFleetSetBody(payload), stampMillis / 1000.0);
         } catch (RuntimeException | LinkageError ex) {
             CoopLog.warn(CoopNetPump.class, "Failed to apply the guest's quest fleets", ex);
         }
@@ -10772,6 +10775,7 @@ public class CoopNetPump implements EveryFrameScript {
      * from the nearest reachable neighbour and pinned there.
      */
     private void tickInterpolationDelay(long now) {
+        motionTimeline.setSampleIntervalSeconds(peerCadenceTier.intervalMillis() / 1000.0);
         applyInterpolationDelayTarget(now, interpolationDelayTargetMillis(
                 peerCadenceTier.intervalMillis(), linkQuality.jitterStdDevMillis()));
     }

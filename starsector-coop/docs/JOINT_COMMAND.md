@@ -160,7 +160,7 @@ Then the partner's map. It needs the `JOINT_*` messages on the wire (HOOKS step 
 | --- | --- | --- |
 | Joint command on. The partner's fleet joins the other player's battle | the partner's machine shows "Open tactical map" or "Close", and the log has `Coop joint map will be offered for this battle` | no dialog |
 | Before anyone opens the map | the fighter's log has `Coop joint map not open on the partner's side: tactical every 1000 ms` | no such line |
-| Open tactical map | the battle draws with own, partner and visible enemy ships, and `Coop joint map opened WxH` is logged; the fighter's log switches to `tactical every 150 ms` | blank panel, the game errors out, or the fighter stays at 1000 ms |
+| Open tactical map | the battle draws with own, partner and visible enemy ships, and `Coop joint map opened WxH` is logged; the fighter's log switches to `tactical every 150 ms`; moving ships glide rather than hop six or seven times a second, and a click on a moving ship selects it | blank panel, the game errors out, the fighter stays at 1000 ms, or ships stutter, overshoot and spring back |
 | Select own ships, right-click an enemy | `Coop joint order PARTNER ENGAGE ... applied to N` on the fighter's log, and "accepted" on the map's status line | `refused`, or no answer within 3 s |
 | Fighter pauses combat for a minute while the partner gives orders | the orders still apply, and no `no BATTLE_STATUS for` warning appears on the partner's log | the partner's world unfreezes or shows a battle-over banner |
 | Esc twice, then Close | the map closes, then the dialog closes, and no second offer comes this battle; the fighter's log goes back to `tactical every 1000 ms` | it reopens, or the fighter stays at 150 ms |
