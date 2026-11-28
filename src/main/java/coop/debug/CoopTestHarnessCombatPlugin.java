@@ -50,11 +50,15 @@ public final class CoopTestHarnessCombatPlugin extends BaseEveryFrameCombatPlugi
     @Override
     public void advance(float amount, List<InputEventAPI> events) {
         CoopTestCombatScript script = CoopTestHarness.armedScript();
-        if (script == null) {
+        if (script == null && !CoopSelfTest.recording()) {
             return;
         }
         CombatEngineAPI e = engine != null ? engine : Global.getCombatEngine();
         if (e == null || !e.isInCampaign() || e.isInCampaignSim() || e.isSimulation() || e.isMission()) {
+            return;
+        }
+        if (script == null) {
+            record(e);
             return;
         }
         try {
@@ -65,6 +69,46 @@ public final class CoopTestHarnessCombatPlugin extends BaseEveryFrameCombatPlugi
             CoopTestHarness.disarm("error");
         }
     }
+
+    /**
+     * Self-test recording (no script armed): the same census, every two seconds, into the log and into
+     * {@link CoopSelfTest}'s timeline, and nothing on the field is touched.
+     */
+    private void record(CombatEngineAPI e) {
+        float now = e.getTotalElapsedTime(true);
+        if (battleStartedAt < 0f) {
+            battleStartedAt = now;
+            battleId = String.valueOf(System.currentTimeMillis());
+            nextCensusAt = now;
+        }
+        if (now < nextCensusAt) {
+            return;
+        }
+        nextCensusAt = now + CENSUS_SECONDS;
+        Census census = census(e);
+        CoopLog.info(CoopTestHarnessCombatPlugin.class, "Coop selftest battle census t="
+                + Math.round(now - battleStartedAt) + " " + census.line());
+        try {
+            org.json.JSONObject row = new org.json.JSONObject();
+            row.put("battle", battleId);
+            row.put("t", System.currentTimeMillis());
+            row.put("elapsed", Math.round(now - battleStartedAt));
+            row.put("player", census.player.size());
+            row.put("allies", census.allies.size());
+            row.put("enemies", census.enemies.size());
+            row.put("playerReserves", census.playerReserves);
+            row.put("enemyReserves", census.enemyReserves);
+            row.put("paused", census.paused);
+            row.put("deploymentDialog", census.deploymentDialog);
+            row.put("goal", census.playerGoal);
+            CoopSelfTest.battleRow(row);
+        } catch (org.json.JSONException ex) {
+            // A census row the bundled org.json would not take is simply not recorded.
+        }
+    }
+
+    private float battleStartedAt = -1f;
+    private String battleId = "";
 
     private void run(CombatEngineAPI e, CoopTestCombatScript script) {
         float now = e.getTotalElapsedTime(true);
