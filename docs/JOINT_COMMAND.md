@@ -2,7 +2,7 @@
 
 Archon track add-on, package `coop.joint`, 2026-11-28. Lets both players command the two fleets in a
 shared battle and steer each other's fleets on the campaign map. **Not yet run in a live game.** All
-code compiles against the 0.98a-RC7 API source (github.com/jaghaimo/starsector-api) and 116 unit
+code compiles against the 0.98a-RC7 API source (github.com/jaghaimo/starsector-api) and 118 unit
 tests pass; engine behaviour behind the calls is unverified until the probe below runs.
 
 Design answers (2026-11-28) this follows: partner commands through hotkeys over the
@@ -28,7 +28,7 @@ until host policy `coop.joint.mode` is set, and inert in any battle without the 
 | Command modes: own ships, co-admirals, fighter admiral, partner admiral | host policy | `JointCommandMode.canCommand` | none |
 | Command points: free, vanilla pools, or a mod ledger (shared pot or one each) | host policy | `useCommandPoint` flag, or `JointCommandPoints` | none |
 | Shared doctrine: automatic retreat under a hull or CR line, a fleet stance, for either or both fleets. Either player sets it in the "Shared doctrine" block on the Coop Options page (J8) | host policy `coop.joint.doctrine`, saved with the campaign | retreat orders; `ShipAIConfig.personalityOverride` | `JOINT_DOCTRINE` carries a guest's edit to the host |
-| Shared full retreat: the fighter's full retreat also pulls the partner's ships (on by default) | host policy | per-ship `orderRetreat` on the ally manager | none |
+| Shared full retreat: the fighter's full retreat also pulls the partner's ships, including any that deploy afterwards, and deploy-next is refused while it lasts (on by default) | host policy | per-ship `orderRetreat` on the ally manager | none |
 | Transfer-of-command guard if a partner ship ever becomes selectable in the war room | host policy | `setPlayerShipExternal` (block) or a warning | none |
 | Quiet allied admiral once the partner takes command | host policy, off by default | `AdmiralAIPlugin.setNoOrders(true)` after deployment | none |
 | Campaign: follow my partner | each player | the main mod's `coop_follow` when wired (`JointHooks.setFollowToggle`); otherwise a built-in follow that keeps station, pauses when you steer and follows across jumps | none for the toggle |
@@ -125,6 +125,7 @@ with Cooperative Combat's default player 2 bindings:
 | Partner presses Numpad 0 without Right Ctrl | the ship fires, no order | an order |
 | Fighting player holds Right Ctrl and presses Home | the partner's ships near you escort you; `Coop joint order FIGHTER ESCORT ...` | refused under `CO_ADMIRALS`, or your own ships move |
 | Partner presses Right Ctrl + Numpad - | wingmen back on the allied admiral's orders | refused |
+| Fighting player orders a full retreat, then the partner presses Right Ctrl + Insert | every partner ship on the field heads out ("Full retreat: the partner's ships are leaving too", once), and the deploy is refused with "everyone is retreating" | a partner ship stays and fights, or a new one deploys |
 | Battle with no partner fleet | `Coop joint command idle: no partner fleet here`, keys do nothing | anything else |
 
 Then the partner's map. It needs the `JOINT_*` messages on the wire (HOOKS step 4):

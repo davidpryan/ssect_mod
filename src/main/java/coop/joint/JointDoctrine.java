@@ -69,6 +69,25 @@ public record JointDoctrine(float retreatHullBelow, float retreatCrBelow, String
         return out;
     }
 
+    /**
+     * Shared full retreat (design J9): the partner's ships still to send out, every fieldable one
+     * not already ordered out. Called on every doctrine pass while side 0 is in full retreat, so a
+     * ship that deploys after the retreat began (the allied admiral, or deploy-next) leaves too.
+     */
+    public static List<String> sharedRetreatCandidates(JointRoster roster, Set<String> alreadyOrdered) {
+        List<String> out = new ArrayList<>();
+        if (roster == null) {
+            return out;
+        }
+        for (JointRoster.Entry entry : roster.entries()) {
+            if (entry.owner() == JointShipOwner.PARTNER_FLEET && entry.fieldable()
+                    && (alreadyOrdered == null || !alreadyOrdered.contains(entry.key()))) {
+                out.add(entry.key());
+            }
+        }
+        return out;
+    }
+
     /** The stance after {@code current} in the cycle steady, aggressive, cautious, officers' own. */
     public static String nextStance(String current) {
         return switch (normalizeStance(current)) {

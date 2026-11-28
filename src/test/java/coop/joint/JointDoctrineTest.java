@@ -51,4 +51,25 @@ class JointDoctrineTest {
         assertEquals("", JointDoctrine.nextStance("cautious"));
         assertEquals("", JointDoctrine.nextStance("reckless"));
     }
+    @Test
+    void sharedRetreatKeepsPullingPartnerShipsThatDeployLater() {
+        JointRoster first = JointRoster.of(List.of(
+                JointTestShips.ship("p:a", PARTNER_FLEET), JointTestShips.ship("f:a", FIGHTER_FLEET),
+                JointTestShips.dead("p:gone", PARTNER_FLEET), JointTestShips.station("p:station", PARTNER_FLEET)));
+        Set<String> ordered = new java.util.HashSet<>(JointDoctrine.sharedRetreatCandidates(first, Set.of()));
+        assertEquals(Set.of("p:a"), ordered, "only fieldable partner ships; the fighter retreats its own");
+        JointRoster later = JointRoster.of(List.of(
+                JointTestShips.ship("p:a", PARTNER_FLEET), JointTestShips.ship("p:late", PARTNER_FLEET)));
+        assertEquals(List.of("p:late"), JointDoctrine.sharedRetreatCandidates(later, ordered),
+                "a ship deployed after the retreat began is sent out on the next pass, once");
+        assertTrue(JointDoctrine.sharedRetreatCandidates(null, ordered).isEmpty());
+    }
+
+    @Test
+    void theStrictParserRefusesWhatTheLenientOneTurnsIntoNone() {
+        assertEquals(null, JointDoctrine.parseOrNull("JD1|x|0||1|1"));
+        assertEquals(JointDoctrine.NONE, JointDoctrine.decode("JD1|x|0||1|1"));
+        assertEquals(new JointDoctrine(0.3f, 0f, "steady", true, false),
+                JointDoctrine.parseOrNull("JD1|30|0|steady|1|0"));
+    }
 }
