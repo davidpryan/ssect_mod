@@ -52,8 +52,10 @@ class CoopCampaignReplicatorGuestRelationTest {
         CoopOptionsPolicy.uninstall();
     }
 
+    /** Archon mode off, so each switch is read on its own (Archon mode covers both). */
     private static void policy(boolean on, boolean nexCompat) {
         CoopOptionsPolicy policy = new CoopOptionsPolicy(() -> true, HashMap::new);
+        policy.set(coop.config.CoopOptionsRegistry.ARCHON_MODE, "false");
         if (on) {
             policy.set(CoopGuestRelationWatcher.KEY, "true");
         }
@@ -101,6 +103,17 @@ class CoopCampaignReplicatorGuestRelationTest {
         replicator.handle(CoopMessages.guestRepDelta("session-a", 3L, 9_000L, "FACTION_PAIR",
                 "hegemony|tritachyon", 0.5f));
         assertEquals(1.0f, sector.get(HEG, TT), 1e-6f);
+    }
+
+    @Test
+    void archonModeAloneLetsTheHostFoldTheGuestsMoveIn() {
+        CoopOptionsPolicy.install(new CoopOptionsPolicy(() -> true, HashMap::new));
+        sector.set(HEG, TT, -0.2f);
+        RecordingNetService service = new RecordingNetService(CoopConnectionRole.HOST);
+        CoopCampaignReplicator replicator = new CoopCampaignReplicator(service, activeHostSession(), now::get);
+        replicator.handle(CoopMessages.guestRepDelta("session-a", 3L, 9_000L, "FACTION_PAIR",
+                "hegemony|tritachyon", -0.3f));
+        assertEquals(-0.5f, sector.get(HEG, TT), 1e-6f, "Archon mode, on by default, covers the option");
     }
 
     @Test

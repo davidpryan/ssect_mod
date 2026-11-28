@@ -348,7 +348,8 @@ Owns: every wire type, since the enum lives here.
   `CoopBattleBridge.onCombatFrame`. `coop.combat.CoopStalledAdvance` lets
   combat plugins keep their network work going from the render pass if `advance` stops while
   paused.
-- **Archon track, outside `coop.joint`.** `coop.config.CoopArchonMode` (the one switch);
+- **Archon track, outside `coop.joint`.** `coop.config.CoopArchonMode` (the one switch, on by default; it
+  covers every sharing policy except the experimental `coop.jointCommand`);
   `coop.campaign.CoopSharedTreasury` (wallet, `xp:` and `sp:` counters), `CoopFreeRespec`, `CoopGift`
   and `CoopExchangeAbility` (`COOP_GIFT`), `CoopFollowPartnerAbility`; `coop.fleet.CoopMirrorRefits`
   (`FLEET_REFIT`, the partner's real loadouts on their mirror); `coop.combat.CoopPartnerRecovery`,

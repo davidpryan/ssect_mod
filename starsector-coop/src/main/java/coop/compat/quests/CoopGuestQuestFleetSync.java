@@ -69,7 +69,7 @@ public final class CoopGuestQuestFleetSync {
 
     public static boolean enabled() {
         try {
-            return CoopOptionsPolicy.active().effectiveBool(CoopGuestQuestFleets.KEY);
+            return coop.config.CoopArchonMode.on(CoopOptionsPolicy.active(), CoopGuestQuestFleets.KEY);
         } catch (RuntimeException ex) {
             return false;
         }

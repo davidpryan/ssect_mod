@@ -93,14 +93,15 @@ updating alone refuses the session with `COOP-MODS`.
 ## Nexerelin
 
 Nexerelin works only with the host's **Nexerelin support** option on (`coop.nexerelinCompat`, Archon
-track; turn it on before the first session). With it on, the host runs the war: invasions, diplomacy,
+track). Archon mode, on in a new campaign, turns it on; with Archon mode off, turn it on yourself
+before the first session. With it on, the host runs the war: invasions, diplomacy,
 rebellions, colony expeditions and market growth happen on the host, and the guest sees their results
 (who owns each market, how big it is, new NPC colonies, faction relations) within a few seconds. A
 market the guest invades for the player's faction is kept. Without the option, the first market
 Nexerelin moves ends the campaign for the guest: the next reconnect is refused.
 
 **The guest's own diplomacy** needs the host's **Guest's faction relation changes count** option as
-well (`coop.guestFactionActions`). With it on, a relation change the guest's game makes between two
+well (`coop.guestFactionActions`), which Archon mode also turns on. With it on, a relation change the guest's game makes between two
 NPC factions (a Nexerelin agent raising or lowering relations, a peace or ceasefire the guest
 brokered, a mod quest's outcome) goes to the host, which applies it and sends the result to both of
 you, within a couple of seconds. Changes to your own faction's standing already travel this way
@@ -147,9 +148,10 @@ industries, survey levels, explored ruins, salvaged wrecks, faction reputation, 
 clock. Markets share four counters, not one: the open market, the black market, the military
 submarket and the storage locker.
 
-**Per-player.** Your fleet, your cargo, your credits, your officers, your skills. Credits are yours
-alone until you send some: the Coop Options page has a Send credits row and that is the only thing
-that moves money between you. The player who salvages keeps the loot; consuming a shared wreck
+**Per-player.** Your fleet, your cargo, your officers and which skills you pick. On the Archon track
+with Archon mode on (the default in a new campaign) your credits, experience level and story points
+are shared; with it off they are yours alone, and the Coop Options page's Send credits row is the only
+thing that moves money between you. The player who salvages keeps the loot; consuming a shared wreck
 removes it from the other map. Survey data stays with the player who performed the survey.
 
 **Neither, in this release.** Contacts and the missions contacts offer are local to each player.
@@ -159,7 +161,7 @@ guest sees the host's instead. System bounties are posted by each game separatel
 bounties the host does not and is paid by its own game for kills in them.
 
 **The guest's own quests and bounties** need the host's option of that name (`coop.guestQuests`,
-Archon track). Without it the guest's game removes every NPC fleet the host did not send it, a
+Archon track), which Archon mode turns on in a new campaign. Without it the guest's game removes every NPC fleet the host did not send it, a
 quarter of a second after it appears, and that includes the target of a contact mission or a mod's
 bounty, so those quests cannot be finished on the guest. With it on, a fleet the guest's own mission
 spawns is kept: one marked mission-important (vanilla missions, MagicLib bounties and most mod quests

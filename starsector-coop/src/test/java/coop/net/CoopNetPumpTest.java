@@ -10543,6 +10543,8 @@ class CoopNetPumpTest {
         CoopNetPump pump = activeHostPump(service, now::get);
         List<String> mirrored = new ArrayList<>();
         coop.compat.quests.CoopGuestQuestFleetSync quests = guestQuestFleetsOver(pump, mirrored, now);
+        // Archon mode, on by default, covers the option: off means both off.
+        assertTrue(pump.optionsPolicy().set(coop.config.CoopOptionsRegistry.ARCHON_MODE, "false"));
         pump.advance(0f);
 
         service.inbound.add(CoopMessages.npcFleetSet("session-a", 9L, now.get(), 12_000L,

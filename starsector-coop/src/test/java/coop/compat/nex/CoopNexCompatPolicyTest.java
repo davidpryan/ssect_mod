@@ -34,8 +34,16 @@ class CoopNexCompatPolicyTest {
     }
 
     @Test
-    void offByDefault() {
+    void onByDefaultThroughArchonMode() {
         CoopOptionsPolicy policy = new CoopOptionsPolicy(() -> true, HashMap::new);
+        CoopOptionsPolicy.install(policy);
+        assertTrue(CoopNexCompat.enabled(), "Archon mode is on by default and covers it");
+    }
+
+    @Test
+    void offWhenArchonModeAndItsOwnSwitchAreOff() {
+        CoopOptionsPolicy policy = new CoopOptionsPolicy(() -> true, HashMap::new);
+        policy.set(CoopOptionsRegistry.ARCHON_MODE, "false");
         CoopOptionsPolicy.install(policy);
         assertFalse(CoopNexCompat.enabled());
     }
@@ -43,14 +51,15 @@ class CoopNexCompatPolicyTest {
     @Test
     void onWhenTheHostTurnsItOn() {
         CoopOptionsPolicy policy = new CoopOptionsPolicy(() -> true, HashMap::new);
+        policy.set(CoopOptionsRegistry.ARCHON_MODE, "false");
         policy.set(CoopNexCompat.KEY, "true");
         CoopOptionsPolicy.install(policy);
         assertTrue(CoopNexCompat.enabled());
     }
 
-    /** Archon mode turns on shared-faction rules; this is a mod-support switch and stays separate. */
+    /** Archon mode covers it: without Nexerelin the market sync is harmless and the removal finds nothing. */
     @Test
-    void archonModeDoesNotCoverIt() {
-        assertFalse(coop.config.CoopArchonMode.COVERED.contains(CoopNexCompat.KEY));
+    void archonModeCoversIt() {
+        assertTrue(coop.config.CoopArchonMode.COVERED.contains(CoopNexCompat.KEY));
     }
 }

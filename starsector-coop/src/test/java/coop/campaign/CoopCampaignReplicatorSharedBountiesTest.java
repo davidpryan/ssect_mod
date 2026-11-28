@@ -116,12 +116,21 @@ class CoopCampaignReplicatorSharedBountiesTest {
 
     @Test
     void policyOffTheHostSendsNothingAndReadsNothing() {
-        policy(false, true);
+        policy(false, false);
         RecordingNetService service = new RecordingNetService(CoopConnectionRole.HOST);
         CoopCampaignReplicator replicator = new CoopCampaignReplicator(service, activeHostSession(), now::get);
         ticks(replicator, 5);
-        assertTrue(bountySets(service).isEmpty(), "Archon mode alone does not cover the option");
+        assertTrue(bountySets(service).isEmpty());
         assertEquals(0, intelReads.get());
+    }
+
+    @Test
+    void archonModeAloneSharesTheBounties() {
+        policy(false, true);
+        RecordingNetService service = new RecordingNetService(CoopConnectionRole.HOST);
+        CoopCampaignReplicator replicator = new CoopCampaignReplicator(service, activeHostSession(), now::get);
+        ticks(replicator, 2);
+        assertEquals(1, bountySets(service).size(), "Archon mode, on by default, covers the option");
     }
 
     @Test

@@ -52,8 +52,10 @@ class CoopGuestQuestFleetSyncTest {
         CoopOptionsPolicy.uninstall();
     }
 
+    /** Off means Archon mode off as well, since Archon mode (on by default) covers the option. */
     private static void policy(boolean on) {
         CoopOptionsPolicy policy = new CoopOptionsPolicy(() -> true, HashMap::new);
+        policy.set(coop.config.CoopOptionsRegistry.ARCHON_MODE, "false");
         if (on) {
             policy.set(CoopGuestQuestFleets.KEY, "true");
         }
@@ -63,9 +65,11 @@ class CoopGuestQuestFleetSyncTest {
     // ---- Policy -------------------------------------------------------------------------------
 
     @Test
-    void offWithNoPolicyAndByDefault() {
+    void offWithNoPolicyAndOnByDefault() {
         CoopOptionsPolicy.uninstall();
         assertFalse(CoopGuestQuestFleetSync.enabled());
+        CoopOptionsPolicy.install(new CoopOptionsPolicy(() -> true, HashMap::new));
+        assertTrue(CoopGuestQuestFleetSync.enabled(), "Archon mode is on by default and covers it");
         policy(false);
         assertFalse(CoopGuestQuestFleetSync.enabled());
         policy(true);

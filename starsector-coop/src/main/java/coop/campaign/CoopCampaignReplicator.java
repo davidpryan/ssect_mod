@@ -970,7 +970,8 @@ public final class CoopCampaignReplicator
 
     private static boolean guestFactionActionsEnabled() {
         try {
-            return coop.config.CoopOptionsPolicy.active().effectiveBool(CoopGuestRelationWatcher.KEY);
+            return coop.config.CoopArchonMode.on(coop.config.CoopOptionsPolicy.active(),
+                    CoopGuestRelationWatcher.KEY);
         } catch (RuntimeException ex) {
             return false;
         }

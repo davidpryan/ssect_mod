@@ -132,9 +132,10 @@
 	# true|false | applies: next colonization | Phase 24 | INERT until Phase 24 wires the key
 	"coop.guestColonizationConsent":false,
 
-	# Archon track. true turns on every shared-faction rule at once (treasury, experience, story
-	# points, free respec, recovery, joint command as CO_ADMIRALS). Each rule's own switch still
-	# works on its own. On by default: the host turns it off on the Coop Options page.
+	# Archon track. true turns on every sharing rule at once (treasury, experience, story points,
+	# free respec, recovery, joint command as CO_ADMIRALS, the guest's quests and the host's
+	# bounties, the guest's faction moves, Nexerelin support). Each rule's own switch still works on
+	# its own. On by default: the host turns it off on the Coop Options page.
 	# true|false | applies: immediately | Archon track
 	"coop.archonMode":true,
 

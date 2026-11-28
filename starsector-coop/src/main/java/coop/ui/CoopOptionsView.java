@@ -1,5 +1,6 @@
 package coop.ui;
 
+import coop.config.CoopArchonMode;
 import coop.config.CoopOptionsRegistry;
 import coop.net.CoopConnectionRole;
 
@@ -301,7 +302,11 @@ public record CoopOptionsView(List<Section> sections) {
             editable = false;
         }
 
-        return new Row(key, label(key), option.tier(), valueText(option, value), value, tag,
+        String shown = valueText(option, value);
+        if (policy) {
+            shown = withArchonMode(option, value, shown, archonModeOn(reader));
+        }
+        return new Row(key, label(key), option.tier(), shown, value, tag,
                 editable, control, CONFIRM_REQUIRED.contains(key),
                 policy && reader.policyPending(key)
                         ? "pending - applies " + option.appliesAt() : "",
@@ -362,6 +367,37 @@ public record CoopOptionsView(List<Section> sections) {
                     ? "fixed at " + option.min() + " in this build" : NOTE_FILE_ONLY;
         }
         return "";
+    }
+
+    /** Shown for a rule whose own switch is off while Archon mode turns it on. */
+    public static final String ARCHON_ON = "on (Archon mode)";
+
+    /**
+     * A rule Archon mode turns on reads as on, not as its own switch's off, so the page shows what is
+     * in force; {@code coop.joint.mode} OFF reads as the mode Archon mode raises it to. The row's raw
+     * value stays the switch's own, so the toggle still flips that switch.
+     */
+    static String withArchonMode(CoopOptionsRegistry.Option option, String value, String text,
+                                 boolean archonOn) {
+        if (!archonOn) {
+            return text;
+        }
+        String key = option.key();
+        String raw = value == null ? "" : value.trim();
+        if (CoopArchonMode.COVERED.contains(key) && !Boolean.parseBoolean(raw)) {
+            return ARCHON_ON;
+        }
+        if (CoopOptionsRegistry.JOINT_MODE.equals(key) && (raw.isEmpty() || "OFF".equalsIgnoreCase(raw))) {
+            return CoopArchonMode.ARCHON_JOINT_MODE + " (Archon mode)";
+        }
+        return text;
+    }
+
+    private static boolean archonModeOn(Reader reader) {
+        CoopOptionsRegistry.Option option = CoopOptionsRegistry.require(CoopOptionsRegistry.ARCHON_MODE);
+        String fromPolicy = reader.policyValue(option.key());
+        String value = fromPolicy == null ? option.coerce(reader.localValue(option.key())).value() : fromPolicy;
+        return Boolean.parseBoolean(value);
     }
 
     /** The value as a player reads it. */

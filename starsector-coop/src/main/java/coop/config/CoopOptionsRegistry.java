@@ -420,10 +420,11 @@ public final class CoopOptionsRegistry {
         // soon as the options snapshot lands.
         options.add(boolOption(ARCHON_MODE, Tier.POLICY, "true", "Archon track",
                 "immediately", ApplyBoundary.IMMEDIATE,
-                "true turns on every shared-faction rule at once: shared treasury, shared experience,"
+                "true turns on every sharing rule at once: shared treasury, shared experience,"
                         + " shared story points, free skill respec, recovery of ships lost alongside"
-                        + " the partner, and joint command (coop.joint.mode CO_ADMIRALS unless set"
-                        + " otherwise)."
+                        + " the partner, joint command (coop.joint.mode CO_ADMIRALS unless set"
+                        + " otherwise), the guest's own quests and the host's bounties, the guest's"
+                        + " faction relation changes, and Nexerelin support."
                         + " Each rule's own switch still works on its own. Experimental joint command"
                         + " is not included."));
         options.add(boolOption(SHARED_TREASURY, Tier.POLICY, "false", "Archon track",
