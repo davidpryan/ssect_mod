@@ -895,6 +895,8 @@ Implement Phase 10 from COOP_MP_IMPLEMENTATION_PLAN_V1.md. Add host arbitration 
 - [x] Run two-instance smoke test by clicking the same market/fleet from both clients. *(**Verified in-game 2026-08-09**, to the extent this test is reachable. The sequential path works: claims on `diktat_cnc` were accepted and released in both directions and the gate handed the market back and forth cleanly. Zero `INTERACTION_REJECT` across the session, and **the simultaneous-claim race was deliberately dropped as untestable by hand** — `applyLocalBlocking` (`CoopNetPump.java:1174`) calls `setDisallowPlayerInteractionsForOneFrame()` as soon as the peer's claim is known, so the loser's dialog cannot open, `detectLocalInteraction` never fires, and no claim is sent. A reject requires both dialogs to open inside the round-trip window — ~1 ms on localhost. Arbitration ordering is covered by `CoopInteractionGateTest` (pure host-side logic, no engine dependency), so in-game repetition adds nothing. **Residual gap, already a documented deferral:** `handleInteractionReject` (`:1067`) only clears the tracking id — on a lost race the guest keeps its optimistically-opened dialog and both players sit in the same one. **Forward pointer:** Phase 20 raises RTT to 50–150 ms, widening that window into one players will actually hit; revisit the deferred forced-close there.)*
 - [ ] Commit with `git add mods/coop && git commit -m "feat: gate shared campaign interactions"`. *(Commit was deferred at build time — resolved by the 2026-06-10 catch-up commit; the repo is live now.)*
 
+- [x] **Shared docks and free screens (2026-11-28, user decision, branch `claude/project-thread-ipeanf`, unsmoked).** User report: while one player sat in a station menu the other could do nothing on the map. Options were written up in the Claude Doc "Acting while your partner is in a menu"; the user picked: keep the map paused while anyone is in a menu, unlock the waiting player's own screens, and add Join partner at station with concurrent menus. As built: (1) the guest's lock now takes campaign map clicks only, in `processCampaignInputPreFleetControl` (after the core UI has read its input), so the intel, map, cargo, fleet, refit and character screens open while blocked; keys pass, and the pause and fast-forward keys keep their own rules. The notice became `<who> is docked at <name>. Time is paused, but your own screens still work...`. (2) Host policy `coop.shareStations` (Archon track, default on): a claim on a shareable market (not condition-only, not hidden, not hostile to the player) carries `shared`, the host accepts a second shared claim beside the first, and a release removes only the releasing player's claim. The cargo, fleet and refit tabs move a claim to `coop:shop:<station>`, which is never shared; the waiting player's trade options stay greyed and a hotkey into the shop closes back to the dock. When the host leaves the shop the guest re-requests `MARKET_OPEN`. (3) Teleport to Partner joins a partner holding a shared dock (`TELEPORT_RESULT` kind `JOIN`): an instant placement, since vanilla's jump script does not advance while paused, then `showInteractionDialog` two frames later; a dock that never opens gives the cooldown back. Deferred: letting the map run while one player waits (needs the host's dialog pause split from its pause intent, and a Mac spike); the comm directory stays outside the shop lock. Tests: shared-claim arbitration, shop ids, the `shared` wire field, seven join cases and five pump cases; full suite 5,415 found, 0 failed against the RC9 jars. Live checks: `docs/ARCHON_TRACK.md` 72 to 80.
+
 **Acceptance:**
 
 - Simultaneous same-entity interaction resolves to one accepted player.
@@ -1777,6 +1779,35 @@ Implement Phase 16 from COOP_MP_IMPLEMENTATION_PLAN_V1.md (read the 2026-06-10 r
 - Every host save triggers a guest autosave (deferred around dialogs), so the two saves stay temporally aligned; an abrupt host crash loses at most the progress since the last host save on either client.
 - No runtime code touches `java.io.*`/`java.nio.file.*`; no custom save-file artifacts exist outside the two vanilla saves (the common-folder API remains documented as the only legal escape hatch if one is ever needed).
 - The resume-from-saves flow works end to end after a coordinated save pair.
+
+**Long-session pass (2026-11-28, user request: anything that can desync over hours of play, and how
+saving and loading a campaign in progress works).** Audit result: the wallet, XP, story points and
+standings already heal on timers (15 s, 15 s, 15 s, 30 s); bounties, warnings and missions travel as
+whole sets on every session edge; ledgers, replay windows and seq counters are bounded; floats cross
+the wire as `Float.toString` and back exactly. Two real gaps, both fixed:
+
+- [x] **Saves that are not a pair were never noticed.** The seed lock proves the two saves are one
+  campaign, not one moment of it, so a guest on last week's save connected silently, and a market
+  difference between two saves of one campaign was refused with "different sectors, start a New
+  Game". Now `CoopSavePairing`: every host save mints a pair tag into its file (`beforeGameSave`;
+  a second save at the same campaign timestamp keeps the tag, so a manual save plus its autosave is
+  still one guest autosave), `SAVE_CHECKPOINT` carries it and the guest writes it into its save on
+  the frame its coordinated autosave runs (never before, so an abandoned autosave leaves the old tag).
+  `SEED_LOCK_REQUEST`/`ACK` carry both stamps; each side gets a message naming the older save in game
+  dates and the save to load, and a feed line for a clock gap of a day or more. Warn, never block,
+  like `CoopCampaignGuard`. A fingerprint reject carries a `savePairing:` line and the seed dialog
+  explains it as two points of one campaign.
+- [x] **Faction-to-faction relations were reconciled nowhere.** `FACTION_REL_DELTA` only carries
+  changes and the first scan of a session recorded silently, so two saves that disagreed on a war
+  (or one lost delta) stayed different for the rest of the campaign. The host now sends
+  `FACTION_REL_SET` (every pair) at each session start and resume; the guest reports its own
+  unscanned move first, then adopts.
+- [x] **Periodic state check.** `CoopStateDigest`: the host sends `STATE_DIGEST` every 60 s (FNV-1a
+  hashes of relations, standings, wallet, XP, story points and the sector fingerprint; relations
+  rounded to 1/1000; a domain with a change in flight is left out). Two misses in a row make the
+  guest send `STATE_REPAIR`; the host answers with the domain's whole state. After three repairs
+  that do not take, both players are warned once, and told again when it clears. Live checks 81 to
+  84 in `docs/ARCHON_TRACK.md`.
 
 ## Phase 17: Fleet Wipe — Harden the Vanilla Respawn for Coop
 

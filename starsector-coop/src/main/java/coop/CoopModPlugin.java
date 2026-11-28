@@ -772,6 +772,9 @@ public class CoopModPlugin extends BaseModPlugin {
      */
     @Override
     public void beforeGameSave() {
+        // The host's save pair tag goes in first, so it is inside the file this save writes; the
+        // checkpoint that afterGameSave sends carries the same tag to the guest's autosave.
+        CoopSaveCheckpoint.notifyBeforeLocalSave();
         CoopFullFidelitySystemDriver.beginSave();
         CoopSensorGhostManager.beforeSave(Global.getSector());
         CoopGuestSnapshotStore.writeIntoCurrentSector();

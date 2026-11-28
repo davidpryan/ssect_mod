@@ -72,6 +72,28 @@ class CoopMessagesTest {
     }
 
     @Test
+    void aSharedStationDockRoundTripsAndIsAbsentFromEveryOtherClaim() {
+        CoopMessages.Message claim = CoopMessages.decode(CoopMessages.encode(
+                CoopMessages.interactionClaim("s", 1, 2, "jangala", "Jangala", "guest", null, true)));
+        CoopMessages.Message accept = CoopMessages.decode(CoopMessages.encode(
+                CoopMessages.interactionAccept("s", 2, 2, "jangala", "guest", "Jangala", 3, null, true)));
+        assertTrue(CoopMessages.interactionShared(claim));
+        assertTrue(CoopMessages.interactionShared(accept));
+        assertEquals("jangala", CoopMessages.payload(accept).requiredString("entityId"));
+        assertEquals(3L, CoopMessages.payload(accept).requiredLong("hostSeq"));
+
+        // Not shared: the field is left off entirely, so the wire is what an older build sends.
+        CoopMessages.Message plain = CoopMessages.interactionClaim("s", 1, 2, "jangala", "Jangala", "guest", null, false);
+        assertEquals(CoopMessages.interactionClaim("s", 1, 2, "jangala", "Jangala", "guest"), plain);
+        assertFalse(CoopMessages.decodePayload(plain).containsKey("shared"));
+        assertFalse(CoopMessages.interactionShared(plain));
+        assertFalse(CoopMessages.interactionShared(
+                CoopMessages.interactionAccept("s", 2, 2, "planet", "guest", "Planet", 3)));
+        assertFalse(CoopMessages.interactionShared(new CoopMessages.Message(
+                CoopMessages.Type.INTERACTION_CLAIM, "s", 1, 2, "{\"shared\":\"no\"}")));
+    }
+
+    @Test
     void wreckFactoriesRoundTripTheCompleteRecipeAndCanonicalIds() {
         String ids = coop.campaign.CoopWreckRecord.encodeIds(List.of("wreck:a", "wreck:b"));
         String recipe = coop.campaign.CoopWreckFixtures.sample("wreck:a").encode();

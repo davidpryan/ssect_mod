@@ -221,6 +221,51 @@
 	# true|false | applies: next economy tick | Archon track
 	"coop.guestFactionActions":true,
 
+	# Archon track. true lets both players dock at one station at the same time: while your
+	# partner is docked, Teleport to Partner takes you there and docks you too. The station's
+	# shop (trade, ships, refit, storage) serves one player at a time; the other's shop options
+	# wait, greyed, until it is free. false keeps one player per station.
+	# true|false | applies: next dock | Archon track
+	"coop.shareStations":true,
+	# Archon track. true teaches each player every campaign ability the other has learned:
+	# Transverse Jump from the Galatia Academy story (which only the host can play), Reverse
+	# Polarity and Generate Slipsurge from hyperspace topography, and any a mod grants. Nothing is
+	# ever taken away. false keeps each player's own.
+	# true|false | applies: within a few seconds | Archon track
+	"coop.sharedAbilities":true,
+
+	# Archon track. true puts what either player has explored on both maps: the star systems they
+	# have entered, and the derelicts, caches, probes, beacons and stations they have discovered.
+	# No discovery experience is paid twice. false keeps each map to its own player.
+	# true|false | applies: within a few seconds | Archon track
+	"coop.sharedMapKnowledge":true,
+
+	# Archon track. true gives both players one hyperspace topography survey: every reading either
+	# takes moves both bars, and each stage's reward comes to both. The Topographic Data for a full
+	# bar goes to the player whose own reading fills it, and both bars then start again together.
+	# The first session adds the two bars together. false keeps separate surveys.
+	# true|false | applies: within a few seconds | Archon track
+	"coop.sharedTopography":true,
+
+	# Archon track. true keeps one name, flag and colours for the shared faction: whichever player
+	# sets them last in the faction screen sets them for both. At the start the host's stand.
+	# false lets each player name their own.
+	# true|false | applies: within a few seconds | Archon track
+	"coop.sharedFactionIdentity":true,
+
+	# Archon track. true keeps one fleet doctrine (fleet composition, officer and ship quality,
+	# numbers, ship size and aggression) for the shared faction's patrols and fleets: whichever
+	# player changes it last sets it for both. At the start the host's stands. false keeps the
+	# host's doctrine for the colonies' fleets and the guest's as its own.
+	# true|false | applies: within a few seconds | Archon track
+	"coop.sharedFleetDoctrine":true,
+
+	# Archon track. true makes a contact either player develops a contact of the other too, at the
+	# same market (suspended when that would go over the other's contact limit). Priority,
+	# suspension and losing a contact stay each player's own. false keeps separate contacts.
+	# true|false | applies: within a few seconds | Archon track
+	"coop.sharedContacts":true,
+
 	# Archon track. The shared doctrine for joint battles: retreat ships below a hull or
 	# combat-readiness line, a combat stance, and which fleets it covers. Either player sets it
 	# on the Coop Options page. Empty means none.
