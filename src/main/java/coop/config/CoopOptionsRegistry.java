@@ -255,6 +255,8 @@ public final class CoopOptionsRegistry {
     public static final String GUEST_COLONIZATION_CONSENT = "coop.guestColonizationConsent";
     /** Archon track: one wallet for both players. Read by {@code CoopSharedTreasury}. */
     public static final String SHARED_TREASURY = "coop.sharedTreasury";
+    /** Archon track: both players' experience is mirrored, so they level up together. */
+    public static final String SHARED_XP = "coop.sharedXp";
     /** Archon track, experimental: the fighting player commands the partner's ships in a joint battle. */
     public static final String JOINT_COMMAND = "coop.jointCommand";
 
@@ -380,6 +382,11 @@ public final class CoopOptionsRegistry {
                 "true gives both players one shared wallet: every credit change on either side is"
                         + " mirrored to the other. The first session with it on adds the two balances"
                         + " together. false keeps separate wallets and the send-credits row."));
+        options.add(boolOption(SHARED_XP, Tier.POLICY, "false", "Archon track",
+                "immediately", ApplyBoundary.IMMEDIATE,
+                "true mirrors every experience gain to the partner, so both players level up"
+                        + " together. The first session brings the player behind up to the one ahead."
+                        + " Officers keep their own experience. false keeps separate levels."));
         options.add(boolOption(JOINT_COMMAND, Tier.POLICY, "false", "Archon track",
                 "next battle", ApplyBoundary.IMMEDIATE,
                 "Experimental. true lets the player fighting a battle order the partner's allied ships"

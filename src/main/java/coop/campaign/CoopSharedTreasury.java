@@ -59,6 +59,16 @@ import java.util.Set;
  */
 public final class CoopSharedTreasury {
 
+    /**
+     * What the first session does with the two values. {@link #SUM} is the treasury: both wallets
+     * end at the sum. {@link #MAX} is shared experience: the player behind catches up to the one
+     * ahead, once, and nothing is doubled.
+     */
+    public enum FirstSession { SUM, MAX }
+
+    /** Shared experience rides the same machinery under its own reason prefix. */
+    public static final String XP_PREFIX = "xp:";
+
     /** Reason prefix that routes a {@code CREDITS_GRANT} here instead of to the gift transfer. */
     public static final String REASON_PREFIX = "treasury:";
     /** Partner's wallet went up by {@code amount}. */
@@ -118,6 +128,16 @@ public final class CoopSharedTreasury {
 
     private final Engine engine;
     private final Link link;
+    private final String prefix;
+    private final FirstSession firstSession;
+    private final String label;
+    /** MAX mode: the first-session catch-up message is still to be sent. */
+    private boolean seedToSend;
+    /** MAX mode: this side's value when it seeded, or Long.MIN_VALUE before. */
+    private long mySeedValue = Long.MIN_VALUE;
+    /** MAX mode: the ledger id the seed went out under, so a discard re-sends it. */
+    private String seedLedgerId;
+    private boolean seedApplied;
 
     /** The wallet value this class last saw or wrote; {@code Long.MIN_VALUE} until the first read. */
     private long lastObserved = Long.MIN_VALUE;
@@ -133,11 +153,28 @@ public final class CoopSharedTreasury {
     private final Set<String> applied = new LinkedHashSet<>();
 
     public CoopSharedTreasury(Engine engine, Link link) {
-        if (engine == null || link == null) {
-            throw new NullPointerException("engine and link are required");
+        this(engine, link, REASON_PREFIX, FirstSession.SUM, "shared treasury");
+    }
+
+    /**
+     * A mirrored counter under its own reason prefix. Used for the treasury (credits, SUM) and for
+     * shared experience ({@link #XP_PREFIX}, MAX).
+     */
+    public CoopSharedTreasury(Engine engine, Link link, String prefix, FirstSession firstSession,
+                              String label) {
+        if (engine == null || link == null || prefix == null || firstSession == null) {
+            throw new NullPointerException("engine, link, prefix and mode are required");
         }
         this.engine = engine;
         this.link = link;
+        this.prefix = prefix;
+        this.firstSession = firstSession;
+        this.label = label == null ? prefix : label;
+    }
+
+    /** Whether a grant reason belongs to this counter. */
+    public boolean owns(String reason) {
+        return reason != null && reason.trim().startsWith(prefix);
     }
 
     /** Whether a grant reason belongs to the treasury rather than the gift transfer. */
@@ -155,7 +192,18 @@ public final class CoopSharedTreasury {
             return; // no wallet this frame (wipe/respawn window); try again next frame
         }
         if (lastObserved == Long.MIN_VALUE) {
-            if (!engine.seeded()) {
+            if (firstSession == FirstSession.MAX) {
+                lastObserved = now;
+                if (!engine.seeded()) {
+                    if (mySeedValue == Long.MIN_VALUE) {
+                        mySeedValue = now;
+                    }
+                    seedToSend = true;
+                    engine.markSeeded();
+                    CoopLog.info(CoopSharedTreasury.class, "Coop " + label + ": first session, offering "
+                            + mySeedValue + " so the player behind catches up");
+                }
+            } else if (!engine.seeded()) {
                 // First run in this campaign: the whole balance is the change, so both sides merge.
                 // Anything the partner already added is theirs, not ours to send back.
                 lastObserved = appliedBeforeBaseline;
@@ -177,6 +225,24 @@ public final class CoopSharedTreasury {
     private void flush(long balance) {
         if (!link.canSend()) {
             return;
+        }
+        if (seedToSend) {
+            // Before any delta: the transport is ordered, so the partner sees the seed first.
+            if (seedLedgerId == null) {
+                try {
+                    seedLedgerId = coop.util.CoopText.requireText(link.mintLedgerId(), "ledgerId");
+                } catch (RuntimeException ex) {
+                    CoopLog.warn(CoopSharedTreasury.class, "Coop " + label + ": no ledger id; will retry", ex);
+                    return;
+                }
+            }
+            try {
+                link.sendGrant(seedLedgerId, 1, prefix + "seed:" + mySeedValue);
+                seedToSend = false;
+            } catch (RuntimeException | LinkageError ex) {
+                CoopLog.warn(CoopSharedTreasury.class, "Coop " + label + " seed send failed; will retry", ex);
+                return;
+            }
         }
         if (!retry.isEmpty()) {
             List<String> again = new ArrayList<>(retry);
@@ -205,11 +271,11 @@ public final class CoopSharedTreasury {
     }
 
     private void sendChunk(String id, long signed, long balance) {
-        String reason = (signed > 0 ? REASON_IN : REASON_OUT) + ":" + balance;
+        String reason = prefix + (signed > 0 ? "in" : "out") + ":" + balance;
         try {
             link.sendGrant(id, (int) Math.abs(signed), reason);
         } catch (RuntimeException | LinkageError ex) {
-            CoopLog.warn(CoopSharedTreasury.class, "Coop shared treasury send failed ledger=" + id
+            CoopLog.warn(CoopSharedTreasury.class, "Coop " + label + " send failed ledger=" + id
                     + "; queued to retry", ex);
             if (!retry.contains(id)) {
                 retry.add(id);
@@ -228,28 +294,87 @@ public final class CoopSharedTreasury {
         if (amount <= 0 || amount > MAX_CHUNK) {
             throw new IllegalArgumentException("treasury amount out of range: " + amount);
         }
-        if (!isTreasuryReason(reason)) {
-            throw new IllegalArgumentException("not a treasury reason: " + reason);
+        if (!owns(reason)) {
+            throw new IllegalArgumentException("not a " + label + " reason: " + reason);
         }
         if (applied.contains(id)) {
             return false;
         }
-        String body = reason.trim().substring(REASON_PREFIX.length());
+        String body = reason.trim().substring(prefix.length());
+        if (body.startsWith("seed:")) {
+            return receiveSeed(id, body.substring("seed:".length()));
+        }
         boolean out = body.startsWith("out");
         long signed = out ? -(long) amount : amount;
+        long before = engine.credits();
         if (!engine.addCredits(signed)) {
-            CoopLog.warn(CoopSharedTreasury.class, "Coop shared treasury delta NOT applied ledger=" + id
-                    + " delta=" + signed + ": the wallet could not be written");
+            CoopLog.warn(CoopSharedTreasury.class, "Coop " + label + " delta NOT applied ledger=" + id
+                    + " delta=" + signed + ": the value could not be written");
             return false;
         }
         applied.add(id);
         evictOldest(applied);
+        // Count what the write actually did, not what was asked: a float wallet can round, and an
+        // engine may scale a gain. Either way the difference must never be echoed back.
+        long after = engine.credits();
+        long moved = before != NO_WALLET && after != NO_WALLET ? after - before : signed;
         if (lastObserved != Long.MIN_VALUE) {
-            lastObserved += signed; // our own write: never echo it back
-        } else {
-            appliedBeforeBaseline += signed;
+            lastObserved += moved; // our own write: never echo it back
+        } else if (firstSession == FirstSession.SUM) {
+            appliedBeforeBaseline += moved;
         }
         noteDrift(id, body);
+        return true;
+    }
+
+    /**
+     * MAX mode: the partner's first-session value. Catch up by the gap between their seed and ours,
+     * not between their seed and our current value, so our own gains since seeding (already sent to
+     * them) are not counted twice.
+     */
+    private boolean receiveSeed(String id, String value) {
+        if (firstSession != FirstSession.MAX) {
+            applied.add(id);
+            return false;
+        }
+        long theirs;
+        try {
+            theirs = Long.parseLong(value.trim());
+        } catch (NumberFormatException ex) {
+            CoopLog.warn(CoopSharedTreasury.class, "Coop " + label + ": unreadable seed '" + value + "'");
+            applied.add(id);
+            return false;
+        }
+        long now = engine.credits();
+        if (now == NO_WALLET) {
+            return false; // nothing to write yet; the redelivery or the next session lands it
+        }
+        if (mySeedValue == Long.MIN_VALUE) {
+            mySeedValue = now; // their seed beat our first frame
+        }
+        applied.add(id);
+        evictOldest(applied);
+        if (seedApplied) {
+            return false;
+        }
+        seedApplied = true;
+        long gap = theirs - mySeedValue;
+        if (gap <= 0L) {
+            CoopLog.info(CoopSharedTreasury.class, "Coop " + label + ": partner offered " + theirs
+                    + ", we are at " + mySeedValue + "; nothing to catch up");
+            return false;
+        }
+        if (!engine.addCredits(gap)) {
+            seedApplied = false;
+            applied.remove(id);
+            return false;
+        }
+        long after = engine.credits();
+        if (lastObserved != Long.MIN_VALUE && after != NO_WALLET) {
+            lastObserved += after - now;
+        }
+        CoopLog.info(CoopSharedTreasury.class, "Coop " + label + ": caught up by " + gap
+                + " to match the partner");
         return true;
     }
 
@@ -263,7 +388,7 @@ public final class CoopSharedTreasury {
             long theirs = Long.parseLong(body.substring(colon + 1).trim());
             long ours = engine.credits();
             if (ours != NO_WALLET && Math.abs(ours - theirs) > 1L) {
-                CoopLog.info(CoopSharedTreasury.class, "Coop shared treasury drift after ledger=" + id
+                CoopLog.info(CoopSharedTreasury.class, "Coop " + label + " drift after ledger=" + id
                         + ": partner reported " + theirs + ", local " + ours
                         + " (expected while changes are in flight; persistent drift is a bug)");
             }
@@ -274,13 +399,17 @@ public final class CoopSharedTreasury {
 
     /** The transport threw a treasury grant away; send it again under the same id later. */
     public void onDiscarded(String ledgerId, String cause) {
+        if (ledgerId != null && ledgerId.equals(seedLedgerId)) {
+            seedToSend = true; // same id again; the receiver's dedup makes a late duplicate safe
+            return;
+        }
         if (ledgerId == null || !outstanding.containsKey(ledgerId)) {
             return;
         }
         if (!retry.contains(ledgerId)) {
             retry.add(ledgerId);
         }
-        CoopLog.warn(CoopSharedTreasury.class, "Coop shared treasury delta discarded ledger=" + ledgerId
+        CoopLog.warn(CoopSharedTreasury.class, "Coop " + label + " delta discarded ledger=" + ledgerId
                 + " cause=" + cause + "; will re-send under the same id");
     }
 
@@ -289,6 +418,7 @@ public final class CoopSharedTreasury {
         lastObserved = Long.MIN_VALUE;
         pending = 0L;
         appliedBeforeBaseline = 0L;
+        seedToSend = false;
     }
 
     long pendingForTest() {

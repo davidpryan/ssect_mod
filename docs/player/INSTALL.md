@@ -407,12 +407,15 @@ the reconnect grace.
 
 ### Archon track: shared wallet, joint command, following
 
-Two session rules and one ability bar toggle let you play as one faction with two fleets. All of
+Three session rules and one ability bar toggle let you play as one faction with two fleets. All of
 them are off until someone turns them on.
 
 - **Shared treasury (one wallet)**, a session rule. Both players spend from and earn into one
   balance. The first session with it on adds your two balances together, once. While it is on, the
   send-credits row refuses, because there is nothing to send.
+- **Shared experience (level up together)**, a session rule. Every experience gain either of you
+  makes is added to the other, so you level up together. The first session brings whoever is behind
+  up to the one ahead, once. Officers keep their own experience.
 - **Joint command in battle (experimental)**, a session rule that is read at the start of each
   battle. When your partner's fleet fights alongside yours, the player fighting the battle can order
   the partner's ships from the tactical map. It may not take effect in every battle yet. Leave it off

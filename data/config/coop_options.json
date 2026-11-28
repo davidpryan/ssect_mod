@@ -138,6 +138,11 @@
 	# true|false | applies: immediately | Archon track
 	"coop.sharedTreasury":false,
 
+	# Archon track. true mirrors every experience gain to the partner, so both players level up
+	# together. The first session brings the player behind up to the one ahead.
+	# true|false | applies: immediately | Archon track
+	"coop.sharedXp":false,
+
 	# Archon track, experimental. true lets the player fighting a battle order the partner's
 	# allied ships from the tactical map. Read once when each battle starts.
 	# true|false | applies: next battle | Archon track
