@@ -77,7 +77,8 @@ public class JointCommandCombatPlugin extends BaseEveryFrameCombatPlugin {
     private String fighterStance = "";
     private boolean partnerGaveOrders;
     private boolean admiralQuieted;
-    private boolean sharedRetreatDone;
+    private boolean sharedRetreatAnnounced;
+    private final Set<String> sharedRetreatOrdered = new HashSet<>();
     private ShipAPI lastFighterShip;
     private boolean finished;
     private int failures;
@@ -384,6 +385,10 @@ public class JointCommandCombatPlugin extends BaseEveryFrameCombatPlugin {
                     : "joint command does not allow that"), REFUSED);
             return;
         }
+        if (settings.sharedFullRetreat() && side0InFullRetreat()) {
+            message(label(seat) + "everyone is retreating", REFUSED);
+            return;
+        }
         if (now - lastDeployAt < JointDeployPicker.COOLDOWN_SECONDS) {
             message(label(seat) + "one ship at a time, wait a moment", REFUSED);
             return;
@@ -543,27 +548,32 @@ public class JointCommandCombatPlugin extends BaseEveryFrameCombatPlugin {
         }
     }
 
-    /** With {@code sharedFullRetreat}, the fighter's full retreat takes the partner's ships out too. */
+    /**
+     * With {@code sharedFullRetreat}, the fighter's full retreat takes the partner's ships out too.
+     * It runs on every doctrine pass while the retreat lasts, so a partner ship that deploys after it
+     * began (the allied admiral, or deploy-next) is sent out as well.
+     */
     private void applySharedRetreat(float now) {
-        if (!settings.sharedFullRetreat() || sharedRetreatDone) {
+        if (!settings.sharedFullRetreat() || !side0InFullRetreat()) {
             return;
         }
-        CombatFleetManagerAPI side0 = engine.getFleetManager(0);
-        CombatTaskManagerAPI playerTasks = side0 == null ? null : side0.getTaskManager(false);
-        if (playerTasks == null || !playerTasks.isInFullRetreat()) {
+        List<String> partnerShips = JointDoctrine.sharedRetreatCandidates(roster(now).roster(), sharedRetreatOrdered);
+        if (partnerShips.isEmpty()) {
             return;
         }
-        sharedRetreatDone = true;
-        List<String> partnerShips = new ArrayList<>();
-        for (JointRoster.Entry e : roster(now).roster().entries()) {
-            if (e.owner() == JointShipOwner.PARTNER_FLEET && e.fieldable()) {
-                partnerShips.add(e.key());
-            }
-        }
-        if (!partnerShips.isEmpty()) {
-            process(JointOrder.untargeted(-1L, JointSeat.DOCTRINE, JointOrderType.RETREAT, partnerShips, ""), now, false);
+        sharedRetreatOrdered.addAll(partnerShips);
+        process(JointOrder.untargeted(-1L, JointSeat.DOCTRINE, JointOrderType.RETREAT, partnerShips, ""), now, false);
+        if (!sharedRetreatAnnounced) {
+            sharedRetreatAnnounced = true;
             message("Full retreat: the partner's ships are leaving too", INFO);
         }
+    }
+
+    /** The fighting player ordered a full retreat (vanilla's, on the player-side task manager). */
+    private boolean side0InFullRetreat() {
+        CombatFleetManagerAPI side0 = engine.getFleetManager(0);
+        CombatTaskManagerAPI playerTasks = side0 == null ? null : side0.getTaskManager(false);
+        return playerTasks != null && playerTasks.isInFullRetreat();
     }
 
     // ---- guards ----------------------------------------------------------------------------------
