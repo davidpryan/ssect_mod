@@ -211,6 +211,15 @@ public final class CoopBattleResultReconciler {
         return null;
     }
 
+    /**
+     * Whether this {@code battleId} already landed. The shared-bounty kill check asks first, so a
+     * resent result is not looked at twice (the bounty's own {@code result} guard would refuse a
+     * second payment anyway).
+     */
+    public boolean hasApplied(String battleId) {
+        return battleId != null && !battleId.isEmpty() && seenBattleIds.contains(battleId);
+    }
+
     /** Session (re)start: forget the applied-battle history along with the rest of the session. */
     public void reset() {
         seenBattleIds.clear();
@@ -282,12 +291,58 @@ public final class CoopBattleResultReconciler {
         return remove.size() <= maxRemovable ? remove : new ArrayList<>(remove.subList(0, maxRemovable));
     }
 
-    /** Roster-matching key: the variant id, falling back to the hull id, falling back to empty. */
-    static String memberKey(String hullId, String variantId) {
+    /**
+     * Roster-matching key: the variant id, falling back to the hull id, falling back to empty. Public
+     * because the shared-bounty kill check keys the host's flagship the same way.
+     */
+    public static String memberKey(String hullId, String variantId) {
         if (variantId != null && !variantId.isEmpty()) {
             return "v:" + variantId;
         }
         return "h:" + (hullId == null ? "" : hullId);
+    }
+
+    /**
+     * The order the roster diff walks the host's ships in: first every ship whose officer is named
+     * among the survivors, then the rest, each group in roster order.
+     *
+     * <p>The diff keeps the first host ship of each kind it meets, so without this a fleet with two
+     * Eagles whose flagship survived could lose the flagship and keep the escort. Officers' names are
+     * the one per-ship fact that survives the round trip through the partner's mirror (the mirror
+     * rebuilds each officer by name), so a ship whose officer came back is matched first. Ships with
+     * no officer are unaffected, and so is how many ships are removed.
+     *
+     * @return a permutation of {@code 0..hostCaptains.size()-1}
+     */
+    static List<Integer> survivorCaptainsFirst(List<String> hostCaptains, List<String> survivorCaptains) {
+        Map<String, Integer> named = new HashMap<>();
+        if (survivorCaptains != null) {
+            for (String name : survivorCaptains) {
+                String key = captainKey(name);
+                if (!key.isEmpty()) {
+                    named.merge(key, 1, Integer::sum);
+                }
+            }
+        }
+        List<Integer> first = new ArrayList<>();
+        List<Integer> rest = new ArrayList<>();
+        int size = hostCaptains == null ? 0 : hostCaptains.size();
+        for (int i = 0; i < size; i++) {
+            String key = captainKey(hostCaptains.get(i));
+            Integer left = key.isEmpty() ? null : named.get(key);
+            if (left != null && left > 0) {
+                named.put(key, left - 1);
+                first.add(i);
+            } else {
+                rest.add(i);
+            }
+        }
+        first.addAll(rest);
+        return first;
+    }
+
+    private static String captainKey(String name) {
+        return name == null ? "" : name.trim().replaceAll("\\s+", " ").toLowerCase(java.util.Locale.ROOT);
     }
 
     // ---- engine implementation --------------------------------------------------------------------
@@ -365,7 +420,19 @@ public final class CoopBattleResultReconciler {
                 return true;
             }
             try {
-                List<FleetMemberAPI> current = fleet.getFleetData().getMembersListCopy();
+                List<FleetMemberAPI> roster = fleet.getFleetData().getMembersListCopy();
+                List<String> hostCaptains = new ArrayList<>(roster.size());
+                for (FleetMemberAPI member : roster) {
+                    hostCaptains.add(captainNameOf(member));
+                }
+                List<String> survivorCaptains = new ArrayList<>(survivors.size());
+                for (CoopFleetSnapshot.Member member : survivors) {
+                    survivorCaptains.add(member.captainName());
+                }
+                List<FleetMemberAPI> current = new ArrayList<>(roster.size());
+                for (int index : survivorCaptainsFirst(hostCaptains, survivorCaptains)) {
+                    current.add(roster.get(index));
+                }
                 List<String> hostKeys = new ArrayList<>(current.size());
                 for (FleetMemberAPI member : current) {
                     hostKeys.add(memberKey(hullIdOf(member), variantIdOf(member)));
@@ -554,6 +621,20 @@ public final class CoopBattleResultReconciler {
             }
         }
 
+        /** The officer's name as the snapshot capture writes it: empty for a default captain. */
+        private static String captainNameOf(FleetMemberAPI member) {
+            try {
+                com.fs.starfarer.api.characters.PersonAPI captain = member.getCaptain();
+                if (captain == null || captain.isDefault()) {
+                    return "";
+                }
+                String name = captain.getNameString();
+                return name == null ? "" : name;
+            } catch (RuntimeException | LinkageError ex) {
+                return "";
+            }
+        }
+
         private static String hullIdOf(FleetMemberAPI member) {
             try {
                 return member.getHullId() == null ? "" : member.getHullId();
@@ -576,7 +657,7 @@ public final class CoopBattleResultReconciler {
          * degraded to "remove the first N" (the wrong ships died) and {@code paintDamage} matched
          * nothing.
          */
-        static String variantIdOf(FleetMemberAPI member) {
+        public static String variantIdOf(FleetMemberAPI member) {
             return variantIdOf(member, CoopFleetSnapshotFactory::variantExists);
         }
 

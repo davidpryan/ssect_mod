@@ -33,6 +33,7 @@ of Nick XR's Cooperative Combat (MIT, https://bitbucket.org/NickWWest/starsector
 | Fleet orders on Right Ctrl or Right Option plus your Cooperative Combat keys (Mac keys on a Mac); the fighting player orders the partner's ships on the modifier plus the navigation block (plus 8, 9, 0, backslash and delete on a Mac) | `coop.joint` (`JointKeyBindings`, `JointPlatform`) and the fork, which publishes `coop.ccKeys.p2` and ignores its keys while one of `coop.orderModifierKeys` is held | on with joint command |
 | Nexerelin support: market owners, sizes and new NPC colonies copied from the host; the guest stops running Nexerelin's world sims; mirrors Nexerelin's battle dialog pulls in are put back out | `coop.compat.nex`, host policy `coop.nexerelinCompat` | off |
 | The guest's own quests and bounties: fleets its own missions spawn are kept and fought on the guest, and shown to the host as unengageable mirrors | `coop.compat.quests`, host policy `coop.guestQuests` | off |
+| Shared host bounties: the host's person bounties show on the guest's intel screen, and the guest's kill of a target pays (the shared wallet, or the guest's own with separate wallets) | `coop.campaign.CoopBountyAuthority` / `CoopBountySync` / `CoopPersonBountyIntel`, `BOUNTY_SET`, host policy `coop.guestQuests` | off |
 | The guest's own faction moves: NPC relation changes the guest's game makes (Nexerelin agents and peace, quest outcomes) are folded in by the host and shared | `coop.campaign.CoopGuestRelationWatcher`, `GUEST_REP_DELTA` type `FACTION_PAIR`, host policy `coop.guestFactionActions` | off |
 
 Everything already shared stays as shipped: planets, colonies and raids, station storage (also how
@@ -257,14 +258,56 @@ host still the one authority for the shared world. Feasibility report:
 
 Known gaps, by design for this pass:
 
-- A host-posted bounty the guest kills pays nobody (the reconciler despawns the host fleet with no
-  battle parameter, so the host's intel does not pay, and the guest's game never had the intel).
-- Vanilla person bounties for the guest stay off: `PersonBountyManager` is a suppressed spawner.
+- Vanilla person bounties for the guest's own game stay off: `PersonBountyManager` is a suppressed
+  spawner. The guest sees and collects the host's instead ("Shared host bounties design" below).
 - A quest fleet with none of the marks is still swept; a mod can opt it in with `$coopGuestOwned`.
 - Host mirrors of guest fleets glide on 1 Hz samples; under fast-forward they step about once a
   second.
 - Nexerelin alliances, an agent's market effects (destabilize, sabotage, rebellion), and Nexerelin's
   intel for the host's invasions stay on the engine that made them.
+
+## Shared host bounties design (`coop.guestQuests`, `BOUNTY_SET`)
+
+Branch `archon/shared-bounties`, the person-bounty half of the plan's Phase 34. The owner's pick:
+both players see the host's bounties and either one's kill pays.
+
+| State | Owner | How it crosses |
+| --- | --- | --- |
+| The host's person bounties (vanilla `PersonBountyIntel`) | the host | host to guest as `BOUNTY_SET`: the whole visible set as `CoopHostBounty` records, polled every 2 s and sent only when its hash changes. Reliable TCP, set-reconciled like `EXPEDITION_WARNING`, and it survives the drop edge |
+| The guest's entries | the guest, from the host's set | one `CoopPersonBountyIntel` per record, added, updated and removed every 3 s by `CoopBountySync.plan`; primitives and strings only |
+| Whether the partner's battle killed a target | the host | read from the partner's `BATTLE_RESULT` before `CoopBattleResultReconciler.apply` runs: the fleet destroyed, a crewless survivor, or the flagship lost (`CoopBountySync.partnerKilledTarget`) |
+| The payout | vanilla, on the host | `PersonBountyIntel.reportBattleOccurred` with `CoopPartnerKillBattle`, a synthetic battle with the host's player fleet on one side and the target on the other. Shared treasury on: the host's wallet gets it and the treasury mirrors it. Off: `CoopCreditTransfer.forwardBountyPayout` sends it on as `CREDITS_GRANT` reason `bounty:<id>`, so the guest's credits rise and the host's do not |
+
+- **Why the payout runs before the reconcile.** The reconcile removes the target's dead ships, and the
+  bounty's own advance then ends it `END_OTHER` with no reward because the flagship is gone. So the
+  pump runs the credit first, once per battle id (`hasApplied`); vanilla's `result != null` check
+  makes a second run a no-op anyway.
+- **How vanilla is made to pay.** `reportBattleOccurred` pays when the player is involved, the target is
+  involved and not on the player's side, and the target's flagship is no longer captained by the
+  bounty's person. `LiveTarget.payPartnerKill` removes the person's flagship from the host's copy of
+  the fleet first (a ship that would inherit the person as captain gets a random one), then calls
+  vanilla with the synthetic battle. The reward, the reputation, the intel's result text and the
+  shared bounty data then come out as they do solo. A battle the host itself fought is left to
+  vanilla, which has already paid it.
+- **Twin hulls.** Survivors match host ships by hull or variant count, so of two Eagles either could be
+  removed. The reconcile now keeps the ship whose captain came back named on the partner's mirror
+  (`survivorCaptainsFirst`), and the kill rule says the flagship survived when a survivor carries the
+  person's name.
+- **Hostile on the guest.** Vanilla makes the target a pirate only while the host's player is in its
+  location and neutral otherwise, and the guest's mirror copies that. The guest makes the mirror of an
+  active target a pirate while the guest is in that location (`CoopBountySync.styleTargets`, once a
+  second) so it can engage it.
+- **Off.** With `coop.guestQuests` off the host reads no intel and sends nothing; turned off mid-session
+  it sends one empty set and the guest's entries go. The guest drops its entries when the session ends,
+  and an entry nothing refreshes for 10 days ends itself (the expedition warning's rule). Archon mode
+  alone does not turn this on.
+- **One new message type.** `BOUNTY_SET` is in `CoopMessageTypePolicyTest`'s known and drop-edge tables
+  and nowhere else: not coalesced (a set replaces the last one anyway, and the guest acts on the newest
+  sequence), not a reliable one-shot.
+
+Out of scope for this pass: system bounties (each game still posts its own; the plan's
+`SystemBountyManager` suppression is not done), a MagicLib bounty the host took (the partner's kill of
+its target still pays nobody), and a host bounty the guest kills while the host is not connected.
 
 ## Joint battle flow
 
@@ -318,6 +361,14 @@ Known gaps, by design for this pass:
 | 31 | `coop.guestFactionActions` and `coop.nexerelinCompat` on: a Nexerelin agent on the guest lowers relations between two NPC factions | guest log `Coop GUEST_REP_DELTA faction pair=a\|b delta=...`; host log `Coop applied the guest's faction relation move`; both games show the same relation in the intel faction screen |
 | 32 | Host's Nexerelin diplomacy changes the same pair a moment later | the guest takes the host's value; no `GUEST_REP_DELTA faction pair` line follows it (no echo) |
 | 33 | `coop.guestFactionActions` on, Nexerelin on, `coop.nexerelinCompat` off | no `faction pair` lines from the guest |
+| 34 | `coop.guestQuests` on, the host has a person bounty | within about 2 s host log `Coop sent BOUNTY_SET bounties=1`; the guest's intel screen shows "Personal Bounty - <name>" with the host's reward, days left and hideout |
+| 35 | The guest flies to that target, the host elsewhere | the target is hostile on the guest's map and the guest can engage it |
+| 36 | The guest kills the target, shared treasury on | host log `Coop bounty paid for the partner's kill`; both wallets rise by the reward once; both intel screens read "Bounty Completed"; the host's reputation moves as it does solo |
+| 37 | Same with `coop.sharedTreasury` off | the guest's credits rise by the reward and the host's do not; guest feed `Bounty payout: N credits.`; host feed `Your partner collected the bounty on ...` |
+| 38 | The guest destroys only the escort of a target fleet with two ships of the flagship's hull | no payout; the bounty stays active; the host's fleet keeps the flagship with the person aboard |
+| 39 | The host kills a bounty itself | paid once, by vanilla; no `partner's kill` line; the guest's entry turns completed |
+| 40 | `coop.guestQuests` turned off mid-session | the guest's bounty entries go within about 3 s; no further `BOUNTY_SET` lines |
+| 41 | Save and reload the guest while it shows an entry | loads cleanly; the entry is back after the host's next set; in a solo load it ends itself after 10 days |
 
 Unverified until checks 26 to 33 run: that vanilla, MagicLib and the common faction mods mark
 their quest targets `$missionImportant` or listen to them from an intel at the moment the fleet joins
@@ -329,6 +380,16 @@ Nexerelin source (0.12.3): the agents' `RaiseRelations` / `LowerRelations` go th
 from sector persistent data, so it still works on the guest after the manager's script is removed.
 Its commissioner side effect on the player's own standing is a raw `adjustRelationship` that fires no
 reputation listener, so that part is lost: the host's 30 s standings snapshot puts the old value back.
+
+Unverified until checks 34 to 41 run: that `CoopPartnerKillBattle` compiles against the real 0.98.5a
+`BattleAPI` (every method was written from the API source, so a signature the jar disagrees on fails
+the Mac build, not the game); that `reportBattleOccurred` pays with the synthetic battle and nothing
+else it reads differs from a real one; that removing the flagship from the host's copy of the target
+does not hand the person to another ship through some path other than the one `payPartnerKill`
+checks; that the guest's pirate styling holds between host snapshots (the mirror re-factions only
+when the host's value changes, and the style tick puts it back within a second). Checked against the
+API source: `PersonBountyIntel`'s public getters and `BountyResult`'s public fields and constructor,
+which `CoopBountyAuthority` reads.
 
 Unverified until checks 19 to 24 run: that `ListenerManagerAPI.removeListenerOfClass` removes a
 listener registered as that exact class; that the guest's `NexFleetInteractionDialogPluginImpl` is the
