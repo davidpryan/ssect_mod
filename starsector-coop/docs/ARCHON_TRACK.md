@@ -27,6 +27,7 @@ of Nick XR's Cooperative Combat (MIT, https://bitbucket.org/NickWWest/starsector
 | Joint command over the stream (route B hotkeys) and the partner's own tactical map (route A) | `coop.joint` add-on, host policy `coop.joint.mode`, orders free with `coop.joint.cp` `FREE` | `OFF`; `CO_ADMIRALS` under Archon mode |
 | Joint command: the fighting player orders the partner's deployed ships from the tactical map | `coop.combat.CoopJointCommand`, host policy `coop.jointCommand` | off (experimental) |
 | Follow Partner: your fleet keeps pace about half the follow distance behind your moving partner, and closes to within it when they stop; a click hands you the helm for 2 s and for as long as you stay inside the ring | `coop.campaign.CoopFollowPartnerAbility` (`coop_follow`, local) carrying out `CoopFollowSteering`; distance is the client setting `coop.followDistance` (100 to 2000) | off until toggled |
+| Join any battle: when either player fights, the other may fly one ship of that battle (their own, the fighting player's, or a reserve it deploys) as Cooperative Combat player 2 over the stream, even with their fleet far away | `coop.joint` (`JoinBattleController` on the joiner's machine, `JoinBattleHost` on the fighting one) and the fork's pilot requests | on; `-Dcoop.joint.joinBattles=false` turns the prompt off |
 | Player 2 can cycle only their own ships | Cooperative Combat fork, LunaLib `p2_PARTNER_SHIPS_ONLY` | off |
 | Player 2 gets their flagship automatically | Cooperative Combat fork, LunaLib `p2_AUTO_PILOT_PARTNER_FLAGSHIP` | off |
 | Shared doctrine (auto-retreat lines, stance, which fleets), set by either player on the Coop Options page | host policy `coop.joint.doctrine`; a guest's edit travels as `JOINT_DOCTRINE` | none set |
@@ -320,6 +321,45 @@ its target still pays nobody), and a host bounty the guest kills while the host 
 4. With the fork's options on, player 2 gets the flagship automatically and can only cycle their own
    ships. Losses return to the partner's real fleet through the existing ally reconciler.
 
+## Join any battle
+
+When either player starts a battle, the other gets a prompt to join it by flying one ship, whether
+or not their own fleet is there.
+
+1. The fighting machine adds join lines to every `BATTLE_STATUS` (`JoinBattleWire`): whether it can
+   hand a ship over (Cooperative Combat enabled, the fork takes pilot requests, player 2 has keys),
+   player 2's keys in words, side 0's deployment points, who flies each own-side ship, the reserves
+   of both players' fleets, and how the newest pick went. `CoopBattleStatus.decode` skips them.
+2. The other machine shows "join this battle" (`JoinBattleDialog`) once a status says it can: their
+   own ships first when their fleet is there, then the fighting player's ships on the field, then
+   reserves. Never the ship the fighting player flies, their flagship, another fleet's ships,
+   stations or modules. A reserve that needs more deployment points than are left is listed but
+   cannot be picked.
+3. A pick goes back as a `JP1` line in a `JOINT_ORDER` body, read mid-combat by the existing drain
+   and queued apart from orders. `JoinBattleHost` checks it against the battle as it is now, deploys
+   a reserve (`spawnFleetMember`, as the deploy-next key does), and writes `coop.pilotRequest.p2`.
+   The fork hands that ship to player 2 in its render pass (so also while combat is paused), answers
+   in `coop.pilotResult.p2`, and publishes `coop.pilotedShip.p<N>` every frame. The fighting player
+   is not asked; their screen says "<name> now flies <ship>".
+4. The joiner flies it on the fighting player's screen over Parsec or Steam Remote Play, or at the
+   same keyboard. The prompt then offers Pick another ship, Stop flying (the AI takes it back) and
+   Close. If their ship is lost, the list comes back. Not this battle or Close puts it away until the
+   next battle; Cooperative Combat's own Pilot Next Ship key still works over the stream.
+
+Pausing needed no change. The host holds both clocks while either side's battle runs
+(`CoopSharedPauseCoordinator.eitherInCombat`, from `CoopBattleBridge.combatPauseIntent`), and the
+guest follows the host's clock, which stopped in the dialog that started the battle; the prompt is an
+interaction dialog, so it pauses its own machine too. `CoopBattleBridgeTest` covers both directions.
+
+The prompt ranks `JOIN_BATTLE` in `CoopDialogArbiter`, below every other coop dialog and above the
+tactical map, which comes up once the prompt is closed. The joiner is player 2 on the fighting
+machine, so a local player 2 there and a remote joiner cannot both fly. A pick from the prompt is
+honoured even with the fork's "partner ships only" on (that filters only its own cycle key). With
+no Cooperative Combat on the fighting machine, or an older fork, there is no prompt, and the
+joiner's log says why once. The contract gains `coop.ccPilotRequests`, `coop.pilotRequest.p<N>`,
+`coop.pilotResult.p<N>` and `coop.pilotedShip.p<N>`, pinned in `CoopPartnerPilotTest` and the fork's
+`PartnerShipsTest`.
+
 ## Live checks still owed
 
 | # | Check | Pass looks like |
@@ -362,14 +402,22 @@ its target still pays nobody), and a host bounty the guest kills while the host 
 | 31 | `coop.guestFactionActions` and `coop.nexerelinCompat` on: a Nexerelin agent on the guest lowers relations between two NPC factions | guest log `Coop GUEST_REP_DELTA faction pair=a\|b delta=...`; host log `Coop applied the guest's faction relation move`; both games show the same relation in the intel faction screen |
 | 32 | Host's Nexerelin diplomacy changes the same pair a moment later | the guest takes the host's value; no `GUEST_REP_DELTA faction pair` line follows it (no echo) |
 | 33 | `coop.guestFactionActions` on, Nexerelin on, `coop.nexerelinCompat` off | no `faction pair` lines from the guest |
-| 34 | `coop.guestQuests` on, the host has a person bounty | within about 2 s host log `Coop sent BOUNTY_SET bounties=1`; the guest's intel screen shows "Personal Bounty - <name>" with the host's reward, days left and hideout |
-| 35 | The guest flies to that target, the host elsewhere | the target is hostile on the guest's map and the guest can engage it |
-| 36 | The guest kills the target, shared treasury on | host log `Coop bounty paid for the partner's kill`; both wallets rise by the reward once; both intel screens read "Bounty Completed"; the host's reputation moves as it does solo |
-| 37 | Same with `coop.sharedTreasury` off | the guest's credits rise by the reward and the host's do not; guest feed `Bounty payout: N credits.`; host feed `Your partner collected the bounty on ...` |
-| 38 | The guest destroys only the escort of a target fleet with two ships of the flagship's hull | no payout; the bounty stays active; the host's fleet keeps the flagship with the person aboard |
-| 39 | The host kills a bounty itself | paid once, by vanilla; no `partner's kill` line; the guest's entry turns completed |
-| 40 | `coop.guestQuests` turned off mid-session | the guest's bounty entries go within about 3 s; no further `BOUNTY_SET` lines |
-| 41 | Save and reload the guest while it shows an entry | loads cleanly; the entry is back after the host's next set; in a solo load it ends itself after 10 days |
+| 34 | Join any battle: the guest fights an NPC with the host's fleet far away, Cooperative Combat on both | the host gets "join this battle" listing the guest's deployed ships except the guest's own ship and flagship, then its reserves; host log `Coop join: offering battle`; both clocks stopped |
+| 35 | The host picks a ship on the field and plays over Parsec with player 2's keys | the guest's screen says "<host> now flies <ship>"; the host's prompt says "You fly <ship>"; guest log `Coop join: Cooperative Combat answered request 1: OK`, fork log `Player 2 now flies` |
+| 36 | The host picks a reserve | it enters from the player edge and player 2 has it; guest log `Coop join: deployed ... strength now X/Y` with X up by its deployment points; a reserve over the limit is greyed out with the reason |
+| 37 | Same pick while the guest has combat paused | the hand-over happens during the pause |
+| 38 | The joiner's ship is destroyed | the list comes back with "<ship> was lost" |
+| 39 | Not this battle; the battle ends; then a second battle | no prompt for the rest of the first, one for the second; both clocks run again after the first |
+| 40 | The fighting machine without Cooperative Combat, or with the old fork | no prompt; the joiner's log `Coop join: no join prompt for battle ...` says why |
+| 41 | Joint battle (the joiner's fleet there) with joint command on | their own ships head the list; after Close, the tactical map dialog comes up |
+| 42 | `coop.guestQuests` on, the host has a person bounty | within about 2 s host log `Coop sent BOUNTY_SET bounties=1`; the guest's intel screen shows "Personal Bounty - <name>" with the host's reward, days left and hideout |
+| 43 | The guest flies to that target, the host elsewhere | the target is hostile on the guest's map and the guest can engage it |
+| 44 | The guest kills the target, shared treasury on | host log `Coop bounty paid for the partner's kill`; both wallets rise by the reward once; both intel screens read "Bounty Completed"; the host's reputation moves as it does solo |
+| 45 | Same with `coop.sharedTreasury` off | the guest's credits rise by the reward and the host's do not; guest feed `Bounty payout: N credits.`; host feed `Your partner collected the bounty on ...` |
+| 46 | The guest destroys only the escort of a target fleet with two ships of the flagship's hull | no payout; the bounty stays active; the host's fleet keeps the flagship with the person aboard |
+| 47 | The host kills a bounty itself | paid once, by vanilla; no `partner's kill` line; the guest's entry turns completed |
+| 48 | `coop.guestQuests` turned off mid-session | the guest's bounty entries go within about 3 s; no further `BOUNTY_SET` lines |
+| 49 | Save and reload the guest while it shows an entry | loads cleanly; the entry is back after the host's next set; in a solo load it ends itself after 10 days |
 
 Unverified until checks 26 to 33 run: that vanilla, MagicLib and the common faction mods mark
 their quest targets `$missionImportant` or listen to them from an intel at the moment the fleet joins
@@ -382,7 +430,7 @@ from sector persistent data, so it still works on the guest after the manager's 
 Its commissioner side effect on the player's own standing is a raw `adjustRelationship` that fires no
 reputation listener, so that part is lost: the host's 30 s standings snapshot puts the old value back.
 
-Unverified until checks 34 to 41 run: that `reportBattleOccurred` pays with the synthetic battle and
+Unverified until checks 42 to 49 run: that `reportBattleOccurred` pays with the synthetic battle and
 nothing else it reads differs from a real one; that removing the flagship from the host's copy of the target
 does not hand the person to another ship through some path other than the one `payPartnerKill`
 checks; that the guest's pirate styling holds between host snapshots (the mirror re-factions only

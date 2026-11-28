@@ -333,6 +333,10 @@ Owns: every wire type, since the enum lives here.
   - `JointCommandCombatPlugin` and `JointCommandProbePlugin`;
   - the partner's tactical map: `JointMapController`, ticked by the pump and ranked last in
     `CoopDialogArbiter`, plus `JointMapDialog` and `JointTacticalMapPanel`;
+  - join any battle: on the player who is not fighting, `JoinBattleController` (ranked
+    `JOIN_BATTLE`, just above the map), `JoinBattleOffer`, `JoinBattleChoices` and `JoinBattleDialog`;
+    on the fighting machine, `JoinBattleHost`, installed with `CoopBattleBridge.setJoinHost`. The
+    join lines (`JoinBattleWire`) ride in `BATTLE_STATUS` and the picks in `JOINT_ORDER`;
   - the order keys: `JointKeyBindings` (Right Ctrl or Right Option plus the player's Cooperative
     Combat keys), laid out for the computer the game runs on by `JointPlatform`.
 

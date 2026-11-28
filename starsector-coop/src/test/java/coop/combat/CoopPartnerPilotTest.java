@@ -35,6 +35,16 @@ class CoopPartnerPilotTest {
         assertEquals("coop.orderModifierKey", CoopPartnerPilot.ORDER_MODIFIER_KEY);
         assertEquals("coop.orderModifierKeys", CoopPartnerPilot.ORDER_MODIFIER_KEYS);
         assertEquals("coop.ccKeys.p", CoopPartnerPilot.COOP_COMBAT_KEYS_PREFIX);
+        // Join any battle: the fork's PartnerShips.PILOT_* keys.
+        assertEquals("coop.ccPilotRequests", coop.joint.JoinBattleWire.CC_PILOT_REQUESTS);
+        assertEquals("coop.pilotRequest.p", coop.joint.JoinBattleWire.PILOT_REQUEST_PREFIX);
+        assertEquals("coop.pilotResult.p", coop.joint.JoinBattleWire.PILOT_RESULT_PREFIX);
+        assertEquals("coop.pilotedShip.p", coop.joint.JoinBattleWire.PILOTED_SHIP_PREFIX);
+        // The fork's request and answer strings.
+        assertEquals("7|ship_12", coop.joint.JoinBattleWire.engineRequest(7, "ship_12"));
+        assertEquals("8|", coop.joint.JoinBattleWire.engineRequest(8, ""));
+        assertTrue(coop.joint.JoinBattleWire.decodeEngineResult("7|OK|ship_12").ok());
+        assertFalse(coop.joint.JoinBattleWire.decodeEngineResult("7|REFUSED|player 3 is flying it").ok());
     }
 
     @Test
