@@ -142,4 +142,111 @@ public final class PartnerShips {
         return enabled && !alreadyTried && !hasShip
                 && elapsedSeconds >= AUTO_PILOT_FROM_SECONDS && elapsedSeconds <= AUTO_PILOT_UNTIL_SECONDS;
     }
+
+    // ---- join any battle: starsector-coop asks for a ship on behalf of the other player -------------
+
+    /**
+     * Engine custom data this mod writes at combat start: {@code Boolean.TRUE}, so starsector-coop
+     * knows it may hand a ship to a player through {@link #PILOT_REQUEST_PREFIX}.
+     */
+    public static final String PILOT_REQUESTS_KEY = "coop.ccPilotRequests";
+
+    /**
+     * Engine custom data starsector-coop writes, plus the player number: {@code "<seq>|<shipId>"}
+     * asks that player to fly the ship, {@code "<seq>|"} to let go of theirs. Removed here once
+     * answered; a ship with no AI yet (just deployed) is waited for a few frames.
+     */
+    public static final String PILOT_REQUEST_PREFIX = "coop.pilotRequest.p";
+
+    /** Engine custom data this mod writes, plus the player number: {@link #pilotResult}. */
+    public static final String PILOT_RESULT_PREFIX = "coop.pilotResult.p";
+
+    /** Engine custom data this mod writes every frame, plus the player number: the id of the ship that player flies. */
+    public static final String PILOTED_SHIP_PREFIX = "coop.pilotedShip.p";
+
+    /** One request from starsector-coop. */
+    public static final class PilotRequest {
+        public final long seq;
+        /** Empty to let go of the ship the player flies. */
+        public final String shipId;
+
+        public PilotRequest(long seq, String shipId) {
+            this.seq = seq;
+            this.shipId = shipId == null ? "" : shipId;
+        }
+
+        public boolean isRelease() {
+            return shipId.isEmpty();
+        }
+    }
+
+    /** Reads a request; null for anything that is not one. */
+    public static PilotRequest parsePilotRequest(Object raw) {
+        if (!(raw instanceof String)) {
+            return null;
+        }
+        String text = (String) raw;
+        int bar = text.indexOf('|');
+        if (bar <= 0) {
+            return null;
+        }
+        try {
+            return new PilotRequest(Long.parseLong(text.substring(0, bar).trim()), text.substring(bar + 1));
+        } catch (NumberFormatException e) {
+            return null;
+        }
+    }
+
+    /** The answer starsector-coop reads: {@code "<seq>|OK|<shipId>"} or {@code "<seq>|REFUSED|<reason>"}. */
+    public static String pilotResult(long seq, boolean ok, String detail) {
+        return seq + "|" + (ok ? "OK" : "REFUSED") + "|" + (detail == null ? "" : detail);
+    }
+
+    /** What to do with one request this frame. */
+    public static final class PilotDecision {
+        public final boolean assign;
+        /** Leave the request for a later frame: the ship has no AI yet. */
+        public final boolean waitForAi;
+        /** Why not, in words that finish "You cannot fly it: ...", when neither of the above. */
+        public final String refusal;
+
+        private PilotDecision(boolean assign, boolean waitForAi, String refusal) {
+            this.assign = assign;
+            this.waitForAi = waitForAi;
+            this.refusal = refusal;
+        }
+    }
+
+    /**
+     * Whether a player may take the ship starsector-coop asked for. It has already checked the ship
+     * against its own rules (not the fighting player's ship or flagship, not another fleet's); these
+     * are the checks only this mod can make.
+     *
+     * @param flownByPlayer the other player of this mod who flies it, 0 for none
+     */
+    public static PilotDecision decidePilot(boolean shipFound, boolean alive, boolean ownSide, boolean isPlayerShip,
+                                            boolean hasAi, int flownByPlayer, boolean alreadyTheirs) {
+        if (!shipFound) {
+            return new PilotDecision(false, false, "that ship is no longer in the battle");
+        }
+        if (!alive) {
+            return new PilotDecision(false, false, "that ship is destroyed");
+        }
+        if (!ownSide) {
+            return new PilotDecision(false, false, "that ship is not on your side");
+        }
+        if (isPlayerShip) {
+            return new PilotDecision(false, false, "your partner is flying it");
+        }
+        if (alreadyTheirs) {
+            return new PilotDecision(true, false, null);
+        }
+        if (flownByPlayer > 0) {
+            return new PilotDecision(false, false, "player " + flownByPlayer + " is flying it");
+        }
+        if (!hasAi) {
+            return new PilotDecision(false, true, null);
+        }
+        return new PilotDecision(true, false, null);
+    }
 }

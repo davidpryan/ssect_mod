@@ -123,4 +123,44 @@ public class PartnerShipsTest {
         // no partner ships at all: not a starsector-coop battle, shipped restore
         assertTrue(PartnerShips.mayRestoreLastShip(true, false, false));
     }
+
+    @Test
+    public void pilotRequestKeysMatchStarsectorCoop() {
+        // the same literals as starsector-coop's JoinBattleWire, pinned there in CoopPartnerPilotTest
+        assertEquals("coop.ccPilotRequests", PartnerShips.PILOT_REQUESTS_KEY);
+        assertEquals("coop.pilotRequest.p", PartnerShips.PILOT_REQUEST_PREFIX);
+        assertEquals("coop.pilotResult.p", PartnerShips.PILOT_RESULT_PREFIX);
+        assertEquals("coop.pilotedShip.p", PartnerShips.PILOTED_SHIP_PREFIX);
+    }
+
+    @Test
+    public void pilotRequestsAndResultsRoundTrip() {
+        PartnerShips.PilotRequest fly = PartnerShips.parsePilotRequest("7|ship_12");
+        assertEquals(7L, fly.seq);
+        assertEquals("ship_12", fly.shipId);
+        assertFalse(fly.isRelease());
+        assertTrue(PartnerShips.parsePilotRequest("8|").isRelease());
+        assertEquals(null, PartnerShips.parsePilotRequest("ship_12"));
+        assertEquals(null, PartnerShips.parsePilotRequest("x|ship_12"));
+        assertEquals(null, PartnerShips.parsePilotRequest(Integer.valueOf(3)));
+        assertEquals("7|OK|ship_12", PartnerShips.pilotResult(7, true, "ship_12"));
+        assertEquals("7|REFUSED|player 3 is flying it", PartnerShips.pilotResult(7, false, "player 3 is flying it"));
+    }
+
+    @Test
+    public void pilotDecisions() {
+        assertTrue(PartnerShips.decidePilot(true, true, true, false, true, 0, false).assign);
+        assertEquals("that ship is no longer in the battle",
+                PartnerShips.decidePilot(false, false, false, false, false, 0, false).refusal);
+        assertEquals("that ship is destroyed", PartnerShips.decidePilot(true, false, true, false, true, 0, false).refusal);
+        assertEquals("that ship is not on your side", PartnerShips.decidePilot(true, true, false, false, true, 0, false).refusal);
+        assertEquals("your partner is flying it", PartnerShips.decidePilot(true, true, true, true, false, 0, false).refusal);
+        assertEquals("player 3 is flying it", PartnerShips.decidePilot(true, true, true, false, true, 3, false).refusal);
+        // just deployed, no AI yet: wait rather than refuse
+        PartnerShips.PilotDecision wait = PartnerShips.decidePilot(true, true, true, false, false, 0, false);
+        assertTrue(wait.waitForAi);
+        assertFalse(wait.assign);
+        // asking again for the ship they already fly is fine
+        assertTrue(PartnerShips.decidePilot(true, true, true, false, true, 0, true).assign);
+    }
 }
