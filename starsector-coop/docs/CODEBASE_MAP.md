@@ -350,7 +350,13 @@ Owns: every wire type, since the enum lives here.
     `JointViewSession` and `JointViewModel` play the frames back on the fighter's clock
     (`JointViewClock`) and `JointBattleViewPanel` draws them with `JointViewSprites`, with the HUD
     laid out by `JointBattleHud` (ship panel, every weapon group from the pilot's `K L W` records,
-    minimap, the M battle map).
+    minimap, the M battle map). Shots go as streaks, sprite bullets, plasma glows or missiles; flak
+    and missile blast areas, impact flashes and ship deaths as `X` blasts.
+  - the battle view's content check (`-Dcoop.viewcheck=1`, or the bridge verb `viewcheck`):
+    `JointViewCheck` sweeps every weapon, hull, wing and system spec at game load through the pure
+    rules in `JointViewContent`, and `JointViewCheckCombatPlugin` fires one shot of each weapon in
+    the first Simulator or mission battle and reads it back through the capture and the wire. Both
+    write `saves/common/coop_viewcheck.json.data` and log the warnings.
     `JointBattleViewWindow` opens it over `JointMapDialog` or over `JoinBattleDialog`'s flying page;
     with no partner fleet in the battle, `JointCommandCombatPlugin`'s idle branch still streams it.
   - the battle stream ("Watch and fly", beta): `JointStreamCombatPlugin` on the fighting machine

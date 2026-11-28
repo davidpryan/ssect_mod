@@ -317,6 +317,7 @@ public final class CoopAgentCommands {
         map.put("memory", CoopAgentCommands::memory);
         map.put("streamadd", CoopAgentCommands::streamadd);
         map.put("streamdespawn", CoopAgentCommands::streamdespawn);
+        map.put("viewcheck", CoopAgentCommands::viewcheck);
         // archon-coop/test-bot: Archon-track setup and read verbs, same dormancy as everything above.
         CoopTestHarness.register(map);
         // archon-coop/test-bot: the semi-automated test run's hello/connect/press/combat verbs.
@@ -325,6 +326,22 @@ public final class CoopAgentCommands {
     }
 
     // ---- Queries --------------------------------------------------------------------------------
+
+    /**
+     * The battle view's content check: {@code run} sweeps every weapon, hull, wing and system now,
+     * {@code combat} arms the live firing for the next battle (any kind); either way the report so far.
+     */
+    static JSONObject viewcheck(JSONObject args, Context context) throws JSONException {
+        if (args.optBoolean("run", false)) {
+            coop.joint.JointViewCheck.runData();
+        }
+        if (args.optBoolean("combat", false)) {
+            coop.joint.JointViewCheckCombatPlugin.arm();
+        }
+        JSONObject out = coop.joint.JointViewCheck.report();
+        out.put("combatRan", coop.joint.JointViewCheckCombatPlugin.hasRun());
+        return out;
+    }
 
     /** Native course steering for opt-in autonomous campaign checks. */
     static JSONObject course(JSONObject args, Context context) throws JSONException {

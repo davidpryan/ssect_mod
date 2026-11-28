@@ -315,7 +315,8 @@ final class JointBattleHud {
         switch (k.shield()) {
             case 'f' -> defence.append("Front shield ").append(k.shieldOn() ? "UP" : "down");
             case 'o' -> defence.append("Omni shield ").append(k.shieldOn() ? "UP" : "down");
-            case 'p' -> defence.append("Phase cloak ").append(k.shieldOn() ? "ON" : "off");
+            case 'p' -> defence.append(k.defense().isBlank() ? "Phase cloak" : k.defense()).append(' ')
+                    .append(k.shieldOn() ? "ON" : "off");
             default -> defence.append("No shield");
         }
         if (st.has('o')) {

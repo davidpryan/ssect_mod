@@ -21,9 +21,12 @@ import java.util.Map;
  */
 final class JointViewSprites {
 
-    /** A weapon's barrel sprites from its file; empty strings when it has none. */
-    record Barrel(String turret, String hardpoint, boolean below) {
-        static final Barrel NONE = new Barrel("", "", false);
+    /**
+     * A weapon's barrel sprites from its file; empty strings when it has none. {@code file} is
+     * whether the file was found at all, for the content check.
+     */
+    record Barrel(String turret, String hardpoint, boolean below, boolean file) {
+        static final Barrel NONE = new Barrel("", "", false, false);
     }
 
     private final Map<String, SpriteAPI> sprites = new HashMap<>();
@@ -75,7 +78,8 @@ final class JointViewSprites {
                     }
                 }
             }
-            found = new Barrel(json.optString("turretGunSprite", ""), json.optString("hardpointGunSprite", ""), below);
+            found = new Barrel(json.optString("turretGunSprite", ""), json.optString("hardpointGunSprite", ""), below,
+                    true);
         } catch (Throwable ex) {
             found = Barrel.NONE; // not at the usual path: no barrel
         }

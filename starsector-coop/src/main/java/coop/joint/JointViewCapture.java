@@ -17,6 +17,7 @@ import com.fs.starfarer.api.combat.ShipSystemAPI;
 import com.fs.starfarer.api.combat.WeaponAPI;
 import com.fs.starfarer.api.combat.WeaponGroupAPI;
 import com.fs.starfarer.api.graphics.SpriteAPI;
+import com.fs.starfarer.api.loading.DamagingExplosionSpec;
 import com.fs.starfarer.api.loading.ProjectileSpecAPI;
 import com.fs.starfarer.api.loading.WeaponSpecAPI;
 import coop.combat.CoopPartnerPilot;
@@ -48,18 +49,29 @@ public final class JointViewCapture {
     static final int STALE_SHIP_DEFS = 3;
     static final int FRESH_SHOT_DEFS = 12;
     static final int STALE_SHOT_DEFS = 2;
+    /** Explosions and hit flashes sent in one frame at most; ship deaths come first. */
+    static final int MAX_BLASTS = 48;
     private static final Color BLAST = new Color(255, 170, 80, 255);
 
     private final Map<ShipAPI, Integer> shipNumbers = new IdentityHashMap<>();
     private final Map<ShipAPI, List<WeaponAPI>> drawnWeapons = new IdentityHashMap<>();
     private final Map<ShipAPI, float[]> aliveAt = new IdentityHashMap<>();
     private final Map<String, Integer> shotNumbers = new HashMap<>();
+    /** Shots drawn last frame and where, to flash the ones that hit something when they are gone. */
+    private Map<DamagingProjectileAPI, float[]> lastShots = new IdentityHashMap<>();
+    /** Area explosions already sent as a blast: they live in the projectile list for a few frames. */
+    private Map<DamagingProjectileAPI, Boolean> sentExplosions = new IdentityHashMap<>();
     private final Map<Integer, JointViewFrame.ShotDef> shotDefs = new HashMap<>();
     private final JointViewDefSchedule schedule = new JointViewDefSchedule();
     private int nextShip = 1;
     private int nextShot = 1;
     private long seq;
     private int failures;
+
+    /** The definition behind a shot number from {@link #shotKind}, or null. */
+    JointViewFrame.ShotDef shotDef(int t) {
+        return shotDefs.get(t);
+    }
 
     /** The partner's view has just opened: send every definition again. */
     public void resend() {
@@ -164,7 +176,7 @@ public final class JointViewCapture {
 
         List<JointViewFrame.Shot> shots = new ArrayList<>();
         List<String> shotKeys = new ArrayList<>();
-        captureShots(engine, fog, cx, cy, shots, shotKeys);
+        captureShots(engine, fog, cx, cy, shots, shotKeys, blasts);
         List<JointViewFrame.ShotDef> shotDefList = new ArrayList<>();
         for (String key : schedule.pick(shotKeys, nowMillis, FRESH_SHOT_DEFS, STALE_SHOT_DEFS)) {
             JointViewFrame.ShotDef def = shotDefs.get(Integer.parseInt(key.substring(1)));
@@ -339,7 +351,7 @@ public final class JointViewCapture {
         return drawn;
     }
 
-    private JointViewFrame.Ship shipState(ShipAPI ship) {
+    JointViewFrame.Ship shipState(ShipAPI ship) {
         StringBuilder flags = new StringBuilder(6);
         if (ship.isHulk()) {
             flags.append('h');
@@ -387,7 +399,7 @@ public final class JointViewCapture {
                 shieldOn ? shield.getFacing() : 0f, shieldOn ? shield.getActiveArc() : 0f, angles);
     }
 
-    private JointViewFrame.Pilot pilotState(ShipAPI ship, FogOfWarAPI fog) {
+    JointViewFrame.Pilot pilotState(ShipAPI ship, FogOfWarAPI fog) {
         ShipSystemAPI system = ship.getSystem();
         char state = 'n';
         String name = "";
@@ -512,7 +524,8 @@ public final class JointViewCapture {
                 flux == null ? 0 : whole(flux.getHardFlux()), shieldType, shieldOn,
                 overloaded ? whole(flux.getOverloadTimeRemaining() * 10f) : 0,
                 venting ? whole(flux.getTimeToVent() * 10f) : 0, peak, whole(ship.getMaxSpeed()),
-                ship.isEngineBoostActive(), ship.isPullBackFighters());
+                ship.isEngineBoostActive(), ship.isPullBackFighters(),
+                cloak == null || cloak.getDisplayName() == null ? "" : cloak.getDisplayName());
     }
 
     private static JointViewFrame.Arm arm(int group, WeaponAPI w, int drawnIndex) {
@@ -592,7 +605,7 @@ public final class JointViewCapture {
     // ---- shots, beams, asteroids -----------------------------------------------------------------
 
     private void captureShots(CombatEngineAPI engine, FogOfWarAPI fog, float cx, float cy,
-                              List<JointViewFrame.Shot> shots, List<String> shotKeys) {
+                              List<JointViewFrame.Shot> shots, List<String> shotKeys, List<JointViewFrame.Blast> blasts) {
         List<DamagingProjectileAPI> all = engine.getProjectiles();
         if (all == null) {
             return;
@@ -617,9 +630,20 @@ public final class JointViewCapture {
         }
         near.sort(Comparator.comparingDouble(p -> dist2(p.getLocation(), cx, cy)));
         java.util.Set<String> seen = new java.util.LinkedHashSet<>();
+        Map<DamagingProjectileAPI, float[]> nowShots = new IdentityHashMap<>();
+        Map<DamagingProjectileAPI, Boolean> nowExplosions = new IdentityHashMap<>();
         for (int i = 0; i < near.size() && shots.size() < MAX_SHOTS; i++) {
             DamagingProjectileAPI p = near.get(i);
             try {
+                JointViewFrame.Blast area = explosion(p);
+                if (area != null) {
+                    // A flak burst or a missile's blast area: an explosion for a few frames, not a shot.
+                    nowExplosions.put(p, Boolean.TRUE);
+                    if (!sentExplosions.containsKey(p) && blasts.size() < MAX_BLASTS) {
+                        blasts.add(area);
+                    }
+                    continue;
+                }
                 int t = shotKind(p);
                 if (t <= 0) {
                     continue;
@@ -629,15 +653,76 @@ public final class JointViewCapture {
                 float alpha = p instanceof MissileAPI m && m.isFizzling() ? 0.5f : p.getBrightness();
                 shots.add(new JointViewFrame.Shot(t, p.getLocation().x, p.getLocation().y, v == null ? 0f : v.x,
                         v == null ? 0f : v.y, p.getFacing(), pct(alpha)));
+                nowShots.put(p, new float[]{p.getLocation().x, p.getLocation().y});
             } catch (RuntimeException | LinkageError ex) {
                 warn(ex);
             }
         }
+        for (Map.Entry<DamagingProjectileAPI, float[]> was : lastShots.entrySet()) {
+            if (blasts.size() >= MAX_BLASTS) {
+                break;
+            }
+            if (nowShots.containsKey(was.getKey())) {
+                continue;
+            }
+            try {
+                JointViewFrame.Blast hit = hitFlash(was.getKey(), was.getValue());
+                if (hit != null) {
+                    blasts.add(hit);
+                }
+            } catch (RuntimeException | LinkageError ex) {
+                warn(ex);
+            }
+        }
+        lastShots = nowShots;
+        sentExplosions = nowExplosions;
         shotKeys.addAll(seen);
     }
 
+    /** The blast for an area explosion in the projectile list (flak, a missile's blast); null for a shot. */
+    static JointViewFrame.Blast explosion(DamagingProjectileAPI p) {
+        DamagingExplosionSpec spec;
+        try {
+            spec = p.getExplosionSpecIfExplosion();
+        } catch (RuntimeException | LinkageError ex) {
+            return null; // an older engine without explosions in the list
+        }
+        if (spec == null) {
+            return null;
+        }
+        float radius = Math.max(spec.getRadius(), spec.getCoreRadius());
+        int color = argb(spec.getExplosionColor(), argb(spec.getParticleColor(), BLAST.getRGB()));
+        return new JointViewFrame.Blast(p.getLocation().x, p.getLocation().y, clampRadius(radius), color);
+    }
+
+    /**
+     * A small flash where a shot that hit something was last seen; null for a shot that just ran
+     * out, faded or flew off. A missile shot down by point defence flashes too.
+     */
+    static JointViewFrame.Blast hitFlash(DamagingProjectileAPI p, float[] at) {
+        boolean shotDown = p instanceof MissileAPI m && m.getHitpoints() <= 0f && !m.isFizzling();
+        if (!p.didDamage() && !shotDown) {
+            return null;
+        }
+        float radius;
+        int color;
+        if (p instanceof MissileAPI m && m.getSpec() != null) {
+            radius = m.getSpec().getExplosionRadius();
+            color = argb(m.getSpec().getExplosionColor(), BLAST.getRGB());
+        } else {
+            ProjectileSpecAPI spec = p.getProjectileSpec();
+            radius = spec == null ? 15f : Math.max(spec.getHitGlowRadius(), spec.getWidth());
+            color = spec == null ? BLAST.getRGB() : argb(spec.getFringeColor(), BLAST.getRGB());
+        }
+        return new JointViewFrame.Blast(at[0], at[1], clampRadius(radius * 0.6f), color);
+    }
+
+    static float clampRadius(float radius) {
+        return Float.isFinite(radius) ? Math.max(10f, Math.min(400f, radius)) : 30f;
+    }
+
     /** The number for this kind of shot, defining it on first sight; 0 when it cannot be drawn. */
-    private int shotKind(DamagingProjectileAPI p) {
+    int shotKind(DamagingProjectileAPI p) {
         String id = p.getProjectileSpecId();
         boolean missile = p instanceof MissileAPI;
         if ((id == null || id.isEmpty()) && p.getWeapon() != null) {
@@ -668,10 +753,17 @@ public final class JointViewCapture {
                 def = new JointViewFrame.ShotDef(t, 'b', "", 0xFFFFFFFF, 0xFFFFC080, 20f, 4f, 0f, 0f);
             } else {
                 String bullet = spec.getBulletSpriteName();
-                boolean sprite = bullet != null && !bullet.isEmpty();
-                def = new JointViewFrame.ShotDef(t, sprite ? 's' : 'b', sprite ? bullet : "",
-                        argb(spec.getCoreColor(), 0xFFFFFFFF), argb(spec.getFringeColor(), 0xFFFFC080),
-                        spec.getLength(), spec.getWidth(), 0f, 0f);
+                char kind = JointViewContent.shotKind(spec.getSpawnType() == null ? "" : spec.getSpawnType().name(),
+                        bullet);
+                if (kind == 'g') {
+                    // Plasma: a glowing ball; length carries the glow's radius.
+                    def = new JointViewFrame.ShotDef(t, 'g', "", argb(spec.getCoreColor(), 0xFFFFFFFF),
+                            argb(spec.getFringeColor(), 0xFFFFC080), spec.getGlowRadius(), spec.getWidth(), 0f, 0f);
+                } else {
+                    def = new JointViewFrame.ShotDef(t, kind, kind == 's' ? bullet : "",
+                            argb(spec.getCoreColor(), 0xFFFFFFFF), argb(spec.getFringeColor(), 0xFFFFC080),
+                            spec.getLength(), spec.getWidth(), 0f, 0f);
+                }
             }
         }
         nextShot++;
@@ -768,6 +860,11 @@ public final class JointViewCapture {
 
     private static int argb(Color c, int fallback) {
         return c == null ? fallback : c.getRGB();
+    }
+
+    /** How many things this capture could not read so far, for the content check. */
+    int failureCount() {
+        return failures;
     }
 
     private void warn(Throwable ex) {
