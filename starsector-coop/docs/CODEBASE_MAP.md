@@ -340,7 +340,7 @@ Owns: every wire type, since the enum lives here.
   - the order keys: `JointKeyBindings` (Right Ctrl or Right Option plus the player's Cooperative
     Combat keys), laid out for the computer the game runs on by `JointPlatform`.
   - the remote pilot: `JointPilotKeys`, `JointPilotCapture` and `JointPilotSender` on the
-    partner's machine send their keys and mouse as `JP1` lines inside `JOINT_ORDER`;
+    partner's machine send their keys and mouse as `JK1` lines inside `JOINT_ORDER` (`JP1` there is a join any battle request);
     `JointRemotePilot` on the fighting machine keeps the newest and publishes it as engine custom
     data `coop.remotePilot.p<N>`, which the Cooperative Combat fork reads as player N's keys and aim.
 
