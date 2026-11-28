@@ -53,7 +53,7 @@ ls "$CORE" | grep -E 'jar$|zip$'; ls "$MODS"
 
 `CORE` is the folder passed as `-PstarsectorCore` (on a Mac usually
 `Starsector.app/Contents/Resources/Java`). Do not assume the `mods` and log locations; find them.
-Record the Starsector version (starsector-coop pins `0.98a-RC8` in
+Record the Starsector version (starsector-coop pins `0.98.5a-RC9` in
 `CoopPresenceRegistry.PINNED_VERSION`), the JDK (`/usr/libexec/java_home -V`), and the three paths
 in project memory so the next thread does not ask again.
 

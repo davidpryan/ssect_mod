@@ -4,9 +4,10 @@ Two players, two fleets, one faction. Each player flies their own fleet in one s
 campaign. They share the wallet, experience, story points, planets and the clock, and they fight
 each other's battles together. This repo holds everything built for that so far.
 
-Everything targets **Starsector 0.98.5a-RC9**. **Nothing here has been run in a live game yet.** The
-starsector-coop test suite passes outside Gradle, except for tests that fail the same way on the
-untouched upstream in a Linux container.
+Everything targets **Starsector 0.98.5a-RC9**. Both mods compile against the real RC9 game jars and
+their unit tests pass. It has run in two-window test sessions on one Mac (`archon-coop/TEST_RUN.md`),
+but it has **not yet been played on two computers over the internet**, and most live checks in
+`starsector-coop/docs/ARCHON_TRACK.md` are still owed.
 
 ## Layout
 

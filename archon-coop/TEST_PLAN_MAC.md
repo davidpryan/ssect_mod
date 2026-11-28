@@ -52,15 +52,18 @@ is for 0.98.5a-RC8; RC9 is a hotfix of the same release, so the launcher is expe
 
 ## 2. Connect the two Macs
 
-**Roles.** The quickstart's `role` command writes the connection flags and one shared sector seed
-onto each game's launch line.
+**Roles.** The quickstart's `role` command writes the connection flags and a sector seed onto each
+game's launch line. Both Macs need the same seed for a New Game, so the host rolls one and the guest
+copies it.
 
 ```sh
-# host Mac
+# host Mac: the role, then a fresh seed for this campaign (it prints the line for the guest)
 ./archon-coop/mac/coop-mac.sh role /Applications/Starsector.app host
+./archon-coop/mac/coop-mac.sh seed new
 
-# guest Mac: the last word is the host Mac's address
+# guest Mac: the last word is the host Mac's address, then the seed the host's `seed new` printed
 ./archon-coop/mac/coop-mac.sh role /Applications/Starsector.app guest HOST_ADDRESS
+./archon-coop/mac/coop-mac.sh seed MN-4870681211207173261
 ```
 
 The `Role flags:` line it prints should show the host's address. The address argument comes with
@@ -121,8 +124,8 @@ flagship*.
 
 1. Host Mac: open Starsector, press Play, and start a **New Game** (a Normal campaign; co-op
    refuses Survival) or load the co-op save.
-2. Guest Mac: open Starsector, press Play, and start a **New Game**. The shared seed from `role`
-   makes it the same sector. To rejoin later, load the guest's co-op autosave, not New Game.
+2. Guest Mac: open Starsector, press Play, and start a **New Game**. The host's seed, set with
+   `seed`, makes it the same sector. To rejoin later, load the guest's co-op autosave, not New Game.
 3. Both games load paused into the lobby. The host presses Start, and after a three-second
    countdown the clock runs.
 4. The corner line reads `HOST · session active` and `GUEST · session active`.
@@ -160,7 +163,7 @@ Fill in the last column: pass, fail or not run.
 | 8 | Partner turns on *Fight Alongside* and *Follow Partner*; host flies around | The partner's fleet trails close by, and a click lets them steer | It never follows, or the click is ignored | |
 | 9 | Host engages with the partner close by | Banner says the partner's fleet joined; the partner sees the stream hint | No banner | |
 | 10 | Partner, watching over Parsec (or at the second keyboard), presses Pilot Next Ship | They fly their own flagship (automatically, if that option is on) | Keys do nothing | |
-| 11 | *Archon mode* on (or *Partner commands own ships* `CO_ADMIRALS`). Partner holds Right Option and presses M (escort), then ; (engage), then N (deploy next). Then the host holds Right Option and presses 8 | Partner's wingmen escort, then engage, then the next ship deploys; on 8 the partner's ships near the host escort the host. ; without the modifier just fires | `refused` in the log, or the partner's own ship also slows or fires | |
+| 11 | *Archon mode* on, with *Partner commands own ships* at `CO_ADMIRALS` (both defaults). Partner holds Right Option and presses M (escort), then ; (engage), then N (deploy next). Then the host holds Right Option and presses 8 | Partner's wingmen escort, then engage, then the next ship deploys; on 8 the partner's ships near the host escort the host. ; without the modifier just fires | `refused` in the log, or the partner's own ship also slows or fires | |
 | 12 | Finish a joint battle in which partner officers fought | The partner's log says `Coop partner officer XP: ... gained N XP` | No such line | |
 | 13 | With *Recover ships* on, the partner loses a ship | A dialog offers it back, and it returns damaged | No dialog | |
 | 14 | Fight a battle with no partner nearby | Everything plays as before | Anything new appears | |

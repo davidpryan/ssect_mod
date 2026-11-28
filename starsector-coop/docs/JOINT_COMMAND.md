@@ -136,7 +136,7 @@ starts with `Coop joint probe` in `starsector.log`.
 | 8 | Enemies visible to side 0 | `enemies N, visible to side 0 M` | that the map's fog filter hides some and shows the rest |
 | 9 | Combat member ids map to the owner's ids | `memberId=...` against the owner's roster | `JointHooks.setIdentity` |
 
-Then the hotkeys, with `coop.joint.mode` `CO_ADMIRALS` (Archon mode sets it). Keys as in "Keys",
+Then the hotkeys, with `coop.joint.mode` `CO_ADMIRALS` (its default, in force while Archon mode is on). Keys as in "Keys",
 with Cooperative Combat's default player 2 bindings:
 
 | Do this | Pass | Fail |

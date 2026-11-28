@@ -95,7 +95,7 @@ public final class CoopTestHarness {
             "coop.sharedTreasury.seeded", "coop.sharedXp.seeded", "coop.sharedStoryPoints.seeded",
             "coop.sharedTreasury.settledMonth"};
 
-    /** Rules {@code archon} reports as in force or not (Archon mode raises the covered ones). */
+    /** Rules {@code archon} reports as in force or not (a covered one needs Archon mode and its own switch). */
     static final String[] RULES = {
             CoopOptionsRegistry.ARCHON_MODE, CoopOptionsRegistry.SHARED_TREASURY,
             CoopOptionsRegistry.SHARED_XP, CoopOptionsRegistry.SHARED_STORY_POINTS,

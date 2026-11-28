@@ -74,24 +74,53 @@ class CoopOptionsViewTest {
     // ---- Archon mode -------------------------------------------------------------------------------
 
     @Test
-    void aRuleArchonModeTurnsOnReadsAsOnWhileItsOwnSwitchStaysOff() {
+    void archonModeAndEachRuleUnderItHaveTheirOwnSectionAndSwitch() {
         FakeReader reader = new FakeReader();
         CoopOptionsView view = CoopOptionsView.of(CoopConnectionRole.HOST, true, reader);
+        CoopOptionsView.Section archon = view.sections().get(1);
+        assertEquals(CoopOptionsView.SECTION_ARCHON, archon.title());
+        assertEquals(CoopOptionsView.ARCHON_SECTION_ORDER,
+                archon.rows().stream().map(CoopOptionsView.Row::key).toList(),
+                "the one switch first, then a switch per rule below it");
+        for (CoopOptionsView.Row row : view.sections().get(0).rows()) {
+            assertFalse(CoopOptionsView.ARCHON_SECTION_ORDER.contains(row.key()), row.key() + " is listed once");
+        }
         for (String key : coop.config.CoopArchonMode.COVERED) {
             CoopOptionsView.Row row = row(view, key);
-            assertEquals(CoopOptionsView.ARCHON_ON, row.valueText(), key);
-            assertEquals("false", row.rawValue(), key + ": the toggle still flips its own switch");
+            assertEquals("on", row.valueText(), key + " is on by default");
+            assertEquals(CoopOptionsView.Control.TOGGLE, row.control(), key);
+            assertTrue(row.editable(), key + " can be turned off alone while Archon mode is on");
         }
-        assertEquals("CO_ADMIRALS (Archon mode)", row(view, CoopOptionsRegistry.JOINT_MODE).valueText());
+        assertEquals("CO_ADMIRALS", row(view, CoopOptionsRegistry.JOINT_MODE).valueText());
         assertEquals("off", row(view, CoopOptionsRegistry.JOINT_COMMAND).valueText(), "experimental, never covered");
 
+        reader.policy.put(CoopOptionsRegistry.SHARED_XP, "false");
+        assertEquals("off", row(CoopOptionsView.of(CoopConnectionRole.HOST, true, reader),
+                CoopOptionsRegistry.SHARED_XP).valueText());
+    }
+
+    @Test
+    void withArchonModeOffARuleThatIsSwitchedOnSaysItWaits() {
+        FakeReader reader = new FakeReader();
         reader.policy.put(CoopOptionsRegistry.ARCHON_MODE, "false");
+        reader.policy.put(CoopOptionsRegistry.GUEST_QUESTS, "false");
         CoopOptionsView off = CoopOptionsView.of(CoopConnectionRole.HOST, true, reader);
+        assertEquals("on" + CoopOptionsView.WAITS_FOR_ARCHON, row(off, CoopOptionsRegistry.SHARED_TREASURY).valueText());
+        assertEquals("true", row(off, CoopOptionsRegistry.SHARED_TREASURY).rawValue(), "the toggle flips its own switch");
         assertEquals("off", row(off, CoopOptionsRegistry.GUEST_QUESTS).valueText());
-        assertEquals("OFF", row(off, CoopOptionsRegistry.JOINT_MODE).valueText());
-        reader.policy.put(CoopOptionsRegistry.GUEST_QUESTS, "true");
-        assertEquals("on", row(CoopOptionsView.of(CoopConnectionRole.HOST, true, reader),
-                CoopOptionsRegistry.GUEST_QUESTS).valueText());
+        assertEquals("CO_ADMIRALS" + CoopOptionsView.WAITS_FOR_ARCHON,
+                row(off, CoopOptionsRegistry.JOINT_MODE).valueText());
+        assertEquals("off", row(off, CoopOptionsRegistry.ARCHON_MODE).valueText());
+        assertEquals("off", row(off, CoopOptionsRegistry.JOINT_COMMAND).valueText());
+    }
+
+    @Test
+    void theGuestSeesTheArchonSectionReadOnly() {
+        CoopOptionsView view = CoopOptionsView.of(CoopConnectionRole.GUEST, true, new FakeReader());
+        for (String key : CoopOptionsView.ARCHON_SECTION_ORDER) {
+            assertFalse(row(view, key).editable(), key);
+            assertEquals(CoopOptionsView.TAG_HOST_SETTING, row(view, key).sourceTag(), key);
+        }
     }
 
     // ---- rows per role ---------------------------------------------------------------------------
