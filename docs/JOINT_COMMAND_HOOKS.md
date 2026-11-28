@@ -32,13 +32,17 @@ Host policy, `Tier.POLICY`, read through `effective()` so the guest follows the 
 | `coop.joint.ledgerMax` / `coop.joint.ledgerSecondsPerPoint` / `coop.joint.ledgerShared` | int / float / bool | 6 / 20 / true |
 | `coop.joint.maxOrdersPerSecond` | 1 to 60 | 4 |
 | `coop.joint.transferIntoPartner` | `ALLOW`, `WARN`, `BLOCK` | `WARN` |
-| `coop.joint.sharedFullRetreat` | bool | false |
+| `coop.joint.sharedFullRetreat` | bool | true |
 | `coop.joint.quietAllyAdmiral` | bool | false |
 | `coop.joint.doctrine` | `JointDoctrine.encode()` text, e.g. `JD1|30|0|steady|1|1` | empty (none) |
 
 Client preferences, `Tier.CLIENT`: `coop.joint.partnerKeys` and `coop.joint.fighterKeys`
-(`ACTION=keycode,...`, see `JointKeyBindings`), `coop.joint.steering` (`NEVER`, `ASK`, `ALWAYS`;
-default `ASK`).
+(`ACTION=keycode,...` over the defaults, `MODIFIER=keycode` for the held key, 0 for none; see
+`JointKeyBindings` and "Keys" in `JOINT_COMMAND.md`), `coop.joint.steering` (`NEVER`, `ASK`,
+`ALWAYS`; default `ASK`). The partner's defaults are Right Ctrl plus their Cooperative Combat keys,
+which the fork publishes as `coop.ccKeys.p2`; the plugin publishes the modifier as
+`coop.orderModifierKey` so the fork ignores its keys while it is held. Both literals are pinned in
+`CoopPartnerPilot` and its test, and in the fork's `PartnerShips`.
 
 Your experimental `coop.jointCommand` (the `ShipAPI.setAlly(false)` flip) is independent; probe
 check 6 decides whether it stays.

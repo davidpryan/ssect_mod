@@ -107,12 +107,18 @@ public final class JointRoster {
         return out;
     }
 
-    /** {@code seat}'s own fleet, alive, not stations, not human-piloted: the "wingmen". */
+    /**
+     * The ships {@code seat}'s hotkeys order, alive, not stations, not human-piloted: the
+     * "wingmen". The partner's are their own fleet (design J3). The fighter's are the partner's
+     * fleet (design J2): the fighter's own ships are in vanilla's war room already, and the hotkeys
+     * are the fallback for the ships it does not show.
+     */
     public List<Entry> wingmenOf(JointSeat seat) {
         List<Entry> out = new ArrayList<>();
-        JointShipOwner own = seat == null ? null : seat.ownFleet();
+        JointShipOwner pool = seat == JointSeat.FIGHTER ? JointShipOwner.PARTNER_FLEET
+                : seat == null ? null : seat.ownFleet();
         for (Entry entry : entries) {
-            if (entry.owner() == own && entry.alive() && !entry.station() && !entry.piloted()) {
+            if (entry.owner() == pool && entry.alive() && !entry.station() && !entry.piloted()) {
                 out.add(entry);
             }
         }

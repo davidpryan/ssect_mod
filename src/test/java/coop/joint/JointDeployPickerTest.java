@@ -50,7 +50,7 @@ class JointDeployPickerTest {
 
     @Test
     void theHotkeyHasADefaultKeyAndIsNotAnOrder() {
-        assertEquals(JointWingman.Action.DEPLOY_NEXT, JointKeyBindings.partnerDefaults().actionFor(203));
+        assertEquals(JointWingman.Action.DEPLOY_NEXT, JointKeyBindings.partnerDefaults().actionFor(210, true), "Insert, Cooperative Combat's pilot next ship");
         JointWingman.Outcome out = JointWingman.build(JointWingman.Action.DEPLOY_NEXT, new JointWingman.Context(
                 JointSeat.PARTNER, JointRoster.empty(), null, null, List.of(), null, ""), -1);
         assertEquals(null, out.order());

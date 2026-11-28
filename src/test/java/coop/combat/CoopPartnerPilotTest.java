@@ -32,6 +32,8 @@ class CoopPartnerPilotTest {
         assertEquals("coop.partnerShip", CoopPartnerPilot.PARTNER_SHIP_KEY);
         assertEquals("coop.partnerFlagship", CoopPartnerPilot.PARTNER_FLAGSHIP_KEY);
         assertEquals("CoOpCombat", CoopPartnerPilot.COOP_COMBAT_MOD_ID);
+        assertEquals("coop.orderModifierKey", CoopPartnerPilot.ORDER_MODIFIER_KEY);
+        assertEquals("coop.ccKeys.p", CoopPartnerPilot.COOP_COMBAT_KEYS_PREFIX);
     }
 
     @Test

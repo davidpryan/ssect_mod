@@ -152,12 +152,17 @@ public final class JointHooks {
     }
 
     public static JointKeyBindings partnerKeys() {
-        return JointKeyBindings.parse(rawSettings().get(JointKeyBindings.KEY_PARTNER),
-                JointKeyBindings.partnerDefaults());
+        return partnerKeys(JointKeyBindings.partnerDefaults());
+    }
+
+    /** The partner's keys over {@code base} (Right Ctrl plus the keys Cooperative Combat published). */
+    public static JointKeyBindings partnerKeys(JointKeyBindings base) {
+        return JointKeyBindings.parse(rawSettings().get(JointKeyBindings.KEY_PARTNER), base);
     }
 
     public static JointKeyBindings fighterKeys() {
-        return JointKeyBindings.parse(rawSettings().get(JointKeyBindings.KEY_FIGHTER), JointKeyBindings.none());
+        return JointKeyBindings.parse(rawSettings().get(JointKeyBindings.KEY_FIGHTER),
+                JointKeyBindings.fighterDefaults());
     }
 
     public static JointSteeringConsent steeringConsent() {

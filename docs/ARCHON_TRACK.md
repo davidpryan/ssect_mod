@@ -29,6 +29,7 @@ of Nick XR's Cooperative Combat (MIT, https://bitbucket.org/NickWWest/starsector
 | Follow Partner: your fleet keeps within 250 units of your partner's fleet (a click pauses it for 2 s) | `coop.campaign.CoopFollowPartnerAbility` (`coop_follow`, local); distance is the client setting `coop.followDistance` (100 to 2000) | off until toggled |
 | Player 2 can cycle only their own ships | Cooperative Combat fork, LunaLib `p2_PARTNER_SHIPS_ONLY` | off |
 | Player 2 gets their flagship automatically | Cooperative Combat fork, LunaLib `p2_AUTO_PILOT_PARTNER_FLAGSHIP` | off |
+| Fleet orders on Right Ctrl plus your Cooperative Combat keys; the fighting player orders the partner's ships on Right Ctrl plus the navigation block | `coop.joint` (`JointKeyBindings`) and the fork, which publishes `coop.ccKeys.p2` and ignores its keys while `coop.orderModifierKey` is held | on with joint command |
 
 Everything already shared stays as shipped: planets, colonies and raids, station storage (also how
 ships move between fleets), reputation, markets, the clock and fast-forward, and the Phase 33
@@ -163,7 +164,7 @@ onto a ship player 2 is flying.
 | 7 | Battle with no partner fleet, Cooperative Combat installed | nothing tagged, no banner, old behaviour |
 | 8 | `coop.jointCommand` on, joint battle: order a partner ship from the tactical map | it obeys; log `Coop joint command: N partner ship(s)`; after the battle `restored the ally flag`; partner's losses still reconcile, no duplicated hull |
 | 10 | Joint-command probe (`-Dcoop.joint.probe=read,order`, then `read,flipShip`): see `docs/JOINT_COMMAND.md` "Live checks" | its nine questions answered in `Coop joint probe` log lines; check 6 decides whether `coop.jointCommand` stays |
-| 11 | `coop.joint.mode` `OWN_SHIPS`, partner over Parsec: Home, Page Up, Left arrow | wingmen escort, engage, next ship deploys; log lines as in `docs/JOINT_COMMAND.md` |
+| 11 | Joint command on, partner over Parsec: Right Ctrl + Numpad 5, Numpad 0, Insert; then the fighting player Right Ctrl + Home | wingmen escort, engage, next ship deploys, and the partner's ship does not also act; the partner's ships escort the fighter; log lines as in `docs/JOINT_COMMAND.md` "Then the hotkeys" |
 | 12 | Partner's tactical map, once the `JOINT_*` messages are wired: offer, open, order, a paused minute, close | as in `docs/JOINT_COMMAND.md` "Then the partner's map"; no `no BATTLE_STATUS for` warning during the pause |
 | 9 | Follow Partner on, partner flies off in-system | your fleet trails within about 250 units and stops steering inside that ring; click inside the ring works |
 | 13 | Host turns on `coop.archonMode` only | every rule in the table reads on; `coop.joint.mode` reads `CO_ADMIRALS` |

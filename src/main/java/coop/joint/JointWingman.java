@@ -5,12 +5,12 @@ import java.util.Comparator;
 import java.util.List;
 
 /**
- * Wingman hotkeys: one key press becomes one joint order for the presser's own ships, relative to
- * the ship they are flying. Works for the partner over a stream with no network code. Pure.
+ * Wingman hotkeys: one key press becomes one joint order, relative to the ship the presser flies.
+ * Works for the partner over a stream with no network code. Pure.
  *
- * <p>"Wingmen" are the presser's own fleet minus human-piloted ships and stations. Hotkeys never
- * order the other player's ships, even in {@link JointCommandMode#CO_ADMIRALS}; that is what the
- * tactical map is for.
+ * <p>"Wingmen" are {@link JointRoster#wingmenOf}: for the partner their own fleet (design J3), for
+ * the fighting player the partner's fleet, which vanilla's war room does not show (design J2). The
+ * command mode still decides whether the order is allowed.
  */
 public final class JointWingman {
 
