@@ -3483,6 +3483,32 @@ public class CoopNetPump implements EveryFrameScript {
     }
 
     /**
+     * Archon track: the partner facts the campaign helpers need from the pump, in one read for
+     * {@link coop.ui.CoopPartnerWatch} (400 ms tick, never per frame). The interaction is whatever the
+     * gate says the partner holds: the host arbitrates and broadcasts its own claims, so it reads the
+     * same on both roles.
+     *
+     * @param paused the caller's live {@code sector.isPaused()}, as for {@link #hudState}
+     */
+    public coop.ui.CoopPartnerSignals partnerSignals(boolean paused) {
+        CoopHudState hud = hudState(paused);
+        boolean live = CoopHudState.STATUS_SESSION_ACTIVE.equals(hud.status());
+        if (!live) {
+            return coop.ui.CoopPartnerSignals.none();
+        }
+        String interaction = "";
+        String localPlayerId = sessionState.localPlayerId();
+        if (localPlayerId != null && !localPlayerId.isEmpty()) {
+            CoopInteractionClaim claim = interactionGate.blockingClaimFor(localPlayerId);
+            if (claim != null && claim.entityName() != null) {
+                interaction = claim.entityName();
+            }
+        }
+        return new coop.ui.CoopPartnerSignals(service.role(), true, sessionState.remoteName(),
+                interaction, hud.pauseHolder());
+    }
+
+    /**
      * Raw shared-pause holder token as only the host can compute it, in coordinator precedence order.
      * Feeds both the host's own HUD line and the {@code pausedBy} field of the outbound
      * {@code TIME_SNAPSHOT} that lets the guest label its HUD correctly. Empty string = nobody.

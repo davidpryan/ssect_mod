@@ -400,6 +400,10 @@ public class CoopModPlugin extends BaseModPlugin {
         // Phase 20.6 milestone 0: the always-on link status line. Cosmetic and self-disabling, so it
         // goes in right after the pump it reads from and before anything that could fail on its own.
         CoopLinkHud.install(Global.getSector(), pump);
+        // Archon track: the partner helpers (HUD line, off-screen arrow, intel entry, arrival
+        // notices). The watch reads the partner; the arrow and the HUD only draw what it read.
+        coop.ui.CoopPartnerWatch.install(Global.getSector(), pump);
+        coop.ui.CoopPartnerArrow.install(Global.getSector());
         // Phase 20.6: the "Coop Session" intel page. Registered after the pump because the pump's
         // constructor installs the feed the page reads. Transient since Phase 21: removed before
         // every save and recreated here and after one, so no instance of it ever reaches XStream and
@@ -412,6 +416,8 @@ public class CoopModPlugin extends BaseModPlugin {
         // it edits live in the campaign's persistent data (policy) and in saves/common (local
         // preferences); the page itself is pure UI and holds nothing.
         CoopOptionsPage.ensureRegistered(Global.getSector());
+        // Archon track: the "Coop Partner" entry, on the same transient lifecycle as the three pages.
+        coop.ui.CoopPartnerIntel.ensureRegistered(Global.getSector());
         // Phase 30 dev tooling, dormant unless -Dcoop.debug.bridge=<port> is set: no socket, no log
         // line and no script when it is absent. Installed here rather than inside the pump because it
         // has to answer before and without a coop session, and always as a TRANSIENT script — it owns
@@ -776,6 +782,7 @@ public class CoopModPlugin extends BaseModPlugin {
         CoopSessionIntel.remove(Global.getSector());
         CoopSessionStatsIntel.remove(Global.getSector());
         CoopOptionsPage.remove(Global.getSector());
+        coop.ui.CoopPartnerIntel.remove(Global.getSector());
         // Red-team B4: both roles announce the stall a save is about to cause, flushed inline, so
         // the partner's link-death rule does not read a guest's manual save as a dead link. Last,
         // because the two calls above are what make the save correct and this one is courtesy.
@@ -803,6 +810,7 @@ public class CoopModPlugin extends BaseModPlugin {
         CoopSessionIntel.ensureRegistered(Global.getSector());
         CoopSessionStatsIntel.ensureRegistered(Global.getSector());
         CoopOptionsPage.ensureRegistered(Global.getSector());
+        coop.ui.CoopPartnerIntel.ensureRegistered(Global.getSector());
         CoopLog.warn(CoopModPlugin.class, "The game reported a failed save; the coop intel pages and"
                 + " the full-fidelity guest-system drive have been put back");
     }
@@ -816,6 +824,7 @@ public class CoopModPlugin extends BaseModPlugin {
         CoopSessionIntel.ensureRegistered(Global.getSector());
         CoopSessionStatsIntel.ensureRegistered(Global.getSector());
         CoopOptionsPage.ensureRegistered(Global.getSector());
+        coop.ui.CoopPartnerIntel.ensureRegistered(Global.getSector());
         // Phase 31: the row that lets the launcher name this save for a co-op invite. Here rather than
         // in beforeGameSave because the folder exists by now, and because a save that threw took
         // onGameSaveFailed instead - no row ever claims a save that did not land. The folder name is

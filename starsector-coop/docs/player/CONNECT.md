@@ -329,6 +329,22 @@ GUEST · session active · paused by host · guest 2h behind · 118 ms · loss 3
 - **A rate in Hz** appears only when the mod has moved off its usual 10 Hz update rate: 20 Hz after
   half a minute on a clean link, 5 Hz on a link with sustained loss or a slow round trip.
 
+During a session a partner line sits under it, with its own switch (*Partner line on the HUD* on the
+Coop Options page), so it stays when the status line is hidden:
+
+```text
+Partner Alice · Corvus, 3.1k su NE · at Jangala · 14 ships
+Partner Alice · Askonia, 12 ly W · fighting Pirate Raiders (5/6 vs 3/8) · 14 ships
+```
+
+It says where your partner is (`beside you`, their system with the distance and direction from you,
+or `location unknown` while their fleet is out of sight mid-jump), what they are doing (fighting,
+`at` a market or other dialog, `paused`, `in a menu`; nothing while they just fly) and their fleet
+size. It turns orange while they fight. When they are off screen or in another system, a small
+chevron at the edge of the campaign view points at them with their name and distance (*Arrow to an
+off-screen partner*), and the message feed says when they arrive in your system or leave it
+(*Partner arrival notices*).
+
 ### The "Coop Session" intel page
 
 Under the Coop tag in the intel screen, present for the whole campaign. It holds what the status line
@@ -363,6 +379,15 @@ reading carefully: "Time flown together" counts the seconds where both fleets ar
 location, hyperspace included, and only while the shared clock is running; and the guest's "Best
 single trade" is always 0 in this release, because a guest transaction crosses the wire with no price
 attached. Guest trades still count towards "Markets traded with".
+
+### The "Coop Partner" intel entry
+
+Another entry under the Coop tag, there only while a session is live (*Partner intel entry and map
+marker* on the Coop Options page turns it off). Selecting it centres the map on your partner's fleet
+with an arrow from yours, and lists where they are, what they are doing, their fleet's size and fleet
+points, and their last twelve moves with dates: jumps, battles started and ended, and markets
+visited. It is always starred, which is also what puts their marker on the sector map. The list is
+kept for one game load.
 
 ---
 

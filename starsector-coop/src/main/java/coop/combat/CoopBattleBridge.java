@@ -201,6 +201,8 @@ public final class CoopBattleBridge {
     // ---- spectator side ----
     private boolean remoteBattleActive;
     private String remoteBattleId = "";
+    /** The other player's enemy as BATTLE_BEGIN named it; read only while {@link #remoteBattleActive}. */
+    private String remoteBattleEnemy = "";
     /** Host {@code coopFleetId}s the partner reported fighting, from its {@code BATTLE_BEGIN}. */
     private final List<String> remoteBattleNpcFleetIds = new ArrayList<>();
     private CoopBattleStatus remoteStatus;
@@ -552,6 +554,14 @@ public final class CoopBattleBridge {
         return remoteBattleActive ? remoteBattleId : "";
     }
 
+    /**
+     * The fleet the other player is fighting, as their engine named it ("Pirate Raiders"), while
+     * their battle runs; else "". Read by the partner line and the Coop Partner intel entry.
+     */
+    public String remoteBattleEnemy() {
+        return remoteBattleActive ? remoteBattleEnemy : "";
+    }
+
     /** The newest snapshot of the other player's battle, or null. */
     public CoopBattleStatus remoteStatus() {
         return remoteStatus;
@@ -586,6 +596,7 @@ public final class CoopBattleBridge {
         remoteBattleActive = true;
         remoteBattleSignalAtMillis = clock.getAsLong();
         remoteBattleId = battleId;
+        remoteBattleEnemy = enemy == null ? "" : enemy;
         remoteBattleNpcFleetIds.clear();
         remoteBattleNpcFleetIds.addAll(
                 splitIds(payload.requiredString("npcFleetIds")));

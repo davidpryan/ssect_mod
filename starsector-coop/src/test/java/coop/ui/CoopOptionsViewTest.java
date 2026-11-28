@@ -340,8 +340,10 @@ class CoopOptionsViewTest {
         assertEquals(Set.of(CoopOptionsRegistry.HUD_DISABLE, CoopOptionsRegistry.HUD_CORNER,
                 CoopOptionsRegistry.FEED_VERBOSITY, CoopOptionsRegistry.PARTNER_COLOR,
                 CoopOptionsRegistry.MARK_KEY,
-                // Archon track: a per-player preference like the HUD rows.
-                CoopOptionsRegistry.FOLLOW_DISTANCE), keys);
+                // Archon track: per-player preferences like the HUD rows.
+                CoopOptionsRegistry.FOLLOW_DISTANCE, CoopOptionsRegistry.PARTNER_HUD_LINE,
+                CoopOptionsRegistry.PARTNER_ARROW, CoopOptionsRegistry.PARTNER_INTEL,
+                CoopOptionsRegistry.PARTNER_NOTICES), keys);
         for (CoopOptionsRegistry.Option option
                 : CoopOptionsRegistry.byTier(CoopOptionsRegistry.Tier.LAUNCH)) {
             assertFalse(keys.contains(option.key()),

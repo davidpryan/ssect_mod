@@ -234,5 +234,24 @@
 	# box to type a short note into. An LWJGL key name - F10, F12, HOME, INSERT and so on (on a Mac,
 	# press fn with an F-key); an unknown name is warned about in starsector.log and falls back to F10.
 	# text | applies: next game load | Log markers
-	"coop.markKey":"F10"
+	"coop.markKey":"F10",
+
+	# Archon track. A second HUD line under the link line: where your partner is (their system, or
+	# the distance and direction in yours), what they are doing and how many ships they have.
+	# true|false | applies: immediately | Archon track
+	"coop.partner.hudLine":true,
+
+	# Archon track. A small arrow at the edge of the campaign view pointing at your partner when they
+	# are off screen or in another system, with the distance.
+	# true|false | applies: immediately | Archon track
+	"coop.partner.arrow":true,
+
+	# Archon track. The "Coop Partner" entry under Intel, Coop, and your partner's marker on the
+	# sector map.
+	# true|false | applies: immediately | Archon track
+	"coop.partner.intel":true,
+
+	# Archon track. A message-feed line when your partner arrives in your star system or leaves it.
+	# true|false | applies: immediately | Archon track
+	"coop.partner.notices":true
 }

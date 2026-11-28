@@ -307,6 +307,14 @@ public final class CoopOptionsRegistry {
     public static final String FEED_VERBOSITY = "coop.feedVerbosity";
     public static final String PARTNER_COLOR = "coop.partnerColor";
     public static final String MARK_KEY = "coop.markKey";
+    /** Archon track: the partner line under the link HUD (where they are and what they are doing). */
+    public static final String PARTNER_HUD_LINE = "coop.partner.hudLine";
+    /** Archon track: the arrow at the screen edge pointing at a partner who is off screen. */
+    public static final String PARTNER_ARROW = "coop.partner.arrow";
+    /** Archon track: the "Coop Partner" intel entry and its marker on the sector map. */
+    public static final String PARTNER_INTEL = "coop.partner.intel";
+    /** Archon track: feed lines when the partner arrives in, or leaves, your star system. */
+    public static final String PARTNER_NOTICES = "coop.partner.notices";
 
     // ---- -D only, forever --------------------------------------------------------------------
 
@@ -529,6 +537,29 @@ public final class CoopOptionsRegistry {
                         + " session can be lined up afterwards. An LWJGL key name (F10, F12, HOME,"
                         + " ...); an unknown name is warned about in the log and falls back to"
                         + " F10. On a Mac, press fn with F-keys."));
+
+        // Archon track: the partner helpers. Local presentation, on by default (the owner wants
+        // shared features on unless switched off), each re-read by CoopPartnerWatch every 400 ms.
+        options.add(boolOption(PARTNER_HUD_LINE, Tier.CLIENT, "true", "Archon track",
+                "immediately", ApplyBoundary.IMMEDIATE,
+                "true draws a second HUD line under the link line: where your partner is (their"
+                        + " system, or the distance and direction in your own), what they are doing (in"
+                        + " a battle, at a market, paused) and how many ships they have. Independent of"
+                        + " coop.hud.disable."));
+        options.add(boolOption(PARTNER_ARROW, Tier.CLIENT, "true", "Archon track",
+                "immediately", ApplyBoundary.IMMEDIATE,
+                "true draws a small arrow at the edge of the campaign view pointing at your partner"
+                        + " when they are off screen or in another system, labelled with the distance."
+                        + " Hidden while a dialog, menu or screen is open."));
+        options.add(boolOption(PARTNER_INTEL, Tier.CLIENT, "true", "Archon track",
+                "immediately", ApplyBoundary.IMMEDIATE,
+                "true lists a \"Coop Partner\" entry under Intel, Coop: where your partner is, what"
+                        + " they are doing, their fleet and their last few moves. It also marks them on"
+                        + " the sector map, with an arrow from you when the entry is selected."));
+        options.add(boolOption(PARTNER_NOTICES, Tier.CLIENT, "true", "Archon track",
+                "immediately", ApplyBoundary.IMMEDIATE,
+                "true posts a message-feed line when your partner arrives in your star system or"
+                        + " leaves it. Battle and gift lines are separate and always shown."));
 
         // -- -D only, forever ------------------------------------------------------------------
         // One-shot consent gestures (the friction IS the feature) and debug escape hatches. They

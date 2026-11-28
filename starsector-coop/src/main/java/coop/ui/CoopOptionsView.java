@@ -158,6 +158,10 @@ public record CoopOptionsView(List<Section> sections) {
         LABELS.put(CoopOptionsRegistry.FEED_VERBOSITY, "Event feed detail");
         LABELS.put(CoopOptionsRegistry.PARTNER_COLOR, "Partner marker colour");
         LABELS.put(CoopOptionsRegistry.MARK_KEY, "Log marker key");
+        LABELS.put(CoopOptionsRegistry.PARTNER_HUD_LINE, "Partner line on the HUD");
+        LABELS.put(CoopOptionsRegistry.PARTNER_ARROW, "Arrow to an off-screen partner");
+        LABELS.put(CoopOptionsRegistry.PARTNER_INTEL, "Partner intel entry and map marker");
+        LABELS.put(CoopOptionsRegistry.PARTNER_NOTICES, "Partner arrival notices");
 
         // 15 s is the granularity a reconnect window is actually chosen at; 1 s steps would mean 60
         // presses to cross the default. Ports get no stepper at all - nobody finds 7777 by clicking.
