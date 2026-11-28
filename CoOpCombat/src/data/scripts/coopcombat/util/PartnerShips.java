@@ -98,6 +98,17 @@ public final class PartnerShips {
         return partner.isEmpty() ? ships : partner;
     }
 
+    /**
+     * Whether the shipped "give them back the ship they flew last battle" restore (1 to 2 s in) may
+     * run. Not while the flagship hand-off is still to come in a starsector-coop battle: starsector-coop
+     * deploys a held-back flagship only 4 to 15 s in, and the restore would get there first and keep
+     * the player on whatever ship had their last ship's name. Battles without partner ships restore
+     * as shipped.
+     */
+    public static boolean mayRestoreLastShip(boolean autoPilotOn, boolean autoPilotDone, boolean partnerShipsPresent) {
+        return !(autoPilotOn && !autoPilotDone && partnerShipsPresent);
+    }
+
     /** Whether this frame may hand a ship-less player the partner's flagship. */
     public static boolean inAutoPilotWindow(float elapsedSeconds, boolean enabled, boolean alreadyTried,
                                             boolean hasShip) {

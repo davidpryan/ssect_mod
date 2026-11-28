@@ -87,4 +87,15 @@ public class PartnerShipsTest {
         assertEquals(Integer.valueOf(82), out.get("FIRE"));
         assertTrue(PartnerShips.publishedKeys(null).isEmpty());
     }
+
+    @Test
+    public void lastShipRestoreWaitsForTheFlagshipHandOff() {
+        // auto-pilot on, not yet done, a starsector-coop battle: the hand-off wins
+        assertFalse(PartnerShips.mayRestoreLastShip(true, false, true));
+        // hand-off already happened, or the option is off: shipped restore
+        assertTrue(PartnerShips.mayRestoreLastShip(true, true, true));
+        assertTrue(PartnerShips.mayRestoreLastShip(false, false, true));
+        // no partner ships at all: not a starsector-coop battle, shipped restore
+        assertTrue(PartnerShips.mayRestoreLastShip(true, false, false));
+    }
 }

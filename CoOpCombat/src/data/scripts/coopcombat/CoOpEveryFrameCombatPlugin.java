@@ -120,7 +120,10 @@ public final class CoOpEveryFrameCombatPlugin extends BaseEveryFrameCombatPlugin
         if(!(pluginAi instanceof Ship.ShipAIWrapper)){
             return null;
         }
-        return (CoOpShipAI)((Ship.ShipAIWrapper)s.getShipAI()).getAI();
+        // starsector-coop pairing: any mod-supplied ship AI is wrapped the same way, so check before
+        // casting; a blind cast threw ClassCastException every frame on such a ship.
+        Object inner = ((Ship.ShipAIWrapper)pluginAi).getAI();
+        return inner instanceof CoOpShipAI ? (CoOpShipAI) inner : null;
     }
 
     //See if the players have requested to use a different ship than the one they currently have
@@ -164,13 +167,20 @@ public final class CoOpEveryFrameCombatPlugin extends BaseEveryFrameCombatPlugin
 
         // if the player doesn't have a ship, and it's near the beginning of battle, try to give them the last ship they had
         else if(aiData.currentShip == null && aiData.lastUsedShipName != null &&
-                engine.getTotalElapsedTime(false) > 1 && engine.getTotalElapsedTime(false) < 2){
-            for (ShipAPI s : getCoOpCapableShips(engine)) {
+                engine.getTotalElapsedTime(false) > 1 && engine.getTotalElapsedTime(false) < 2
+                // starsector-coop pairing: not while the partner's flagship hand-off is still to come
+                && PartnerShips.mayRestoreLastShip(aiData.playerConfig.autoPilotPartnerFlagship,
+                        aiData.autoPilotDone, anyPartnerShip(engine))){
+            // starsector-coop pairing: "partner ships only" applies here too
+            for (ShipAPI s : selectableFor(aiData, getCoOpCapableShips(engine))) {
 
                 // compare based on name, it's the only stable thing between combats, and ensure no one else is somehow using it
                 if (s.getName().equals(aiData.lastUsedShipName) && getCoOpAi(s) == null){
                     aiData.currentShip = s;
                     s.setShipAI(new CoOpShipAI(s, aiData.playerConfig, getDefaultAutoFireForShip(aiData.currentShip)));
+                    // starsector-coop pairing: two fleets can share a ship name; take one ship, or the
+                    // first would keep a player AI that nobody is flying
+                    break;
                 }
             }
         }
@@ -203,6 +213,16 @@ public final class CoOpEveryFrameCombatPlugin extends BaseEveryFrameCombatPlugin
             }
         }
         return null;
+    }
+
+    /** starsector-coop pairing: whether any ship in this battle is tagged as the partner's. */
+    private boolean anyPartnerShip(CombatEngineAPI engine){
+        for (ShipAPI s : getCoOpCapableShips(engine)) {
+            if (s.getCustomData() != null && Boolean.TRUE.equals(s.getCustomData().get(PartnerShips.PARTNER_SHIP_KEY))) {
+                return true;
+            }
+        }
+        return false;
     }
 
     /** starsector-coop pairing: narrows the cycle to the partner's ships when the player asked for it. */

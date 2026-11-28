@@ -13,6 +13,11 @@ starsector-coop has not tagged ships, so the mod plays exactly as before unless 
 How it is used: your fleet joins your partner's battle as AI allies (starsector-coop's ally toggle).
 You watch their screen over Parsec or Steam Remote Play, and your keys reach their game as player 2.
 
+The shipped "fly the ship you flew last battle" restore follows both options: with partner ships
+only on it picks only a partner ship, and with auto-pilot on it waits until the flagship hand-off
+has run. Ships flown by another mod's AI (AI-swap mods, ship packs) are not mistaken for this
+mod's player AI.
+
 Fleet orders on your own keys: with starsector-coop's joint command on, holding **Right Ctrl** and
 pressing one of your player 2 keys gives your AI ships an order instead of flying your ship (for
 example Right Ctrl + your Fire key sends your ships at your target, Right Ctrl + Pilot Next Ship
