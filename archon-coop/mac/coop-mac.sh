@@ -333,8 +333,11 @@ import json, os, sys
 path = sys.argv[1]
 data = {"enabledMods": []}
 if os.path.exists(path):
+    # Never fall back to an empty list here: writing it would untick every other mod the player had.
     try: data = json.load(open(path))
-    except Exception: pass
+    except Exception: sys.exit("STOP: " + path + " is not plain JSON, so it was left alone. Tick the mods in the game's launcher, or fix that file, then run enable")
+    if not isinstance(data, dict) or not isinstance(data.get("enabledMods", []), list):
+        sys.exit("STOP: " + path + " has no enabledMods list, so it was left alone")
 mods = data.setdefault("enabledMods", [])
 want = ["lunalib", "lw_lazylib", "CoOpCombat", "coop"]
 if "nexerelin" in [m.lower() for m in mods]:

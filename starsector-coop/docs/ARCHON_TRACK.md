@@ -1,11 +1,12 @@
 # Archon track: separate fleets, one faction, shared battles
 
-First pass, 2026-11-28, branch `archon/shared-treasury-coopcombat`. Pairs this mod with a small fork
-of Nick XR's Cooperative Combat (MIT, https://bitbucket.org/NickWWest/starsectorcoopcombat), branch
-`coop-partner-pilot`. **Not yet run in a live game.** Both mods compile against the 0.98a API source
-(jaghaimo/starsector-api mirror) plus this repo's `forks/`. The whole test suite ran outside Gradle:
-4,716 tests, all green except 6 that fail identically on untouched `main` in a Linux container
-(Windows path separators and the Dweller bridge commands).
+First pass 2026-11-28 on branch `archon/shared-treasury-coopcombat`, now on `main` of
+github.com/whryan/ssect_mod. Pairs this mod with a small fork of Nick XR's Cooperative Combat (MIT,
+https://bitbucket.org/NickWWest/starsectorcoopcombat), kept in that repo's `cooperative-combat/`.
+Both mods target 0.98.5a-RC9 and compile against the real RC9 game jars; the whole test suite passes
+outside Gradle apart from tests that need the network. It has run in two-window sessions on one Mac
+(the test runner in `archon-coop/TEST_RUN.md`), but most of the live checks at the end of this page are
+still owed, and it has not yet been played Mac to Windows over the internet.
 
 ## What it adds
 
@@ -132,14 +133,16 @@ have been offered after their own battle. The offer is transient: a game load or
 `coop_exchange` opens a dialog: Give ships (several at once, any but the flagship, so never the last
 ship) or Send cargo. The dialog, the giver's result line and the receiver's feed line name the
 partner, each ship and each cargo item with its count.
-A ship travels as a `CoopShipDetail` line, the same record shared storage uses, so the refit,
-D-mods, S-mods, hull, CR, name and modules arrive intact. The officer stays with the giver, and an AI
-core goes back into the giver's cargo. The giver removes the gift only after the send (for cargo,
-only the stacks that went on the wire); the receiver adds it once per ledger id. The transport
-acknowledges a gift on arrival, so a receiver that cannot add it retries each frame for about 5 s
-and then sends it back under `return-<ledger id>`, which is never bounced again. A gift the transport
-discards undelivered goes back into the giver's fleet; the refund and a send-back share that
-`return-` id, so only one of them lands.
+A ship travels as a `CoopShipDetail` line, the same record shared storage uses, so the refit, D-mods,
+S-mods, hull, CR, name and modules arrive intact. The officer stays with the giver, and an AI core
+goes back into the giver's cargo. A ship whose AI core is integrated (vanilla's unremovable captain)
+is not offered, since the core cannot leave it, and ship gifts wait while the partner is in a battle:
+the gift would land only after it, so a mirror destroyed there would come back whole. The giver
+removes the gift only after the send (for cargo, only the stacks that went on the wire); the receiver
+adds it once per ledger id. The transport acknowledges a gift on arrival, so a receiver that cannot
+add it retries each frame for about 5 s and then sends it back under `return-<ledger id>`, which is
+never bounced again. A gift the transport discards undelivered goes back into the giver's fleet; the
+refund and a send-back share that `return-` id, so only one of them lands.
 
 While a player's Fight Alongside is on, their pump sends `FLEET_REFIT` every time their loadouts
 or flagship change and once a minute: a first `@flagship|<member id>` line naming their flagship,

@@ -97,7 +97,10 @@ public class CoopExchangeAbility extends BaseDurationAbility {
         return true;
     }
 
-    /** Ships that may be given: everything but the flagship, and never the last ship. */
+    /**
+     * Ships that may be given: everything but the flagship, and never the last ship. A ship whose
+     * captain is an integrated AI core ({@link #hasLockedCaptain}) is not offered either.
+     */
     static List<FleetMemberAPI> giveable(CampaignFleetAPI fleet) {
         List<FleetMemberAPI> out = new ArrayList<>();
         List<FleetMemberAPI> all = fleet.getFleetData().getMembersListCopy();
@@ -105,11 +108,59 @@ public class CoopExchangeAbility extends BaseDurationAbility {
             return out;
         }
         for (FleetMemberAPI member : all) {
-            if (!member.isFlagship()) {
+            if (!member.isFlagship() && !hasLockedCaptain(member)) {
                 out.add(member);
             }
         }
         return out;
+    }
+
+    /** The names of the ships {@link #giveable} leaves out for an integrated AI core, for one line. */
+    static List<String> lockedShipNames(CampaignFleetAPI fleet) {
+        List<String> out = new ArrayList<>();
+        for (FleetMemberAPI member : fleet.getFleetData().getMembersListCopy()) {
+            if (!member.isFlagship() && hasLockedCaptain(member)) {
+                out.add(member.getShipName());
+            }
+        }
+        return out;
+    }
+
+    /**
+     * Whether this ship's captain may never leave it: vanilla's {@code Misc.isUnremovable} flag, set when
+     * the player integrates an AI core into an automated ship with a story point. The gift carries no
+     * captain, and {@link #releaseCaptainForGift} would put the core back into the giver's cargo: an
+     * un-integration vanilla does not allow, and a free core. Such a ship stays with the giver, as
+     * vanilla's own refit and officer screens keep the core in it.
+     */
+    static boolean hasLockedCaptain(FleetMemberAPI member) {
+        try {
+            com.fs.starfarer.api.characters.PersonAPI captain = member.getCaptain();
+            if (captain == null || captain.isDefault()) {
+                return false;
+            }
+            // Misc.isUnremovable's own test, read here so this check needs no Misc class init.
+            MemoryAPI memory = captain.getMemoryWithoutUpdate();
+            return memory != null && memory.is(Misc.CAPTAIN_UNREMOVABLE, true);
+        } catch (RuntimeException | LinkageError ex) {
+            return false;
+        }
+    }
+
+    /**
+     * Whether the partner is fighting a battle right now. Ship gifts wait for it to end: the gift
+     * reaches the partner only after their battle (inbound is parked while it runs), so a ship given
+     * while its Fight Alongside mirror fights there would arrive in their fleet even if it was
+     * destroyed, and the battle's loss report would find nothing to remove here. Cargo is not in a
+     * battle, so it can still go.
+     */
+    static boolean partnerInBattle() {
+        try {
+            coop.combat.CoopBattleBridge bridge = coop.combat.CoopBattleBridge.active();
+            return bridge != null && bridge.isRemoteBattleActive();
+        } catch (RuntimeException | LinkageError ex) {
+            return false;
+        }
     }
 
     /**
@@ -169,6 +220,14 @@ public class CoopExchangeAbility extends BaseDurationAbility {
 
         private void pickShip() {
             final CampaignFleetAPI fleet = Global.getSector().getPlayerFleet();
+            if (partnerInBattle()) {
+                dialog.getTextPanel().addPara(CoopExchangeText.shipsWaitForBattle(partnerName()));
+                return;
+            }
+            List<String> locked = lockedShipNames(fleet);
+            if (!locked.isEmpty()) {
+                dialog.getTextPanel().addPara(CoopExchangeText.integratedCoresStay(locked));
+            }
             List<FleetMemberAPI> pool = giveable(fleet);
             if (pool.isEmpty()) {
                 dialog.getTextPanel().addPara("You have no ship to spare: your flagship and your last"
@@ -195,9 +254,18 @@ public class CoopExchangeAbility extends BaseDurationAbility {
         private void giveShips(final CampaignFleetAPI fleet, final List<FleetMemberAPI> members) {
             List<String> given = new ArrayList<>();
             List<String> kept = new ArrayList<>();
+            if (partnerInBattle()) {
+                // The battle started while the picker was open: keep every ship (see partnerInBattle).
+                dialog.getTextPanel().addPara(CoopExchangeText.shipsWaitForBattle(partnerName()));
+                return;
+            }
             for (FleetMemberAPI member : members) {
                 if (member == null || member.isFlagship()) {
                     continue; // the picker never offers the flagship; a stale pick still cannot take it
+                }
+                if (hasLockedCaptain(member)) {
+                    kept.add(member.getShipName()); // never offered either; its core cannot leave the ship
+                    continue;
                 }
                 (giveShip(fleet, member) ? given : kept).add(member.getShipName());
             }

@@ -48,11 +48,10 @@ Practical consequences:
   normalised).
 - **Cooperative Combat and LunaLib must be installed and enabled on the guest too**, even though only
   the host's copy does anything in a Parsec battle.
-- **Game version is an exact pin.** This branch is built on `main`, which pins 0.98a-RC8. Upstream
-  v0.2.1 moved to 0.98.5a-RC5, and the open community PR [#7][pr7] moves to 0.98.5a-RC9. Current mod
-  releases already target 0.98.5a (Nexerelin 0.12.3 declares `0.98.5a-RC8`, MagicLib master
-  `0.98.5a-RC4`). On the 0.98a-RC8 base, both players would have to find the older 0.98a builds of
-  every content mod.
+- **Game version is an exact pin.** The mod now pins 0.98.5a-RC9 (`CoopPresenceRegistry.PINNED_VERSION`),
+  so both players run RC9 and the 0.98.5a builds of every content mod (Nexerelin 0.12.3, which declares
+  `0.98.5a-RC8` and loads on RC9; MagicLib 1.6.2 or later). This page was first written against the
+  older 0.98a-RC8 pin; where a line below names RC8, read RC9.
 
 What the handshake **does not** check:
 

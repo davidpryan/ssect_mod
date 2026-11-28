@@ -100,6 +100,23 @@ public final class CoopExchangeText {
         return out.length() == 0 ? "Nothing was sent." : out.toString();
     }
 
+    /** "Give ships" while the partner is in a battle: ship gifts wait for it to end. */
+    public static String shipsWaitForBattle(String partnerName) {
+        return sentence(partner(partnerName)) + " is in a battle, so ships stay with you until it ends."
+                + " Cargo can still go now.";
+    }
+
+    /** The ships left off the pick list because an integrated AI core cannot leave them. */
+    public static String integratedCoresStay(List<String> names) {
+        if (names == null || names.isEmpty()) {
+            return "";
+        }
+        String ships = joinShips(names);
+        return Character.toUpperCase(ships.charAt(0)) + ships.substring(1)
+                + (names.size() == 1 ? " stays" : " stay") + " with you: an integrated AI core cannot leave"
+                + " its ship.";
+    }
+
     /** After a cargo pick. */
     public static String cargoSent(List<Item> items, String partnerName) {
         if (items == null || items.isEmpty()) {
