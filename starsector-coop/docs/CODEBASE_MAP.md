@@ -1,6 +1,6 @@
 # Codebase Map
 
-Orientation map for the Starsector co-op mod. Last checked against the tree on 2026-11-28 (0.2.2 RC9 port plus the Archon-track branch, through `archon/shared-bounties`, Follow Partner smoothing, the usability pass and Teleport to Partner).
+Orientation map for the Starsector co-op mod. Last checked against the tree on 2026-11-28 (0.2.2 RC9 port plus the Archon-track branch, through `archon/shared-bounties`, Follow Partner smoothing, the usability pass and Teleport to Partner, the background-run fix and the test bridge's token, allow-list and drive verbs).
 
 P26 remains PARTIAL. M1/M2, shared wrecks and M3 are accepted within their recorded scope. M4/M5 have bounded MCP execution, lifecycle and travel evidence; native visual acceptance remains open. Guest-proximity encounter triggering remains unbuilt. Decisions and deferred gates live in [the plan](COOP_MP_IMPLEMENTATION_PLAN_V1.md#phase-26-hyperspace-ambient-world-replication-post-v1--slipstreams--abyssal-encounters); dated M3, M4 and M4/M5 acceptance reports retain the run history.
 
@@ -434,11 +434,13 @@ Owns: every wire type, since the enum lives here.
   the campaign day count (cycle times 360 plus the day into the cycle). Owns `MARK`.
 - **`coop.newgame`** (3) - `CoopNewGameDialogPlugin` (guest-aware New Game dialog),
   `CoopNewGameChoices`, `CoopWorldSettings` (the two settings a sector cannot be asked for later).
-- **`coop.debug`** (9) - `CoopAgentBridge` (dormant localhost TCP listener), `CoopAgentCommands`
-  (verb -> handler registry + JSON codec), `CoopOwnFleetProbe`, `CoopDebugClockAlignment`
+- **`coop.debug`** (11) - `CoopAgentBridge` (dormant localhost TCP listener), `CoopAgentCommands`
+  (verb -> handler registry + JSON codec), `CoopBridgeAccess` (launch-line token and verb
+  allow-list), `CoopOwnFleetProbe`, `CoopDebugClockAlignment`
   (paused, forward-only clock alignment for paired QA samples), `CoopTestHarness` (Archon test
-  verbs), `CoopTestCombatScript` + `CoopTestHarnessCombatPlugin` (armed battle script, census),
-  `CoopSelfTest` + `CoopSelfTestPlan` (in-game recorder and scripted steps).
+  verbs), `CoopTestDrive` (the semi-automated run's `hello`/`connect`/`press`/`combat`),
+  `CoopTestCombatScript` + `CoopTestHarnessCombatPlugin` (armed battle script, census, and the
+  bridge's pump during a battle), `CoopSelfTest` + `CoopSelfTestPlan` (in-game recorder and scripted steps).
 - **`coop.util`** (5) - `CoopLog`, `CoopDebug` (diagnostics opt-in), `CoopText`, `CoopFrameProfiler`,
   `CoopIntelFacts`.
 - **`coop.rewards`** (1) - `CoopRewardSplitter`, the co-op share policy as pure arithmetic.
@@ -614,7 +616,10 @@ src/launcher/java/coop/launcher/   22 classes
 
 - **Agent bridge.** `coop.debug.CoopAgentBridge`, gated on `-Dcoop.debug.bridge=<port>`; absent,
   unparsable or `0` means no socket and no log line. Binds 127.0.0.1 only, four clients, a few
-  commands per frame on the campaign thread. 37 verbs in `CoopAgentCommands`: `status`, `fleets`,
+  commands per frame on the campaign thread. `-Dcoop.debug.bridge.token=<secret>` makes every
+  request carry the token and `-Dcoop.debug.bridge.verbs=test|all|a,b` limits the verbs
+  (`CoopBridgeAccess`); `coop-mac.sh bridge` sets all three for `coopbot drive`. During a battle
+  the harness combat plugin pumps it and only `CoopBridgeAccess.COMBAT_VERBS` answer. 37 verbs in `CoopAgentCommands`: `status`, `fleets`,
   `cargo`, `market`, `markets`, `barpool`, `survey`, `visibility`, `ownfleet`, `colonizable`,
   `hirable`, `landmarks`, `entities`, `intel`, `feed`, `screen`, `streams`, `wrecks` read; `teleport`, `pause`,
   `clockalign`, `ability`,

@@ -106,6 +106,12 @@ public final class CoopAgentBridge implements EveryFrameScript {
     private boolean listenerFailed;
     private boolean stopped;
 
+    /**
+     * True only inside {@link #advanceFromCombat}: the campaign is not running during a battle, so
+     * the registry answers only the verbs that are safe there ({@link CoopBridgeAccess#COMBAT_VERBS}).
+     */
+    private boolean pumpingFromCombat;
+
     CoopAgentBridge(int port, CoopAgentCommands commands, CoopAgentCommands.Context context) {
         this.port = port;
         this.commands = Objects.requireNonNull(commands, "commands");
@@ -201,7 +207,40 @@ public final class CoopAgentBridge implements EveryFrameScript {
         active = bridge;
         CoopLog.info(CoopAgentBridge.class, "Coop agent bridge armed on 127.0.0.1:" + bridge.port
                 + " (" + PORT_PROPERTY + "); dev tooling, read/diff/setup verbs only, up to "
-                + MAX_CLIENTS + " clients");
+                + MAX_CLIENTS + " clients, " + bridge.commands.access().describe());
+        // A bridged game is driven while another window has focus; vanilla would stop it whenever the
+        // campaign is paused (the lobby, every dialog), so the bridge could never answer.
+        coop.ui.CoopBackgroundRun.keepRunningInBackground("agent bridge");
+    }
+
+    /**
+     * Pumps the installed bridge from a battle (called by {@link CoopTestHarnessCombatPlugin} every
+     * combat frame). The campaign scripts, this bridge's usual frame hook, do not run in combat, so
+     * without this the bridge falls silent for the whole battle. Only
+     * {@link CoopBridgeAccess#COMBAT_VERBS} answer here. Free when no bridge is installed.
+     */
+    public static void advanceFromCombat(float amount) {
+        CoopAgentBridge bridge = active;
+        if (bridge == null) {
+            return;
+        }
+        bridge.pumpingFromCombat = true;
+        try {
+            bridge.advance(amount);
+        } finally {
+            bridge.pumpingFromCombat = false;
+        }
+    }
+
+    /** Whether a bridge is installed in this game (for the combat verb's own report). */
+    public static boolean installed() {
+        return active != null;
+    }
+
+    /** The installed bridge's port, or 0. */
+    public static int activePort() {
+        CoopAgentBridge bridge = active;
+        return bridge == null ? 0 : bridge.port;
     }
 
     /** Closes the previously installed bridge, if any. Safe to call when there is none. */
@@ -434,7 +473,7 @@ public final class CoopAgentBridge implements EveryFrameScript {
                 }
                 dispatched++;
                 progress = true;
-                session.pendingResponses.add(commands.dispatch(request, context));
+                session.pendingResponses.add(commands.dispatch(request, context, pumpingFromCombat));
             }
         }
         return dispatched;
@@ -566,6 +605,16 @@ public final class CoopAgentBridge implements EveryFrameScript {
     /** Drives one frame's worth of socket + dispatch work without the engine. */
     void advanceForTesting() {
         advance(1f / 60f);
+    }
+
+    /** One frame pumped the way a battle pumps it (only the combat verbs answer). */
+    void advanceFromCombatForTesting() {
+        pumpingFromCombat = true;
+        try {
+            advance(1f / 60f);
+        } finally {
+            pumpingFromCombat = false;
+        }
     }
 
     /**

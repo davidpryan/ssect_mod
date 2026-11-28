@@ -780,6 +780,42 @@ public class CoopNetService {
     }
 
     /**
+     * Bridge-only (archon-coop/test-bot): where the TCP link stands, for the test runner's connect
+     * step. Reads cached state only and never polls, so asking cannot itself accept or connect
+     * anything and hide the failure being looked for.
+     */
+    public java.util.Map<String, Object> bridgeLinkSummary() {
+        synchronized (lifecycleLock) {
+            java.util.Map<String, Object> out = new java.util.LinkedHashMap<>();
+            long now = clockMillis.getAsLong();
+            out.put("role", role == null ? "NONE" : role.name());
+            out.put("listening", serverChannel != null && serverChannel.isOpen());
+            out.put("connectHost", connectHost == null ? "" : connectHost);
+            out.put("connectPort", connectPort);
+            out.put("tcpConnected", connected);
+            out.put("connecting", pendingConnectChannel != null);
+            int occupied = 0;
+            int proven = 0;
+            long lastInbound = 0L;
+            for (CoopPeerLink peer : peers) {
+                if (peer.occupied()) {
+                    occupied++;
+                    lastInbound = Math.max(lastInbound, peer.lastInboundFrameAtMillis());
+                }
+                if (peer.proven()) {
+                    proven++;
+                }
+            }
+            out.put("peersConnected", occupied);
+            out.put("peersProven", proven);
+            out.put("peerCapacity", peers.size());
+            out.put("lastInboundAgeMillis", lastInbound <= 0L ? -1L : Math.max(0L, now - lastInbound));
+            out.put("connectionAttempts", connectionAttempts);
+            return out;
+        }
+    }
+
+    /**
      * Whether any peer's TCP channel is up. Reads a cached flag while connected — the pump and the
      * battle bridge ask this ~11 times a frame, and every one of those calls used to run a full
      * {@link #pollNetworkLocked()} (accept + read loop + datagram receive), which is where most of the

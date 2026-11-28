@@ -1,0 +1,643 @@
+"""The semi-automated two-window test: the runner drives both games through the mod's in-game test bridge.
+
+You start both games and load the campaign; the runner does the rest it can do from inside the games:
+the lobby presses, the session check, Teleport to Partner, a test battle on the host, the guest joining
+it and opening the battle view, the checks after the battle and the log collection. Where only a person
+can act (the deployment screen, flying), it says exactly what to do in which window and carries on as
+soon as the game shows it was done.
+
+Every step is written to report.md and report.json as it finishes, so a run that stops halfway still
+leaves its evidence. Control never leaves the two Starsector games: the bridge is a loopback socket
+inside the mod, and the runner sends it only the verbs on the test list.
+"""
+
+import json
+import math
+import os
+import select
+import sys
+import time
+
+from coopbot.bridge import BridgeDown, BridgeRefused
+from coopbot.util import say, write_json
+
+PASS, FAIL, SKIP, WARN = "pass", "FAIL", "skipped", "warn"
+
+STEP_ORDER = ["preflight", "games", "connect", "session", "teleport", "battle", "join", "fly", "after", "logs"]
+
+# Options of the join prompt that are not ships (JoinBattleDialog).
+JOIN_CONTROLS = ("More ships", "Not this battle", "Close", "Pick another ship", "Stop flying",
+                 "Back to", "Fly it from here (battle view)", "Watch and fly")
+VIEW_TEXT = {"view": "Fly it from here (battle view)", "stream": "Watch and fly"}
+
+# Vanilla fleet encounter options, in the order the runner would press them to start the fight.
+ENGAGE_OPTIONS = ["ENGAGE", "CONTINUE_INTO_BATTLE", "FORCE_ENGAGE", "INITIATE_BATTLE"]
+# After the fight: options that close the encounter without opening the loot screen.
+LEAVE_OPTIONS = ["LEAVE", "CONTINUE_LEAVE", "LET_THEM_GO"]
+AFTER_CANDIDATES = ENGAGE_OPTIONS + LEAVE_OPTIONS + [
+    "CONTINUE", "CONTINUE_LOOT", "CONTINUE_FROM_VICTORY_TRIGGERS", "PURSUE", "GO_TO_MAIN"]
+
+
+class Stop(Exception):
+    """The person asked to stop (q)."""
+
+
+class Console:
+    """What the person sees and types. Non-blocking: a waiting step checks for 's' or 'q' each poll."""
+
+    def __init__(self, out=None, stdin=None):
+        self.out = out or sys.stdout
+        self.stdin = stdin if stdin is not None else sys.stdin
+
+    def line(self, text=""):
+        stamp = time.strftime("%H:%M:%S")
+        print(f"[{stamp}] {text}" if text else "", file=self.out, flush=True)
+
+    def todo(self, window, text):
+        """A thing only the person can do, set apart so it is not missed."""
+        print("", file=self.out)
+        where = "BOTH WINDOWS" if window == "both" else f"{window.upper()} WINDOW"
+        print(f"  >>> YOUR TURN, {where}: {text}", file=self.out)
+        print("      (the run carries on by itself once the game shows it; type s + Enter to skip this step,"
+              " q + Enter to stop)", file=self.out, flush=True)
+
+    def key(self):
+        """'s', 'q' or '' without waiting."""
+        try:
+            if not self.stdin.isatty():
+                return ""
+            ready, _, _ = select.select([self.stdin], [], [], 0)
+        except (OSError, ValueError, AttributeError):
+            return ""
+        if not ready:
+            return ""
+        text = self.stdin.readline().strip().lower()
+        return text[:1]
+
+
+class Run:
+    def __init__(self, host, guest, out_dir, console=None, clock=time.monotonic, sleep=time.sleep,
+                 fight_seconds=90.0, view="view", every=1.0, load_wait=900.0, connect_wait=180.0,
+                 teleport=True, collect=None, apps=None):
+        self.host = host
+        self.guest = guest
+        self.out_dir = out_dir
+        self.console = console or Console()
+        self.clock = clock
+        self.sleep = sleep
+        self.fight_seconds = float(fight_seconds)
+        self.view = view
+        self.every = every
+        self.load_wait = load_wait
+        self.connect_wait = connect_wait
+        self.teleport_on = teleport
+        self.collect = collect
+        self.apps = apps or {}
+        self.steps = []
+        self.facts = {}
+        self.started = time.strftime("%Y-%m-%d %H:%M:%S")
+
+    # ---- bookkeeping ------------------------------------------------------------------------------
+
+    def record(self, name, status, detail, evidence=None):
+        entry = {"step": name, "status": status, "detail": detail, "at": time.strftime("%H:%M:%S")}
+        if evidence is not None:
+            entry["evidence"] = evidence
+        self.steps.append(entry)
+        mark = {PASS: "PASS", FAIL: "FAIL", SKIP: "skip", WARN: "warn"}.get(status, status)
+        self.console.line(f"{mark:<5} {name}: {detail}")
+        self.write_report()
+        return status
+
+    def write_report(self):
+        if not self.out_dir:
+            return
+        os.makedirs(self.out_dir, exist_ok=True)
+        write_json(os.path.join(self.out_dir, "report.json"),
+                   {"started": self.started, "steps": self.steps, "facts": self.facts,
+                    "bridges": {"host": self.host.describe(), "guest": self.guest.describe()}})
+        lines = [f"# Coop test run, {self.started}", "",
+                 f"- host bridge: {self.host.describe()}", f"- guest bridge: {self.guest.describe()}", "",
+                 "| Step | Result | Detail |", "| --- | --- | --- |"]
+        for s in self.steps:
+            detail = str(s["detail"]).replace("|", "/").replace("\n", " ")
+            lines.append(f"| {s['step']} | {s['status']} | {detail} |")
+        with open(os.path.join(self.out_dir, "report.md"), "w", encoding="utf-8") as handle:
+            handle.write("\n".join(lines) + "\n")
+
+    def wait(self, check, timeout, describe=None):
+        """Polls check() until it returns something truthy, the time runs out, or the person types s/q.
+        Returns (value, why) with why in {"ok", "timeout", "skip"}. Prints describe() when it changes."""
+        start = self.clock()
+        shown = None
+        value = None
+        while True:
+            value = check()
+            if value:
+                return value, "ok"
+            if describe is not None:
+                text = describe()
+                if text and text != shown:
+                    self.console.line("      " + text)
+                    shown = text
+            key = self.console.key()
+            if key == "q":
+                raise Stop()
+            if key == "s":
+                return value, "skip"
+            if self.clock() - start >= timeout:
+                return value, "timeout"
+            self.sleep(self.every)
+
+    # ---- the run ----------------------------------------------------------------------------------
+
+    def run(self, steps=None):
+        wanted = steps or STEP_ORDER
+        self.console.line(f"Coop test run. Report: {os.path.join(self.out_dir, 'report.md') if self.out_dir else '-'}")
+        try:
+            for name in STEP_ORDER:
+                if name not in wanted:
+                    continue
+                status = getattr(self, "step_" + name)()
+                if status == FAIL and name in ("preflight", "games", "connect"):
+                    self.console.line("Stopping: the steps after this one need it to pass.")
+                    break
+        except Stop:
+            self.record("stopped", SKIP, "stopped by you (q)")
+        except KeyboardInterrupt:
+            self.record("stopped", SKIP, "stopped by you (Ctrl+C)")
+        if not any(s["step"] == "logs" for s in self.steps):
+            try:
+                self.step_logs()
+            except Exception as ex:  # noqa: BLE001 - logs are best effort at the end
+                self.console.line(f"could not collect logs: {ex}")
+        failed = [s for s in self.steps if s["status"] == FAIL]
+        self.console.line("")
+        self.console.line(f"Done: {sum(s['status'] == PASS for s in self.steps)} pass, {len(failed)} fail, "
+                          f"{sum(s['status'] in (SKIP, WARN) for s in self.steps)} skipped or warned.")
+        if self.out_dir:
+            self.console.line(f"Report: {os.path.join(self.out_dir, 'report.md')}")
+        return 1 if failed else 0
+
+    # 1 ------------------------------------------------------------------------------------------------
+    def step_preflight(self):
+        problems = []
+        for b in (self.host, self.guest):
+            if not b.token:
+                problems.append(f"{b.name} has no bridge token on its launch line")
+            if b.verbs not in ("test",):
+                problems.append(f"{b.name} bridge answers verbs={b.verbs}; the test list is safer (verbs=test)")
+        if self.host.port == self.guest.port:
+            return self.record("preflight", FAIL, f"both copies use bridge port {self.host.port}; "
+                               "run coop-mac.sh bridge both on (host 7801, guest 7802)")
+        if any("token" in p for p in problems):
+            return self.record("preflight", FAIL, "; ".join(problems) + ". Run: coop-mac.sh bridge both on")
+        return self.record("preflight", WARN if problems else PASS,
+                           "; ".join(problems) or f"host on {self.host.port}, guest on {self.guest.port}, tokens set")
+
+    # 2 ------------------------------------------------------------------------------------------------
+    def step_games(self):
+        hello = {}
+        notes = {}
+
+        def check():
+            for b in (self.host, self.guest):
+                data, why = b.poll("hello")
+                if data and data.get("campaignLoaded"):
+                    hello[b.name] = data
+                    notes[b.name] = (f"{b.name}: campaign loaded, {data.get('role')}, "
+                                     f"player {data.get('player') or '?'}")
+                elif data:
+                    hello.pop(b.name, None)
+                    notes[b.name] = f"{b.name}: title screen or loading"
+                elif b.name in hello:
+                    # Loaded once and silent now: the connect step names why (a stopped window).
+                    notes[b.name] = f"{b.name}: loaded, not answering right now"
+                else:
+                    notes[b.name] = f"{b.name}: {why}"
+            return len(hello) == 2
+
+        self.console.line("Waiting for both games to load the campaign.")
+        self.console.todo("both", "start both games (coop-mac.sh launch both). In the HOST window press Play, then "
+                          "Load Game and pick the co-op save (or New Game and the Continue option that says host). "
+                          "Then do the same in the GUEST window (Continue says join). Click nothing else.")
+        _, why = self.wait(check, self.load_wait, lambda: " | ".join(notes.get(n, "") for n in ("host", "guest")))
+        if why != "ok":
+            return self.record("games", FAIL if why == "timeout" else SKIP,
+                               "both games did not load a campaign in time: " + " | ".join(notes.values()))
+        self.facts["hello"] = hello
+        problems = []
+        if hello["host"].get("role") != "HOST":
+            problems.append(f"the host copy plays as {hello['host'].get('role')} (coop-mac.sh role host host)")
+        if hello["guest"].get("role") != "GUEST":
+            problems.append(f"the guest copy plays as {hello['guest'].get('role')} (coop-mac.sh role guest guest)")
+        if problems:
+            return self.record("games", FAIL, "; ".join(problems), hello)
+        idle = [n for n, h in hello.items() if h.get("keepsRunningInBackground") is False]
+        if idle:
+            return self.record("games", WARN, "loaded, but " + ", ".join(idle) + " still idles when its window is in "
+                               "the background (an old build?): click into that window if it stops answering", hello)
+        return self.record("games", PASS, "both campaigns loaded, roles right, both keep running in the background",
+                           hello)
+
+    # 3 ------------------------------------------------------------------------------------------------
+    def step_connect(self):
+        state = {"host": None, "guest": None, "hostErr": "", "guestErr": "", "pressed": set(),
+                 "guestTcpSince": None, "hostSilentSince": None}
+
+        def check():
+            now = self.clock()
+            for b in (self.host, self.guest):
+                data, why = b.poll("connect")
+                state[b.name] = data
+                state[b.name + "Err"] = why or ""
+            h, g = state["host"], state["guest"]
+            if h is None:
+                state["hostSilentSince"] = state["hostSilentSince"] or now
+            else:
+                state["hostSilentSince"] = None
+            g_tcp = bool(g and (g.get("link") or {}).get("tcpConnected"))
+            state["guestTcpSince"] = (state["guestTcpSince"] or now) if g_tcp else None
+            if h and g and h.get("stage") == "session_live" and g.get("stage") == "session_live":
+                return True
+            if g and "ready" in (g.get("lobbyActions") or []) and "ready" not in state["pressed"]:
+                if self._press_lobby(self.guest, "ready"):
+                    state["pressed"].add("ready")
+            if h and "start" in (h.get("lobbyActions") or []) and "start" not in state["pressed"]:
+                if self._press_lobby(self.host, "start"):
+                    state["pressed"].add("start")
+            return False
+
+        def describe():
+            parts = []
+            for name in ("host", "guest"):
+                d = state[name]
+                parts.append(f"{name}: {d.get('stage') if d else 'no answer'}")
+            stall = self._connect_stall(state)
+            return " | ".join(parts) + (f"  <- {stall}" if stall else "")
+
+        _, why = self.wait(check, self.connect_wait, describe)
+        evidence = {"host": state["host"], "guest": state["guest"]}
+        if why == "ok":
+            return self.record("connect", PASS, "both games are in one live session"
+                               + (" (the runner pressed " + " and ".join(sorted(state["pressed"])) + ")"
+                                  if state["pressed"] else ""), evidence)
+        stall = self._connect_stall(state, force=True)
+        return self.record("connect", FAIL if why == "timeout" else SKIP, stall, evidence)
+
+    def _press_lobby(self, bridge, action):
+        data, why = bridge.poll("lobby", press=action)
+        if data and data.get("pressed"):
+            self.console.line(f"      pressed {action} in the {bridge.name} lobby")
+            return True
+        return False
+
+    def _connect_stall(self, state, force=False):
+        """The likeliest reason the connect is stuck, or '' while it still looks like progress."""
+        now = self.clock()
+        h, g = state["host"], state["guest"]
+        g_link = (g or {}).get("link") or {}
+        h_link = (h or {}).get("link") or {}
+        since = state.get("guestTcpSince")
+        silent = state.get("hostSilentSince")
+        if g and g_link.get("tcpConnected") and (h is None) and silent and now - silent >= 10:
+            return ("the guest reached the host's port but the HOST game stopped answering: its window is not "
+                    "running (Starsector idles a paused game whose window is in the background). This build "
+                    "should prevent it; click once in the host window, and send the logs if it happens again")
+        if g and g_link.get("tcpConnected") and h and not h_link.get("tcpConnected") and since and now - since >= 10:
+            return ("the guest's connection is waiting in the host's accept queue and the host has not taken it: "
+                    "the host game was not running its frames (the background idle). Click the host window once")
+        if not force:
+            return ""
+        if h is None:
+            return f"the host game does not answer: {state['hostErr']}"
+        if g is None:
+            return f"the guest game does not answer: {state['guestErr']}"
+        if h.get("stage") == "host_not_listening":
+            return "the host is not listening on its port: " + h.get("hint", "")
+        if g.get("stage") == "guest_connecting":
+            return (f"the guest never reached {g_link.get('connectHost')}:{g_link.get('connectPort')}; "
+                    f"host stage {h.get('stage')}. Check both roles with coop-mac.sh check")
+        if h.get("stage") == "lobby" or g.get("stage") == "lobby":
+            return ("both reached the lobby but the session did not start; lobby buttons host "
+                    f"{h.get('lobbyActions')}, guest {g.get('lobbyActions')}")
+        return f"stuck at host {h.get('stage')} / guest {g.get('stage')}: {h.get('hint', '')}"
+
+    # 4 ------------------------------------------------------------------------------------------------
+    def step_session(self):
+        hs, herr = self.host.poll("status")
+        gs, gerr = self.guest.poll("status")
+        if hs is None or gs is None:
+            return self.record("session", FAIL, f"status did not answer: {herr or gerr}")
+        ha, _ = self.host.poll("archon")
+        ga, _ = self.guest.poll("archon")
+        evidence = {"host": _brief_status(hs), "guest": _brief_status(gs),
+                    "hostArchon": ha, "guestArchon": ga}
+        self.facts["session"] = evidence
+        problems = []
+        if not hs.get("sessionActive") or not gs.get("sessionActive"):
+            problems.append("a side does not report the session as active")
+        if hs.get("sessionId") and gs.get("sessionId") and hs.get("sessionId") != gs.get("sessionId"):
+            problems.append(f"session ids differ ({hs.get('sessionId')} / {gs.get('sessionId')})")
+        hd = (hs.get("clock") or {}).get("date")
+        gd = (gs.get("clock") or {}).get("date")
+        if hd and gd and hd != gd:
+            problems.append(f"clocks differ: host {hd}, guest {gd} (a day apart can be timing; more is drift)")
+        h_force = (ha or {}).get("inForce") or {}
+        g_force = (ga or {}).get("inForce") or {}
+        differ = sorted(k for k in set(h_force) | set(g_force) if h_force.get(k) != g_force.get(k))
+        if ha and ga and differ:
+            problems.append("rules in force differ between the games: " + ", ".join(differ))
+        shared = h_force.get("coop.sharedTreasury")
+        if ha and ga and shared and abs((ha.get("credits") or 0) - (ga.get("credits") or 0)) > 1:
+            problems.append(f"shared treasury on but wallets differ: host {ha.get('credits')}, guest {ga.get('credits')}")
+        if problems:
+            return self.record("session", WARN if len(problems) == 1 and "clocks" in problems[0] else FAIL,
+                               "; ".join(problems), evidence)
+        mode = h_force.get("coop.archonMode")
+        return self.record("session", PASS, f"same session {hs.get('sessionId') or '?'}, date {hd}"
+                           + (f", Archon mode {'on' if mode else 'off'}" if mode is not None else "")
+                           + (f", joint command {ha.get('jointMode')}" if ha and ha.get('jointMode') else "")
+                           + (", wallets match" if shared else ""), evidence)
+
+    # 5 ------------------------------------------------------------------------------------------------
+    def step_teleport(self):
+        if not self.teleport_on:
+            return self.record("teleport", SKIP, "turned off (--no-teleport)")
+        before = self._positions()
+        if before is None:
+            return self.record("teleport", FAIL, "could not read both fleets' positions")
+        if before["together"]:
+            self.console.line("      the fleets are already together; pressing Teleport to Partner anyway"
+                              " (the host may refuse an already-beside jump, which counts as a pass)")
+        ga, _ = self.guest.poll("archon")
+        button = ((ga or {}).get("abilities") or {}).get("coop_teleport") or {}
+        if ga and not button.get("present"):
+            return self.record("teleport", FAIL, "the guest has no Teleport to Partner button on its ability bar")
+        if ga and button.get("usable") is False and not before["together"]:
+            return self.record("teleport", WARN, "Teleport to Partner is not usable on the guest right now "
+                               "(cooling down after an earlier jump, or in a jump already); skipped", button)
+        data, why = self.guest.poll("ability", abilityId="coop_teleport")
+        if data is None:
+            return self.record("teleport", FAIL, f"the guest could not press Teleport to Partner: {why}")
+        after, how = self.wait(lambda: (lambda p: p if p and p["together"] and p != before else None)(self._positions()),
+                               20.0, lambda: "waiting for the guest fleet to land beside the host")
+        final = after or self._positions() or {}
+        evidence = {"before": before, "after": final, "press": data}
+        if final.get("together"):
+            return self.record("teleport", PASS, f"the guest fleet is beside the host in {final.get('host', {}).get('locationId')} "
+                               f"({final.get('distance'):.0f} units apart)", evidence)
+        return self.record("teleport", FAIL if how == "timeout" else SKIP,
+                           f"the guest fleet did not land beside the host (distance {final.get('distance')}); "
+                           "look for 'Coop teleport' lines in both logs", evidence)
+
+    def _positions(self):
+        hs, _ = self.host.poll("status")
+        gs, _ = self.guest.poll("status")
+        if not hs or not gs:
+            return None
+        hf, gf = hs.get("playerFleet") or {}, gs.get("playerFleet") or {}
+        same = hf.get("locationId") and hf.get("locationId") == gf.get("locationId")
+        distance = math.hypot((hf.get("x") or 0) - (gf.get("x") or 0), (hf.get("y") or 0) - (gf.get("y") or 0)) \
+            if same else float("inf")
+        return {"host": hf, "guest": gf, "distance": distance, "together": bool(same and distance <= 1500)}
+
+    # 6 ------------------------------------------------------------------------------------------------
+    def step_battle(self):
+        self.host.poll("cleanup")
+        kill = self.fight_seconds
+        data, why = self.host.poll("battle", variants=["kite_Standard", "kite_Standard"],
+                                   killEnemiesAfter=kill, endAfter=kill + 10, killPartnerShips=0)
+        if data is None:
+            return self.record("battle", FAIL, f"the host could not start the test battle: {why}")
+        self.facts["battle"] = data
+        self.console.line(f"      spawned {data.get('fleetId')} beside the host; the test script destroys the "
+                          f"enemies {kill:.0f} s into the battle and ends it at {kill + 10:.0f} s")
+        pressed, how = self.wait(lambda: self._press_engage(), 20.0, lambda: "opening the encounter on the host")
+        if not pressed:
+            self.console.todo("host", "press Engage (or Continue into battle) in the encounter dialog")
+        in_combat, how = self.wait(lambda: (self.host.poll("combat")[0] or {}).get("inCombat"), 90.0,
+                                   lambda: "waiting for the host's battle to start")
+        if not in_combat:
+            return self.record("battle", FAIL if how == "timeout" else SKIP,
+                               "the host never entered the battle", data)
+        self.console.todo("host", "deploy your ships: pick them on the deployment screen and press Done/Deploy. "
+                          "Leave the rest to the script")
+        deployed, how = self.wait(self._deployed, 240.0, self._combat_line)
+        report, _ = self.host.poll("combat")
+        if deployed:
+            return self.record("battle", PASS, f"battle running on the host: {self._combat_line()}", report)
+        return self.record("battle", FAIL if how == "timeout" else SKIP,
+                           f"the host's ships were not deployed: {self._combat_line()}", report)
+
+    def _press_engage(self):
+        options, _ = self.host.poll("dialog", candidates=AFTER_CANDIDATES)
+        if not options or not options.get("open"):
+            # The battle verb may already have moved the host into combat (a forced engagement).
+            return (self.host.poll("combat")[0] or {}).get("inCombat")
+        present = options.get("options") or []
+        for name in ENGAGE_OPTIONS:
+            if name in present:
+                data, _ = self.host.poll("dialog", select=name)
+                if data:
+                    self.console.line(f"      pressed {name} on the host's encounter")
+                    return True
+        return False
+
+    def _deployed(self):
+        data, _ = self.host.poll("combat")
+        if not data:
+            return None
+        if not data.get("inCombat"):
+            return {"ended": True}
+        return data if data.get("player", 0) > 0 and not data.get("deploymentDialog") else None
+
+    def _combat_line(self):
+        data, why = self.host.poll("combat")
+        if not data:
+            return f"host: {why}"
+        if not data.get("inCombat"):
+            return "host: battle over" + (f" ({data.get('lastRun')})" if data.get("lastRun") else "")
+        elapsed = int(data.get("elapsed") or 0) // 10 * 10
+        return (f"host t>={elapsed}s: own {data.get('player')}, allies {data.get('allies')}, "
+                f"enemies {data.get('enemies')}, deployment screen {'up' if data.get('deploymentDialog') else 'closed'}"
+                + (", player 2 flies a ship" if data.get("player2ShipId") else ""))
+
+    # 7 ------------------------------------------------------------------------------------------------
+    def step_join(self):
+        if not self._host_in_combat():
+            return self.record("join", SKIP, "no battle on the host to join")
+        prompt, how = self.wait(lambda: self._join_dialog(), 60.0,
+                                lambda: "waiting for the join prompt in the guest window")
+        if not prompt:
+            return self.record("join", FAIL if how == "timeout" else SKIP,
+                               "the join prompt did not come up on the guest (look for 'Coop join' lines in both logs)")
+        ships = [o for o in prompt.get("options", []) if not o.startswith("(disabled)")
+                 and not o.startswith(JOIN_CONTROLS)]
+        if not ships:
+            return self.record("join", FAIL, "the join prompt offers no ship to fly: " + "; ".join(prompt.get("options", [])),
+                               prompt)
+        pick = choose_ship(ships)
+        data, why = self.guest.poll("press", text=press_text(pick, ships))
+        if not data or not data.get("pressed"):
+            return self.record("join", FAIL, f"could not press '{pick}' on the guest: {why}", prompt)
+        self.console.line(f"      the guest asked to fly: {pick}")
+        pick = pick.split(", hull ")[0]
+        flying, how = self.wait(lambda: (lambda d: d if d and "(flying" in d.get("dialog", "") else None)(
+            self.guest.poll("press")[0]), 40.0, lambda: "waiting for the host to hand the ship over")
+        host_report, _ = self.host.poll("combat")
+        p2 = (host_report or {}).get("player2ShipId") or ""
+        evidence = {"picked": pick, "guestDialog": flying, "hostCombat": host_report}
+        if flying and p2:
+            return self.record("join", PASS, f"the guest flies {pick.replace('Fly ', '', 1)}; the host's player 2 has "
+                               f"ship {p2}", evidence)
+        if flying:
+            return self.record("join", WARN, "the guest's prompt says it is flying, but the host did not report a "
+                               "player 2 ship (Cooperative Combat not enabled on the host?)", evidence)
+        return self.record("join", FAIL if how == "timeout" else SKIP,
+                           "the host did not hand the ship over (look for 'Coop join' lines in the host log)", evidence)
+
+    def _join_dialog(self):
+        data, _ = self.guest.poll("press")
+        if data and str(data.get("dialog", "")).startswith("Join battle"):
+            return data
+        return None
+
+    def _host_in_combat(self):
+        data, _ = self.host.poll("combat")
+        return bool(data and data.get("inCombat"))
+
+    # 8 ------------------------------------------------------------------------------------------------
+    def step_fly(self):
+        if self.view == "none":
+            self.console.line("      not opening a view (--view none); waiting for the battle to end")
+        elif not self._host_in_combat():
+            return self.record("fly", SKIP, "the battle already ended")
+        else:
+            text = VIEW_TEXT[self.view]
+            data, why = self.guest.poll("press", text=text)
+            if not data or not data.get("pressed"):
+                self.record("fly", WARN, f"could not open '{text}' on the guest: {why or (data or {}).get('options')}")
+            else:
+                self.console.line(f"      opened '{text}' in the guest window")
+                self.console.todo("guest", "fly the ship for a bit: W A S D to move, the mouse to aim, left button to "
+                                  "fire, F for the ship system. Esc goes back to the list. The script ends the "
+                                  "battle by itself")
+        ended, how = self.wait(lambda: not self._host_in_combat() and (self.host.poll("status")[0] is not None),
+                               self.fight_seconds + 240.0, self._combat_line)
+        if not ended:
+            return self.record("fly", FAIL if how == "timeout" else SKIP,
+                               f"the battle did not end in time: {self._combat_line()}")
+        script, _ = self.host.poll("combatscript")
+        return self.record("fly", PASS, "the battle ended" + (f": {script.get('lastRun')}" if script and
+                                                              script.get("lastRun") else ""), script)
+
+    # 9 ------------------------------------------------------------------------------------------------
+    def step_after(self):
+        cleared, how = self.wait(self._close_host_encounter, 60.0,
+                                 lambda: "closing the host's post-battle dialog")
+        if not cleared:
+            self.console.todo("host", "finish the post-battle screens (Continue / Leave), skipping the loot if offered")
+            cleared, how = self.wait(lambda: not (self.host.poll("dialog")[0] or {}).get("open"), 180.0,
+                                     lambda: "waiting for the host's post-battle dialog to close")
+        self.host.poll("cleanup")
+        hs, herr = self.host.poll("status")
+        gs, gerr = self.guest.poll("status")
+        join_left = self._join_dialog()
+        evidence = {"host": _brief_status(hs) if hs else herr, "guest": _brief_status(gs) if gs else gerr,
+                    "guestJoinPromptStillOpen": bool(join_left)}
+        problems = []
+        if not hs or not hs.get("sessionActive"):
+            problems.append("the host lost the session")
+        if not gs or not gs.get("sessionActive"):
+            problems.append("the guest lost the session")
+        if join_left:
+            problems.append("the join prompt is still open on the guest after the battle")
+        if not cleared:
+            problems.append("the host's post-battle dialog was left open")
+        if problems:
+            return self.record("after", FAIL, "; ".join(problems), evidence)
+        return self.record("after", PASS, "after the battle both games are still in the session and the guest's "
+                           "join prompt is gone", evidence)
+
+    def _close_host_encounter(self):
+        data, _ = self.host.poll("dialog", candidates=AFTER_CANDIDATES)
+        if data is None:
+            return None
+        if not data.get("open"):
+            return True
+        present = data.get("options") or []
+        for name in LEAVE_OPTIONS:
+            if name in present:
+                self.host.poll("dialog", select=name)
+                self.console.line(f"      pressed {name} on the host's encounter")
+                return None
+        return None
+
+    # 10 -----------------------------------------------------------------------------------------------
+    def step_logs(self):
+        if self.collect is None:
+            return self.record("logs", SKIP, "no log collector")
+        try:
+            folder, problems = self.collect()
+        except Exception as ex:  # noqa: BLE001
+            return self.record("logs", WARN, f"could not collect the logs: {ex}")
+        detail = f"logs and recordings copied to {folder}"
+        if problems:
+            detail += "; problem lines: " + ", ".join(f"{k} {v}" for k, v in problems.items())
+        return self.record("logs", PASS, detail, {"folder": folder, "problems": problems})
+
+
+def choose_ship(ships):
+    """The guest's own ship already on the field, else its own from reserve, else the first offered."""
+    for want in (lambda o: o.startswith("Fly ") and "your ship" in o, lambda o: "your ship" in o):
+        for option in ships:
+            if want(option):
+                return option
+    return ships[0]
+
+
+def press_text(option, ships):
+    """What to send to press `option`: its name without the hull percentage, which changes as the ship takes
+    damage and redraws the list; the whole label when that would match another ship too."""
+    short = option.split(", hull ")[0].split(", from reserve")[0]
+    clashes = [o for o in ships if o.lower().startswith(short.lower())]
+    return short if len(clashes) == 1 else option
+
+
+def _brief_status(status):
+    if not status:
+        return status
+    return {"role": status.get("role"), "sessionActive": status.get("sessionActive"),
+            "sessionId": status.get("sessionId"), "paused": status.get("paused"),
+            "date": (status.get("clock") or {}).get("date"), "fleet": status.get("playerFleet")}
+
+
+def parse_steps(text):
+    """'connect,battle-after' -> the named steps, a-b meaning every step from a to b."""
+    if not text:
+        return list(STEP_ORDER)
+    out = []
+    for part in text.split(","):
+        part = part.strip()
+        if not part:
+            continue
+        if "-" in part:
+            a, b = (p.strip() for p in part.split("-", 1))
+            if a not in STEP_ORDER or b not in STEP_ORDER:
+                raise ValueError(f"unknown step in '{part}' (steps: {', '.join(STEP_ORDER)})")
+            out += STEP_ORDER[STEP_ORDER.index(a):STEP_ORDER.index(b) + 1]
+        elif part in STEP_ORDER:
+            out.append(part)
+        else:
+            raise ValueError(f"unknown step '{part}' (steps: {', '.join(STEP_ORDER)})")
+    return out
+
+
+def dump(value):
+    return json.dumps(value, indent=2, sort_keys=True)
+
+
+def say_bridges(host, guest):
+    say(host.describe())
+    say(guest.describe())

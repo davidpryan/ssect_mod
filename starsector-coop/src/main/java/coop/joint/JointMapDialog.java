@@ -53,6 +53,8 @@ public final class JointMapDialog implements InteractionDialogPlugin, CoopDismis
     private long watchSentAt;
 
     private InteractionDialogAPI dialog;
+    /** What is on screen, by text, for the agent bridge's press verb (archon-coop/test-bot). */
+    private final coop.ui.CoopBridgeOptions bridgeOptions = new coop.ui.CoopBridgeOptions();
     private CustomVisualDialogDelegate.DialogCallbacks mapCallbacks;
     private boolean mapOpen;
     private boolean closed;
@@ -129,6 +131,21 @@ public final class JointMapDialog implements InteractionDialogPlugin, CoopDismis
         } catch (Throwable ex) {
             warnOnce("could not bind Esc to Close", ex);
         }
+    }
+
+    @Override
+    public java.util.List<String> bridgeOptions() {
+        return bridgeOptions.texts();
+    }
+
+    @Override
+    public boolean bridgePress(String text) {
+        coop.ui.CoopBridgeOptions.Entry entry = bridgeOptions.find(text);
+        if (entry == null) {
+            return false;
+        }
+        optionSelected(entry.text(), entry.data());
+        return true;
     }
 
     @Override
@@ -262,8 +279,11 @@ public final class JointMapDialog implements InteractionDialogPlugin, CoopDismis
         }
         try {
             dialog.getOptionPanel().clearOptions();
+            bridgeOptions.clear();
             dialog.getOptionPanel().addOption(openText, OPTION_OPEN);
+            bridgeOptions.add(openText, OPTION_OPEN);
             dialog.getOptionPanel().addOption(TEXT_CLOSE, OPTION_CLOSE);
+            bridgeOptions.add(TEXT_CLOSE, OPTION_CLOSE);
         } catch (Throwable ex) {
             warnOnce("could not build its options", ex);
         }

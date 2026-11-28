@@ -8,6 +8,12 @@
 #   coop-mac.sh install                after a git pull: rebuild; the guest copy is refreshed too
 #   coop-mac.sh logs                   zip both logs and recordings onto the Desktop, to send back
 #
+# The semi-automated test (the runner drives both games through the mod's in-game test bridge):
+#   coop-mac.sh bridge both on         give both copies the test bridge (loopback only, random token)
+#   coop-mac.sh launch both            start both games, then load the campaign in each
+#   coop-mac.sh drive                  run the test; it says when it needs you and in which window
+#   coop-mac.sh bridge both off        take the bridge off again when you are done testing
+#
 # Every command:
 #   coop-mac.sh check   [APP]          show what the script finds in the app, change nothing
 #   coop-mac.sh install [APP]          build both mods, install them, patch the classpath, enable mods,
@@ -15,6 +21,10 @@
 #   coop-mac.sh setup   [APP]          install, then make the guest copy if there is none, then set the
 #                                      host and guest roles
 #   coop-mac.sh selftest APP record|script|off   the test bot's recorder flag (see archon-coop/test-bot)
+#   coop-mac.sh bridge  host|guest|both|APP on|off [PORT]   the mod's in-game test bridge on this copy's
+#                                      launch line: 127.0.0.1 only, a fresh random token, the test verbs
+#                                      only (host 7801, guest 7802). Off removes all three flags
+#   coop-mac.sh drive   [OPTIONS]      run the semi-automated test (coopbot drive; --help lists options)
 #   coop-mac.sh enable  [APP]          tick the mods (and their libraries) without rebuilding
 #   coop-mac.sh test    [APP]          run the starsector-coop unit tests against this game's jars
 #   coop-mac.sh guest-copy [APP] [COPY]  copy the app for a second window (default ~/Applications/Starsector-Guest.app);
@@ -112,9 +122,14 @@ show() {
   if [ -n "$LAUNCH" ]; then
     if grep -q "$FORKS_MARK" "$LAUNCH"; then say "Classpath:    coop-forks.jar is on it"
     else say "Classpath:    coop-forks.jar is NOT on it yet"; fi
-    say "Coop flags:   $(grep -o -- '-Dcoop\.[A-Za-z]*=[^ ]*' "$LAUNCH" | tr '\n' ' ' || true)"
+    say "Coop flags:   $(grep -o -- '-Dcoop\.[A-Za-z.]*=[^ ]*' "$LAUNCH" | sed -E 's/(bridge\.token=).*/\1(set)/' | tr '\n' ' ' || true)"
     say "Plays as:     $(plays_as)"
     say "Self-test:    $(flag_value selftest || echo off)"
+    if flag_value debug.bridge >/dev/null; then
+      say "Test bridge:  on, 127.0.0.1:$(flag_value debug.bridge) ($(flag_value debug.bridge.token >/dev/null && echo 'token set' || echo 'NO token'), verbs=$(flag_value debug.bridge.verbs || echo all))"
+    else
+      say "Test bridge:  off"
+    fi
   fi
   local m; for m in xstream-1.4.10.jar log4j-1.2.9.jar json.jar lwjgl.jar lwjgl_util.jar; do
     [ -f "$CORE/$m" ] || say "Missing:      $CORE/$m (the build needs it)"
@@ -227,6 +242,49 @@ if flag:
 open(path, 'w', encoding='utf-8', errors='surrogateescape').write(s)
 PY
   say "Self-test:    $mode"
+}
+
+# Sets the in-game test bridge's three flags on this copy's launch line (on) or removes them (off).
+# Same edit as set_selftest. A fresh random token every time, so only the runner, which reads it back
+# from this same line, can use the bridge; verbs=test keeps it to the runner's verbs.
+set_bridge() {
+  local mode="$1" port="${2:-7801}" flags="" token=""
+  case "$mode" in on|off) ;; *) die "bridge must be on or off" ;; esac
+  case "$port" in ""|*[!0-9]*) die "'$port' is not a port number" ;; esac
+  [ "$port" -ge 1024 ] && [ "$port" -le 65535 ] || die "pick a port between 1024 and 65535"
+  [ -n "$LAUNCH" ] || die "could not find the file that starts the game"
+  [ -f "$LAUNCH.coop-backup" ] || cp "$LAUNCH" "$LAUNCH.coop-backup"
+  if [ "$mode" = on ]; then
+    token="$(python3 -c 'import secrets; print(secrets.token_hex(16))')"
+    flags="-Dcoop.debug.bridge=$port -Dcoop.debug.bridge.token=$token -Dcoop.debug.bridge.verbs=test"
+  fi
+  python3 - "$LAUNCH" "$flags" <<'PY3'
+import re, sys
+path, flags = sys.argv[1], sys.argv[2]
+s = open(path, encoding='utf-8', errors='surrogateescape').read()
+s = re.sub(r'(?<=\s)-Dcoop\.debug\.bridge(\.[A-Za-z]+)?=\S*[ \t]*', '', s)
+if flags:
+    s, n = re.subn(r'(\s)(-classpath|-cp)(\s)', lambda m: m.group(1) + flags + ' ' + m.group(2) + m.group(3), s, count=1)
+    if n != 1:
+        sys.exit('STOP: no -classpath or -cp found in ' + path)
+open(path, 'w', encoding='utf-8', errors='surrogateescape').write(s)
+PY3
+  if [ "$mode" = on ]; then say "Test bridge:  on, 127.0.0.1:$port (fresh token, test verbs only)"
+  else say "Test bridge:  off"; fi
+}
+
+bridge_cmd() {
+  local which="${1:-}" mode="${2:-}" port="${3:-}"
+  case "$which" in
+    host)  resolve_app "$HOST_APP"; set_bridge "$mode" "${port:-7801}" ;;
+    guest) need_guest_copy; resolve_app "$GUEST_APP"; set_bridge "$mode" "${port:-7802}" ;;
+    both)  need_guest_copy
+           resolve_app "$HOST_APP"; set_bridge "$mode" 7801
+           resolve_app "$GUEST_APP"; set_bridge "$mode" 7802 ;;
+    "")    die "say which copy: coop-mac.sh bridge host|guest|both|APP on|off" ;;
+    *)     resolve_app "$which"; set_bridge "$mode" "${port:-7801}" ;;
+  esac
+  [ "$mode" = off ] || say "Restart the game(s) for it to take effect. Then: coop-mac.sh drive"
 }
 
 enable_mods() {
@@ -406,6 +464,9 @@ case "$cmd" in
            esac ;;
   role)    resolve_app "${1:-}"; set_role "${2:-}" "${3:-}"; show ;;
   selftest) resolve_app "${1:-}"; set_selftest "${2:-}"; show ;;
+  bridge)  bridge_cmd "${1:-}" "${2:-}" "${3:-}" ;;
+  drive)   [ -f "$BOT" ] || die "the test bot is missing from this checkout ($BOT). Run git pull"
+           sh "$BOT" drive --host "$HOST_APP" --guest "$GUEST_APP" "$@" ;;
   doctor)  [ -f "$BOT" ] || die "the test bot is missing from this checkout ($BOT). Run git pull"
            sh "$BOT" doctor --host "$HOST_APP" --guest "$GUEST_APP" "$@" ;;
   logs)    collect_logs "${1:-}" "${2:-}" ;;

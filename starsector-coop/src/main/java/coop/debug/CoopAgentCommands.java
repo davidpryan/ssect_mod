@@ -166,13 +166,27 @@ public final class CoopAgentCommands {
 
     private final Map<String, Handler> handlers;
 
+    /** Token and verb allow-list (archon-coop/test-bot); {@link CoopBridgeAccess#open()} by default. */
+    private final CoopBridgeAccess access;
+
     public CoopAgentCommands() {
-        this(liveHandlers());
+        this(liveHandlers(), CoopBridgeAccess.fromSystemProperties());
     }
 
     /** Test seam: a registry of fakes, so the codec and the error isolation can be tested cheaply. */
     CoopAgentCommands(Map<String, Handler> handlers) {
+        this(handlers, CoopBridgeAccess.open());
+    }
+
+    /** Test seam: fakes behind a given token and allow-list. */
+    CoopAgentCommands(Map<String, Handler> handlers, CoopBridgeAccess access) {
         this.handlers = new LinkedHashMap<>(handlers);
+        this.access = access == null ? CoopBridgeAccess.open() : access;
+    }
+
+    /** The token and allow-list this registry enforces. */
+    public CoopBridgeAccess access() {
+        return access;
     }
 
     /** The verbs this registry answers, sorted. */
@@ -188,6 +202,15 @@ public final class CoopAgentCommands {
      * response so the connection survives and the caller learns why.
      */
     public String dispatch(String requestLine, Context context) {
+        return dispatch(requestLine, context, false);
+    }
+
+    /**
+     * {@link #dispatch(String, Context)}, from a battle when {@code inCombat}: the campaign is not
+     * running then, so only {@link CoopBridgeAccess#COMBAT_VERBS} answer. The token and the verb
+     * allow-list are checked before the verb is even looked up.
+     */
+    public String dispatch(String requestLine, Context context, boolean inCombat) {
         int id = 0;
         try {
             JSONObject request = new JSONObject(requestLine == null ? "" : requestLine);
@@ -196,6 +219,10 @@ public final class CoopAgentCommands {
             JSONObject args = request.optJSONObject("args");
             if (args == null) {
                 args = new JSONObject();
+            }
+            String refusal = access.refusal(request, verb, inCombat);
+            if (refusal != null) {
+                throw new SecurityException(refusal);
             }
             Handler handler = handlers.get(verb);
             if (handler == null) {
@@ -292,6 +319,8 @@ public final class CoopAgentCommands {
         map.put("streamdespawn", CoopAgentCommands::streamdespawn);
         // archon-coop/test-bot: Archon-track setup and read verbs, same dormancy as everything above.
         CoopTestHarness.register(map);
+        // archon-coop/test-bot: the semi-automated test run's hello/connect/press/combat verbs.
+        CoopTestDrive.register(map);
         return map;
     }
 
