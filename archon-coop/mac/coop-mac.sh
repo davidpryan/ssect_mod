@@ -8,6 +8,7 @@
 #   coop-mac.sh enable  [APP]          tick the mods (and their libraries) without rebuilding
 #   coop-mac.sh test    [APP]          run the starsector-coop unit tests against this game's jars
 #   coop-mac.sh guest-copy [APP] [COPY]  copy the app for a second window (default ~/Applications/Starsector-Guest.app)
+#   coop-mac.sh launch  host|guest|APP   open that copy and bring its window to the front
 #   coop-mac.sh role    APP host|guest|off [HOST]   host on 7777, join HOST:7777 (default 127.0.0.1), or neither;
 #                                      both roles get one fixed seed
 #
@@ -248,6 +249,8 @@ case "$cmd" in
            [ -e "$dst" ] && die "$dst already exists; delete it first or pick another name"
            mkdir -p "$(dirname "$dst")"; cp -R "$src" "$dst"
            xattr -dr com.apple.quarantine "$dst" 2>/dev/null || true
+           # Start the copy with an empty log, so its starsector.log holds only the guest's own runs.
+           find "$dst" -name starsector.log -type f -exec sh -c ': > "$1"' _ {} \;
            resolve_app "$dst"; patch_classpath; show
            say "Copied to $dst. Its mods and saves are separate only if they live inside the app; check 'Mods folder' above." ;;
   enable)  resolve_app "${1:-}"; check_libs
@@ -255,7 +258,22 @@ case "$cmd" in
            enable_mods ;;
   test)    resolve_app "${1:-}"; find_jdk17
            (cd "$COOP_SRC" && sh ./gradlew test -PstarsectorCore="$CORE") ;;
+  launch)  # A window opened from Terminal can come up without focus, so clicks do nothing until the
+           # game is brought to the front. Open a new instance, wait for its window, then activate it.
+           case "${1:-}" in
+             host)  resolve_app "/Applications/Starsector.app" ;;
+             guest) resolve_app "$HOME/Applications/Starsector-Guest.app" ;;
+             *)     resolve_app "${1:-}" ;;
+           esac
+           open -n "$APP"
+           say "Started $APP. Waiting for its window..."
+           sleep "${COOP_LAUNCH_WAIT:-8}"
+           if osascript -e "tell application \"$APP\" to activate" >/dev/null 2>&1; then
+             say "Brought it to the front. If clicks still do nothing, click its icon in the Dock once."
+           else
+             say "Could not bring it to the front. Click its icon in the Dock (or Cmd+Tab to it) once before clicking in the game."
+           fi ;;
   role)    resolve_app "${1:-}"; set_role "${2:-}" "${3:-}"; show ;;
   selftest) resolve_app "${1:-}"; set_selftest "${2:-}"; show ;;
-  *) die "unknown command '$cmd' (check, install, enable, test, guest-copy, role, selftest)" ;;
+  *) die "unknown command '$cmd' (check, install, enable, test, guest-copy, role, selftest, launch)" ;;
 esac
