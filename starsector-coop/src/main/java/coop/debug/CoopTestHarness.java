@@ -101,7 +101,10 @@ public final class CoopTestHarness {
             CoopOptionsRegistry.SHARED_XP, CoopOptionsRegistry.SHARED_STORY_POINTS,
             CoopOptionsRegistry.FREE_RESPEC, CoopOptionsRegistry.ALLY_RECOVERY,
             CoopOptionsRegistry.GUEST_QUESTS, CoopOptionsRegistry.GUEST_FACTION_ACTIONS,
-            CoopOptionsRegistry.NEXERELIN_COMPAT, CoopOptionsRegistry.JOINT_COMMAND};
+            CoopOptionsRegistry.NEXERELIN_COMPAT, CoopOptionsRegistry.SHARED_ABILITIES,
+            CoopOptionsRegistry.SHARED_MAP_KNOWLEDGE, CoopOptionsRegistry.SHARED_TOPOGRAPHY,
+            CoopOptionsRegistry.SHARED_FACTION_IDENTITY, CoopOptionsRegistry.SHARED_FLEET_DOCTRINE,
+            CoopOptionsRegistry.SHARED_CONTACTS, CoopOptionsRegistry.JOINT_COMMAND};
 
     /** Largest single wallet, XP or story point write, so a typo cannot wreck a save. */
     static final long MAX_WALLET_DELTA = 100_000_000L;
@@ -165,6 +168,48 @@ public final class CoopTestHarness {
         return out;
     }
 
+    /** {@code archon}'s {@code knowledge} block: counts and the registers, mine and the partner's. */
+    static JSONObject knowledgeJson(CoopNetPump pump) throws JSONException {
+        JSONObject out = new JSONObject();
+        coop.campaign.CoopSharedKnowledge knowledge = pump == null ? null : pump.sharedKnowledge();
+        if (knowledge == null) {
+            return out;
+        }
+        out.put("mine", knowledgeStateJson(knowledge.localState()));
+        coop.campaign.CoopSharedKnowledge.State partner = knowledge.lastReceived();
+        out.put("partner", partner == null ? JSONObject.NULL : knowledgeStateJson(partner));
+        return out;
+    }
+
+    static JSONObject knowledgeStateJson(coop.campaign.CoopSharedKnowledge.State state) throws JSONException {
+        JSONObject out = new JSONObject();
+        out.put("abilities", new org.json.JSONArray(state.abilities()));
+        out.put("systems", state.systems().size());
+        out.put("discovered", state.discovered().size());
+        if (state.topography() != null) {
+            JSONObject topo = new JSONObject();
+            topo.put("own", state.topography().own());
+            topo.put("cycles", state.topography().cycles());
+            topo.put("progress", state.topography().progress());
+            out.put("topography", topo);
+        }
+        if (state.identity() != null && state.identity().value() != null) {
+            JSONObject identity = new JSONObject();
+            identity.put("version", state.identity().version());
+            identity.put("name", state.identity().value().displayName());
+            identity.put("crest", state.identity().value().crest());
+            out.put("identity", identity);
+        }
+        if (state.doctrine() != null && state.doctrine().value() != null) {
+            JSONObject doctrine = new JSONObject();
+            doctrine.put("version", state.doctrine().version());
+            doctrine.put("value", String.valueOf(state.doctrine().value()));
+            out.put("doctrine", doctrine);
+        }
+        out.put("contacts", new org.json.JSONArray(state.contacts().keySet()));
+        return out;
+    }
+
     static JSONObject archon(JSONObject args, CoopAgentCommands.Context context) throws JSONException {
         SectorAPI sector = requireSector(context);
         CoopNetPump pump = context.pump();
@@ -192,6 +237,8 @@ public final class CoopTestHarness {
         out.put("treasuryRunning", CoopSharedTreasury.isRunning());
         // Archon track: what the partner helpers read (HUD line, arrow, intel entry), for screenshot steps.
         out.put("partnerUi", coop.ui.CoopPartnerWatch.bridgeJson());
+        // Archon track shared knowledge: this side's learned state and the partner's last one.
+        out.put("knowledge", knowledgeJson(pump));
 
         JSONObject seeded = new JSONObject();
         Map<String, Object> persistent = sector.getPersistentData();

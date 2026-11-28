@@ -294,6 +294,22 @@ public final class CoopOptionsRegistry {
      */
     public static final String GUEST_FACTION_ACTIONS = "coop.guestFactionActions";
     /**
+     * Archon track: every campaign ability either player learns (Transverse Jump, Reverse Polarity,
+     * Generate Slipsurge, mod abilities) is learned by the other. Read by
+     * {@code coop.campaign.CoopSharedKnowledge}, like the five rules below.
+     */
+    public static final String SHARED_ABILITIES = "coop.sharedAbilities";
+    /** Archon track: star systems either player entered, and what either discovered, on both maps. */
+    public static final String SHARED_MAP_KNOWLEDGE = "coop.sharedMapKnowledge";
+    /** Archon track: one hyperspace topography bar, fed by both players' readings. */
+    public static final String SHARED_TOPOGRAPHY = "coop.sharedTopography";
+    /** Archon track: the player faction's name, flag and colours, latest edit wins. */
+    public static final String SHARED_FACTION_IDENTITY = "coop.sharedFactionIdentity";
+    /** Archon track: the doctrine screen's numbers for the player faction's fleets, latest edit wins. */
+    public static final String SHARED_FLEET_DOCTRINE = "coop.sharedFleetDoctrine";
+    /** Archon track: a contact either player develops is the other's contact too. */
+    public static final String SHARED_CONTACTS = "coop.sharedContacts";
+    /**
      * Archon track: the shared doctrine, {@code coop.joint.JointDoctrine}'s {@code JD1} line. Either
      * player edits it on the options page (design J8); a guest's edit reaches the host as
      * {@code JOINT_DOCTRINE}.
@@ -509,6 +525,48 @@ public final class CoopOptionsRegistry {
                 "true sends faction relation changes the guest's own game makes (Nexerelin diplomacy"
                         + " and agent actions, quest outcomes) to the host, which applies them and"
                         + " shares the result with both players. false keeps the host's relations only."
+                        + " In force only while Archon mode (coop.archonMode) is on."));
+        options.add(boolOption(SHARED_ABILITIES, Tier.POLICY, "true", "Archon track",
+                "within a few seconds", ApplyBoundary.IMMEDIATE,
+                "true teaches each player every campaign ability the other has learned: Transverse"
+                        + " Jump from the Galatia Academy story (which only the host can play),"
+                        + " Reverse Polarity and Generate Slipsurge from hyperspace topography, and any"
+                        + " a mod grants. Nothing is ever taken away. false keeps each player's own."
+                        + " In force only while Archon mode (coop.archonMode) is on."));
+        options.add(boolOption(SHARED_MAP_KNOWLEDGE, Tier.POLICY, "true", "Archon track",
+                "within a few seconds", ApplyBoundary.IMMEDIATE,
+                "true puts what either player has explored on both maps: the star systems they have"
+                        + " entered, and the derelicts, caches, probes, beacons and stations they have"
+                        + " discovered. No discovery experience is paid twice. false keeps each map"
+                        + " to its own player. In force only while Archon mode (coop.archonMode) is on."));
+        options.add(boolOption(SHARED_TOPOGRAPHY, Tier.POLICY, "true", "Archon track",
+                "within a few seconds", ApplyBoundary.IMMEDIATE,
+                "true gives both players one hyperspace topography survey: every reading either takes"
+                        + " moves both bars, and each stage's reward comes to both. The Topographic Data"
+                        + " for a full bar goes to the player whose own reading fills it, and both bars"
+                        + " then start again together. The first session adds the two bars together."
+                        + " false keeps separate surveys."
+                        + " In force only while Archon mode (coop.archonMode) is on."));
+        options.add(boolOption(SHARED_FACTION_IDENTITY, Tier.POLICY, "true", "Archon track",
+                "within a few seconds", ApplyBoundary.IMMEDIATE,
+                "true keeps one name, flag and colours for the shared faction: whichever player sets"
+                        + " them last in the faction screen sets them for both. At the start the host's"
+                        + " stand. false lets each player name their own."
+                        + " In force only while Archon mode (coop.archonMode) is on."));
+        options.add(boolOption(SHARED_FLEET_DOCTRINE, Tier.POLICY, "true", "Archon track",
+                "within a few seconds", ApplyBoundary.IMMEDIATE,
+                "true keeps one fleet doctrine (the doctrine screen's fleet composition, officer and"
+                        + " ship quality, numbers, ship size and aggression) for the shared faction's"
+                        + " patrols and fleets: whichever player changes it last sets it for both. At the"
+                        + " start the host's stands. Ship priorities belong to shared blueprints."
+                        + " false keeps the host's doctrine for the colonies' fleets and the guest's as"
+                        + " its own. In force only while Archon mode (coop.archonMode) is on."));
+        options.add(boolOption(SHARED_CONTACTS, Tier.POLICY, "true", "Archon track",
+                "within a few seconds", ApplyBoundary.IMMEDIATE,
+                "true makes a contact either player develops a contact of the other too, at the same"
+                        + " market (suspended when that would go over the other's contact limit)."
+                        + " Priority and suspension stay each player's own, and so does losing a contact."
+                        + " false keeps separate contacts."
                         + " In force only while Archon mode (coop.archonMode) is on."));
         options.add(stringOption(JOINT_DOCTRINE, Tier.POLICY, "", true, "Archon track",
                 "next battle", ApplyBoundary.IMMEDIATE,

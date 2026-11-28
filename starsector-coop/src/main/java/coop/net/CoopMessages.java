@@ -404,7 +404,14 @@ public final class CoopMessages {
          * during a battle. Latest wins: coalesced, high frequency, never replayed. The sender keeps
          * at most a few unacknowledged frames in flight, so the queue never backs up behind it.
          */
-        JOINT_FRAME
+        JOINT_FRAME,
+        /**
+         * Archon track shared knowledge ({@code coop.campaign.CoopSharedKnowledge}): the sender's
+         * whole learned state (abilities, explored systems and discoveries, topography readings, the
+         * faction's look and doctrine, contacts), both directions. Whole state that only merges
+         * forward: coalesced, resent on change and every half minute, never replayed.
+         */
+        KNOWLEDGE_SET
     }
 
     /**
@@ -507,6 +514,9 @@ public final class CoopMessages {
                  TELEPORT_REQUEST, TELEPORT_RESULT,
                  // Archon track battle stream: a video frame is stale a tenth of a second later.
                  JOINT_FRAME,
+                 // Archon track: whole state that only merges forward, resent by its producer on
+                 // change, every half minute and on every session edge.
+                 KNOWLEDGE_SET,
                  PING, PONG, UDP_PROBE, PATH_PROBE -> false;
         };
     }

@@ -154,6 +154,12 @@ public record CoopOptionsView(List<Section> sections) {
         LABELS.put(CoopOptionsRegistry.NEXERELIN_COMPAT, "Nexerelin support (share market owners)");
         LABELS.put(CoopOptionsRegistry.GUEST_QUESTS, "Guest's own quests and bounties");
         LABELS.put(CoopOptionsRegistry.GUEST_FACTION_ACTIONS, "Guest's faction relation changes count");
+        LABELS.put(CoopOptionsRegistry.SHARED_ABILITIES, "Shared abilities (Transverse Jump and others)");
+        LABELS.put(CoopOptionsRegistry.SHARED_MAP_KNOWLEDGE, "Shared map (explored systems, discoveries)");
+        LABELS.put(CoopOptionsRegistry.SHARED_TOPOGRAPHY, "Shared hyperspace topography survey");
+        LABELS.put(CoopOptionsRegistry.SHARED_FACTION_IDENTITY, "Shared faction name, flag and colours");
+        LABELS.put(CoopOptionsRegistry.SHARED_FLEET_DOCTRINE, "Shared fleet doctrine (doctrine screen)");
+        LABELS.put(CoopOptionsRegistry.SHARED_CONTACTS, "Shared contacts");
         LABELS.put(CoopOptionsRegistry.JOINT_DOCTRINE, "Shared doctrine");
         LABELS.put(CoopOptionsRegistry.HUD_DISABLE, "Hide the link HUD");
         LABELS.put(CoopOptionsRegistry.HUD_CORNER, "Link HUD corner");
@@ -401,7 +407,13 @@ public record CoopOptionsView(List<Section> sections) {
             CoopOptionsRegistry.JOINT_MODE,
             CoopOptionsRegistry.GUEST_QUESTS,
             CoopOptionsRegistry.GUEST_FACTION_ACTIONS,
-            CoopOptionsRegistry.NEXERELIN_COMPAT);
+            CoopOptionsRegistry.NEXERELIN_COMPAT,
+            CoopOptionsRegistry.SHARED_ABILITIES,
+            CoopOptionsRegistry.SHARED_MAP_KNOWLEDGE,
+            CoopOptionsRegistry.SHARED_TOPOGRAPHY,
+            CoopOptionsRegistry.SHARED_FACTION_IDENTITY,
+            CoopOptionsRegistry.SHARED_FLEET_DOCTRINE,
+            CoopOptionsRegistry.SHARED_CONTACTS);
 
     /** Added to a rule that is switched on but not in force, because Archon mode is off. */
     public static final String WAITS_FOR_ARCHON = " (waits for Archon mode)";
