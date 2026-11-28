@@ -20,7 +20,7 @@ from this folder as `sh coopbot.sh <command>`.
 | `logs` | Problem lines (desyncs, refusals, coop exceptions) in both logs |
 | `runs` | Lists the recordings each copy has |
 | `collect` | Copies both copies' recordings and logs into one folder, to zip and send back |
-| `drive` | The semi-automated test run through both games' test bridges (`../TEST_RUN.md`). Prints `YOUR TURN` when only you can act |
+| `drive` | The semi-automated test run through both games' test bridges (`../TEST_RUN.md`). Says `YOUR TURN in the HOST/GUEST window` when only you can act, in the Terminal and in that game's window; both games screenshot their own window at every step; the report folder is zipped at the end |
 | `bridge` | Sends one test verb to one game's bridge and prints the answer, for looking at a game by hand |
 
 The copies default to `/Applications/Starsector.app` (host) and `~/Applications/Starsector-Guest.app`
@@ -129,6 +129,9 @@ than passing.
 - **Driving the games from outside** (clicking, key presses, Accessibility). Dropped: the bot must
   not control the Mac. `drive` goes through the mod's own test bridge instead, which stays inside
   the two games.
+- **Screenshots of the Mac's screen** (`screencapture`, Screen Recording permission). Dropped for the
+  same reason: it would see every window. Each game reads back its own frame instead (the
+  `screenshot` verb), which can only ever show that game.
 - **Comparing save files.** The recordings cover the same state while the session runs, and a save is
   a 50 MB XML file that changes shape between game versions.
 - **GitHub checks.** The mod cannot be built there without the game's jars, which must not be copied.
@@ -137,7 +140,7 @@ than passing.
 
 ## Tests
 
-`python3 -m unittest discover -s tests -t .` runs 72 tests: made-up healthy and broken sessions
+`python3 -m unittest discover -s tests -t .` runs 79 tests: made-up healthy and broken sessions
 (lost purchase, double XP, stuck rules, a guest that falls behind, no allies, stock fit, wrong market
 owner, lost supplies, failed step, early quit, story point counted twice), the checklist with scripted
 answers, the doctor on fake app bundles, the commands end to end, and cases from the first real Mac
@@ -145,4 +148,7 @@ session (saves outside Contents, a copied host run inside the guest app, a one-c
 partner quitting mid-battle, Java 9 stack traces) and the second (the host following the guest, a new
 campaign after an old one, a ship lost before a retreat). `tests/test_drive.py` runs `drive` end to end
 against two fake games behind real loopback sockets (`tests/fakebridge.py`): a healthy run, a host
-window that stops running, a wrong token, a ship never handed over, step subsets.
+window that stops running, a wrong token, a ship never handed over, step subsets, the guest moving
+itself away before the teleport, the step and "your turn" lines each game is sent, screenshots at each
+step and through the battle, the report zip, a driver that cannot take screenshots, and a build from
+before those verbs.

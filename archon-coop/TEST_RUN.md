@@ -1,10 +1,25 @@
 # The semi-automated test run (two windows on one Mac)
 
 You start both games and load the campaign. A runner in Terminal then drives the test through the
-mod's own **in-game test bridge**: the lobby presses, the session check, Teleport to Partner, a test
-battle on the host, the guest joining it (and opening the battle view, in a build that has one), the
-checks after the battle, and the log collection. When only you can act (the deployment screen, flying), it prints
-`>>> YOUR TURN, <WHICH> WINDOW: ...` and carries on by itself as soon as the game shows it was done.
+mod's own **in-game test bridge**: the lobby presses, the session check, moving the fleets apart and
+Teleport to Partner, a test battle on the host (started by itself once you have deployed), the guest
+joining it (and opening the battle view, in a build that has one), the checks after the battle, and
+the log collection. Both games take screenshots of their own window at every step and every 5
+seconds of the battle, and the report folder is zipped at the end.
+
+Only two things need you: deploying your ships on the host's deployment screen (there is no way for
+a mod to press Done on it), and flying the guest's ship if you want to. Each time, the Terminal says
+`>>> YOUR TURN in the HOST window: ...` (or GUEST), and the game window that needs you says
+`YOUR TURN in this window: ...` in yellow while the other one says what the run is waiting on. The run
+carries on by itself as soon as the game shows it was done.
+
+## What you see in the game windows
+
+- Under the coop line in the top-right corner, each game shows the run's step: `Coop test run, step 5
+  of 10: Teleport to Partner`. In a battle the same lines come up as battle messages.
+- `YOUR TURN in this window: ...` in yellow, also in the message feed at the bottom left, means the run
+  waits for you in that window. The other window says `Waiting on the HOST window: ...`.
+- At the end both say `Coop test run finished: N pass, N fail`.
 
 ## How it stays inside Starsector
 
@@ -16,6 +31,11 @@ checks after the battle, and the log collection. When only you can act (the depl
   memory, cargo, wallet or fault levers.
 - Nothing presses keys or moves the mouse, and nothing touches any other app. The runner only
   sends lines to the two games' bridges and reads their files afterwards.
+- Screenshots are each game reading back its own picture with OpenGL, the same read the battle stream
+  uses. They need no Screen Recording permission and cannot see any other window or the desktop. The
+  game hands the picture to the runner over the bridge; the runner saves it in the report.
+- Moving the guest fleet apart is the guest game moving its own fleet on its own map (the `moveaway`
+  verb), exactly as a click on the map would.
 - `coop-mac.sh bridge both off` removes all three flags again.
 
 ## The "never connects" bug, fixed in this build
@@ -53,26 +73,45 @@ Then follow the runner:
    host's Start get pressed; the step passes only once the lobby has closed in both windows. Then it
    checks one session, same date, same rules and matching wallets (it gives the shared wallet 20
    seconds to settle).
-3. **Teleport:** the runner presses Teleport to Partner on the guest and checks it lands beside the host.
-   A new game starts both fleets on the same spot, so it first asks you (`YOUR TURN, GUEST WINDOW`) to
-   click somewhere on the map well away from the host's fleet.
+3. **Teleport:** a new game starts both fleets on the same spot, where a jump proves nothing, so the
+   guest game first moves its own fleet 3000 units away from the host's. Then the runner presses
+   Teleport to Partner on the guest and checks it lands beside the host. (A build from before this one
+   asks you to click the map away from the host instead.)
 4. **Battle:** the runner spawns two pirate Kites beside the host and presses Engage. When it says
-   `YOUR TURN, HOST WINDOW`, deploy your ships on the deployment screen.
+   `YOUR TURN in the HOST window`, deploy your ships on the deployment screen and press Done. The battle
+   then starts by itself: no need to press Space. (The runner lifts only the pause the battle opens
+   with; a pause you make later in the fight stays.)
 5. **Join:** the runner picks the guest's own ship on the join prompt and checks the host handed it
    to player 2.
 6. **Fly:** the runner opens "Fly it from here (battle view)" in the guest window, or "Watch and
    fly" (the battle stream) in a build that has the stream but not yet the battle view (PR #21); fly
    for a bit (W A S D, mouse to aim, left button fires, F for the system). With neither, it says
-   `YOUR TURN, HOST WINDOW`: player 2 flies on the host's screen with the player-2 keys the guest's
+   `YOUR TURN in the HOST window`: player 2 flies on the host's screen with the player-2 keys the guest's
    join prompt names. Either way the test script destroys the enemies 90 seconds in and ends the
    battle at 100 seconds.
 7. **After:** the runner leaves the host's post-battle dialog (if it offers only loot, it asks you to
    finish it), checks both games are still in the session and the join prompt is gone.
 8. **Logs:** both logs and recordings are copied next to the report.
 
-At the end it prints `Done: N pass, N fail` and the report's path: `coopbot-reports/drive-<time>/report.md`
-in the folder you ran it from (so `~/ssect_mod/coopbot-reports/...`), with the logs in `logs/` beside it. Send that folder (or
-the zip from `./archon-coop/mac/coop-mac.sh logs`) back if anything failed.
+At the end it prints `Done: N pass, N fail`, the report's path and the zip's:
+
+- `~/ssect_mod/coopbot-reports/drive-<time>/report.md`: every step, with the screenshot list at the end
+- `.../drive-<time>/logs/`: both games' logs and recordings
+- `.../drive-<time>/shots/`: the screenshots, `NNN-host-<moment>.jpg` and `NNN-guest-<moment>.jpg`.
+  Open `shots/index.html` in a browser to page through them in order.
+- `~/ssect_mod/coopbot-reports/drive-<time>.zip`: all of the above in one file. Send this one.
+
+## Screenshots
+
+Both games picture their own window at: both campaigns loaded, the lobby, the session live, before and
+after the teleport, the host's encounter dialog, the deployment screen, the battle starting, the
+guest's join prompt, flying, the battle view, every 5 seconds of the battle, the post-battle dialog,
+and after it. A shot costs its game one frame of a few tens of milliseconds.
+
+- The title screen is not covered: the bridge starts when a campaign loads.
+- A picture is taken at the last layer the mod can draw in: the top of the campaign UI, and in a
+  battle above every mod's battle overlay. Anything the game itself draws after that (possibly the
+  deployment screen) can be missing from a battle picture. The report lists any shot that failed and why.
 
 While a step waits for you, type `s` and Enter to skip it or `q` and Enter to stop. When you are done
 testing:
@@ -91,6 +130,9 @@ testing:
 | `--view stream` | fly with "Watch and fly" (the battle stream) instead of the battle view; `--view none` opens neither |
 | `--fight-seconds 150` | more time in the battle before the script destroys the enemies (default 90) |
 | `--no-teleport` | skip Teleport to Partner (its cooldown is one day) |
+| `--shot-every 10` | seconds between two battle screenshots (default 5) |
+| `--no-shots` | take no screenshots |
+| `--no-zip` | do not zip the report folder |
 
 To look at one game by hand: `sh archon-coop/test-bot/coopbot.sh bridge host connect` (or `guest`,
 and any verb on the test list, such as `status`, `screen`, `press`, `combat`).
@@ -103,7 +145,7 @@ and any verb on the test list, such as `status`, `screen`, `press`, `combat`).
 | games | a window never loaded a campaign, or the roles are swapped | `coop-mac.sh check` on both copies |
 | connect | no session past the lobby within 3 minutes. The detail names the stage each game reached (host waiting, guest connecting, lobby) and, if a window stopped running, says so | `Coop TCP channel active`, `Coop lobby accepted`, `Coop lobby released` in both logs |
 | session | session ids, rules or wallets differ | `Coop desync` lines |
-| teleport | the guest did not land beside the host in 20 seconds (a warning, not a fail, when the fleets never moved apart) | `Coop teleport` lines in both logs |
+| teleport | the guest did not land beside the host in 20 seconds (a warning, not a fail, when the fleets never moved apart) | `Coop harness moveaway` and `Coop teleport` lines in both logs |
 | battle | the host could not start the battle (`close the open dialog first`: a dialog was open on the host), never entered it or never deployed | the host window |
 | join | no join prompt, no ship offered, or the host never handed the ship over | `Coop join` lines in both logs |
 | fly | the battle did not end | `Coop harness combat` lines in the host log |

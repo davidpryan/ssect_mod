@@ -11,6 +11,7 @@ import coop.net.CoopNetStartupConfig;
 import coop.ui.CoopBackgroundRun;
 import coop.ui.CoopDismissableDialog;
 import coop.ui.CoopLobbyDialog;
+import coop.ui.CoopTestRunNotice;
 import org.json.JSONArray;
 import org.json.JSONException;
 import org.json.JSONObject;
@@ -35,6 +36,13 @@ import java.util.Set;
  *       ({@code "#1"} is the first enabled one), exactly as a click would</td></tr>
  *   <tr><td>combat</td><td>none</td><td>during a battle: ships on the field, who flies what, the
  *       deployment screen, the armed test script</td></tr>
+ *   <tr><td>notice</td><td>{text, yourTurn?, ttl?}</td><td>the runner's line on this game's screen</td></tr>
+ *   <tr><td>moveaway</td><td>{fromX?, fromY?, distance?}</td><td>puts this game's own fleet away from a
+ *       point in the same location (before the Teleport to Partner check)</td></tr>
+ *   <tr><td>screenshot</td><td>{label?, width?, quality?}</td><td>arms one shot of this game's own frame
+ *       for the next drawn frame; answers its id</td></tr>
+ *   <tr><td>screenshotget</td><td>{id}</td><td>that shot: pending, or a JPEG in Base64 with its size,
+ *       or why it failed or was missed</td></tr>
  * </table>
  */
 public final class CoopTestDrive {
@@ -50,6 +58,10 @@ public final class CoopTestDrive {
         map.put("connect", CoopTestDrive::connect);
         map.put("press", CoopTestDrive::press);
         map.put("combat", CoopTestDrive::combat);
+        map.put("notice", CoopTestDrive::notice);
+        map.put("moveaway", CoopTestDrive::moveaway);
+        map.put("screenshot", CoopTestDrive::screenshot);
+        map.put("screenshotget", CoopTestDrive::screenshotget);
     }
 
     // ---- hello --------------------------------------------------------------------------------------
@@ -249,6 +261,189 @@ public final class CoopTestDrive {
             return out;
         }
         return CoopTestHarnessCombatPlugin.combatReport();
+    }
+
+    // ---- notice -------------------------------------------------------------------------------------
+
+    /**
+     * Puts the runner's line on this game's screen ({@link CoopTestRunNotice}): the campaign HUD row,
+     * a battle message in combat, and with {@code yourTurn} a campaign message too, so the person sees
+     * what the run is doing and what it waits for in the window it waits on. Blank text clears it.
+     * Answers in combat as well (the runner's "deploy your ships" is a battle-time line).
+     */
+    static JSONObject notice(JSONObject args, CoopAgentCommands.Context context) throws JSONException {
+        String text = args.optString("text", "");
+        boolean turn = args.optBoolean("yourTurn", false);
+        double ttlSeconds = args.optDouble("ttl", CoopTestRunNotice.DEFAULT_TTL_MILLIS / 1000d);
+        if (!(ttlSeconds > 0d) || ttlSeconds * 1000d > CoopTestRunNotice.MAX_TTL_MILLIS) {
+            throw new IllegalArgumentException("ttl must be 1.." + CoopTestRunNotice.MAX_TTL_MILLIS / 1000L
+                    + " seconds, got " + ttlSeconds);
+        }
+        long now = System.currentTimeMillis();
+        CoopTestRunNotice.show(text, turn, Math.round(ttlSeconds * 1000d), now);
+        String shown = CoopTestRunNotice.current(now);
+        boolean messaged = false;
+        if (turn && !shown.isEmpty() && "CAMPAIGN".equals(CoopAgentCommands.currentStateName())) {
+            SectorAPI sector = safeSector(context);
+            try {
+                if (sector != null && sector.getCampaignUI() != null) {
+                    sector.getCampaignUI().addMessage(shown, TURN_COLOR);
+                    messaged = true;
+                }
+            } catch (RuntimeException | LinkageError ex) {
+                // The HUD row still shows it; a message feed that refuses is not worth a failed step.
+            }
+        }
+        if (!shown.isEmpty()) {
+            coop.util.CoopLog.info(CoopTestDrive.class, "Coop test run notice" + (turn ? " (your turn)" : "")
+                    + ": " + shown);
+        }
+        JSONObject out = new JSONObject();
+        out.put("shown", shown);
+        out.put("yourTurn", turn && !shown.isEmpty());
+        out.put("messaged", messaged);
+        return out;
+    }
+
+    /** The "your turn" colour: the HUD's, the message feed's and the battle message's. */
+    static final java.awt.Color TURN_COLOR = CoopTestRunNotice.TURN_COLOR;
+
+    // ---- screenshot ---------------------------------------------------------------------------------
+
+    /**
+     * Arms one shot of this game's own frame ({@link CoopTestScreenshot}); the runner collects it with
+     * {@code screenshotget}. In a battle it also adds the one-shot plugin that takes it above every
+     * other battle overlay. Answers in combat as well.
+     */
+    static JSONObject screenshot(JSONObject args, CoopAgentCommands.Context context) throws JSONException {
+        int width = args.optInt("width", CoopTestScreenshot.DEFAULT_WIDTH);
+        double quality = args.optDouble("quality", CoopTestScreenshot.DEFAULT_QUALITY);
+        if (width < CoopTestScreenshot.MIN_WIDTH || width > CoopTestScreenshot.MAX_WIDTH) {
+            throw new IllegalArgumentException("width must be " + CoopTestScreenshot.MIN_WIDTH + ".."
+                    + CoopTestScreenshot.MAX_WIDTH + ", got " + width);
+        }
+        if (!(quality >= CoopTestScreenshot.MIN_QUALITY && quality <= CoopTestScreenshot.MAX_QUALITY)) {
+            throw new IllegalArgumentException("quality must be " + CoopTestScreenshot.MIN_QUALITY + ".."
+                    + CoopTestScreenshot.MAX_QUALITY + ", got " + quality);
+        }
+        String state = CoopAgentCommands.currentStateName();
+        CoopTestScreenshot.Request request = CoopTestScreenshot.arm(args.optString("label", ""), width,
+                (float) quality, System.currentTimeMillis());
+        boolean battleLayer = "COMBAT".equals(state) && CoopTestScreenshotCombatPlugin.addToBattle();
+        JSONObject out = new JSONObject();
+        out.put("id", request.id());
+        out.put("label", request.label());
+        out.put("state", state);
+        out.put("width", request.width());
+        out.put("battleLayer", battleLayer);
+        return out;
+    }
+
+    /** The shot {@code screenshot} armed: pending, ready (Base64 JPEG), failed or missed. */
+    static JSONObject screenshotget(JSONObject args, CoopAgentCommands.Context context) throws JSONException {
+        if (!args.has("id")) {
+            throw new IllegalArgumentException("screenshotget needs the id screenshot answered");
+        }
+        CoopTestScreenshot.Shot shot = CoopTestScreenshot.fetch(args.getInt("id"), System.currentTimeMillis());
+        JSONObject out = new JSONObject();
+        out.put("id", shot.id());
+        out.put("state", shot.state());
+        out.put("label", shot.label());
+        out.put("where", shot.where());
+        if ("ready".equals(shot.state())) {
+            out.put("width", shot.width());
+            out.put("height", shot.height());
+            out.put("sourceWidth", shot.sourceWidth());
+            out.put("sourceHeight", shot.sourceHeight());
+            out.put("takenAt", shot.takenAtMillis());
+            out.put("jpegBase64", shot.jpegBase64());
+        }
+        if (shot.error() != null) {
+            out.put("error", shot.error());
+        }
+        return out;
+    }
+
+    // ---- moveaway -----------------------------------------------------------------------------------
+
+    /** How far {@code moveaway} puts the fleet when the runner names no distance. */
+    static final double MOVEAWAY_DEFAULT = 3000d;
+    static final double MOVEAWAY_MIN = 500d;
+    static final double MOVEAWAY_MAX = 20000d;
+
+    /**
+     * Puts this game's own fleet {@code distance} units away in the same location, away from
+     * {@code fromX, fromY} (the partner, which the runner reads from the other game) and stops it
+     * there. For the Teleport to Partner check: a new game starts both fleets on one spot, and a jump
+     * between fleets that are already together proves nothing. The first Mac run had the person click
+     * the map for it; this is the same move without the click.
+     *
+     * <p>Own fleet only, same location only, never mid-jump or with a dialog open, and only while the
+     * session is past the lobby. Its new position reaches the partner the way every move does.
+     */
+    static JSONObject moveaway(JSONObject args, CoopAgentCommands.Context context) throws JSONException {
+        if (!"CAMPAIGN".equals(CoopAgentCommands.currentStateName())) {
+            throw new IllegalStateException("moveaway needs the campaign map on screen");
+        }
+        SectorAPI sector = safeSector(context);
+        if (sector == null || sector.getPlayerFleet() == null) {
+            throw new IllegalStateException("no campaign loaded");
+        }
+        CoopNetPump pump = context.pump();
+        if (pump == null || !pump.sessionPlayableForBridge()) {
+            throw new IllegalStateException("moveaway needs a session past the lobby");
+        }
+        if (dialogPlugin(sector) != null) {
+            throw new IllegalStateException("close the open dialog first");
+        }
+        com.fs.starfarer.api.campaign.CampaignFleetAPI fleet = sector.getPlayerFleet();
+        if (fleet.isInHyperspaceTransition()) {
+            throw new IllegalStateException("the fleet is in a jump; try again once it lands");
+        }
+        double distance = args.optDouble("distance", MOVEAWAY_DEFAULT);
+        if (!(distance >= MOVEAWAY_MIN && distance <= MOVEAWAY_MAX)) {
+            throw new IllegalArgumentException("distance must be " + (int) MOVEAWAY_MIN + ".." + (int) MOVEAWAY_MAX
+                    + ", got " + distance);
+        }
+        float fromX = fleet.getLocation().x;
+        float fromY = fleet.getLocation().y;
+        float[] to = awayPoint(fromX, fromY, args.optDouble("fromX", Double.NaN),
+                args.optDouble("fromY", Double.NaN), distance);
+        fleet.setLocation(to[0], to[1]);
+        fleet.setMoveDestination(to[0], to[1]);
+        String where = String.valueOf(coop.fleet.CoopLocations.keyOf(fleet.getContainingLocation()));
+        coop.util.CoopLog.info(CoopTestDrive.class, "Coop harness moveaway: own fleet in " + where + " from ("
+                + Math.round(fromX) + ", " + Math.round(fromY) + ") to (" + Math.round(to[0]) + ", "
+                + Math.round(to[1]) + ")");
+        JSONObject out = new JSONObject();
+        out.put("locationId", where);
+        JSONObject from = new JSONObject();
+        from.put("x", Math.round(fromX));
+        from.put("y", Math.round(fromY));
+        out.put("from", from);
+        out.put("x", Math.round(to[0]));
+        out.put("y", Math.round(to[1]));
+        out.put("distance", Math.round(distance));
+        return out;
+    }
+
+    /**
+     * {@code distance} from (x, y), directly away from (awayX, awayY); straight +x when that point is
+     * missing or on top of (x, y), so two runs of the same request land in the same place. Pure.
+     */
+    static float[] awayPoint(float x, float y, double awayX, double awayY, double distance) {
+        double dx = 1d;
+        double dy = 0d;
+        if (Double.isFinite(awayX) && Double.isFinite(awayY)) {
+            double vx = x - awayX;
+            double vy = y - awayY;
+            double length = Math.hypot(vx, vy);
+            if (length >= 1d) {
+                dx = vx / length;
+                dy = vy / length;
+            }
+        }
+        return new float[]{(float) (x + dx * distance), (float) (y + dy * distance)};
     }
 
     // ---- helpers ------------------------------------------------------------------------------------

@@ -50,6 +50,19 @@ public final class CoopTestCombatScript {
     private int enemiesKilledCount;
     private final List<String> partnerKilledIds = new ArrayList<>();
 
+    /**
+     * How long after the deployment screen goes the script still lifts a pause. The battle opens
+     * paused once the host presses Done (the second Mac run's host had to press Space); a pause the
+     * person makes later in the fight is theirs and is left alone.
+     */
+    public static final float UNPAUSE_WINDOW_SECONDS = 3f;
+    private boolean unpauseAtStart;
+    private boolean unpauseDone;
+    private float clearSince = Float.NaN;
+    private boolean deploymentSeen;
+    /** Before the deployment screen has shown, how long the start of a battle is left alone. */
+    public static final float NO_SCREEN_GRACE_SECONDS = 1.5f;
+
     private CoopTestCombatScript(float killEnemiesAfter, int killPartnerShips, float endAfter,
                                  long armedAtMillis) {
         this.killEnemiesAfter = killEnemiesAfter;
@@ -169,10 +182,56 @@ public final class CoopTestCombatScript {
         return List.copyOf(partnerKilledIds);
     }
 
+    /** Asks the script to lift the pause the battle opens with (the bridge's {@code unpause} argument). */
+    public CoopTestCombatScript withUnpauseAtStart(boolean on) {
+        this.unpauseAtStart = on;
+        return this;
+    }
+
+    public boolean unpauseAtStart() {
+        return unpauseAtStart;
+    }
+
+    /**
+     * True on the one frame the plugin should unpause: the deployment screen and every dialog are
+     * gone, the battle is paused, and that is within {@link #UNPAUSE_WINDOW_SECONDS} of the screen
+     * going. Never again after that window, so a pause the person makes mid-fight stays. Until the
+     * deployment screen has been seen, the first {@link #NO_SCREEN_GRACE_SECONDS} do not count: a
+     * screen that opens a frame or two into the battle must not find the window already spent. Pure.
+     *
+     * @param now combat seconds including paused time ({@code getTotalElapsedTime(true)})
+     */
+    public boolean unpauseNow(float now, boolean paused, boolean deploymentScreen, boolean dialog) {
+        if (!unpauseAtStart || unpauseDone) {
+            return false;
+        }
+        if (deploymentScreen || dialog) {
+            deploymentSeen |= deploymentScreen;
+            clearSince = Float.NaN;
+            return false;
+        }
+        if (!deploymentSeen && elapsed(now) < NO_SCREEN_GRACE_SECONDS) {
+            return false;
+        }
+        if (Float.isNaN(clearSince)) {
+            clearSince = now;
+        }
+        if (now - clearSince > UNPAUSE_WINDOW_SECONDS) {
+            unpauseDone = true;
+            return false;
+        }
+        if (paused) {
+            unpauseDone = true;
+            return true;
+        }
+        return false;
+    }
+
     /** One-line state for the log and for the bridge's {@code combatscript} read. */
     public String describe() {
         return "killEnemiesAfter=" + killEnemiesAfter + "s killPartnerShips=" + killPartnerShips
                 + " endAfter=" + endAfter + "s started=" + started() + " enemiesKilled=" + enemiesKilledCount
-                + " partnerKilled=" + partnerKilledIds + " ended=" + ended;
+                + " partnerKilled=" + partnerKilledIds + " ended=" + ended
+                + (unpauseAtStart ? " unpause=" + (unpauseDone ? "done" : "pending") : "");
     }
 }

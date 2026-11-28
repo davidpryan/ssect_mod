@@ -4,6 +4,7 @@ import json
 import os
 import tempfile
 import unittest
+import zipfile
 
 from coopbot import bridge, cli, drive
 from tests import fakes
@@ -56,15 +57,95 @@ class DriveTest(unittest.TestCase):
         self.assertIn("pressed ready in the guest lobby", text)
         self.assertIn("pressed start in the host lobby", text)
         self.assertIn("pressed ENGAGE on the host's encounter", text)
-        self.assertIn("YOUR TURN, HOST WINDOW: deploy your ships", text)
-        self.assertIn("YOUR TURN, GUEST WINDOW: fly the ship", text)
+        self.assertIn("YOUR TURN in the HOST window: deploy your ships", text)
+        self.assertIn("YOUR TURN in the GUEST window: fly the ship", text)
         self.assertEqual("view", world.view or "view")
         self.assertIsNone(world.dialog, "the runner left the host's post-battle dialog open")
         self.assertGreaterEqual(world.cleanups, 2)
+        self.assertTrue(world.battle_args.get("unpause"), "the runner asks the battle to start by itself")
         with open(os.path.join(self.out, "report.json"), encoding="utf-8") as handle:
             saved = json.load(handle)
         self.assertEqual([s["step"] for s in saved["steps"]], drive.STEP_ORDER)
         self.assertTrue(os.path.isfile(os.path.join(self.out, "report.md")))
+
+    def test_each_game_shows_the_step_and_says_your_turn_in_the_window_that_needs_the_person(self):
+        world, games = self.start()
+        _run(world, games, self.out, fight_seconds=20)
+        for game in ("host", "guest"):
+            lines = [t for g, t, _ in world.notices if g == game]
+            self.assertIn("Coop test run, step 3 of 10: connecting the two games", lines)
+            self.assertTrue(lines[-1].startswith("Coop test run finished: 10 pass, 0 fail"), lines[-1])
+        turns = [(g, t) for g, t, turn in world.notices if turn]
+        self.assertIn(("host", "YOUR TURN in this window: deploy your ships and press Done; the battle then starts "
+                               "by itself"), turns)
+        self.assertTrue(any(g == "guest" and t.startswith("YOUR TURN in this window: fly the ship") for g, t in turns))
+        self.assertIn(("guest", "Waiting on the HOST window: deploy your ships and press Done; the battle then "
+                                "starts by itself", False), world.notices)
+        after_deploy = world.notices[world.notices.index(("host", "YOUR TURN in this window: deploy your ships and "
+                                                                  "press Done; the battle then starts by itself", True)) + 2:]
+        self.assertIn(("host", "Coop test run, step 6 of 10: a test battle on the host", False), after_deploy,
+                      "once the person has done it, the window goes back to the step's line")
+
+    def test_both_games_take_screenshots_at_each_step_and_through_the_battle(self):
+        world, games = self.start()
+        code, run, text = _run(world, games, self.out, fight_seconds=20)
+        self.assertEqual(0, code, text)
+        labels = [(s["window"], s["label"]) for s in run.shots]
+        for label in ("campaign-loaded", "lobby", "session-live", "encounter", "deployment", "battle-start",
+                      "join-prompt", "join-flying", "battle-view", "post-battle", "after"):
+            self.assertIn(("host", label), labels)
+            self.assertIn(("guest", label), labels)
+        self.assertTrue(any(label.startswith("battle-0") for _, label in labels), "shots every few seconds in battle")
+        files = sorted(os.listdir(os.path.join(self.out, "shots")))
+        self.assertIn("index.html", files)
+        first = next(s for s in run.shots if s["label"] == "deployment" and s["window"] == "host")
+        self.assertEqual("battle", first["where"])
+        with open(os.path.join(self.out, first["file"]), "rb") as handle:
+            self.assertTrue(handle.read().startswith(b"\xff\xd8"), "a JPEG, as the game sent it")
+        with open(os.path.join(self.out, "shots", "index.html"), encoding="utf-8") as handle:
+            self.assertIn(os.path.basename(first["file"]), handle.read())
+        with open(os.path.join(self.out, "report.md"), encoding="utf-8") as handle:
+            self.assertIn("## Screenshots", handle.read())
+        with open(os.path.join(self.out, "report.json"), encoding="utf-8") as handle:
+            self.assertEqual(len(run.shots), len(json.load(handle)["shots"]))
+
+    def test_the_report_folder_is_zipped_with_its_screenshots(self):
+        world, games = self.start()
+        code, run, text = _run(world, games, self.out, fight_seconds=20)
+        self.assertEqual(self.out + ".zip", run.zip_path)
+        self.assertIn(f"Zipped for sending: {self.out}.zip", text)
+        with zipfile.ZipFile(run.zip_path) as archive:
+            names = archive.namelist()
+        self.assertIn("report/report.md", names)
+        self.assertIn("report/shots/index.html", names)
+        self.assertTrue(any(n.startswith("report/shots/") and n.endswith(".jpg") for n in names))
+
+    def test_shots_and_the_zip_can_be_turned_off(self):
+        world, games = self.start()
+        code, run, text = _run(world, games, self.out, fight_seconds=20, shots=False, zip_report=False)
+        self.assertEqual(0, code, text)
+        self.assertNotIn("screenshot", {cmd for _, cmd, _ in world.calls})
+        self.assertFalse(os.path.exists(self.out + ".zip"))
+
+    def test_a_driver_that_cannot_take_screenshots_costs_the_pictures_not_the_run(self):
+        world, games = self.start(shots_fail=True)
+        code, run, text = _run(world, games, self.out, fight_seconds=20)
+        self.assertEqual(0, code, text)
+        self.assertTrue(run.shots and all(s["state"] == "failed" for s in run.shots))
+        with open(os.path.join(self.out, "report.md"), encoding="utf-8") as handle:
+            self.assertIn("not taken: failed, this graphics driver has no framebuffer blit", handle.read())
+
+    def test_an_older_build_runs_without_notices_moves_or_screenshots(self):
+        world, games = self.start(old_build=True)
+        code, run, text = _run(world, games, self.out, fight_seconds=20)
+        self.assertEqual(0, code, text)
+        self.assertEqual([], run.shots and [s for s in run.shots if s.get("file")])
+        self.assertEqual(1, text.count("the host build takes no in-game screenshots"))
+        self.assertEqual(1, text.count("the guest build takes no in-game screenshots"))
+        self.assertEqual({"host", "guest"}, set(run._no_notice))
+        first_connect = next(i for i, (_, cmd, _) in enumerate(world.calls) if cmd == "connect")
+        later = [cmd for _, cmd, _ in world.calls[first_connect:] if cmd in ("notice", "screenshot", "moveaway")]
+        self.assertEqual([], later, "after one refusal per game the runner stops asking")
 
     def test_an_open_lobby_is_not_a_live_session_even_when_the_game_says_so(self):
         # The first Mac run (2026-11-28): the build said session_live at the handshake while the lobby
@@ -90,14 +171,25 @@ class DriveTest(unittest.TestCase):
         self.assertEqual(drive.FAIL, session["status"], text)
         self.assertIn("wallets differ: host 64000, guest 32000", session["detail"])
 
-    def test_fleets_on_one_spot_are_moved_apart_before_the_teleport(self):
-        world, games = self.start(start_together=True, guest_moves_after=5.0)
+    def test_fleets_on_one_spot_are_moved_apart_by_the_guest_game_before_the_teleport(self):
+        world, games = self.start(start_together=True)
         code, run, text = _run(world, games, self.out, steps=["games", "connect", "teleport"])
-        self.assertIn("YOUR TURN, GUEST WINDOW: the fleets are on the same spot", text)
+        self.assertIn("moved the guest fleet 3000 units away from the host", text)
+        self.assertNotIn("YOUR TURN in the GUEST window", text)
+        self.assertEqual(drive.PASS, _statuses(run)["teleport"], text)
+        moved = next(a for g, cmd, a in world.calls if cmd == "moveaway")
+        self.assertEqual((100.0, 100.0), (moved["fromX"], moved["fromY"]), "away from where the host's fleet is")
+        labels = [s["label"] for s in run.shots if s["window"] == "guest"]
+        self.assertLess(labels.index("teleport-before"), labels.index("teleport-after"))
+
+    def test_an_older_build_asks_the_person_to_move_the_fleets_apart(self):
+        world, games = self.start(start_together=True, guest_moves_after=5.0, old_build=True)
+        code, run, text = _run(world, games, self.out, steps=["games", "connect", "teleport"])
+        self.assertIn("YOUR TURN in the GUEST window: the fleets are on the same spot", text)
         self.assertEqual(drive.PASS, _statuses(run)["teleport"], text)
 
     def test_fleets_that_stay_on_one_spot_leave_the_teleport_untested(self):
-        world, games = self.start(start_together=True)
+        world, games = self.start(start_together=True, old_build=True)
         code, run, text = _run(world, games, self.out, steps=["games", "connect", "teleport"])
         teleport = next(s for s in run.steps if s["step"] == "teleport")
         self.assertEqual(drive.WARN, teleport["status"], text)
@@ -121,7 +213,7 @@ class DriveTest(unittest.TestCase):
         world, games = self.start(no_view=True)
         code, run, text = _run(world, games, self.out, fight_seconds=20)
         self.assertEqual(0, code, text)
-        self.assertIn("YOUR TURN, HOST WINDOW: player 2 flies on the host's screen", text)
+        self.assertIn("YOUR TURN in the HOST window: player 2 flies on the host's screen", text)
         self.assertEqual(drive.PASS, _statuses(run)["fly"], text)
         self.assertEqual("", world.view)
 
@@ -130,15 +222,17 @@ class DriveTest(unittest.TestCase):
         code, run, text = _run(world, games, self.out, fight_seconds=20)
         self.assertEqual(0, code, text)
         self.assertIn("using 'Watch and fly'", text)
-        self.assertIn("YOUR TURN, GUEST WINDOW: fly the ship", text)
+        self.assertIn("YOUR TURN in the GUEST window: fly the ship", text)
         self.assertEqual(drive.PASS, _statuses(run)["fly"], text)
 
     def test_the_runner_only_sends_test_list_verbs(self):
         world, games = self.start()
         _run(world, games, self.out, fight_seconds=10)
         sent = {cmd for _, cmd, _ in world.calls}
+        # CoopBridgeAccess.TEST_VERBS
         allowed = {"hello", "connect", "status", "screen", "harness", "archon", "ships", "feed", "lobby", "dialog",
-                   "press", "battle", "combatscript", "cleanup", "combat", "ability", "pause", "save", "mark"}
+                   "press", "battle", "combatscript", "cleanup", "combat", "ability", "pause", "save", "mark",
+                   "notice", "moveaway", "screenshot", "screenshotget"}
         self.assertTrue(sent <= allowed, sent - allowed)
 
     def test_a_host_that_stops_running_is_named_as_the_connect_failure(self):
