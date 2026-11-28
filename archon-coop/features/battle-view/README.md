@@ -100,6 +100,11 @@ git checkout archon/battle-view
 `install` builds both mods from the branch you have checked out and copies them into the game. Run
 it again after every `git pull`. To go back, `git checkout main` and run `install` again.
 
+To try both Parsec alternatives from one install, check out `archon/battle-view-combined` instead
+(the integration preview plus this branch). There the prompt and the map dialog offer **Fly it from
+here (battle view)** / **Fly your ship (battle view)** and **Watch and fly** side by side, and Tab in
+the map goes to whichever of the two you used last.
+
 ## Test 1: one Mac, two windows
 
 Set up the two windows as in section 4 of `MAC_QUICKSTART.md` (host app and guest copy, joined
