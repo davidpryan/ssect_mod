@@ -361,6 +361,8 @@ public class CoopModPlugin extends BaseModPlugin {
                 "Follow Partner");
         ensureCoopAbility(Global.getSector(), coop.campaign.CoopExchangeAbility.ABILITY_ID,
                 "Partner Exchange");
+        ensureCoopAbility(Global.getSector(), coop.campaign.CoopTeleportAbility.ABILITY_ID,
+                "Teleport to Partner");
         // Archon track: once this load's session goes live, a few feed lines say where the co-op
         // abilities and the shared rules are. A load that never goes live shows nothing.
         coop.ui.CoopSessionTips.install(Global.getSector());

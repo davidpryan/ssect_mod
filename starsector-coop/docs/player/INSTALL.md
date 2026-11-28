@@ -437,9 +437,14 @@ are, once per load.
 - **Partner Exchange**, an ability bar button. Give ships (pick several at once; never your
   flagship) or some of your cargo straight to your partner. A ship arrives with its fit, D-mods and
   damage. Its officer stays with you. Your partner has to be connected; when the button is greyed
-  out, its tooltip says why. Both of you see what was sent, by name and count. Fight Alongside, Follow
-  Partner and Partner Exchange always go on the first ability bar; when it is full, its last game
-  ability moves to bar 2 and the message feed names it.
+  out, its tooltip says why. Both of you see what was sent, by name and count.
+- **Teleport to Partner**, an ability bar button. Your fleet jumps straight to your partner's fleet,
+  in the same system, in another one or out in hyperspace, and lands just beside it (behind it if
+  it is moving). It is free: no fuel, supplies or combat readiness. It does not work while either of
+  you is in a battle, a dialog or a menu, and the message feed says why. After a jump it needs a day
+  to recharge; a jump that does not happen costs nothing. The host's game approves each jump.
+  Fight Alongside, Follow Partner, Partner Exchange and Teleport to Partner always go on the first
+  ability bar; when it is full, its last game ability moves to bar 2 and the message feed names it.
 - **Shared doctrine**, its own block on the Coop Options page, which both of you can change. It
   sets rules your ships follow in every joint battle without anyone giving an order: retreat ships
   below a hull line (20 to 50%) or a combat-readiness line (20 to 40%), a combat stance (steady,
@@ -611,7 +616,7 @@ campaign already in progress; use the options page for that.
 | `coop.hudCorner` | `TR` | Which corner the status line sits in: `TR`, `TL`, `BR`, `BL`. Re-read while the game runs. |
 | `coop.feedVerbosity` | `all` | How much of the co-op event feed is shown: `all`, `important`, `minimal`. No effect in this build. |
 | `coop.partnerColor` | unset | Colour of your partner's presence marker. No effect in this build. |
-| `coop.markKey` | `F11` | Which key writes a `COOP-MARK` line into both logs. An LWJGL key name (`F11`, `F9`, `HOME`); an unknown name is warned about in the log and falls back to `F11`. Read once when the game loads. |
+| `coop.markKey` | `F10` | Which key writes a `COOP-MARK` line into both logs. An LWJGL key name (`F10`, `F12`, `HOME`); an unknown name is warned about in the log and falls back to `F10`. On a Mac, press fn with an F-key. Read once when the game loads. |
 
 **One-shot and diagnostic keys.** These never appear in the shipped defaults file, and a value for
 one of them in `data\config\coop_options.json` is skipped with a warning. Your own settings file is

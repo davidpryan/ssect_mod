@@ -16,8 +16,8 @@ import java.util.Objects;
  * ask {@code isControlDownEvent} about. {@link InputEventAPI#getEventValue()} on a key-down edge is
  * the LWJGL key code, which is exactly what {@link CoopMarkKey} resolved the configured name to.
  *
- * <p><b>Down edge only, and consumed.</b> Vanilla must never see the key - F11 is unbound in a
- * stock install, but a player may have bound it to something, and a marker that also toggles a
+ * <p><b>Down edge only, and consumed.</b> Vanilla must never see the key - the default F10 is
+ * unbound in a stock install, but a player may have bound it to something, and a marker that also toggles a
  * screen would be a nasty surprise at exactly the wrong moment. {@code isRepeat()} is filtered so
  * holding the key writes one marker rather than sixty a second.
  *

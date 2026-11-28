@@ -58,6 +58,15 @@ public class JointCommandCombatPlugin extends BaseEveryFrameCombatPlugin {
     private JointDoctrine doctrine = JointDoctrine.NONE;
     private JointKeyBindings partnerKeys = JointKeyBindings.none();
     private JointKeyBindings fighterKeys = JointKeyBindings.none();
+    /** What the game must not see while an order modifier is held; set with the keys. */
+    private JointChordGuard chordGuard = JointChordGuard.NONE;
+    /**
+     * Set when {@link #processInputPreCoreControls} read this frame's keys; {@code advance} reads
+     * them itself only on a frame without it (the first one, before the partner check has run).
+     */
+    private boolean keysReadBeforeCore;
+    /** Keys whose press the game did not see; their release is hidden too, modifier held or not. */
+    private final Set<Integer> hiddenPresses = new HashSet<>();
     private JointOrderAuthority authority;
     private final JointStanceBook stances = new JointStanceBook();
 
@@ -151,7 +160,10 @@ public class JointCommandCombatPlugin extends BaseEveryFrameCombatPlugin {
             if (!paused) {
                 authority.points().advance(amount);
             }
-            handleKeys(events, now);
+            if (!keysReadBeforeCore) {
+                handleKeys(events, now);
+            }
+            keysReadBeforeCore = false;
             long nowMillis = System.currentTimeMillis();
             for (String body : JointHooks.drainRemoteOrders()) {
                 if (remotePilot.offer(body, nowMillis) || mapSignal(body, nowMillis)) {
@@ -175,6 +187,31 @@ public class JointCommandCombatPlugin extends BaseEveryFrameCombatPlugin {
         } catch (RuntimeException | LinkageError ex) {
             if (failures++ < 5) {
                 CoopLog.warn(JointCommandCombatPlugin.class, "Coop joint command frame failed", ex);
+            }
+        }
+    }
+
+    /**
+     * Reads the order keys before the game's own controls see them (the engine calls this ahead of
+     * the tactical map and the player's ship, paused or not), so an order press never also does
+     * what the key does in vanilla: Enter retreating player 1's flagship, or a Mac letter firing a
+     * map shortcut. See {@link JointChordGuard}.
+     */
+    @Override
+    public void processInputPreCoreControls(float amount, List<InputEventAPI> events) {
+        if (finished || engine == null || settings == null || !settings.enabled() || authority == null
+                || !Boolean.TRUE.equals(partnerInBattle)) {
+            return;
+        }
+        try {
+            if (engine.isCombatOver()) {
+                return;
+            }
+            keysReadBeforeCore = true;
+            handleKeys(events, engine.getTotalElapsedTime(true));
+        } catch (RuntimeException | LinkageError ex) {
+            if (failures++ < 5) {
+                CoopLog.warn(JointCommandCombatPlugin.class, "Coop joint command key read failed", ex);
             }
         }
     }
@@ -318,12 +355,15 @@ public class JointCommandCombatPlugin extends BaseEveryFrameCombatPlugin {
             JointKeyBindings fighterOnly = fighterKeys.without(partnerKeys.asMap().keySet());
             int dropped = fighterKeys.asMap().size() - fighterOnly.asMap().size();
             fighterKeys = fighterOnly;
+            chordGuard = JointChordGuard.of(ccKeys, partnerKeys, fighterKeys);
             CoopLog.info(JointCommandCombatPlugin.class, "Coop joint keys (" + platform + "): partner "
                     + partnerKeys.asMap().size() + " on "
                     + (ccKeys.isEmpty() ? "Cooperative Combat's default" : "their own Cooperative Combat")
                     + " keys, modifier " + partnerKeys.modifiers() + "; fighter " + fighterKeys.asMap().size()
                     + ", modifier " + fighterKeys.modifiers()
-                    + (dropped > 0 ? "; " + dropped + " fighter keys left to the partner, who uses them" : ""));
+                    + (dropped > 0 ? "; " + dropped + " fighter keys left to the partner, who uses them" : "")
+                    + "; with a modifier held the game does not see " + chordGuard.partnerKeys().size()
+                    + " partner and " + chordGuard.fighterKeys().size() + " fighter keys");
         } catch (RuntimeException | LinkageError ex) {
             CoopLog.warn(JointCommandCombatPlugin.class, "Coop joint command could not read the order keys", ex);
         }
@@ -346,44 +386,77 @@ public class JointCommandCombatPlugin extends BaseEveryFrameCombatPlugin {
         }
         boolean partnerModifier = partnerKeys.modifierHeld(JointCommandCombatPlugin::held);
         boolean fighterModifier = fighterKeys.modifierHeld(JointCommandCombatPlugin::held);
+        // With no modifier the fork hides the partner's keys from the game by consuming them first;
+        // those presses are still the partner's orders.
+        boolean partnerUnmodified = partnerKeys.modifiers().isEmpty();
         for (InputEventAPI event : events) {
-            if (event == null || event.isConsumed() || !event.isKeyDownEvent() || event.isRepeat()) {
+            if (event == null || !event.isKeyboardEvent()) {
                 continue;
             }
             int code = event.getEventValue();
-            JointSeat seat = null;
-            JointWingman.Action action = partnerKeys.actionFor(code, partnerModifier);
-            if (action != null) {
-                seat = JointSeat.PARTNER;
-            } else {
-                action = fighterKeys.actionFor(code, fighterModifier);
-                if (action != null) {
-                    seat = JointSeat.FIGHTER;
+            if (event.isKeyUpEvent()) {
+                // The game gets a release only for a press it saw.
+                if (hiddenPresses.remove(code) && !event.isConsumed()) {
+                    event.consume();
                 }
-            }
-            if (action == null) {
                 continue;
             }
-            event.consume();
-            if (action == JointWingman.Action.DEPLOY_NEXT) {
-                deployNext(seat, now);
+            if (!event.isKeyDownEvent()) {
                 continue;
             }
-            JointRosterReader.Snapshot current = roster(now);
-            String piloted = pilotedKey(seat, current);
-            JointWingman.Outcome outcome = JointWingman.build(action, new JointWingman.Context(seat, current.roster(),
-                    piloted, targetKey(piloted, current), objectivePositions(), doctrine,
-                    seat == JointSeat.PARTNER ? partnerStance : fighterStance), -1L);
-            if (outcome.order() == null) {
-                message(label(seat) + outcome.message(), REFUSED);
+            boolean repeat = event.isRepeat();
+            if (!repeat && (!event.isConsumed() || (partnerUnmodified && partnerKeys.actionFor(code) != null))
+                    && order(event, code, partnerModifier, fighterModifier, now)) {
+                hiddenPresses.add(code);
                 continue;
             }
-            if (process(outcome.order(), now, false) > 0) {
-                message(label(seat) + outcome.message(), INFO);
-            } else {
-                message(label(seat) + "order refused: " + lastReason.text(), REFUSED);
+            if (!event.isConsumed() && chordGuard.hides(code, partnerModifier, fighterModifier)) {
+                event.consume();
+                if (!repeat) {
+                    hiddenPresses.add(code);
+                }
+            } else if (!repeat && !event.isConsumed()) {
+                hiddenPresses.remove(code);
             }
         }
+    }
+
+    /** Consumes a press that is an order key and gives that order; false for any other key. */
+    private boolean order(InputEventAPI event, int code, boolean partnerModifier, boolean fighterModifier,
+            float now) {
+        JointSeat seat = null;
+        JointWingman.Action action = partnerKeys.actionFor(code, partnerModifier);
+        if (action != null) {
+            seat = JointSeat.PARTNER;
+        } else {
+            action = fighterKeys.actionFor(code, fighterModifier);
+            if (action != null) {
+                seat = JointSeat.FIGHTER;
+            }
+        }
+        if (action == null) {
+            return false;
+        }
+        event.consume();
+        if (action == JointWingman.Action.DEPLOY_NEXT) {
+            deployNext(seat, now);
+            return true;
+        }
+        JointRosterReader.Snapshot current = roster(now);
+        String piloted = pilotedKey(seat, current);
+        JointWingman.Outcome outcome = JointWingman.build(action, new JointWingman.Context(seat, current.roster(),
+                piloted, targetKey(piloted, current), objectivePositions(), doctrine,
+                seat == JointSeat.PARTNER ? partnerStance : fighterStance), -1L);
+        if (outcome.order() == null) {
+            message(label(seat) + outcome.message(), REFUSED);
+            return true;
+        }
+        if (process(outcome.order(), now, false) > 0) {
+            message(label(seat) + outcome.message(), INFO);
+        } else {
+            message(label(seat) + "order refused: " + lastReason.text(), REFUSED);
+        }
+        return true;
     }
 
     // ---- deploy next (design answer Q9) -----------------------------------------------------------

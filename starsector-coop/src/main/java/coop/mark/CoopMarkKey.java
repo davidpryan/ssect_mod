@@ -8,8 +8,8 @@ import java.util.Locale;
 import java.util.function.ToIntFunction;
 
 /**
- * Which key writes a marker. {@code coop.markKey} holds an LWJGL key <em>name</em> ({@code F11},
- * {@code F9}, {@code HOME}...) rather than a scan code, because a number in a settings file is a
+ * Which key writes a marker. {@code coop.markKey} holds an LWJGL key <em>name</em> ({@code F10},
+ * {@code F12}, {@code HOME}...) rather than a scan code, because a number in a settings file is a
  * number nobody can check and the names are what {@code org.lwjgl.input.Keyboard} already knows.
  *
  * <p><b>Fails loudly, then keeps working.</b> An unknown name is a typo in a settings file, which the
@@ -22,8 +22,12 @@ import java.util.function.ToIntFunction;
  */
 public final class CoopMarkKey {
 
-    /** The shipped key, and the fallback for anything unparsable. */
-    public static final String DEFAULT_NAME = "F11";
+    /**
+     * The shipped key, and the fallback for anything unparsable. F10 is bound to nothing in RC9 and
+     * reaches the game on a Mac (as fn + F10). F11 was the key until RC9: it is vanilla's hide-UI
+     * key, and on a Mac the system's Show Desktop.
+     */
+    public static final String DEFAULT_NAME = "F10";
 
     /** LWJGL's {@code Keyboard.KEY_NONE}: what {@code getKeyIndex} answers for a name it lacks. */
     public static final int KEY_NONE = 0;
@@ -72,7 +76,7 @@ public final class CoopMarkKey {
         CoopLog.warn(CoopMarkKey.class, "Coop marker key " + CoopOptionsRegistry.MARK_KEY + "=\""
                 + configured + "\" is not an LWJGL key name; falling back to " + DEFAULT_NAME
                 + ". Valid names are the org.lwjgl.input.Keyboard KEY_* constants without the"
-                + " KEY_ prefix (F11, F9, HOME, INSERT, ...).");
+                + " KEY_ prefix (F10, F12, HOME, INSERT, ...).");
         return new CoopMarkKey(DEFAULT_NAME, fallback, true);
     }
 

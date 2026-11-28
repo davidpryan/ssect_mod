@@ -8,6 +8,7 @@ import java.util.Map;
 import java.util.function.ToIntFunction;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -21,7 +22,7 @@ class CoopMarkKeyTest {
 
     /** A few real LWJGL codes, plus KEY_NONE for everything else, which is what LWJGL answers. */
     private static final Map<String, Integer> KEYS = Map.of(
-            "F11", 0x57, "F9", 0x43, "HOME", 0xC7, "INSERT", 0xD2);
+            "F10", 0x44, "F11", 0x57, "F9", 0x43, "HOME", 0xC7, "INSERT", 0xD2);
 
     private static final ToIntFunction<String> LOOKUP =
             name -> KEYS.getOrDefault(name, CoopMarkKey.KEY_NONE);
@@ -46,19 +47,28 @@ class CoopMarkKeyTest {
         for (String blank : List.of("", "   ")) {
             CoopMarkKey key = CoopMarkKey.resolve(blank, LOOKUP);
             assertEquals(CoopMarkKey.DEFAULT_NAME, key.name());
-            assertEquals(0x57, key.code());
+            assertEquals(0x44, key.code());
             assertFalse(key.fellBack(), "an unset key is not a misconfigured one");
         }
     }
 
     @Test
-    void anUnknownNameFallsBackToF11AndSaysSoInTheLog() {
+    void theDefaultIsAKeyTheGameAndAMacLeaveFree() {
+        // RC9 binds F1 (tooltips), F2 (codex), F5 (quick save), F9 (quick load) and F11 (hide the
+        // UI); macOS takes F11 for Show Desktop. LunaLib uses F2 to F4.
+        for (String taken : List.of("F1", "F2", "F3", "F4", "F5", "F9", "F11")) {
+            assertNotEquals(taken, CoopMarkKey.DEFAULT_NAME);
+        }
+    }
+
+    @Test
+    void anUnknownNameFallsBackToF10AndSaysSoInTheLog() {
         LogCapture log = LogCapture.attach(CoopMarkKey.class);
         try {
             CoopMarkKey key = CoopMarkKey.resolve("F13ish", LOOKUP);
 
             assertEquals(CoopMarkKey.DEFAULT_NAME, key.name());
-            assertEquals(0x57, key.code());
+            assertEquals(0x44, key.code());
             assertTrue(key.fellBack());
             assertEquals(1, log.matching("is not an LWJGL key name").size(),
                     log.warnings().toString());

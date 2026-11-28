@@ -161,7 +161,7 @@ copied without general redaction. One side's zip tells half the story, because a
 machine rejecting the other.
 
 If a refusal dialog appeared, paste the `[COOP-DOCTOR]` line from each side into the report. For a
-world mismatch, press F11 to mark it and include both views and what each player was doing.
+world mismatch, press F10 to mark it and include both views and what each player was doing.
 `docs/player/REPORTING.md` has the rest, including what to send when the launcher itself will not run.
 
 ## License

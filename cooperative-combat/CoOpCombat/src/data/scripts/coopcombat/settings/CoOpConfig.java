@@ -43,6 +43,19 @@ public class CoOpConfig {
     public static int getMaxCycleTargetRange(){ return ConfigUtil.getLunaInt("MaxCycleTargetRange"); }
     public static float getReticleDotSize(){ return ConfigUtil.getLunaFloat("ReticleDotSize"); }
 
+    /**
+     * Whether the keys of a player who is flying a ship are hidden from the game's own controls
+     * (KeyGuard). A missing or unreadable setting is on, the shipped default.
+     */
+    public static boolean hideKeysFromGame(){
+        try {
+            Boolean value = lunalib.lunaSettings.LunaSettings.getBoolean("CoOpCombat", "HideKeysFromGame");
+            return value == null || value;
+        } catch (Throwable t) {
+            return true;
+        }
+    }
+
     public static final Color ReadyColor = ConfigUtil.getColorSetting(settingsJson, "CoOp_ReadyColor", new Color(20,223,73));
     public static final Color AlmostColor = ConfigUtil.getColorSetting(settingsJson, "CoOp_AlmostColor", new Color(251,237,5));
     public static final Color NotReadyColor = ConfigUtil.getColorSetting(settingsJson, "CoOp_NotReadyColor", new Color(255,127,39));
