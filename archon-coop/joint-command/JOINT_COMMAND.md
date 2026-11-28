@@ -57,18 +57,25 @@ two sets share no key, which is how the plugin knows who pressed.
 | Cycle stance | Weapon group (Enter) | Right arrow |
 | Deploy the next ship | Pilot Next Ship (Insert) | Left arrow |
 
-Vanilla still sees these presses, with or without the modifier. Cooperative Combat reads keys with
-`Keyboard.isKeyDown` and consumes no events, and the RC9 control check fires a binding that has no
-modifier even while Ctrl, Alt or Shift is held, as long as no other binding shares that key. So:
+The game itself does not see these presses (william's pick, 2026-11-28). Joint command reads the
+order keys in `processInputPreCoreControls`, which the engine calls before the tactical map and the
+player's ship, paused or not. While a modifier is held it hides the whole chord: every one of the
+partner's Cooperative Combat keys, not only the nine orders, and the fighter's order keys
+(`JointChordGuard`). While no modifier is held, the Cooperative Combat fork hides the keys of
+whoever is flying a ship (`KeyGuard`, LunaLib setting **Hide player keys from the game**, on by
+default). Escape and the modifiers always reach the game, and so does the release of a key whose
+press the game saw. Before this, vanilla acted on them too:
 
 - Enter (cycle stance, and player 2's weapon-group key) is vanilla's retreat key for the fighter's
-  flagship. When that flagship is in its retreat zone, the press starts its retreat.
-- Numpad 8, 4, 6, 2 and the arrows pan the fighter's tactical map while it is open.
+  flagship. When that flagship was in its retreat zone, the press started its retreat.
 - On the Mac layout, N cancels the selected assignment in the tactical map, and I, M, H and L pick
   entries in the map's command menu while it is open (Ignore, Destroyer escort, Harass or Full
   escort, Light escort or Rally civilian).
-- On a Mac, the fighter's Right Option or Right Ctrl plus 8, 9 or 0 selects or creates control
+- On a Mac, the fighter's Right Option or Right Ctrl plus 8, 9 or 0 selected or created control
   group 8, 9 or 10 in the tactical map.
+
+One overlap is left: map panning (Numpad 8, 4, 6, 2 and the arrows) reads the keyboard directly, so
+nothing can hide it. Player 2 flying on the numpad pans player 1's tactical map while it is open.
 
 `coop.joint.partnerKeys` and `coop.joint.fighterKeys` override single actions
 (`ESCORT_ME=59,CANCEL_ALL=0`) or the modifier (`MODIFIER=0` needs none). The log line
@@ -174,6 +181,11 @@ Then the shared doctrine (J8), on the Coop Options intel page, "Shared doctrine"
 - Right Ctrl is believed unbound in vanilla combat, and Parsec and Steam Remote Play are believed to
   pass it through; check on first run. If either fails, set `MODIFIER=` to another key in
   `coop.joint.partnerKeys`, and the fork follows it.
+- On a Mac, hold Right Option for orders, not a Control key: macOS takes Control plus the arrows
+  for Mission Control and Spaces, so the fighter's arrow orders would never reach the game. Over
+  Parsec, whether a Mac's Right Option arrives as Right Alt (184) or Left Alt (56) is unchecked; if
+  orders do nothing, the log shows the modifier, and `MODIFIER=56` in `coop.joint.partnerKeys`
+  moves it.
 - While anyone holds Right Ctrl the fork ignores every player's keys, so the fighting player's
   Right Ctrl orders also pause the partner's ship for that moment.
 - Stance writes `ShipAIConfig.personalityOverride` and asks for a re-evaluation; whether the ship

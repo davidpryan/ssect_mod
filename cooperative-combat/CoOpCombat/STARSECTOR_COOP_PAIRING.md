@@ -37,8 +37,14 @@ defaults mean:
 | Mac | the Mac keys on any computer (a partner typing on a Mac keyboard over Parsec into a PC) |
 
 A key you change in LunaLib is always used as you set it, and a Mac key that one of your changed keys
-already uses stays where it is. The Mac keys (none is a vanilla combat key in the game's manual; the
-first Mac battle confirms it):
+already uses stays where it is.
+
+Some of player 2's keys are also the game's own: Enter retreats player 1's flagship in its retreat
+zone, and on the Mac keys N, I, M, H and L are tactical-map shortcuts. While player 2 or 3 flies a
+ship, the game does not see the keys they have bound (Escape aside), so a press only moves their
+ship. That is the General setting **Hide player keys from the game**, on by default; with it off,
+the game acts on those presses too. Map panning on the numpad and arrows reads the keyboard
+directly and cannot be hidden. The Mac keys:
 
 | Action | PC (shipped) | Mac |
 | --- | --- | --- |

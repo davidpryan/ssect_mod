@@ -231,8 +231,8 @@
 	# Which key writes a COOP-MARK line into BOTH players' logs. Press it during a test session
 	# when you see something wrong, and the same marker lands in your partner's log too, so the two
 	# files can be lined up afterwards (rg COOP-MARK). If the campaign map is free you also get a
-	# box to type a short note into. An LWJGL key name - F11, F9, HOME, INSERT and so on; an
-	# unknown name is warned about in starsector.log and falls back to F11.
+	# box to type a short note into. An LWJGL key name - F10, F12, HOME, INSERT and so on (on a Mac,
+	# press fn with an F-key); an unknown name is warned about in starsector.log and falls back to F10.
 	# text | applies: next game load | Log markers
-	"coop.markKey":"F11"
+	"coop.markKey":"F10"
 }

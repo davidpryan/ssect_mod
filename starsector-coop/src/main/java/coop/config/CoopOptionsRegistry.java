@@ -523,12 +523,12 @@ public final class CoopOptionsRegistry {
         // Read once when the marker listener is installed, which is why this is not IMMEDIATE:
         // resolving it means an option read plus an LWJGL key lookup, and neither belongs on a
         // per-frame path for a key that gets pressed a handful of times a session.
-        options.add(stringOption(MARK_KEY, Tier.CLIENT, "F11", false, "Log markers",
+        options.add(stringOption(MARK_KEY, Tier.CLIENT, "F10", false, "Log markers",
                 "next game load", ApplyBoundary.NEXT_CONNECTION,
                 "Which key writes a COOP-MARK line into BOTH players' logs, so a two-player test"
-                        + " session can be lined up afterwards. An LWJGL key name (F11, F9, HOME,"
+                        + " session can be lined up afterwards. An LWJGL key name (F10, F12, HOME,"
                         + " ...); an unknown name is warned about in the log and falls back to"
-                        + " F11."));
+                        + " F10. On a Mac, press fn with F-keys."));
 
         // -- -D only, forever ------------------------------------------------------------------
         // One-shot consent gestures (the friction IS the feature) and debug escape hatches. They

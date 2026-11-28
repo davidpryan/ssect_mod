@@ -774,8 +774,8 @@ public final class CoopLauncherApp {
         markKeyField = CoopTheme.textField(CoopOptionsRegistry.require(CoopOptionsRegistry.MARK_KEY)
                 .defaultValue());
         markKeyField.setToolTipText("Writes a COOP-MARK line into both players' logs when you press"
-                + " it, so a test session can be lined up afterwards. An LWJGL key name such as F11"
-                + " or F9; blank uses F11.");
+                + " it, so a test session can be lined up afterwards. An LWJGL key name such as F10"
+                + " or F12; blank uses F10.");
         form.full("Log marker key", markKeyField);
 
         reconnectGraceSpinner = spinner(CoopOptionsRegistry.RECONNECT_GRACE_SECONDS, 5);

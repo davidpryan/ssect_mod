@@ -29,6 +29,7 @@ by default in a new campaign; the host turns it off under Session rules on the C
 | **Give ships or send cargo** straight to your partner. Ships keep their fit, D-mods and damage; officers stay with you. When it is greyed out, its tooltip says why | Ability bar: *Partner Exchange* |
 | **Your own fits in joint battles.** Your ships fight in your partner's battle with your weapons and hullmods, not stock | Automatic while *Fight Alongside* is on |
 | **Fight together.** Your fleet joins your partner's battles as allies | Ability bar: *Fight Alongside* |
+| **Jump to your partner.** One press puts your fleet right beside your partner's, in another system or across hyperspace, for free. Not during a battle, dialog or menu; recharges in a day | Ability bar: *Teleport to Partner* |
 | **Stay close.** Your fleet keeps pace behind your partner's fleet and parks beside them when they stop. Click to steer yourself; following waits while you stay within range and picks up once you leave it | Ability bar: *Follow Partner*. Distance: the *Follow distance* setting (100 to 2000) |
 | **Fly your own flagship** in your partner's battle, over Parsec or Steam Remote Play, with Cooperative Combat's player 2 keys | Install the Cooperative Combat fork. In LunaLib's Player 2 tab, turn on *Partner ships only* and *Auto-pilot my flagship* |
 | **Command ships** in your partner's battle with hotkeys: hold Right Ctrl or Right Option and press your own Cooperative Combat keys (Mac keys on a Mac) (Fire = engage, Decelerate = escort, Pilot Next Ship = deploy the next ship), or from your own tactical map, offered when the battle starts. Orders cost no command points | *Partner commands own ships in battle*: `OWN_SHIPS` (your ships only) or `CO_ADMIRALS` (every ship, the Archon mode default) |
@@ -115,11 +116,14 @@ On a Mac, follow `MAC_QUICKSTART.md` instead; its script does all four steps.
 | 35 | Same with *Shared treasury* off, on the next bounty | The guest's credits rise by the reward and the host's do not; guest message `Bounty payout` | The host is paid, or nobody is |
 | 36 | Host kills a bounty itself | Paid once; the guest's entry turns to "Bounty Completed" | Paid twice, or the guest's entry stays |
 | 37 | Host turns *Guest's own quests and bounties* off mid-session | The guest's bounty entries disappear within a few seconds | They stay |
+| 38 | Host in one system, guest in another; the guest presses *Teleport to Partner* | A jump animation, then the guest's fleet sits right beside the host's (behind it if it was moving); the host's feed says "Your partner is jumping to you"; the button recharges for a day | Nothing happens, the guest lands far away or on a planet, or two copies of a fleet show |
+| 39 | Both in hyperspace far apart; the host presses it | The host's fleet appears beside the guest's at once and stays there; the guest sees it arrive within a second | It flies back toward where it was |
+| 40 | One player opens a market (or is in a battle); the other presses it | Refused with "Your partner is in a dialog or menu" (or "in a battle"); nothing moves; the button is ready again at once | A jump happens, or the button stays on cooldown |
 
 If something fails, send back `starsector-core/starsector.log` from both machines. Search it for
 `shared treasury`, `shared XP`, `shared story points`, `free respec`, `gift`, `FLEET_REFIT`,
 `partner officer XP`, `Coop recovery`, `partner flagship`, `joint`, `follow`, `market owner`,
-`NPC market`, `Nexerelin`, `put mirror`, `BOUNTY_SET` and `partner's kill`.
+`NPC market`, `Nexerelin`, `put mirror`, `BOUNTY_SET`, `partner's kill` and `teleport`.
 
 The joint-command probe answers nine engine questions in one battle. Turn it on with
 `-Dcoop.joint.probe=read,order` on the fighting machine. See `docs/JOINT_COMMAND.md`, "Live checks".

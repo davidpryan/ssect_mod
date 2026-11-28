@@ -9,6 +9,7 @@ import data.scripts.coopcombat.settings.ActionKeyIndex;
 import data.scripts.coopcombat.settings.CoOpConfig;
 import data.scripts.coopcombat.settings.PlayerConfig;
 import data.scripts.coopcombat.util.Helpers;
+import data.scripts.coopcombat.util.KeyGuard;
 import data.scripts.coopcombat.util.PartnerShips;
 import data.scripts.coopcombat.util.KeyToCommand;
 import data.scripts.coopcombat.util.RemotePilot;
@@ -60,6 +61,53 @@ public final class CoOpEveryFrameCombatPlugin extends BaseEveryFrameCombatPlugin
 
     private final IntervalUtil _shipScanInterval = new IntervalUtil(0.25f, 0.25f);
     private CombatEngineAPI engine;
+    /** Read once per battle: whether a flying player's keys are hidden from the game (KeyGuard). */
+    private boolean _hideKeysFromGame = true;
+    private boolean _hideKeysFailureLogged;
+
+    /**
+     * Hides every key bound by a player who is flying a ship from the game's own controls and the
+     * tactical map, so player 2's Enter never retreats player 1's flagship and the Mac letters never
+     * pick map orders (KeyGuard). Runs before the core controls; the ships read the keyboard
+     * directly, so they still fly.
+     */
+    @Override
+    public void processInputPreCoreControls(float amount, List<InputEventAPI> events) {
+        if (engine == null || !_hideKeysFromGame || events == null || events.isEmpty() || _playerAiData.isEmpty()) {
+            return;
+        }
+        try {
+            List<Collection<Integer>> flying = new ArrayList<>();
+            for (PlayerAiData aiData : _playerAiData) {
+                if (aiData.currentShip != null && aiData.currentShip.isAlive() && getCoOpAi(aiData.currentShip) != null) {
+                    flying.add(aiData.boundKeys);
+                }
+            }
+            if (flying.isEmpty()) {
+                return;
+            }
+            Map<String, Object> data = engine.getCustomData();
+            Object modifierList = data.get(PartnerShips.ORDER_MODIFIER_KEYS);
+            Object modifierSingle = data.get(PartnerShips.ORDER_MODIFIER_KEY);
+            List<Object> modifiers = new ArrayList<>();
+            if (modifierList instanceof Collection) modifiers.addAll((Collection<?>) modifierList);
+            if (modifierSingle != null) modifiers.add(modifierSingle);
+            Set<Integer> hidden = KeyGuard.keysToHide(flying, modifiers);
+            boolean modifierHeld = PartnerShips.orderModifierHeld(modifierList, modifierSingle,
+                    org.lwjgl.input.Keyboard::isKeyDown);
+            for (InputEventAPI event : events) {
+                if (event == null || event.isConsumed() || !event.isKeyboardEvent()) continue;
+                if (KeyGuard.hide(event.getEventValue(), hidden, modifierHeld)) {
+                    event.consume();
+                }
+            }
+        } catch (Throwable t) {
+            if (!_hideKeysFailureLogged) {
+                _hideKeysFailureLogged = true;
+                log.warn("Could not hide the players' keys from the game; they also reach player 1's controls", t);
+            }
+        }
+    }
 
     @Override
     public void renderInWorldCoords(ViewportAPI viewport) {
@@ -490,6 +538,8 @@ public final class CoOpEveryFrameCombatPlugin extends BaseEveryFrameCombatPlugin
         _shipDefaultAutofire = new HashMap<>();
         // starsector-coop pairing: this build takes pilot requests (join any battle)
         engine.getCustomData().put(PartnerShips.PILOT_REQUESTS_KEY, Boolean.TRUE);
+        _hideKeysFromGame = CoOpConfig.hideKeysFromGame();
+        _hideKeysFailureLogged = false;
 
         try {
             // setup our select ship commands
@@ -549,9 +599,14 @@ public final class CoOpEveryFrameCombatPlugin extends BaseEveryFrameCombatPlugin
         public boolean autoPilotDone;
         /** starsector-coop pairing: starsector-coop picked this player's ship; no restore after that. */
         public boolean pilotRequested;
+        /** Every key this player has bound, for KeyGuard. */
+        public final List<Integer> boundKeys = new ArrayList<>();
 
         public PlayerAiData(PlayerConfig playerConfig, KeyToCommand selectShipCommand, KeyToCommand nextTargetCommand, KeyToCommand prevTargetCommand, String lastUsedShipName){
             this.playerConfig = playerConfig;
+            for (ActionKeyIndex key : playerConfig.actionToKey.values()) {
+                boundKeys.add(key.index);
+            }
             this.selectShipCommand = selectShipCommand;
             this.nextTargetCommand = nextTargetCommand;
             this.prevTargetCommand = prevTargetCommand;
