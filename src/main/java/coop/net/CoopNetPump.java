@@ -4733,6 +4733,8 @@ public class CoopNetPump implements EveryFrameScript {
                  COOP_GIFT,
                  // Archon track: a fleet's loadouts are as true after the drop as before it.
                  FLEET_REFIT,
+                 // Archon track: a doctrine edit is still the player's wish after the drop.
+                 JOINT_DOCTRINE,
                  // 0.1.1, and the one member of isConnectionScopedControl that survives: a pre-drop
                  // ack is the partner saying it applied those seqs, which stays true after the drop.
                  // Honouring it is what stops the resume replaying messages that already landed.
@@ -5460,7 +5462,8 @@ public class CoopNetPump implements EveryFrameScript {
             case BATTLE_RESULT -> handleBattleResult(message);
             case ALLY_BATTLE_JOIN -> handleAllyBattleJoin(message);
             case ALLY_BATTLE_RESULT -> handleAllyBattleResult(message);
-            case JOINT_ORDER, JOINT_ORDER_ACK, JOINT_TACTICAL, JOINT_FLEET_REQUEST, JOINT_FLEET_REPLY -> {
+            case JOINT_ORDER, JOINT_ORDER_ACK, JOINT_TACTICAL, JOINT_FLEET_REQUEST, JOINT_FLEET_REPLY,
+                 JOINT_DOCTRINE -> {
                 if (isGameplaySessionActive()) {
                     offerJoint(message);
                 }
@@ -9078,6 +9081,8 @@ public class CoopNetPump implements EveryFrameScript {
             case JOINT_TACTICAL -> coop.joint.JointHooks.offerTactical(body);
             case JOINT_FLEET_REQUEST -> coop.joint.JointHooks.offerFleetRequest(body);
             case JOINT_FLEET_REPLY -> coop.joint.JointHooks.offerFleetReply(body);
+            // Only the host owns the policy; JointHooks.offerDoctrine also refuses on a guest.
+            case JOINT_DOCTRINE -> coop.joint.JointHooks.offerDoctrine(body);
             default -> { }
         }
     }

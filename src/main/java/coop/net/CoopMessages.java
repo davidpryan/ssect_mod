@@ -375,7 +375,12 @@ public final class CoopMessages {
          * Archon track: the sender's real ship loadouts for its mirror ({@code coop.fleet.CoopMirrorRefits}).
          * Whole state, latest wins: coalesced, resent by its producer, so not reliable.
          */
-        FLEET_REFIT
+        FLEET_REFIT,
+        /**
+         * Archon track joint command: a guest's edit of the shared doctrine, guest to host, the whole
+         * {@code JD1} line. Latest wins; the host's options snapshot carries the result back.
+         */
+        JOINT_DOCTRINE
     }
 
     /**
@@ -467,6 +472,8 @@ public final class CoopMessages {
                  JOINT_ORDER, JOINT_ORDER_ACK, JOINT_TACTICAL, JOINT_FLEET_REQUEST, JOINT_FLEET_REPLY,
                  // Archon track: whole state, resent every minute by its producer.
                  FLEET_REFIT,
+                 // Whole state, latest wins, and the options snapshot is the durable copy.
+                 JOINT_DOCTRINE,
                  PING, PONG, UDP_PROBE, PATH_PROBE -> false;
         };
     }
