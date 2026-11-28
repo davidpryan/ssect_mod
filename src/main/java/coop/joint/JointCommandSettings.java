@@ -16,7 +16,8 @@ import java.util.Map;
  * @param ledgerShared        one pool for both players ({@code true}) or one each
  * @param maxOrdersPerSecond  per-seat spam guard; the doctrine is exempt
  * @param transferRule        transfer of command into a partner ship
- * @param sharedFullRetreat   the fighter's full retreat also retreats the partner's ships
+ * @param sharedFullRetreat   the fighter's full retreat also retreats the partner's ships (default
+ *                            on: design J9, everyone leaves together)
  * @param quietAllyAdmiral    silence the allied admiral once the partner gives an order
  *
  * <p>The tactical snapshot for the partner's map streams whenever joint command is on; there is no
@@ -38,7 +39,7 @@ public record JointCommandSettings(JointCommandMode mode, JointCpMode cpMode, in
     public static final String KEY_QUIET_ADMIRAL = "coop.joint.quietAllyAdmiral";
 
     public static final JointCommandSettings DEFAULTS = new JointCommandSettings(JointCommandMode.OFF,
-            JointCpMode.FREE, 6, 20f, true, 4, JointTransferRule.WARN, false, false);
+            JointCpMode.FREE, 6, 20f, true, 4, JointTransferRule.WARN, true, false);
 
     public JointCommandSettings {
         mode = mode == null ? JointCommandMode.OFF : mode;

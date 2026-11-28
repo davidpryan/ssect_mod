@@ -18,6 +18,7 @@ import com.fs.starfarer.api.input.InputEventAPI;
 import coop.combat.CoopPartnerPilot;
 import coop.combat.CoopStalledAdvance;
 import coop.util.CoopLog;
+import org.lwjgl.input.Keyboard;
 import org.lwjgl.util.vector.Vector2f;
 
 import java.awt.Color;
@@ -124,6 +125,9 @@ public class JointCommandCombatPlugin extends BaseEveryFrameCombatPlugin {
                 partnerInBattle = partnerMirrorOnOurSide();
                 CoopLog.info(JointCommandCombatPlugin.class, "Coop joint command " + (partnerInBattle
                         ? "active: mode " + settings.mode() + ", cp " + settings.cpMode() : "idle: no partner fleet here"));
+                if (partnerInBattle) {
+                    resolveKeys();
+                }
             }
             if (!partnerInBattle) {
                 return;
@@ -275,21 +279,63 @@ public class JointCommandCombatPlugin extends BaseEveryFrameCombatPlugin {
         }
     }
 
+    /**
+     * Design J4: the partner's keys are the modifier plus their Cooperative Combat keys, which the
+     * fork publishes in its {@code init}; that has run by the first {@code advance}. Publishing the
+     * modifier tells the fork to ignore its keys while it is held.
+     */
+    private void resolveKeys() {
+        try {
+            Object published = engine.getCustomData().get(CoopPartnerPilot.COOP_COMBAT_KEYS_PREFIX + "2");
+            Map<String, Integer> ccKeys = new java.util.HashMap<>();
+            if (published instanceof Map<?, ?> map) {
+                for (Map.Entry<?, ?> e : map.entrySet()) {
+                    if (e.getKey() instanceof String name && e.getValue() instanceof Integer code) {
+                        ccKeys.put(name, code);
+                    }
+                }
+            }
+            partnerKeys = JointHooks.partnerKeys(JointKeyBindings.fromCoopCombat(ccKeys, JointKeyBindings.RIGHT_CTRL));
+            if (partnerKeys.modifier() > 0) {
+                engine.getCustomData().put(CoopPartnerPilot.ORDER_MODIFIER_KEY, partnerKeys.modifier());
+            }
+            CoopLog.info(JointCommandCombatPlugin.class, "Coop joint keys: partner " + partnerKeys.asMap().size()
+                    + " on " + (ccKeys.isEmpty() ? "Cooperative Combat's default" : "their own Cooperative Combat")
+                    + " keys, modifier " + partnerKeys.modifier() + "; fighter " + fighterKeys.asMap().size()
+                    + ", modifier " + fighterKeys.modifier());
+        } catch (RuntimeException | LinkageError ex) {
+            CoopLog.warn(JointCommandCombatPlugin.class, "Coop joint command could not read the order keys", ex);
+        }
+    }
+
+    private static boolean held(int keyCode) {
+        if (keyCode <= 0) {
+            return false;
+        }
+        try {
+            return Keyboard.isKeyDown(keyCode);
+        } catch (RuntimeException | LinkageError ex) {
+            return false;
+        }
+    }
+
     private void handleKeys(List<InputEventAPI> events, float now) {
         if (events == null || events.isEmpty()) {
             return;
         }
+        boolean partnerModifier = held(partnerKeys.modifier());
+        boolean fighterModifier = held(fighterKeys.modifier());
         for (InputEventAPI event : events) {
             if (event == null || event.isConsumed() || !event.isKeyDownEvent() || event.isRepeat()) {
                 continue;
             }
             int code = event.getEventValue();
             JointSeat seat = null;
-            JointWingman.Action action = partnerKeys.actionFor(code);
+            JointWingman.Action action = partnerKeys.actionFor(code, partnerModifier);
             if (action != null) {
                 seat = JointSeat.PARTNER;
             } else {
-                action = fighterKeys.actionFor(code);
+                action = fighterKeys.actionFor(code, fighterModifier);
                 if (action != null) {
                     seat = JointSeat.FIGHTER;
                 }
@@ -330,8 +376,12 @@ public class JointCommandCombatPlugin extends BaseEveryFrameCombatPlugin {
      * wins and the other finds it already on the field.
      */
     private void deployNext(JointSeat seat, float now) {
-        if (seat != JointSeat.PARTNER || !settings.mode().canCommand(seat, JointShipOwner.PARTNER_FLEET)) {
-            message(label(seat) + "use the deployment screen for your own ships", REFUSED);
+        // Either seat deploys the partner's ships (the fighter's own go through vanilla's deployment
+        // screen); the mode decides whether the fighter may (design J2).
+        if (seat == null || seat == JointSeat.DOCTRINE
+                || !settings.mode().canCommand(seat, JointShipOwner.PARTNER_FLEET)) {
+            message(label(seat) + (seat == JointSeat.FIGHTER ? "your partner deploys their own ships"
+                    : "joint command does not allow that"), REFUSED);
             return;
         }
         if (now - lastDeployAt < JointDeployPicker.COOLDOWN_SECONDS) {

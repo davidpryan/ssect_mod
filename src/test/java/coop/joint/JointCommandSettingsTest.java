@@ -19,6 +19,7 @@ class JointCommandSettingsTest {
         assertSame(JointCommandSettings.DEFAULTS, JointCommandSettings.fromMap(Map.of()));
         assertEquals(JointCpMode.FREE, JointCommandSettings.DEFAULTS.cpMode());
         assertEquals(JointTransferRule.WARN, JointCommandSettings.DEFAULTS.transferRule());
+        assertTrue(JointCommandSettings.DEFAULTS.sharedFullRetreat(), "J9: everyone leaves together");
     }
 
     @Test
@@ -57,6 +58,6 @@ class JointCommandSettingsTest {
         assertEquals(6, s.ledgerMax());
         assertEquals(20f, s.ledgerSecondsPerPoint());
         assertEquals(60, s.maxOrdersPerSecond());
-        assertFalse(s.sharedFullRetreat());
+        assertTrue(s.sharedFullRetreat(), "unparseable falls back to the default");
     }
 }

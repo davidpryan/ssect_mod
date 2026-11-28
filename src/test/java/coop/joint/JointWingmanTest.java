@@ -92,4 +92,26 @@ class JointWingmanTest {
         assertNull(JointWingman.build(JointWingman.Action.ESCORT_ME, none, -1).order());
         assertEquals(4, JointWingman.build(JointWingman.Action.CANCEL_ALL, none, -1).order().subjects().size());
     }
+
+    @Test
+    void theFightersHotkeysOrderThePartnersShipsNotTheirOwn() {
+        JointRoster withOwn = JointRoster.of(List.of(
+                JointTestShips.piloted("f:host", FIGHTER_FLEET, 10f, 10f),
+                JointTestShips.ship("f:own", FIGHTER_FLEET, 20f, 20f),
+                JointTestShips.piloted("p:me", PARTNER_FLEET, 0f, 0f),
+                JointTestShips.ship("p:near", PARTNER_FLEET, 50f, 0f),
+                JointTestShips.ship("p:mid", PARTNER_FLEET, 300f, 0f),
+                JointTestShips.ship("p:far", PARTNER_FLEET, 900f, 0f)));
+        assertEquals(List.of("p:near", "p:mid", "p:far"),
+                withOwn.wingmenOf(JointSeat.FIGHTER).stream().map(JointRoster.Entry::key).toList(),
+                "the fighter's own ships are in the war room already");
+        JointOrder o = JointWingman.build(JointWingman.Action.ESCORT_ME, new JointWingman.Context(JointSeat.FIGHTER,
+                withOwn, "f:host", null, List.of(), JointDoctrine.NONE, ""), -1).order();
+        assertEquals("f:host", o.targetRef());
+        assertEquals(3, o.subjects().size());
+        assertTrue(o.subjects().containsAll(List.of("p:near", "p:mid", "p:far")), "no fighter ship: " + o.subjects());
+        assertEquals(List.of("p:near", "p:mid", "p:far"),
+                withOwn.wingmenOf(JointSeat.PARTNER).stream().map(JointRoster.Entry::key).toList(),
+                "the partner still orders only their own fleet");
+    }
 }

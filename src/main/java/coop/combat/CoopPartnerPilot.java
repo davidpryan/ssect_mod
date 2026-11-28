@@ -26,6 +26,19 @@ public final class CoopPartnerPilot {
     /** Custom-data key on the partner's flagship only. */
     public static final String PARTNER_FLAGSHIP_KEY = "coop.partnerFlagship";
 
+    /**
+     * Engine custom data this mod writes while joint-command hotkeys are live: the LWJGL key code of
+     * the order modifier ({@code Integer}, Right Ctrl by default). While it is held the Cooperative
+     * Combat fork ignores its own keys, because the same keys then give fleet orders (design J4).
+     */
+    public static final String ORDER_MODIFIER_KEY = "coop.orderModifierKey";
+
+    /**
+     * Engine custom data the Cooperative Combat fork writes at combat start, one per player:
+     * {@code "coop.ccKeys.p2"} is a {@code Map<String, Integer>} of its action names to key codes.
+     */
+    public static final String COOP_COMBAT_KEYS_PREFIX = "coop.ccKeys.p";
+
     /** Seconds of combat time before the flagship check runs; after the allied admiral's deployment. */
     public static final float DEPLOY_CHECK_AFTER_SECONDS = 4f;
 
