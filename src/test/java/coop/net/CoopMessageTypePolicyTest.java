@@ -77,7 +77,7 @@ class CoopMessageTypePolicyTest {
             CoopMessages.Type.JOINT_ORDER, CoopMessages.Type.JOINT_ORDER_ACK,
             CoopMessages.Type.JOINT_TACTICAL, CoopMessages.Type.JOINT_FLEET_REQUEST,
             CoopMessages.Type.JOINT_FLEET_REPLY, CoopMessages.Type.COOP_GIFT,
-            CoopMessages.Type.FLEET_REFIT);
+            CoopMessages.Type.FLEET_REFIT, CoopMessages.Type.JOINT_DOCTRINE);
 
     // ---- table: CoopNetService.coalesceKey(Message) ------------------------------------------
     // Whitelist of whole-state snapshots that may supersede a queued copy of themselves; every
@@ -89,7 +89,8 @@ class CoopMessageTypePolicyTest {
             CoopMessages.Type.PLAYER_REP_SNAPSHOT, CoopMessages.Type.MISSION_POOL_SNAPSHOT,
             CoopMessages.Type.LINK_STATUS,
             // Archon track: the partner's tactical map wants the latest picture only.
-            CoopMessages.Type.JOINT_TACTICAL, CoopMessages.Type.FLEET_REFIT);
+            CoopMessages.Type.JOINT_TACTICAL, CoopMessages.Type.FLEET_REFIT,
+            CoopMessages.Type.JOINT_DOCTRINE);
 
     // ---- table: CoopNetService.isConnectionScopedControl(Type) -------------------------------
     // The lobby round and the verdicts that end it: meaning is scoped to the TCP connection that
@@ -221,7 +222,9 @@ class CoopMessageTypePolicyTest {
             // Archon track: reliable, and the gift is real after the drop.
             CoopMessages.Type.COOP_GIFT,
             // Archon track: a fleet's loadouts outlive the socket.
-            CoopMessages.Type.FLEET_REFIT);
+            CoopMessages.Type.FLEET_REFIT,
+            // Archon track: a doctrine edit outlives the socket.
+            CoopMessages.Type.JOINT_DOCTRINE);
 
     // ---- table: CoopNetPump.isTerminalRejectType(Type) ---------------------------------------
     // The peer's verdicts on a join, dispatched a few lines early out of the pre-drop drain so
