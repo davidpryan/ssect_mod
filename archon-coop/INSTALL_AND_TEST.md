@@ -13,13 +13,14 @@ real compile against RC9's own jars happens on your machine (see the Mac quickst
 ## What you get
 
 Each new feature is a session rule on the **Coop Options** intel page, unless the table says
-otherwise. The host sets the rules. All of them start off, so the mod plays exactly as before until
-you turn them on. **Archon mode** turns on every shared rule at once.
+otherwise. The host sets the rules. **Archon mode** turns on every shared rule at once, and it is on
+by default in a new campaign; the host turns it off under Session rules on the Coop Options page
+(intel screen, Coop tag, Coop Options).
 
 | Feature | How to get it |
 | --- | --- |
 | Shared planets, colonies, storage (also how you swap ships), reputation, markets and clock | Already in starsector-coop |
-| **Everything at once.** Wallet, experience, story points, free respec and ship recovery, plus joint command with both players able to order every ship | Turn on *Archon mode* |
+| **Everything at once.** Wallet, experience, story points, free respec and ship recovery, plus joint command with both players able to order every ship | *Archon mode*, on by default |
 | **One wallet.** The first session adds both balances together. The host's balance is written to both games every 15 seconds, so they never drift. Storage fees are charged once, month-end debt is carried by the host only, and a fleet wipe's 20% loss comes out of the wallet once | Turn on *Shared treasury (one wallet)* |
 | **Level up together.** Every experience gain is shared. The first session brings whoever is behind up to the one ahead. Your officers get their share from your partner's battles | Turn on *Shared experience (level up together)* |
 | **One story point pool.** Gained or spent on either side, it counts for both. The first session keeps the higher pool | Turn on *Shared story points* |

@@ -18,6 +18,13 @@ class CoopOptionsPageTest {
 
     private final CoopOptionsPage page = new CoopOptionsPage();
 
+    @org.junit.jupiter.api.BeforeEach
+    void noSharedTreasuryLeftRunning() {
+        // Another class's replicator tick can leave the process-wide flag set (Archon mode is on by
+        // default); these tests are about the per-player wallet.
+        coop.campaign.CoopSharedTreasuryTestAccess.stop();
+    }
+
     @AfterEach
     void clearProperties() {
         System.clearProperty(CoopOptionsRegistry.HUD_CORNER);
@@ -90,6 +97,15 @@ class CoopOptionsPageTest {
         assertTrue(ready.sendEnabled());
         assertEquals("", ready.note());
         assertEquals("100,000", ready.walletText());
+    }
+
+    @Test
+    void aSharedWalletReplacesTheSendBlock() {
+        // Archon track: with one wallet a send would leave and come straight back.
+        assertTrue(CoopOptionsPage.creditsShared(true, false), "treasury running this session");
+        assertTrue(CoopOptionsPage.creditsShared(false, true), "rule or Archon mode in force");
+        assertFalse(CoopOptionsPage.creditsShared(false, false));
+        assertTrue(CoopOptionsPage.SHARED_CREDITS_TEXT.startsWith("Shared treasury is on"));
     }
 
     @Test

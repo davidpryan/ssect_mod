@@ -67,6 +67,28 @@ public class CoopOptionsPage extends BaseIntelPlugin {
 
     /** Heading of the credit-transfer block. */
     static final String CREDITS_HEADING = "Send credits";
+    static final String SHARED_CREDITS_HEADING = "Credits (shared)";
+    static final String SHARED_CREDITS_TEXT = "Shared treasury is on: you and your partner spend from"
+            + " one wallet, so there is nothing to send. Ships and cargo still go through Partner"
+            + " Exchange on the ability bar.";
+
+    /**
+     * Whether the wallet is shared, so the Send credits block gives way to a note: the shared
+     * treasury rule (or Archon mode) is in force, or the treasury is already running this session.
+     */
+    static boolean creditsShared(boolean treasuryRunning, boolean ruleInForce) {
+        return treasuryRunning || ruleInForce;
+    }
+
+    private static boolean creditsShared() {
+        try {
+            return creditsShared(coop.campaign.CoopSharedTreasury.isRunning(),
+                    coop.config.CoopArchonMode.on(coop.config.CoopOptionsRegistry.SHARED_TREASURY));
+        } catch (RuntimeException | LinkageError ex) {
+            logRenderFailureOnce(ex);
+            return false;
+        }
+    }
 
     /** Heading of the shared-doctrine block (design J8). */
     static final String DOCTRINE_HEADING = "Shared doctrine";
@@ -727,10 +749,17 @@ public class CoopOptionsPage extends BaseIntelPlugin {
      * is discoverable before one starts - it is the Send button that is dead then, not the block.
      */
     private void addCreditsBlock(TooltipMakerAPI info, float width) {
-        CreditRow row = liveCreditRow();
         Color highlight = Misc.getHighlightColor();
         Color gray = Misc.getGrayColor();
         Color warn = Misc.getNegativeHighlightColor();
+        if (creditsShared()) {
+            // Archon track: one wallet, so there is nothing to hand over. The block stays (titled so)
+            // rather than vanishing, so a player who remembers the button learns why it is gone.
+            info.addSectionHeading(SHARED_CREDITS_HEADING, Alignment.MID, 12f);
+            info.addPara(SHARED_CREDITS_TEXT, gray, 6f);
+            return;
+        }
+        CreditRow row = liveCreditRow();
         info.addSectionHeading(CREDITS_HEADING, Alignment.MID, 12f);
         info.addPara("Hands credits straight to your partner. The amount leaves your account when you"
                 + " press Send credits; it arrives once, even across a reconnect; and if it cannot be"

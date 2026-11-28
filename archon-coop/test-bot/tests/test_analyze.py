@@ -1,0 +1,175 @@
+import json
+import os
+import tempfile
+import unittest
+
+from coopbot import analyze, selftest
+from tests import recordings as R
+
+# Which check each breakage must fail. Others may fail too only where listed.
+EXPECT = {
+    "guest_purchase_lost": {"treasury"},
+    "double_xp": {"xp"},
+    "rules_stuck": {"rules", "treasury"},
+    "follow_far": {"follow"},
+    "no_allies": {"battles"},
+    "stock_fit": {"loadout"},
+    "market_owner": {"markets"},
+    "supplies_lost": {"exchange"},
+    "step_failed": {"storypoints", "script"},
+    "early_quit": {"script"},
+    "storypoint_twice": {"storypoints"},
+}
+
+
+def lines(path):
+    with open(path) as handle:
+        return handle.read().splitlines()
+
+
+class AnalyzeTest(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.root = self.tmp.name
+
+    def tearDown(self):
+        self.tmp.cleanup()
+
+    def grade(self, breaks=(), chunk_size=300, folder=None):
+        root = folder or tempfile.mkdtemp(dir=self.root)
+        host_dir, guest_dir = R.write(root, R.session(breaks), chunk_size=chunk_size)
+        host_log, guest_log = R.write_logs(root)
+        host, guest = selftest.load(host_dir), selftest.load(guest_dir)
+        return {c["name"]: c for c in analyze.analyze(host, guest, lines(host_log), lines(guest_log))}
+
+    def test_a_healthy_session_passes_every_check_it_can_judge(self):
+        checks = self.grade()
+        failed = {k: v["detail"] for k, v in checks.items() if v["status"] == analyze.FAIL}
+        self.assertEqual({}, failed)
+        for name in ("session", "rules", "treasury", "xp", "storypoints", "follow", "exchange", "loadout",
+                     "battles", "markets", "script"):
+            self.assertEqual(analyze.PASS, checks[name]["status"], name)
+
+    def test_each_breakage_fails_its_own_check(self):
+        for broken, names in EXPECT.items():
+            with self.subTest(broken=broken):
+                checks = self.grade((broken,))
+                failed = {k for k, v in checks.items() if v["status"] == analyze.FAIL}
+                self.assertTrue(names & failed, f"{broken}: expected one of {names}, failed {failed}")
+                self.assertLessEqual(failed, names, f"{broken} also failed {failed - names}")
+
+    def test_details_name_the_numbers(self):
+        self.assertIn("-567", self.grade(("guest_purchase_lost",))["treasury"]["detail"])
+        self.assertIn("+3000", self.grade(("double_xp",))["xp"]["detail"])
+        self.assertIn("persean", self.grade(("market_owner",))["markets"]["detail"])
+
+    def test_small_chunks_merge_into_the_same_timeline(self):
+        checks = self.grade(chunk_size=40)
+        self.assertEqual(analyze.PASS, checks["treasury"]["status"])
+        self.assertEqual(analyze.PASS, checks["script"]["status"])
+
+    def test_a_truncated_chunk_is_skipped_not_fatal(self):
+        root = tempfile.mkdtemp(dir=self.root)
+        host_dir, _ = R.write(root, R.session(), chunk_size=40)
+        with open(os.path.join(host_dir, f"coop_selftest_{R.T0}_1.json.data"), "w") as handle:
+            handle.write('{"samples": [')
+        timeline = selftest.load(host_dir)
+        self.assertGreater(len(timeline.samples), 100)
+
+    def test_one_shared_saves_folder_is_split_by_role(self):
+        root = tempfile.mkdtemp(dir=self.root)
+        data = R.session()
+        host_dir, guest_dir = R.write(root, data)
+        shared = os.path.join(root, "shared")
+        os.makedirs(shared)
+        for folder, run in ((host_dir, R.T0), (guest_dir, R.T0 + 1)):
+            for name in os.listdir(folder):
+                with open(os.path.join(folder, name)) as src, \
+                        open(os.path.join(shared, name.replace(str(R.T0), str(run))), "w") as dst:
+                    dst.write(src.read())
+        host, guest = selftest.load(shared, role="HOST"), selftest.load(shared, role="GUEST")
+        self.assertEqual(("HOST", "GUEST"), (host.role, guest.role))
+        self.assertNotEqual(host.run_id, guest.run_id)
+        self.assertEqual(analyze.PASS, analyze.check_session(host, guest)["status"])
+
+    def test_record_mode_still_compares_wallets_and_says_the_script_did_not_run(self):
+        root = tempfile.mkdtemp(dir=self.root)
+        data = R.session(mode="record")
+        data["marks"] = {"host": [], "guest": []}
+        host_dir, guest_dir = R.write(root, data)
+        checks = {c["name"]: c for c in analyze.analyze(selftest.load(host_dir), selftest.load(guest_dir))}
+        self.assertEqual(analyze.NOT_SEEN, checks["script"]["status"])
+        self.assertEqual(analyze.PASS, checks["treasury"]["status"])
+        self.assertIn("matched", checks["treasury"]["detail"])
+
+    def test_no_session_stops_after_the_session_check(self):
+        root = tempfile.mkdtemp(dir=self.root)
+        data = R.session()
+        for side in ("host", "guest"):
+            for sample in data["samples"][side]:
+                sample["session"] = False
+        host_dir, guest_dir = R.write(root, data)
+        checks = analyze.analyze(selftest.load(host_dir), selftest.load(guest_dir))
+        self.assertEqual(analyze.FAIL, checks[0]["status"])
+        self.assertIn("-Dcoop.selftest", checks[0]["detail"])
+        self.assertEqual(["session", "host log", "guest log"], [c["name"] for c in checks])
+
+    def test_reload_with_a_doubled_wallet_fails(self):
+        def run(run_id, credits):
+            t = selftest.Timeline(run_id=str(run_id), folder="x", role="HOST")
+            t.samples = [{"t": run_id + i * 2000, "session": True, "credits": credits(i),
+                          "inForce": {"coop.sharedTreasury": True}} for i in range(40)]
+            return t
+        same = analyze.check_reload([run(1000, lambda i: 150_000), run(10_000_000, lambda i: 150_000)])
+        doubled = analyze.check_reload([run(1000, lambda i: 150_000),
+                                        run(10_000_000, lambda i: 150_000 if i < 5 else 300_000)])
+        self.assertEqual(analyze.PASS, same["status"])
+        self.assertEqual(analyze.FAIL, doubled["status"])
+        self.assertEqual(analyze.NOT_SEEN, analyze.check_reload([run(1000, lambda i: 1)])["status"])
+
+    def test_market_translation_pairs_the_players_base(self):
+        host = {"coop_base_1": {"marketId": "coop_base_1", "factionId": "player", "size": 3}}
+        guest = {"coop_local_9": {"marketId": "coop_local_9", "factionId": "player", "size": 3}}
+        self.assertEqual([], analyze.market_differences(host, guest, {"coop_base_1": "coop_local_9"}))
+        self.assertEqual(2, len(analyze.market_differences(host, guest, {})))
+
+    def test_window_keeps_a_baseline_and_only_the_window_marks(self):
+        root = tempfile.mkdtemp(dir=self.root)
+        host_dir, guest_dir = R.write(root, R.session())
+        host, guest = selftest.load(host_dir), selftest.load(guest_dir)
+        start = R.ms(R.SCRIPT + 30)
+        cut_host = analyze.window(host, start, R.ms(R.SCRIPT + 60))
+        cut_guest = analyze.window(guest, start, R.ms(R.SCRIPT + 60))
+        self.assertEqual(["wallet-baseline", "host-credits"], [m["step"] for m in cut_host.marks])
+        self.assertLess(cut_host.samples[0]["t"], start)
+        treasury = analyze.check_treasury(cut_host, cut_guest)
+        self.assertEqual(analyze.PASS, treasury["status"])
+        self.assertIn("host-credits", treasury["detail"])
+        self.assertNotIn("guest-credits", treasury["detail"])
+
+    def test_log_evidence_is_found_by_row(self):
+        root = tempfile.mkdtemp(dir=self.root)
+        host_log, guest_log = R.write_logs(root, host_extra="9 [x] WARN Coop refused guest market owner m1 -> pirates\n")
+        found = analyze.evidence(lines(host_log), lines(guest_log))
+        self.assertIn(5, found)
+        self.assertIn(29, found)
+        self.assertEqual("guest", found[5][0][1])
+        failing = analyze.evidence(lines(host_log), lines(guest_log), analyze.FAIL_EVIDENCE)
+        self.assertIn(23, failing)
+
+    def test_problem_lines_fail_the_log_check(self):
+        root = tempfile.mkdtemp(dir=self.root)
+        host_log, guest_log = R.write_logs(root, guest_extra="9 [x] ERROR Coop desync in fleet sync\n")
+        checks = analyze.check_logs(lines(host_log), lines(guest_log))
+        self.assertEqual([analyze.PASS, analyze.FAIL], [c["status"] for c in checks])
+        self.assertIn("desync", checks[1]["detail"])
+
+    def test_the_files_the_analyzer_reads_match_the_mods_names(self):
+        # CoopSelfTestPlan.fileName("123", 0) is "coop_selftest_123_0.json"; writeJSONToCommon adds ".data".
+        for name in ("coop_selftest_123_0.json.data", "coop_selftest_123_markets.json.data", "coop_selftest_123_0.json"):
+            self.assertTrue(selftest.FILE.search(name), name)
+        self.assertFalse(selftest.FILE.search("coop_options.json.data"))
+
+
+if __name__ == "__main__":
+    unittest.main()

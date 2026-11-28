@@ -4,6 +4,7 @@
 #
 #   coop-mac.sh check   [APP]          show what the script finds in the app, change nothing
 #   coop-mac.sh install [APP]          build both mods, install them, patch the classpath, enable mods
+#   coop-mac.sh selftest APP record|script|off   the test bot's recorder flag (see archon-coop/test-bot)
 #   coop-mac.sh enable  [APP]          tick the mods (and their libraries) without rebuilding
 #   coop-mac.sh test    [APP]          run the starsector-coop unit tests against this game's jars
 #   coop-mac.sh guest-copy [APP] [COPY]  copy the app for a second window (default ~/Applications/Starsector-Guest.app)
@@ -92,7 +93,7 @@ show() {
   if [ -n "$LAUNCH" ]; then
     if grep -q "$FORKS_MARK" "$LAUNCH"; then say "Classpath:    coop-forks.jar is on it"
     else say "Classpath:    coop-forks.jar is NOT on it yet"; fi
-    say "Role flags:   $(grep -o -- '-Dcoop\.[A-Za-z]*=[^ ]*' "$LAUNCH" | tr '\n' ' ' || true)"
+    say "Coop flags:   $(grep -o -- '-Dcoop\.[A-Za-z]*=[^ ]*' "$LAUNCH" | tr '\n' ' ' || true)"
   fi
   local m; for m in xstream-1.4.10.jar log4j-1.2.9.jar json.jar lwjgl.jar lwjgl_util.jar; do
     [ -f "$CORE/$m" ] || say "Missing:      $CORE/$m (the build needs it)"
@@ -152,7 +153,8 @@ set_role() {
 import re, sys
 path, flags = sys.argv[1], sys.argv[2]
 s = open(path, encoding='utf-8', errors='surrogateescape').read()
-s = re.sub(r' -Dcoop\.(hostPort|connectHost|connectPort|newGameSeed)=\S*', '', s)
+# Drop every earlier role flag, whatever whitespace (space, tab, newline) sits before it.
+s = re.sub(r'(?<=\s)-Dcoop\.(hostPort|connectHost|connectPort|newGameSeed)=\S*[ \t]*', '', s)
 if flags:
     s, n = re.subn(r'(\s)(-classpath|-cp)(\s)', lambda m: m.group(1) + flags + ' ' + m.group(2) + m.group(3), s, count=1)
     if n != 1:
@@ -160,6 +162,29 @@ if flags:
 open(path, 'w', encoding='utf-8', errors='surrogateescape').write(s)
 PY
   say "Role:         $role (${flags:-no role flags})"
+}
+
+# Sets -Dcoop.selftest on this copy's launch line (record, script) or removes it (off). Same edit as
+# set_role: any earlier value goes, whatever whitespace precedes it, and the new one goes before
+# -classpath. The role flags are left alone.
+set_selftest() {
+  local mode="$1"
+  case "$mode" in record|script|off) ;; *) die "selftest mode must be record, script or off" ;; esac
+  [ -n "$LAUNCH" ] || die "could not find the file that starts the game"
+  [ -f "$LAUNCH.coop-backup" ] || cp "$LAUNCH" "$LAUNCH.coop-backup"
+  local flag=""; [ "$mode" = off ] || flag="-Dcoop.selftest=$mode"
+  python3 - "$LAUNCH" "$flag" <<'PY'
+import re, sys
+path, flag = sys.argv[1], sys.argv[2]
+s = open(path, encoding='utf-8', errors='surrogateescape').read()
+s = re.sub(r'(?<=\s)-Dcoop\.selftest=\S*[ \t]*', '', s)
+if flag:
+    s, n = re.subn(r'(\s)(-classpath|-cp)(\s)', lambda m: m.group(1) + flag + ' ' + m.group(2) + m.group(3), s, count=1)
+    if n != 1:
+        sys.exit('STOP: no -classpath or -cp found in ' + path)
+open(path, 'w', encoding='utf-8', errors='surrogateescape').write(s)
+PY
+  say "Self-test:    $mode"
 }
 
 enable_mods() {
@@ -231,5 +256,6 @@ case "$cmd" in
   test)    resolve_app "${1:-}"; find_jdk17
            (cd "$COOP_SRC" && sh ./gradlew test -PstarsectorCore="$CORE") ;;
   role)    resolve_app "${1:-}"; set_role "${2:-}" "${3:-}"; show ;;
-  *) die "unknown command '$cmd' (check, install, enable, test, guest-copy, role)" ;;
+  selftest) resolve_app "${1:-}"; set_selftest "${2:-}"; show ;;
+  *) die "unknown command '$cmd' (check, install, enable, test, guest-copy, role, selftest)" ;;
 esac

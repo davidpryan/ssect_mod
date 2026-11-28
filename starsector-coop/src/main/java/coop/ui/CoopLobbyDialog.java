@@ -327,6 +327,70 @@ public final class CoopLobbyDialog implements InteractionDialogPlugin, CoopDismi
         return confirmingStartAnyway;
     }
 
+    // ---- Test-bot seam (coop.debug.CoopTestHarness, bridge only) ---------------------------------
+
+    /**
+     * The lobby options a player could press right now, by the names the bridge's {@code lobby} verb
+     * takes: {@code start}, {@code cancel}, {@code startanyway}, {@code confirm}, {@code back},
+     * {@code ready}, {@code notready}. Same branches as {@link #renderOptions}, and only enabled
+     * options are listed, so a press through the bridge is never one a click could not make.
+     */
+    public java.util.List<String> harnessAvailable() {
+        java.util.List<String> out = new java.util.ArrayList<>();
+        CoopLobbyView view = currentView();
+        if (view == null) {
+            return out;
+        }
+        if (confirmingStartAnyway) {
+            out.add("confirm");
+            out.add("back");
+            return out;
+        }
+        if (view.countingDown()) {
+            out.add("cancel");
+            return out;
+        }
+        if (view.localRole() == CoopConnectionRole.HOST) {
+            if (view.allReady()) {
+                out.add("start");
+            } else {
+                out.add("startanyway");
+            }
+            return out;
+        }
+        if (view.localReady()) {
+            out.add("notready");
+        } else if (view.canReady()) {
+            out.add("ready");
+        }
+        return out;
+    }
+
+    /**
+     * Presses one option exactly as a click does (through {@link #optionSelected}), and only when
+     * {@link #harnessAvailable()} lists it.
+     *
+     * @return true when the press was made
+     */
+    public boolean pressForHarness(String action) {
+        if (action == null || !harnessAvailable().contains(action)) {
+            return false;
+        }
+        switch (action) {
+            case "start" -> optionSelected(null, OPTION_START);
+            case "cancel" -> optionSelected(TEXT_CANCEL_COUNTDOWN, OPTION_CANCEL_COUNTDOWN);
+            case "startanyway" -> optionSelected(TEXT_START_ANYWAY, OPTION_START_ANYWAY);
+            case "confirm" -> optionSelected(TEXT_START_ANYWAY_CONFIRM, OPTION_START_ANYWAY_CONFIRM);
+            case "back" -> optionSelected(TEXT_START_ANYWAY_BACK, OPTION_START_ANYWAY_BACK);
+            case "ready" -> optionSelected(TEXT_READY, OPTION_READY);
+            case "notready" -> optionSelected(TEXT_NOT_READY, OPTION_NOT_READY);
+            default -> {
+                return false;
+            }
+        }
+        return true;
+    }
+
     @Override
     public void optionMousedOver(String optionText, Object optionData) {
     }

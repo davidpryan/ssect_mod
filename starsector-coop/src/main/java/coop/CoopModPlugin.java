@@ -394,6 +394,9 @@ public class CoopModPlugin extends BaseModPlugin {
         // live channels and XStream must never walk it into a save. Installed after the pump so the
         // scan that finds the pump's capture code has something to find on the first bridged frame.
         CoopAgentBridge.install(Global.getSector());
+        // archon-coop/test-bot: dormant unless -Dcoop.selftest=record|script; a transient recorder that
+        // writes this copy's state timeline into saves/common for the offline analyzer.
+        coop.debug.CoopSelfTest.install(Global.getSector());
         CoopSeedSync.storeCurrentSectorFingerprint();
         // Phase 31: "is this the save the invite is for?", answered here rather than at the seed lock
         // minutes later. Warns and proceeds - the check itself decides nothing, and the seed lock on
@@ -464,12 +467,14 @@ public class CoopModPlugin extends BaseModPlugin {
                 fleet.addAbility(id);
                 changed = true;
             }
-            String slot = ensureAbilitySlot(sector.getUIData(), id);
+            Placement placed = ensureAbilitySlot(sector.getUIData(), id);
+            String slot = placed == null ? null : placed.slot();
             if (slot != null) {
                 changed = true;
-            }
-            if (slot != null) {
-                coop.ui.CoopAbilityBarHint.install(sector, label, barNumber(slot));
+                if (placed.displacedId() != null) {
+                    coop.ui.CoopAbilityBarHint.installMoved(sector, label,
+                            abilityName(placed.displacedId()), placed.displacedBar());
+                }
             }
             if (changed) {
                 CoopLog.info(CoopModPlugin.class, "Coop gave the player the " + id + " toggle"
@@ -484,32 +489,31 @@ public class CoopModPlugin extends BaseModPlugin {
         }
     }
 
-    /** The 1-based bar number of a "bar/slot" string from {@link #ensureAbilitySlot}, or 0. */
-    static int barNumber(String slot) {
-        if (slot == null) {
-            return 0;
-        }
-        int cut = slot.indexOf('/');
-        try {
-            return Integer.parseInt(cut < 0 ? slot : slot.substring(0, cut)) + 1;
-        } catch (NumberFormatException ex) {
-            return 0;
-        }
-    }
-
     /** How many ability bars the campaign UI keeps; vanilla's {@code AddAbility} scans this many. */
     static final int ABILITY_BARS = 5;
 
     /**
-     * Places {@code abilityId} in the first empty ability-bar slot unless some slot on some bar
-     * already holds it. Mirrors vanilla's {@code AddAbility} rule command, including restoring the
-     * bar the player had selected.
-     *
-     * @return "bar/slot" of the slot written, or null when nothing was written (already placed, no
-     *         free slot, or no UI data to write to)
+     * Where {@link #ensureAbilitySlot} put an ability: "bar/slot" (0-based), and the vanilla ability
+     * it moved off the first bar to make room, with the 1-based bar that ability went to.
      */
-    static String ensureAbilitySlot(com.fs.starfarer.api.campaign.PersistentUIDataAPI uiData,
-                                    String abilityId) {
+    record Placement(String slot, String displacedId, int displacedBar) {
+    }
+
+    /**
+     * Puts {@code abilityId} on the first ability bar, which is the one a player sees.
+     *
+     * <p>A new character's first bar is full of vanilla abilities by the time the third co-op
+     * ability is added, and placing it on the next free slot anywhere (vanilla {@code AddAbility}'s
+     * rule) hid Partner Exchange on bar 2. So: already on bar 1, nothing happens. On another bar,
+     * it is moved. Bar 1 full, the last vanilla ability on it moves to a free slot on a later bar
+     * and the co-op ability takes its place; nothing is removed, and the player is told which
+     * ability moved. Co-op abilities (ids starting {@code coop_}) are never the ones moved. With no
+     * free slot on any bar it stays where it is, or warns when it is nowhere.
+     *
+     * @return the placement, or null when nothing was written
+     */
+    static Placement ensureAbilitySlot(com.fs.starfarer.api.campaign.PersistentUIDataAPI uiData,
+                                       String abilityId) {
         if (uiData == null) {
             return null;
         }
@@ -519,22 +523,55 @@ public class CoopModPlugin extends BaseModPlugin {
         }
         int current = slots.getCurrBarIndex();
         try {
+            java.util.List<java.util.List<com.fs.starfarer.api.campaign.PersistentUIDataAPI.AbilitySlotAPI>> bars =
+                    new java.util.ArrayList<>();
             for (int bar = 0; bar < ABILITY_BARS; bar++) {
                 slots.setCurrBarIndex(bar);
-                for (com.fs.starfarer.api.campaign.PersistentUIDataAPI.AbilitySlotAPI slot : slots.getCurrSlotsCopy()) {
+                bars.add(slots.getCurrSlotsCopy());
+            }
+            com.fs.starfarer.api.campaign.PersistentUIDataAPI.AbilitySlotAPI existing = null;
+            for (int bar = 0; bar < bars.size(); bar++) {
+                for (com.fs.starfarer.api.campaign.PersistentUIDataAPI.AbilitySlotAPI slot : bars.get(bar)) {
                     if (abilityId.equals(slot.getAbilityId())) {
-                        return null;
+                        if (bar == 0) {
+                            return null;
+                        }
+                        existing = slot;
                     }
                 }
             }
-            for (int bar = 0; bar < ABILITY_BARS; bar++) {
-                slots.setCurrBarIndex(bar);
-                for (com.fs.starfarer.api.campaign.PersistentUIDataAPI.AbilitySlotAPI slot : slots.getCurrSlotsCopy()) {
-                    if (slot.getAbilityId() == null) {
-                        slot.setAbilityId(abilityId);
-                        return bar + "/" + slot.getSlotId();
+            if (existing != null) {
+                existing.setAbilityId(null);
+            }
+            for (com.fs.starfarer.api.campaign.PersistentUIDataAPI.AbilitySlotAPI slot : bars.get(0)) {
+                if (slot.getAbilityId() == null) {
+                    slot.setAbilityId(abilityId);
+                    return new Placement("0/" + slot.getSlotId(), null, 0);
+                }
+            }
+            // Bar 1 is full: move its last vanilla ability to a free slot on a later bar.
+            com.fs.starfarer.api.campaign.PersistentUIDataAPI.AbilitySlotAPI victim = null;
+            for (com.fs.starfarer.api.campaign.PersistentUIDataAPI.AbilitySlotAPI slot : bars.get(0)) {
+                String held = slot.getAbilityId();
+                if (held != null && !held.startsWith("coop_")) {
+                    victim = slot;
+                }
+            }
+            if (victim != null) {
+                for (int bar = 1; bar < bars.size(); bar++) {
+                    for (com.fs.starfarer.api.campaign.PersistentUIDataAPI.AbilitySlotAPI slot : bars.get(bar)) {
+                        if (slot.getAbilityId() == null) {
+                            String moved = victim.getAbilityId();
+                            slot.setAbilityId(moved);
+                            victim.setAbilityId(abilityId);
+                            return new Placement("0/" + victim.getSlotId(), moved, bar + 1);
+                        }
                     }
                 }
+            }
+            if (existing != null) {
+                existing.setAbilityId(abilityId); // nowhere better; put it back
+                return null;
             }
             CoopLog.warn(CoopModPlugin.class, "Coop found no free ability-bar slot for " + abilityId
                     + "; the player can place it from the ability bar editor");
@@ -542,6 +579,19 @@ public class CoopModPlugin extends BaseModPlugin {
         } finally {
             slots.setCurrBarIndex(current);
         }
+    }
+
+    /** An ability's display name from its spec, or its id when the spec cannot be read. */
+    static String abilityName(String id) {
+        try {
+            com.fs.starfarer.api.loading.AbilitySpecAPI spec = Global.getSettings().getAbilitySpec(id);
+            if (spec != null && spec.getName() != null && !spec.getName().isBlank()) {
+                return spec.getName();
+            }
+        } catch (RuntimeException | LinkageError ex) {
+            // Fall through to the id: the message is still useful.
+        }
+        return id;
     }
 
     /**

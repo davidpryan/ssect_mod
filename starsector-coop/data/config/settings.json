@@ -5,7 +5,8 @@
 		"coopBattleStatusPlugin":"coop.combat.CoopBattleStatusCombatPlugin",
 		"coopPartnerPilotPlugin":"coop.combat.CoopPartnerPilotCombatPlugin",
 		"coopJointCommandPlugin":"coop.joint.JointCommandCombatPlugin",
-		"coopJointProbePlugin":"coop.joint.JointCommandProbePlugin"
+		"coopJointProbePlugin":"coop.joint.JointCommandProbePlugin",
+		"coopTestHarnessPlugin":"coop.debug.CoopTestHarnessCombatPlugin"
 	},
 	"graphics":{
 		"coop_abilities":{
@@ -19,5 +20,6 @@
 	"comment_coopBattleStatusPlugin":"Phase 14 (re the plugins entry above; comments inside the plugins map crash the loader, which instantiates every value as a class): the only mod code that runs inside a battle. Campaign EveryFrameScripts do not advance in the COMBAT state, so this EveryFrameCombatPlugin is what detects battle start, captures BATTLE_STATUS at 2.5 Hz, and flushes the outbound TCP queue while the pump is frozen. Inert unless a coop session is active (see CoopBattleBridge.onCombatFrame).",
 	"comment_coopPartnerPilotPlugin":"Archon track: tags the partner's ships for Cooperative Combat's second pilot and deploys the partner's flagship if the allied admiral held it back. Inert unless the CoOpCombat mod is enabled, a coop session is live and the partner's fleet is in the battle.",
 	"comment_coopJointCommandPlugin":"Archon track: the partner orders their own ships (hotkeys over the stream) in a joint battle. Inert while coop.joint.mode is OFF or the partner's fleet is not in the battle.",
-	"comment_coopJointProbePlugin":"Archon track: one-battle probe of how vanilla treats allied ships under orders. Inert unless -Dcoop.joint.probe is set."
+	"comment_coopJointProbePlugin":"Archon track: one-battle probe of how vanilla treats allied ships under orders. Inert unless -Dcoop.joint.probe is set.",
+	"comment_coopTestHarnessPlugin":"Test bot (archon-coop/test-bot): runs the combat script the agent bridge's battle verb armed (destroy enemies, optionally a partner ship, end the battle) and logs a census. Inert unless a script is armed, which needs -Dcoop.debug.bridge."
 }
