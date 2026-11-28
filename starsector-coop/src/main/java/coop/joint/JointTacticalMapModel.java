@@ -56,6 +56,10 @@ public final class JointTacticalMapModel {
     private float zoom = 0.05f;
 
     private JointTacticalSnapshot snapshot;
+    /** Draws ships between snapshots; see {@link JointTacticalMotion}. */
+    private final JointTacticalMotion motion = new JointTacticalMotion();
+    /** The local clock as of the last {@link #tick} or snapshot, which drawing and picking read. */
+    private float clock;
     private final Set<String> selected = new LinkedHashSet<>();
     private State state = State.IDLE;
     private JointOrderType armed;
@@ -82,10 +86,17 @@ public final class JointTacticalMapModel {
 
     /** Applies a decoded snapshot if it is newer; the first snapshot of a battle fits the camera. */
     public boolean offerSnapshot(JointTacticalSnapshot incoming) {
+        return offerSnapshot(incoming, clock);
+    }
+
+    /** As {@link #offerSnapshot(JointTacticalSnapshot)}, arriving at local time {@code now} (seconds). */
+    public boolean offerSnapshot(JointTacticalSnapshot incoming, float now) {
         if (incoming == null || !JointTacticalSnapshot.isNewer(incoming.battleId(), incoming.seq(), snapshot)) {
             return false;
         }
+        clock = Math.max(clock, now);
         boolean newBattle = snapshot == null || !snapshot.battleId().equals(incoming.battleId());
+        motion.accept(incoming, clock);
         snapshot = incoming;
         if (newBattle) {
             selected.clear();
@@ -103,6 +114,15 @@ public final class JointTacticalMapModel {
 
     public JointTacticalSnapshot snapshot() {
         return snapshot;
+    }
+
+    /**
+     * {@code {x, y, facing}} the map draws {@code entry} at now: moved on from its last report and
+     * smoothed into the next one ({@link JointTacticalMotion}). Picking reads the same, so a click
+     * lands on the ship where it is drawn.
+     */
+    public float[] shown(JointRoster.Entry entry) {
+        return motion.shown(entry, clock);
     }
 
     public void setMode(JointCommandMode mode) {
@@ -177,7 +197,8 @@ public final class JointTacticalMapModel {
             if (!entry.alive()) {
                 continue;
             }
-            float[] s = worldToScreen(entry.x(), entry.y());
+            float[] at = shown(entry);
+            float[] s = worldToScreen(at[0], at[1]);
             float radius = PICK_RADIUS_PX + entry.hullSize() * 2f;
             float d = (s[0] - sx) * (s[0] - sx) + (s[1] - sy) * (s[1] - sy);
             if (d <= radius * radius && d < bestDist) {
@@ -219,7 +240,8 @@ public final class JointTacticalMapModel {
         float minY = Math.min(sy1, sy2);
         float maxY = Math.max(sy1, sy2);
         for (JointRoster.Entry entry : snapshot.ships()) {
-            float[] s = worldToScreen(entry.x(), entry.y());
+            float[] at = shown(entry);
+            float[] s = worldToScreen(at[0], at[1]);
             if (commandable(entry) && s[0] >= minX && s[0] <= maxX && s[1] >= minY && s[1] <= maxY) {
                 selected.add(entry.key());
             }
@@ -398,6 +420,7 @@ public final class JointTacticalMapModel {
 
     /** Expires unanswered orders; call every frame. */
     public void tick(float now) {
+        clock = Math.max(clock, now);
         pending.values().removeIf(p -> {
             if (now - p.sentAt() >= ACK_TIMEOUT_SECONDS) {
                 feedback(p.order().seq(), false, "No answer from the battle; the order may not have arrived", now);
