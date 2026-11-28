@@ -411,6 +411,11 @@ public class CoopNetPump implements EveryFrameScript {
             Math.round(coop.fleet.CoopMotionTimeline.DELAY_SECONDS * 1000.0);
     /** Wall clock of the last delay change; the hold half of the delay hysteresis. */
     private long interpolationDelayChangedAtMillis;
+    /** Smallest move of the fitted partner stream rate worth a log line. */
+    private static final double STREAM_RATE_LOG_STEP = 0.05;
+    private static final long STREAM_RATE_LOG_HOLD_MILLIS = 5_000L;
+    private double loggedStreamRate = 1.0;
+    private long streamRateLoggedAtMillis;
     /** Wall clock the estimator last asked for at least the applied delay (less one step). */
     private long interpolationDelayWantedAtMillis;
     private long nextLinkStatusAtMillis;
@@ -8075,6 +8080,7 @@ public class CoopNetPump implements EveryFrameScript {
         if (Double.isNaN(cursor)) {
             return;
         }
+        maybeLogStreamRate();
         fleetMirror.advanceMotion(cursor);
         npcFleetRegistry.advanceMotion(cursor);
         if (CoopDebug.diagnosticsEnabled()) {
@@ -8083,6 +8089,28 @@ public class CoopNetPump implements EveryFrameScript {
                 CoopLog.info(CoopNetPump.class, report);
             }
         }
+    }
+
+    /**
+     * Logs the partner's fitted stream rate when it moves by {@link #STREAM_RATE_LOG_STEP} or comes
+     * back to exactly 1, at most once per {@link #STREAM_RATE_LOG_HOLD_MILLIS}. A rate away from 1
+     * means the two games turn wall time into game time at different paces (a frame-capped
+     * background window, for one); the mirrors now follow it instead of stop-starting.
+     */
+    private void maybeLogStreamRate() {
+        double rate = motionTimeline.streamRate();
+        boolean backToOne = rate == 1.0 && loggedStreamRate != 1.0;
+        if (!backToOne && Math.abs(rate - loggedStreamRate) < STREAM_RATE_LOG_STEP) {
+            return;
+        }
+        long now = clockMillis.getAsLong();
+        if (streamRateLoggedAtMillis != 0L && now - streamRateLoggedAtMillis < STREAM_RATE_LOG_HOLD_MILLIS) {
+            return;
+        }
+        loggedStreamRate = rate;
+        streamRateLoggedAtMillis = now;
+        CoopLog.info(CoopNetPump.class, String.format(java.util.Locale.ROOT,
+                "Coop partner stream rate -> %.3f (partner game time per local game second)", rate));
     }
 
     private void handleNpcFleetSet(CoopMessages.Message message) {
@@ -8208,6 +8236,8 @@ public class CoopNetPump implements EveryFrameScript {
             datagramWatermark.reset();
             datagramRedundancy.reset();
             motionTimeline.reset();
+            loggedStreamRate = 1.0;
+            streamRateLoggedAtMillis = 0L;
             latestAcceptedSampleMillis = Long.MIN_VALUE;
             coop.fleet.CoopMotionSpeedProbe.INSTANCE.reset();
             npcLinkStreaming = active;

@@ -156,10 +156,19 @@ public final class JointViewModel {
 
     /** What to draw at {@code nowMillis} (this machine's wall clock), or null before the first frame. */
     public Scene scene(long nowMillis) {
+        return scene((double) nowMillis);
+    }
+
+    /**
+     * {@link #scene(long)} at a fractional time. The panel passes the precise time read at the top
+     * of its frame, before any decoding, so whole-millisecond steps and decode time do not make a
+     * ship flying straight speed up and slow down.
+     */
+    public Scene scene(double nowMillis) {
         if (frames.isEmpty()) {
             return null;
         }
-        long t = clock.showAt(nowMillis);
+        double t = clock.showAt(nowMillis);
         Received a = null;
         Received b = null;
         Received beforeA = null;
@@ -179,14 +188,14 @@ public final class JointViewModel {
         }
         float alpha = 0f;
         if (b != null && b.wall() > a.wall()) {
-            alpha = clamp01((t - a.wall()) / (float) (b.wall() - a.wall()));
+            alpha = clamp01((float) ((t - a.wall()) / (double) (b.wall() - a.wall())));
         }
         float rate = rate(beforeA, a, b);
-        long sinceA = Math.max(0L, t - a.wall());
+        double sinceA = Math.max(0.0, t - a.wall());
         if (b == null) {
             sinceA = Math.min(sinceA, MAX_COAST_MILLIS);
         }
-        float coastSeconds = sinceA * rate / 1000f;
+        float coastSeconds = (float) (sinceA * rate / 1000.0);
         Received near = b != null && alpha >= 0.5f ? b : a;
 
         List<ShownShip> ships = new ArrayList<>();
@@ -216,7 +225,7 @@ public final class JointViewModel {
         }
 
         List<ShownShot> shots = new ArrayList<>();
-        float shotSeconds = (t - near.wall()) * rate / 1000f;
+        float shotSeconds = (float) ((t - near.wall()) * rate / 1000.0);
         if (near == a) {
             shotSeconds = coastSeconds;
         }
@@ -229,21 +238,23 @@ public final class JointViewModel {
                     p.alpha()));
         }
 
+        long shownTo = (long) Math.floor(t); // frame walls are whole milliseconds
+        long nowWhole = (long) Math.floor(nowMillis);
         if (blastsShownTo == Long.MIN_VALUE) {
-            blastsShownTo = t; // a view opened mid-battle shows no old explosions
+            blastsShownTo = shownTo; // a view opened mid-battle shows no old explosions
         }
         for (Received r : frames) {
-            if (r.wall() > blastsShownTo && r.wall() <= t) {
+            if (r.wall() > blastsShownTo && r.wall() <= shownTo) {
                 for (JointViewFrame.Blast x : r.frame().blasts()) {
-                    active.add(new ActiveBlast(x, nowMillis));
+                    active.add(new ActiveBlast(x, nowWhole));
                 }
             }
         }
-        blastsShownTo = Math.max(blastsShownTo, t);
+        blastsShownTo = Math.max(blastsShownTo, shownTo);
         List<ShownBlast> blasts = new ArrayList<>();
         for (Iterator<ActiveBlast> it = active.iterator(); it.hasNext(); ) {
             ActiveBlast x = it.next();
-            long age = nowMillis - x.startedAt();
+            long age = nowWhole - x.startedAt();
             if (age > BLAST_MILLIS || age < 0) {
                 it.remove();
                 continue;
@@ -254,7 +265,7 @@ public final class JointViewModel {
 
         return new Scene(header, background, Collections.unmodifiableList(ships), near.frame().pilot(), pilotShip,
                 fighterShip, shots, near.frame().beams(), near.frame().rocks(), blasts, near.frame().objectives(),
-                Math.max(0L, nowMillis - lastArrival));
+                Math.max(0L, nowWhole - lastArrival));
     }
 
     private ShownShip shown(JointViewFrame.Ship state) {

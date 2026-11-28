@@ -481,6 +481,9 @@ joiner's log says why once. The contract gains `coop.ccPilotRequests`, `coop.pil
 | 59 | Battle view: the partner picks their flagship on the join prompt, then Fly it from here (battle view) | within a second the battle shows with real sprites, centred on their ship; the top line reads `Flying: <ship>` and about `20/s, 100 ms behind` (full list: `archon-coop/features/battle-view/README.md`) |
 | 60 | Same view: W, A, S, D, the mouse and both buttons | the ship moves within about 0.2 s; turrets follow the mouse and fire at it; the fighter's screen shows the cyan aim ring; Esc returns to the prompt and the ship stops what it was doing |
 | 61 | Battle view with no partner fleet in the battle (Fight Alongside off, pick one of the fighter's ships) | the same picture and control; the fighter's log says `idle: no partner fleet here` and then `Coop battle view open on the partner's side` |
+| 62 | Both games on one Mac, diagnostics on; the guest burns in a straight line while the host watches with the guest's window in the background | the guest's icon on the host's map moves at an even speed with no stop-and-go and no hop; if the two games run at different paces the host's log shows `Coop partner stream rate -> <rate>` and the icon still glides |
+| 63 | Same, with Follow Partner on in the host | the host's fleet trails the guest smoothly; if the icon looks jerky only with Follow on, it is the follow steering, not the network (send the burst traces) |
+| 64 | Battle view, the partner holds W to fly straight | the ship and the background move at an even speed with no surge or hitch at the frame rate; the top line still reads about `20/s` and a little over 100 ms behind |
 
 Unverified until checks 26 to 33 run: that vanilla, MagicLib and the common faction mods mark
 their quest targets `$missionImportant` or listen to them from an intel at the moment the fleet joins
@@ -544,3 +547,12 @@ instead of 210 to 250; 10 Hz behaves as before. The streams send at their real r
 running at about 8.5). A large `NPC_FLEET_SET` travels deflated at about a third of its size, so the
 whole-sector resync no longer holds up everything behind it on TCP. The partner's tactical map moves
 ships on between snapshots and blends corrections in (`JointTacticalMotion`). Live checks 56 to 58.
+
+Jerk-fix pass (2026-11-28). The jerkiness when watching one ship move, fixed in two places; the
+ledger is the Phase 29 entry in `docs/COOP_MP_IMPLEMENTATION_PLAN_V1.md`. On the campaign map the
+mirrors' timeline now measures how fast the partner's stamps arrive against its own frame time and
+runs at that rate, so two games that turn wall time into game time at different paces no longer
+stop-start or hop (at the same pace nothing changes). In the battle view one playback offset with a
+25 ms dead zone replaces a clock that re-chased its estimate every frame, and the time is read once,
+precisely, before decoding. Not confirmed yet: whether the two games on one Mac really differ in pace,
+and whether Follow adds anything; the burst traces answer both. Live checks 62 to 64.

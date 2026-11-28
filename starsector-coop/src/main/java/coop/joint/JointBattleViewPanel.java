@@ -119,7 +119,10 @@ public class JointBattleViewPanel implements CustomUIPanelPlugin {
             aim = fit != null && fit.contains(mouseX, mouseY) ? fit.toWorld(mouseX, mouseY) : toWorld(mouseX, mouseY);
         }
         session.tick(aim, windowActive());
-        scene = session.model().scene(System.currentTimeMillis());
+        double frameAt = session.frameMillis();
+        scene = Double.isNaN(frameAt)
+                ? session.model().scene(System.currentTimeMillis())
+                : session.model().scene(frameAt);
         if (scene != null) {
             JointViewModel.ShownShip follow = scene.pilotShip() != null ? scene.pilotShip() : scene.fighterShip();
             if (follow != null) {

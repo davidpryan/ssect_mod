@@ -24,6 +24,20 @@ package coop.fleet;
  * is what the phase's acceptance criterion asks for. A cursor left <em>behind</em> its target by more
  * than the window (a real outage, a resume) still re-seats, as before.
  *
+ * <p><b>The cursor runs at the sender's measured stream rate (2026-11-28).</b> The cursor used to
+ * advance by exactly the local frame dt, which assumes both games turn one wall second into the same
+ * amount of game time. Two games on one Mac break that: a window in the background is frame-capped,
+ * its capped dt makes its game time run slow, and the other game's stamps then arrive faster or
+ * slower than the cursor moves. The ±dead-zone correction only covers -4% to +2%, so a bigger
+ * mismatch turned into stop-and-go: the cursor ran dry and the mirrors coasted, decayed and parked,
+ * then a new sample started them again, or the cursor fell a second behind and re-seated with a
+ * jump. The timeline now fits the sender's stamps against its own accumulated frame time (the median
+ * of half-window pair slopes over the last {@link #RATE_WINDOW_SECONDS}, which a late packet or a
+ * burst cannot pull) and advances the cursor at that rate times the dead-zone timescale. A rate
+ * within {@link #RATE_SNAP} of 1 is taken as exactly 1, so two games running at the same pace behave
+ * exactly as before. A pause, a hole in the stream or a step in the stamps restarts the fit and keeps
+ * the last rate, since none of them changes how fast either game runs.
+ *
  * <p>Pure math, no engine types; the pump owns one per remote peer (exactly one in v1).
  */
 public final class CoopMotionTimeline {
@@ -57,12 +71,41 @@ public final class CoopMotionTimeline {
     static final double DRIFT_EMA_SECONDS = 1.0;
     /** Drift beyond this re-seats the cursor at the target instead of time-scaling toward it. */
     static final double RESEAT_SECONDS = 1.0;
+    /** Local frame time the stream-rate fit looks back over. */
+    static final double RATE_WINDOW_SECONDS = 3.0;
+    /** The fit needs at least this much local time and {@link #RATE_MIN_POINTS} points to count. */
+    static final double RATE_MIN_SPAN_SECONDS = 1.0;
+    static final int RATE_MIN_POINTS = 8;
+    /** No new stamp for this long (local time) restarts the fit: a hole in the stream. */
+    static final double RATE_GAP_SECONDS = 0.5;
+    /**
+     * A stamp that lands this far (plus half the predicted advance) off the current rate's
+     * prediction restarts the fit: a step, such as a local hitch whose dt the engine capped.
+     */
+    static final double RATE_STEP_SECONDS = 0.15;
+    /** A fitted rate this close to 1 is taken as exactly 1. */
+    static final double RATE_SNAP = 0.01;
+    static final double MIN_STREAM_RATE = 0.25;
+    static final double MAX_STREAM_RATE = 4.0;
+    private static final int RATE_RING = 256;
 
     private double delaySeconds = DELAY_SECONDS;
     private double deadZoneSeconds = DEAD_ZONE_SECONDS;
     private double latestSampleTime = Double.NaN;
     private double cursor = Double.NaN;
     private double driftEma;
+    private double lastTimescale = 1.0;
+    /** The sender's stream seconds per local frame second, 1 until the fit has enough points. */
+    private double streamRate = 1.0;
+    /** Unpaused local frame time, the x axis of the rate fit. */
+    private double localSeconds;
+    private double lastPointStamp = Double.NaN;
+    private boolean pausedSincePoint;
+    private final double[] pointLocal = new double[RATE_RING];
+    private final double[] pointStamp = new double[RATE_RING];
+    private final double[] slopes = new double[RATE_RING / 2];
+    private int pointHead;
+    private int pointCount;
 
     /**
      * Resizes the render delay (Phase 29 M2). Clamped to
@@ -115,6 +158,14 @@ public final class CoopMotionTimeline {
         if (Double.isNaN(latestSampleTime)) {
             return Double.NaN;
         }
+        if (gameDtSeconds > 0.0) {
+            localSeconds += gameDtSeconds;
+        } else {
+            pausedSincePoint = true;
+        }
+        if (Double.isNaN(lastPointStamp) || latestSampleTime > lastPointStamp) {
+            notePoint(latestSampleTime);
+        }
         double target = latestSampleTime - delaySeconds;
         if (Double.isNaN(cursor)) {
             cursor = target;
@@ -136,20 +187,101 @@ public final class CoopMotionTimeline {
             } else if (driftEma < -deadZoneSeconds) {
                 timescale = SLOWDOWN_TIMESCALE;
             }
+            lastTimescale = streamRate * timescale;
             // The cursor never runs more than one re-seat window past its target: with the stream
             // starved the target stands still, and an unbounded cursor would walk off it forever.
             // Monotonic on purpose — min() alone would rewind the cursor whenever a widened delay
             // moved the target back under it, and a rewind is the visible hop this bound exists to
             // remove. See the starvation note on the class.
-            cursor = Math.min(cursor + gameDtSeconds * timescale,
+            cursor = Math.min(cursor + gameDtSeconds * lastTimescale,
                     Math.max(cursor, target + RESEAT_SECONDS));
         }
         return cursor;
     }
 
+    /**
+     * Adds the newest stamp to the rate fit, restarting it after a pause, a hole or a step, and
+     * refits once there are enough points. A restart keeps the last rate.
+     */
+    private void notePoint(double stamp) {
+        boolean restart = pointCount == 0 || pausedSincePoint;
+        if (!restart) {
+            int last = (pointHead + pointCount - 1) % RATE_RING;
+            double dLocal = localSeconds - pointLocal[last];
+            double dStamp = stamp - pointStamp[last];
+            // The tolerance grows with the interval so a slow tier can still teach a rate the fit
+            // does not know yet (5 Hz at twice the pace is 0.2 s off the rate-1 guess per sample).
+            double predicted = streamRate * dLocal;
+            restart = dLocal > RATE_GAP_SECONDS
+                    || Math.abs(dStamp - predicted) > RATE_STEP_SECONDS + 0.5 * predicted;
+        }
+        if (restart) {
+            pointHead = 0;
+            pointCount = 0;
+        }
+        pausedSincePoint = false;
+        lastPointStamp = stamp;
+        if (pointCount == RATE_RING) {
+            pointHead = (pointHead + 1) % RATE_RING;
+            pointCount--;
+        }
+        int slot = (pointHead + pointCount) % RATE_RING;
+        pointLocal[slot] = localSeconds;
+        pointStamp[slot] = stamp;
+        pointCount++;
+        while (pointCount > 2 && localSeconds - pointLocal[pointHead] > RATE_WINDOW_SECONDS) {
+            pointHead = (pointHead + 1) % RATE_RING;
+            pointCount--;
+        }
+        if (pointCount < RATE_MIN_POINTS || localSeconds - pointLocal[pointHead] < RATE_MIN_SPAN_SECONDS) {
+            return;
+        }
+        int half = pointCount / 2;
+        int n = 0;
+        for (int i = 0; i < half; i++) {
+            int a = (pointHead + i) % RATE_RING;
+            int b = (pointHead + i + half) % RATE_RING;
+            double dLocal = pointLocal[b] - pointLocal[a];
+            if (dLocal >= RATE_MIN_SPAN_SECONDS / 4.0) {
+                slopes[n++] = (pointStamp[b] - pointStamp[a]) / dLocal;
+            }
+        }
+        if (n == 0) {
+            return;
+        }
+        java.util.Arrays.sort(slopes, 0, n);
+        double median = (n % 2 == 1) ? slopes[n / 2] : 0.5 * (slopes[n / 2 - 1] + slopes[n / 2]);
+        if (!Double.isFinite(median)) {
+            return;
+        }
+        streamRate = Math.abs(median - 1.0) <= RATE_SNAP
+                ? 1.0
+                : Math.max(MIN_STREAM_RATE, Math.min(MAX_STREAM_RATE, median));
+    }
+
     /** The cursor without advancing (diagnostics + tests). NaN until the first sample. */
     public double cursor() {
         return cursor;
+    }
+
+    /** The sender's stream seconds per local frame second, as fitted (1 until it has enough data). */
+    public double streamRate() {
+        return streamRate;
+    }
+
+    /** The newest sender stamp seen, in stream seconds, or NaN (diagnostics and traces). */
+    public double latestSampleTime() {
+        return latestSampleTime;
+    }
+
+    /** The smoothed distance from the cursor to its target, in stream seconds (diagnostics). */
+    public double driftEma() {
+        return driftEma;
+    }
+
+    /** The cursor's rate on the last unpaused frame: stream rate times the dead-zone timescale. */
+    public double lastTimescale() {
+        return lastTimescale;
     }
 
     /** Forgets everything (session teardown); the next sample re-bootstraps the cursor. */
@@ -159,5 +291,12 @@ public final class CoopMotionTimeline {
         driftEma = 0.0;
         delaySeconds = DELAY_SECONDS;
         deadZoneSeconds = DEAD_ZONE_SECONDS;
+        lastTimescale = 1.0;
+        streamRate = 1.0;
+        localSeconds = 0.0;
+        lastPointStamp = Double.NaN;
+        pausedSincePoint = false;
+        pointHead = 0;
+        pointCount = 0;
     }
 }

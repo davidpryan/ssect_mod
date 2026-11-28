@@ -342,6 +342,162 @@ class CoopMotionTimelineTest {
         assertTrue(residual <= 0.05 + 1e-6, "settles inside the 20 Hz band; residual was " + residual);
     }
 
+    @Test
+    void aSenderWhoseGameRunsSlowIsFollowedWithoutRunningDry() {
+        // The partner's game time runs at 0.9x ours (a frame-capped background window). The old
+        // cursor ran at 1x, hit the 4% slow-down floor and still outran the stream.
+        Stream stream = new Stream(0.9, 0.05, 0.0, 1L);
+        stream.run(3.0);
+        assertEquals(0.9, timeline.streamRate(), 0.01, "the fit finds the partner's pace");
+        stream.checkFrames = true;
+        stream.run(20.0);
+        assertTrue(stream.maxLead < 0.0, "the cursor never passes the newest stamp; lead " + stream.maxLead);
+        assertTrue(stream.minStep >= 0.9 * CoopMotionTimeline.SLOWDOWN_TIMESCALE - 0.01
+                        && stream.maxStep <= 0.9 * CoopMotionTimeline.CATCHUP_TIMESCALE + 0.01,
+                "moves at the partner's pace every frame: " + stream.minStep + ".." + stream.maxStep);
+        // What ran ahead while the fit was still learning has been absorbed by the slow-down path.
+        stream.clearStats();
+        stream.run(10.0);
+        assertTrue(stream.maxOffTarget <= timeline.deadZoneSeconds() + 0.03,
+                "settles near its target; off by " + stream.maxOffTarget);
+    }
+
+    @Test
+    void aSenderWhoseGameRunsFastIsFollowedWithoutReSeating() {
+        // At 1.5x the old cursor fell a second behind every two seconds and re-seated with a jump.
+        Stream stream = new Stream(1.5, 0.05, 0.0, 2L);
+        stream.run(3.0);
+        assertEquals(1.5, timeline.streamRate(), 0.015);
+        stream.checkFrames = true;
+        stream.run(30.0);
+        assertTrue(stream.maxStep <= 1.5 * CoopMotionTimeline.CATCHUP_TIMESCALE + 0.01,
+                "no re-seat jump: fastest frame moved " + stream.maxStep + "x dt");
+        assertTrue(stream.minStep >= 1.5 - 0.01, "and never slowed below the partner's pace");
+        // What it fell behind while the fit was learning is caught up at 2%, never jumped.
+        assertTrue(stream.offTarget <= timeline.deadZoneSeconds() + 0.03, "off by " + stream.offTarget);
+    }
+
+    @Test
+    void latencyJitterAtTheSamePaceKeepsTheRateAtExactlyOne() {
+        Stream stream = new Stream(1.0, 0.05, 0.030, 3L);
+        stream.run(3.0);
+        int notOne = 0;
+        for (int i = 0; i < 60 * 30; i++) {
+            stream.frame();
+            if (timeline.streamRate() != 1.0) {
+                notOne++;
+            }
+        }
+        assertTrue(notOne < 60, "rate left exactly 1 on " + notOne + " of 1800 frames");
+    }
+
+    @Test
+    void aPauseEdgeTeachesNoFalseRate() {
+        Stream stream = new Stream(1.0, 0.05, 0.0, 4L);
+        stream.run(3.0);
+        // Our pause lands 80 ms before the partner's stamps stop and our unpause 80 ms after
+        // theirs, so its stamps gain 160 ms on our frame time across the pause: a step, not a pace.
+        for (int i = 0; i < 120; i++) {
+            timeline.advance(0.0);
+        }
+        stream.skipStamps(0.16);
+        for (int i = 0; i < 60 * 5; i++) {
+            stream.frame();
+            assertEquals(1.0, timeline.streamRate(), 1e-12, "frame " + i);
+        }
+    }
+
+    @Test
+    void aSlowTierStillTeachesAFasterRate() {
+        // 5 Hz, partner at 2x: each stamp lands 0.2 s past the rate-1 guess, inside the step tolerance.
+        Stream stream = new Stream(2.0, 0.2, 0.0, 5L);
+        stream.run(6.0);
+        assertEquals(2.0, timeline.streamRate(), 0.02);
+    }
+
+    @Test
+    void resetPutsTheRateBackToOne() {
+        Stream stream = new Stream(1.4, 0.05, 0.0, 6L);
+        stream.run(4.0);
+        assertTrue(timeline.streamRate() > 1.3);
+        timeline.reset();
+        assertEquals(1.0, timeline.streamRate(), 0.0);
+        assertEquals(1.0, timeline.lastTimescale(), 0.0);
+        assertTrue(Double.isNaN(timeline.latestSampleTime()));
+    }
+
+    /**
+     * A partner whose game time runs at {@code rate} times ours, sending every {@code interval} of
+     * our time with up to {@code jitter} seconds of extra latency, watched at 60 frames a second.
+     */
+    private final class Stream {
+        final double rate;
+        final double interval;
+        final double jitter;
+        final java.util.Random random;
+        final java.util.PriorityQueue<double[]> inFlight =
+                new java.util.PriorityQueue<>((a, b) -> Double.compare(a[0], b[0]));
+        double now;
+        double partnerTime = 100.0;
+        double nextSend;
+        boolean checkFrames;
+        double maxLead = Double.NEGATIVE_INFINITY;
+        double maxOffTarget;
+        double minStep = Double.POSITIVE_INFINITY;
+        double maxStep;
+        double offTarget;
+
+        void clearStats() {
+            maxLead = Double.NEGATIVE_INFINITY;
+            maxOffTarget = 0.0;
+            minStep = Double.POSITIVE_INFINITY;
+            maxStep = 0.0;
+        }
+
+        Stream(double rate, double interval, double jitter, long seed) {
+            this.rate = rate;
+            this.interval = interval;
+            this.jitter = jitter;
+            this.random = new java.util.Random(seed);
+        }
+
+        void run(double seconds) {
+            for (int i = 0, n = (int) Math.round(seconds * 60); i < n; i++) {
+                frame();
+            }
+        }
+
+        /** The partner's stamps jump forward, as they do when its pause ended before ours. */
+        void skipStamps(double ourSeconds) {
+            partnerTime += ourSeconds * rate;
+        }
+
+        void frame() {
+            double dt = 1.0 / 60.0;
+            now += dt;
+            partnerTime += dt * rate;
+            while (nextSend <= now) {
+                nextSend += interval;
+                inFlight.add(new double[] {now + 0.005 + random.nextDouble() * jitter, partnerTime});
+            }
+            while (!inFlight.isEmpty() && inFlight.peek()[0] <= now) {
+                timeline.noteSample(inFlight.poll()[1]);
+            }
+            double before = timeline.cursor();
+            double cursor = timeline.advance(dt);
+            if (!checkFrames || Double.isNaN(before)) {
+                return;
+            }
+            double step = (cursor - before) / dt;
+            minStep = Math.min(minStep, step);
+            maxStep = Math.max(maxStep, step);
+            maxLead = Math.max(maxLead, cursor - timeline.latestSampleTime());
+            double target = timeline.latestSampleTime() - timeline.delaySeconds();
+            offTarget = Math.abs(cursor - target);
+            maxOffTarget = Math.max(maxOffTarget, offTarget);
+        }
+    }
+
     /** {@link #settle(double, int)} at any frame and sample step. */
     private double settle(double startStamp, double step, int frames) {
         timeline.noteSample(startStamp);
