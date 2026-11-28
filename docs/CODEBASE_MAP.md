@@ -322,12 +322,13 @@ Owns: every wire type, since the enum lives here.
   installs the input listeners; `CoopSharedPauseCoordinator` computes the effective pause;
   `CoopFastForwardLock` owns every `MethodHandles` touch of the engine's fast-forward state;
   `CoopClockReconciler` converges the guest's clock. Owns `TIME_SNAPSHOT`, `PAUSE_INTENT`.
-- **`coop.combat`** (15) - own-fleet battles plus the Phase 33 AI ally. `CoopBattleBridge`;
+- **`coop.combat`** (18) - own-fleet battles plus the Phase 33 AI ally. `CoopBattleBridge`;
   `CoopBattleStatus` + `CoopBattleStatusCombatPlugin`; `CoopPartnerPilot` +
   `CoopPartnerPilotCombatPlugin` (Archon track: tags the partner's ships for the Cooperative Combat
   fork and deploys the partner's flagship; inert unless `CoOpCombat` is enabled or
   `coop.jointCommand` is on); `CoopJointCommand` (clears and restores the combat-ship ally flag on
-  partner ships for the experimental joint-command policy);
+  partner ships for the experimental joint-command policy); `CoopPartnerOfficerXp` (the partner officers' vanilla XP share);
+  `CoopPartnerRecovery` + `CoopRecoveryPen` (the `coop.allyRecovery` offer for ships lost alongside the partner);
   `CoopBattleResult` + `CoopBattleResultReconciler`; `CoopNpcThreatWatcher` (vanilla pursuit AI ->
   guest local combat; its per-frame battle eject skips a partner mirror whose
   `CoopMirrorTags.ALLY_ALLOWED_FLAG` is set, since that mirror is in the fight because its owner
