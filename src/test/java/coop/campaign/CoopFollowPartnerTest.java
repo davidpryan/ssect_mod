@@ -36,4 +36,21 @@ class CoopFollowPartnerTest {
         assertNull(CoopFollowPartner.steerTarget(Float.NaN, 0f, 1000f, 0f));
         assertNull(CoopFollowPartner.steerTarget(0f, 0f, Float.POSITIVE_INFINITY, 0f));
     }
+
+    @Test
+    void aClickPausesFollowingAndItResumesAfterTheYield() {
+        float y = CoopFollowPartner.yieldLeft(0f, 0.1f, true);
+        assertEquals(CoopFollowPartner.YIELD_AFTER_CLICK, y, 0.001f);
+        y = CoopFollowPartner.yieldLeft(y, 1.5f, false);
+        assertEquals(0.5f, y, 0.001f);
+        y = CoopFollowPartner.yieldLeft(y, 1.0f, false);
+        assertEquals(0f, y, 0.001f);
+    }
+
+    @Test
+    void holdingTheMouseKeepsFollowingPaused() {
+        float y = CoopFollowPartner.yieldLeft(0f, 0.1f, true);
+        y = CoopFollowPartner.yieldLeft(y, 5f, true);
+        assertEquals(CoopFollowPartner.YIELD_AFTER_CLICK, y, 0.001f);
+    }
 }
