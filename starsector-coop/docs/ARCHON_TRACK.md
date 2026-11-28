@@ -430,6 +430,9 @@ joiner's log says why once. The contract gains `coop.ccPilotRequests`, `coop.pil
 | 49 | The host kills a bounty itself | paid once, by vanilla; no `partner's kill` line; the guest's entry turns completed |
 | 50 | `coop.guestQuests` turned off mid-session | the guest's bounty entries go within about 3 s; no further `BOUNTY_SET` lines |
 | 51 | Save and reload the guest while it shows an entry | loads cleanly; the entry is back after the host's next set; in a solo load it ends itself after 10 days |
+| 52 | Session on a clean link (same machine or LAN), wait a minute on the campaign map | after 30 s each feed shows `Co-op: state stream 20 Hz - clean 30 s` and the status line ends in `20 Hz`; within about a minute `Coop interpolation delay ->` lands near 110 ms; the partner's icon still glides, no stutter |
+| 53 | Same session, a sector with a few hundred NPC fleets (late game or Nexerelin) | no hitch every 6 to 10 s on the guest; the host's log has no `Coop TCP outbound NPC_FLEET_SET frame is` warning; NPC fleets on both maps agree |
+| 54 | Joint command on, partner opens the tactical map during a fight with ships moving | ships glide on the partner's map; pausing combat stops them dead; a ship that warps or phases far jumps at once rather than sliding |
 
 Unverified until checks 26 to 33 run: that vanilla, MagicLib and the common faction mods mark
 their quest targets `$missionImportant` or listen to them from an intel at the moment the fleet joins
@@ -485,3 +488,11 @@ click that switches the toggle on is not taken as the player steering. Verified 
 cleared after each movement step, so the destination persists after following lets go. Unit-tested
 against a model of that steering; not yet run in the game. In the same pass the interpolation delay
 now narrows only after 30 s without a wider ask (`CoopNetPump.INTERP_DELAY_NARROW_CALM_MILLIS`).
+
+View-lag pass (2026-11-28). How far one player's view trails the other's, cut in four places; the
+ledger is the Phase 29 entry in `docs/COOP_MP_IMPLEMENTATION_PLAN_V1.md`. A clean link now climbs to
+20 Hz (a user decision) and the interpolation floor is 100 ms, so a clean link buffers about 110 ms
+instead of 210 to 250; 10 Hz behaves as before. The streams send at their real rate (10 Hz had been
+running at about 8.5). A large `NPC_FLEET_SET` travels deflated at about a third of its size, so the
+whole-sector resync no longer holds up everything behind it on TCP. The partner's tactical map moves
+ships on between snapshots and blends corrections in (`JointTacticalMotion`). Live checks 52 to 54.
