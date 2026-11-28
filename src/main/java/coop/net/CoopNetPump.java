@@ -4727,6 +4727,8 @@ public class CoopNetPump implements EveryFrameScript {
                  // Archon track: the giver already removed the ship or cargo; same argument as
                  // CREDITS_GRANT.
                  COOP_GIFT,
+                 // Archon track: a fleet's loadouts are as true after the drop as before it.
+                 FLEET_REFIT,
                  // 0.1.1, and the one member of isConnectionScopedControl that survives: a pre-drop
                  // ack is the partner saying it applied those seqs, which stays true after the drop.
                  // Honouring it is what stops the resume replaying messages that already landed.
@@ -5457,6 +5459,12 @@ public class CoopNetPump implements EveryFrameScript {
             case JOINT_ORDER, JOINT_ORDER_ACK, JOINT_TACTICAL, JOINT_FLEET_REQUEST, JOINT_FLEET_REPLY -> {
                 if (isGameplaySessionActive()) {
                     offerJoint(message);
+                }
+            }
+            case FLEET_REFIT -> {
+                if (isGameplaySessionActive()) {
+                    fleetMirror.applyRefits(coop.fleet.CoopMirrorRefits.decode(CoopMessages.parseBody(message)),
+                            coop.campaign.CoopCampaignReplicator::applyRefitToMirror);
                 }
             }
             case COOP_GIFT -> {
@@ -9392,12 +9400,47 @@ public class CoopNetPump implements EveryFrameScript {
             }
             campaignReplicator.tickPartnerOfficerXp(fleetMirror::ownerMemberIdFor);
             coop.combat.CoopPartnerRecovery.tick();
+            tickRefitBroadcast();
             coop.combat.CoopAllyBattleOutcome outcome = fleetMirror.takeAllyBattleOutcome();
             if (outcome != null) {
                 sendAllyBattleResult(outcome);
             }
         } catch (RuntimeException | LinkageError ex) {
             CoopLog.warn(CoopNetPump.class, "Failed to poll the coop ally battle surface", ex);
+        }
+    }
+
+    private final coop.fleet.CoopMirrorRefits refitBroadcast = new coop.fleet.CoopMirrorRefits();
+
+    /**
+     * Archon track: sends this player's real loadouts while Fight Alongside is on, so the ships that
+     * fight beside the partner fly what this player fitted (see {@link coop.fleet.CoopMirrorRefits}).
+     */
+    private void tickRefitBroadcast() {
+        long now = clockMillis.getAsLong();
+        if (!refitBroadcast.dueForCheck(now)) {
+            return;
+        }
+        com.fs.starfarer.api.campaign.CampaignFleetAPI fleet =
+                Global.getSector() == null ? null : Global.getSector().getPlayerFleet();
+        com.fs.starfarer.api.characters.AbilityPlugin ally = fleet == null ? null
+                : fleet.getAbility(coop.campaign.CoopAllyToggleAbility.ABILITY_ID);
+        if (ally == null || !ally.isActive()) {
+            refitBroadcast.reset();
+            return;
+        }
+        java.util.Map<String, String> details = new java.util.LinkedHashMap<>();
+        for (com.fs.starfarer.api.fleet.FleetMemberAPI member : fleet.getFleetData().getMembersListCopy()) {
+            String detail = coop.campaign.CoopCampaignReplicator.encodeShipForGift(member);
+            if (detail != null && member.getId() != null) {
+                details.put(member.getId(), detail);
+            }
+        }
+        String body = refitBroadcast.bodyToSend(details, now);
+        if (body != null) {
+            service.send(CoopMessages.bodyMessage(CoopMessages.Type.FLEET_REFIT, sessionState.sessionId(),
+                    service.nextSeq(), now, body));
+            CoopLog.debug(CoopNetPump.class, "Coop FLEET_REFIT sent ships=" + details.size());
         }
     }
 

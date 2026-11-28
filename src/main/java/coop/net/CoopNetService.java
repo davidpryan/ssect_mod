@@ -1159,7 +1159,7 @@ public class CoopNetService {
         switch (message.type()) {
             case TIME_SNAPSHOT, NPC_FLEET_SET, PLAYER_REP_SNAPSHOT, MISSION_POOL_SNAPSHOT, LINK_STATUS,
                  // Archon track: the partner's map wants the latest picture only.
-                 JOINT_TACTICAL -> {
+                 JOINT_TACTICAL, FLEET_REFIT -> {
                 return message.type().name();
             }
             case STATE_DATAGRAM -> {

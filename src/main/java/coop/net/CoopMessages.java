@@ -370,7 +370,12 @@ public final class CoopMessages {
          * Archon track: a ship or cargo handed to the partner ({@code coop.campaign.CoopGift}). Reliable
          * one-shot with a ledger id: the giver has already removed it, so losing it destroys it.
          */
-        COOP_GIFT
+        COOP_GIFT,
+        /**
+         * Archon track: the sender's real ship loadouts for its mirror ({@code coop.fleet.CoopMirrorRefits}).
+         * Whole state, latest wins: coalesced, resent by its producer, so not reliable.
+         */
+        FLEET_REFIT
     }
 
     /**
@@ -460,6 +465,8 @@ public final class CoopMessages {
                  // Archon track joint command: battle-scoped and time-sensitive; a resend after a
                  // reconnect would order ships in a battle that has moved on.
                  JOINT_ORDER, JOINT_ORDER_ACK, JOINT_TACTICAL, JOINT_FLEET_REQUEST, JOINT_FLEET_REPLY,
+                 // Archon track: whole state, resent every minute by its producer.
+                 FLEET_REFIT,
                  PING, PONG, UDP_PROBE, PATH_PROBE -> false;
         };
     }
