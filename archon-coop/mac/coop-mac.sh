@@ -8,6 +8,12 @@
 #   coop-mac.sh install                after a git pull: rebuild; the guest copy is refreshed too
 #   coop-mac.sh logs                   zip both logs and recordings onto the Desktop, to send back
 #
+# A partner on a Windows PC, after install on this Mac (see archon-coop/WINDOWS_QUICKSTART.md):
+#   coop-mac.sh pack                   zip this copy's ticked mods with the Windows setup script, to send
+#   coop-mac.sh role APP host          host on port 7777 (APP: /Applications/Starsector.app)
+#   coop-mac.sh address                the address to give your partner (Tailscale, or the same network)
+#   coop-mac.sh password APP PW [NAME] the session password (the same on both computers) and your name
+#
 # The semi-automated test (the runner drives both games through the mod's in-game test bridge):
 #   coop-mac.sh bridge both on         give both copies the test bridge (loopback only, random token);
 #                                      "basic" instead of "on" leaves out the campaign checks' verbs
@@ -42,6 +48,12 @@
 #   coop-mac.sh role    APP host|guest|off [HOST]   host on 7777, join HOST:7777 (default 127.0.0.1), or neither;
 #                                      both roles get one fixed seed
 #   coop-mac.sh doctor                 the test bot's read-only check of both copies
+#   coop-mac.sh pack    [APP] [DIR]    every mod ticked in APP, as installed there, plus
+#                                      archon-coop/windows/ (coop-win.bat), in one zip (default DIR:
+#                                      ~/Desktop). The partner unzips it and runs coop-win.bat
+#   coop-mac.sh password APP PASSWORD|off [NAME]   the session password and player name, in
+#                                      <saves>/common/coop_options.json.data (same password on both)
+#   coop-mac.sh address                this Mac's addresses: Tailscale, then the same network
 #   coop-mac.sh logs    [HOST_APP] [GUEST_APP]   collect both logs and recordings into one zip
 #   coop-mac.sh help                   this list
 #
@@ -90,6 +102,7 @@ for d in sorted(os.listdir(mods)):
     p = os.path.join(mods, d, "mod_info.json")
     try: s = open(p, encoding="utf-8", errors="replace").read()
     except OSError: continue
+    s = re.sub(r'"dependencies"\s*:\s*\[.*?\]', '', s, flags=re.S)   # a dependency's id is not the mod's
     m = re.search(r'"id"\s*:\s*"([^"]+)"', s)
     if m and m.group(1).lower() == want:
         print(os.path.join(mods, d)); break
@@ -140,6 +153,7 @@ show() {
       say "Test bridge:  off"
     fi
   fi
+  say "Password:     $(password_state)"
   local m; for m in xstream-1.4.10.jar log4j-1.2.9.jar json.jar lwjgl.jar lwjgl_util.jar; do
     [ -f "$CORE/$m" ] || say "Missing:      $CORE/$m (the build needs it)"
   done
@@ -458,6 +472,154 @@ say_how_to_connect() {
   say "Both games then show the co-op lobby. The guest presses Ready, then the host presses Start session."
 }
 
+# The options file the game reads before a session: saves/common next to the mods folder.
+options_file() { printf '%s' "$(dirname "$MODS")/saves/common/coop_options.json.data"; }
+
+password_state() {
+  local f; f="$(options_file)"
+  [ -f "$f" ] || { printf 'none'; return 0; }
+  python3 - "$f" <<'PY'
+import json, sys
+try: data = json.load(open(sys.argv[1], encoding="utf-8"))
+except Exception: print("unreadable (" + sys.argv[1] + " is not plain JSON)"); sys.exit(0)
+print("set (in " + sys.argv[1] + ")" if isinstance(data, dict) and data.get("coop.password") else "none")
+PY
+}
+
+# Sets coop.password (or removes it with off) and, given a name, coop.playerName in this copy's
+# saves/common/coop_options.json.data. Other keys in the file stay as they are.
+set_password() {
+  local pw="${1:-}" name="${2:-}" f
+  [ -n "$pw" ] || die "say the password, or off: coop-mac.sh password APP PASSWORD|off [NAME]"
+  f="$(options_file)"
+  mkdir -p "$(dirname "$f")"
+  python3 - "$f" "$pw" "$name" <<'PY'
+import json, os, sys
+path, pw, name = sys.argv[1:4]
+data = {}
+if os.path.exists(path):
+    text = open(path, encoding="utf-8").read()
+    if text.strip():
+        try: data = json.loads(text)
+        except ValueError: sys.exit("STOP: " + path + " is not plain JSON, so it was left alone. Fix or delete it, then try again")
+        if not isinstance(data, dict): sys.exit("STOP: " + path + " is not a JSON object, so it was left alone")
+if pw in ("off", "none"):
+    data.pop("coop.password", None)
+    print("Password:     none (an open session)")
+else:
+    data["coop.password"] = pw
+    print("Password:     set (your partner sets the same one)")
+if name:
+    data["coop.playerName"] = name
+    print("Player name:  " + name)
+with open(path, "w", encoding="utf-8") as out:
+    json.dump(data, out, indent=2)
+    out.write("\n")
+print("Saved in:     " + path)
+PY
+}
+
+# This Mac's IPv4 addresses, Tailscale's 100.64.0.0/10 range first, then the same network.
+show_addresses() {
+  local ip kind lines=""
+  for ip in $(ifconfig 2>/dev/null | awk '/inet /{print $2}'); do
+    case "$ip" in
+      127.*|169.254.*) continue ;;
+      100.6[4-9].*|100.[7-9][0-9].*|100.1[01][0-9].*|100.12[0-7].*) kind="1Tailscale" ;;
+      10.*|192.168.*|172.1[6-9].*|172.2[0-9].*|172.3[01].*) kind="2Same network" ;;
+      *) kind="3Other" ;;
+    esac
+    lines="$lines$kind|$ip
+"
+  done
+  [ -n "$lines" ] || { say "This Mac has no network address right now."; return 0; }
+  say "Give your partner the address that fits how you connect:"
+  printf '%s' "$lines" | sort | while IFS='|' read -r kind ip; do
+    [ -n "$ip" ] && printf '  %-13s %s\n' "${kind#?}" "$ip"
+  done
+  say ""
+  say "Tailscale: both computers signed in to one tailnet; the 100.x.y.z address works from anywhere."
+  say "Same network: only when both computers are in the same house."
+  say "Anything else needs port 7777 forwarded for TCP and UDP on your router (starsector-coop/docs/player/CONNECT.md)."
+  say "The first time this Mac hosts, macOS asks whether java may accept incoming connections. Allow it."
+}
+
+# One zip for a partner's PC: every mod ticked in this copy, exactly as installed here (the connect
+# check compares the two mod lists, versions and folder names), plus archon-coop/windows/, whose
+# coop-win.bat installs them on Windows. pack.json records the ticked list and the co-op build.
+make_pack() {
+  local out_dir="${1:-$HOME/Desktop}" win="$REPO/archon-coop/windows"
+  [ -f "$win/coop-win.ps1" ] && [ -f "$win/coop-win.bat" ] \
+    || die "the Windows scripts are missing from this checkout ($win). Run git pull"
+  [ -f "$MODS/enabled_mods.json" ] || die "no $MODS/enabled_mods.json yet. Run: coop-mac.sh install"
+  mkdir -p "$out_dir"
+  python3 - "$MODS" "$win" "$out_dir" <<'PY'
+import json, os, re, sys, time, zipfile
+mods, win, out_dir = sys.argv[1:4]
+
+def mod_id(folder):
+    try: s = open(os.path.join(folder, "mod_info.json"), encoding="utf-8", errors="replace").read()
+    except OSError: return None
+    s = re.sub(r'"dependencies"\s*:\s*\[.*?\]', '', s, flags=re.S)   # a dependency's id is not the mod's
+    m = re.search(r'"id"\s*:\s*"([^"]+)"', s)
+    return m.group(1) if m else None
+
+folders = {}
+for d in sorted(os.listdir(mods)):
+    if os.path.isdir(os.path.join(mods, d)):
+        i = mod_id(os.path.join(mods, d))
+        if i and i.lower() not in folders:
+            folders[i.lower()] = d
+try:
+    enabled = json.load(open(os.path.join(mods, "enabled_mods.json"))).get("enabledMods", [])
+except Exception:
+    sys.exit("STOP: could not read " + os.path.join(mods, "enabled_mods.json") + ". Run: coop-mac.sh enable")
+packed = [(str(e), folders[str(e).lower()]) for e in enabled if str(e).lower() in folders]
+for e in enabled:
+    if str(e).lower() not in folders:
+        print("Not packed:   " + str(e) + " is ticked but no folder in " + mods + " has that id")
+if "coop" not in [e.lower() for e, _ in packed]:
+    sys.exit("STOP: the co-op mod is not ticked in " + mods + ". Run: coop-mac.sh install")
+coop_dir = os.path.join(mods, folders["coop"])
+if not os.path.isfile(os.path.join(coop_dir, "jars", "coop-forks.jar")):
+    sys.exit("STOP: " + coop_dir + " has no jars/coop-forks.jar. Run: coop-mac.sh install")
+
+build = "unknown"
+try:
+    with zipfile.ZipFile(os.path.join(coop_dir, "jars", "coop.jar")) as jar:
+        m = re.search(r"^Coop-Git-Commit:\s*(\S+)", jar.read("META-INF/MANIFEST.MF").decode("utf-8", "replace"), re.M)
+        if m: build = m.group(1)
+except Exception:
+    pass
+
+out = os.path.join(out_dir, "coop-pack-%s-%s.zip" % (build, time.strftime("%Y%m%d-%H%M")))
+count = 0
+with zipfile.ZipFile(out + ".part", "w", zipfile.ZIP_DEFLATED) as z:
+    for mid, folder in packed:
+        for base, dirs, files in os.walk(os.path.join(mods, folder)):
+            dirs[:] = sorted(d for d in dirs if d not in (".git", "__MACOSX"))
+            for f in sorted(files):
+                if f in (".DS_Store", "Thumbs.db") or f.startswith("._"):
+                    continue
+                full = os.path.join(base, f)
+                z.write(full, "mods/" + os.path.relpath(full, mods).replace(os.sep, "/"))
+                count += 1
+    # cmd.exe and Windows PowerShell want Windows line endings in the scripts.
+    for f in ("coop-win.bat", "coop-win.ps1", "README.txt"):
+        data = open(os.path.join(win, f), "rb").read().replace(b"\r\n", b"\n").replace(b"\n", b"\r\n")
+        z.writestr(f, data)
+    info = {"made": time.strftime("%Y-%m-%d %H:%M %z"), "madeOn": "Mac", "coopBuild": build,
+            "enabledMods": [e for e, _ in packed], "folders": {e: f for e, f in packed}}
+    z.writestr("pack.json", json.dumps(info, indent=2) + "\n")
+os.replace(out + ".part", out)
+print("Packed:       " + ", ".join("%s (%s)" % (f, e) for e, f in packed) + " - %d files" % count)
+print("Co-op build:  " + build)
+print("Zip:          %s (%.1f MB)" % (out, os.path.getsize(out) / 1e6))
+PY
+  say "Send that zip to your partner. On Windows they unzip it (Extract All) and double-click coop-win.bat."
+  say "Make a new pack after every install here, so the two games stay the same."
+}
+
 # Both copies' logs and recordings, in one zip on the Desktop, ready to drag into a chat.
 collect_logs() {
   local host="${1:-$HOST_APP}" guest="${2:-$GUEST_APP}" base="$HOME/Desktop/coop-logs" dir zip
@@ -523,6 +685,9 @@ case "$cmd" in
   doctor)  [ -f "$BOT" ] || die "the test bot is missing from this checkout ($BOT). Run git pull"
            sh "$BOT" doctor --host "$HOST_APP" --guest "$GUEST_APP" "$@" ;;
   logs)    collect_logs "${1:-}" "${2:-}" ;;
+  pack)    resolve_app "${1:-}"; make_pack "${2:-}" ;;
+  password) resolve_app "${1:-}"; set_password "${2:-}" "${3:-}" ;;
+  address) show_addresses ;;
   help|-h|--help) usage ;;
   *) die "unknown command '$cmd'. Run: coop-mac.sh help" ;;
 esac

@@ -108,6 +108,7 @@ own mods and saves. `check ~/Applications/Starsector-Guest.app` shows `Plays as:
 - `role <app> off` removes the flags again, for normal play.
 - For two Macs, skip the copy. Run `install` and `role <app> host` on one, and `install` and
   `role <app> guest <host's address>` on the other.
+- For a partner on a Windows PC, see section 6.
 
 Two games need a lot of memory, so close other apps first. Then:
 
@@ -145,6 +146,20 @@ Run `./archon-coop/mac/coop-mac.sh logs` and send the zip.
 
 The longer test plan, with 25 checks, is in `INSTALL_AND_TEST.md`. When a check fails, run
 `./archon-coop/mac/coop-mac.sh logs` and send the zip with the check's number.
+
+## 6. A partner on a Windows PC
+
+The Windows PC does not build anything. This Mac sends it the mods it runs, in one zip:
+
+```sh
+./archon-coop/mac/coop-mac.sh pack       # coop-pack-<build>-<time>.zip on the Desktop
+./archon-coop/mac/coop-mac.sh address    # the address your partner types (Tailscale first)
+./archon-coop/mac/coop-mac.sh password /Applications/Starsector.app pick-one Host   # optional
+```
+
+The partner unzips it and double-clicks `coop-win.bat`, which installs the same mods, ticks the same
+list and joins this Mac. Make a new pack after every `install`. The whole walk-through, with
+Tailscale, is `WINDOWS_QUICKSTART.md`.
 
 ## When something goes wrong
 

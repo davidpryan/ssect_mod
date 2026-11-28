@@ -3,8 +3,9 @@
 2026-11-28, for Starsector **0.98.5a-RC9**. This is the whole two-computer test plan from
 `INSTALL_AND_TEST.md` (same 25 checks, same numbers), for two Macs. **Nothing here has been run in a
 live game or on a Mac yet.** Anything marked *confirm* is a best guess to check on the first evening.
-If the partner's computer is a Windows PC, that machine follows `INSTALL_AND_TEST.md` and
-`docs/player/INSTALL.md` (its launcher works); everything else here still applies.
+If the partner's computer is a Windows PC, it installs from a pack the host Mac makes
+(`coop-mac.sh pack`) with `archon-coop/windows/coop-win.bat`; see `WINDOWS_QUICKSTART.md`. Everything
+else here still applies.
 
 The build, the install and the classpath edit are done by one script, `archon-coop/mac/coop-mac.sh`,
 described in **`archon-coop/MAC_QUICKSTART.md`** in the `ssect_mod` repo. This plan starts where the
@@ -69,19 +70,23 @@ The `Role flags:` line it prints should show the host's address. The address arg
 
 **The host's address.**
 
-- Same network: run `ipconfig getifaddr en0` on the host Mac.
-- Different houses: either both install Tailscale and the guest uses the host's Tailscale address,
-  or the host forwards port 7777 for **both TCP and UDP** on the router (`docs/player/CONNECT.md`).
+- `./archon-coop/mac/coop-mac.sh address` on the host Mac prints it: the Tailscale address first,
+  then the home-network one (the same as `ipconfig getifaddr en0`).
+- Same network: use the home-network address.
+- Different houses: either both install Tailscale and the guest uses the host's Tailscale address
+  (`WINDOWS_QUICKSTART.md` section 2 walks through it), or the host forwards port 7777 for **both
+  TCP and UDP** on the router (`docs/player/CONNECT.md`).
 
 **Other connection settings.** A password and player names go in
-`<mods folder's parent>/saves/common/coop_options.json.data` on each Mac (plain JSON; the `.data`
-ending is required):
+`<mods folder's parent>/saves/common/coop_options.json.data` on each Mac. The script writes them:
 
-```json
-{ "coop.password": "pick-one", "coop.playerName": "Host" }
+```sh
+./archon-coop/mac/coop-mac.sh password /Applications/Starsector.app pick-one Host
 ```
 
-Use the same password on both and different names.
+That file is plain JSON (`{ "coop.password": "pick-one", "coop.playerName": "Host" }`; the `.data`
+ending is required), and `password <app> off` removes the password. Use the same password on both
+and different names.
 
 The first time the host Mac hosts, macOS asks whether java may accept incoming connections. Allow it.
 
