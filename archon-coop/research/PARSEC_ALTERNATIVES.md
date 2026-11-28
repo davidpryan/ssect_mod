@@ -9,12 +9,16 @@ Short answer: yes, two. Both are built as beta branches on a shared base:
 | --- | --- |
 | `archon/remote-pilot` | The shared base: the partner's own keyboard and mouse fly Cooperative Combat's player 2 on the fighting machine, with mouse aiming |
 | `archon/battle-view` | Option 1 below: the partner's game draws the battle from streamed state. Install and test: `archon-coop/features/battle-view/README.md` |
-| `archon/battle-stream` | Option 2 below: the fighting machine's screen as video inside the partner's game (built in a second thread) |
+| `claude/project-thread-37xlvh` (pull request #19) | Option 2 below, "Watch and fly": the fighting machine's screen as video inside the partner's game. Install and test: `archon-coop/BATTLE_STREAM.md` on that branch |
+
+Both open from main's *join any battle* prompt once the partner flies a ship (the battle view also
+from the joint tactical map dialog), so the partner's fleet does not have to be in the battle.
 
 ## Why this is hard
 
 A Starsector battle runs on one machine only. The partner's fleet joins as AI allies
-(*Fight Alongside*), and the partner's campaign waits paused until it ends. Anything the partner sees
+(*Fight Alongside*), or the partner takes one ship of the battle (*join any battle*), and the
+partner's campaign waits paused until it ends. Anything the partner sees
 of the battle, and anything they do in it, has to cross the network.
 
 ## The options

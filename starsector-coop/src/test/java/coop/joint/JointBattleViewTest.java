@@ -143,6 +143,28 @@ class JointBattleViewTest {
     // ---- the stream switch -----------------------------------------------------------------------
 
     @Test
+    void theViewWatchLineIsItsOwnTagInsideJointOrder() {
+        Set<String> tags = Set.of(JointViewWatch.TAG, JointMapWatch.TAG, JointPilotInput.TAG, JoinBattleWire.REQUEST_TAG);
+        assertEquals(4, tags.size(), "every line inside JOINT_ORDER has its own tag");
+        String open = JointViewWatch.encode(true);
+        assertNull(JointMapWatch.decode(open));
+        assertNull(JointPilotInput.decode(open));
+        assertFalse(JoinBattleWire.isRequest(open));
+        assertNull(JointOrderCodec.decode(open));
+        assertNull(JointViewWatch.decode(JointMapWatch.encode(true)));
+        assertNull(JointViewWatch.decode(new JointPilotInput(1L, 2L, Set.of("FIRE"), JointPilotInput.AIM_NONE, 0f, 0f,
+                0L).encode()));
+        JointHooks.reset();
+        try {
+            JointHooks.offerRemoteOrder(open);
+            assertTrue(JointHooks.drainPilotRequests().isEmpty(), "not mistaken for a join request");
+            assertEquals(List.of(open), JointHooks.drainRemoteOrders());
+        } finally {
+            JointHooks.reset();
+        }
+    }
+
+    @Test
     void theViewWatchOpensTimesOutAndSetsTheRate() {
         assertEquals(Boolean.TRUE, JointViewWatch.decode(JointViewWatch.encode(true)));
         assertEquals(Boolean.FALSE, JointViewWatch.decode(JointViewWatch.encode(false)));
@@ -353,9 +375,9 @@ class JointBattleViewTest {
         assertEquals(10f, left[1], 0.001f, "to the left of a ship facing up is +y");
         assertEquals(0, JointViewCapture.pct(Float.NaN));
         assertEquals(100, JointViewCapture.pct(1.7f));
-        float[] size = JointMapDialog.viewSize(1920f, 1080f);
-        assertEquals(1920f - 2 * JointMapDialog.VIEW_MARGIN, size[0], 0.001f);
-        float[] fallback = JointMapDialog.viewSize(Float.NaN, -1f);
+        float[] size = JointBattleViewWindow.viewSize(1920f, 1080f);
+        assertEquals(1920f - 2 * JointBattleViewWindow.VIEW_MARGIN, size[0], 0.001f);
+        float[] fallback = JointBattleViewWindow.viewSize(Float.NaN, -1f);
         assertTrue(fallback[0] >= 400f && fallback[1] >= 300f);
     }
 }

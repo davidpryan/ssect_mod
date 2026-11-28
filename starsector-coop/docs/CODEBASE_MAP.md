@@ -347,8 +347,9 @@ Owns: every wire type, since the enum lives here.
     `JointViewFrame` (`JOINT_VIEW`, about 20 Hz while `JointViewWatch` says the partner is looking;
     `JointViewDefSchedule` decides which sprite definitions ride along); on the partner's machine
     `JointViewSession` and `JointViewModel` play the frames back on the fighter's clock
-    (`JointViewClock`) and `JointBattleViewPanel` draws them with `JointViewSprites`. It opens from
-    `JointMapDialog`.
+    (`JointViewClock`) and `JointBattleViewPanel` draws them with `JointViewSprites`.
+    `JointBattleViewWindow` opens it over `JointMapDialog` or over `JoinBattleDialog`'s flying page;
+    with no partner fleet in the battle, `JointCommandCombatPlugin`'s idle branch still streams it.
 
   Host policies are `coop.joint.mode`, `coop.joint.cp` and `coop.joint.doctrine` (the shared
   doctrine, which either player edits on the Coop Options page; a guest's edit is `JOINT_DOCTRINE`).

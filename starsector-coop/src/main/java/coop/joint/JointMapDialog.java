@@ -40,8 +40,6 @@ public final class JointMapDialog implements InteractionDialogPlugin, CoopDismis
     static final String TEXT_REOPEN = "Reopen tactical map";
     static final String TEXT_VIEW = "Fly your ship (battle view)";
     static final String TEXT_CLOSE = "Close";
-    /** Margin around the battle view: it fills nearly the whole screen. */
-    static final float VIEW_MARGIN = 16f;
 
     /** Margin kept around the map so the dialog never covers the whole screen. */
     static final float SCREEN_MARGIN = 80f;
@@ -61,10 +59,7 @@ public final class JointMapDialog implements InteractionDialogPlugin, CoopDismis
     private boolean mapOpen;
     private boolean closed;
     private boolean warned;
-    private CustomVisualDialogDelegate.DialogCallbacks viewCallbacks;
-    private JointViewSession viewSession;
-    private JointBattleViewPanel viewPanel;
-    private boolean viewOpen;
+    private final JointBattleViewWindow view = new JointBattleViewWindow("tactical map dialog");
     private boolean mapAfterView;
     private boolean viewAfterMap;
 
@@ -100,12 +95,12 @@ public final class JointMapDialog implements InteractionDialogPlugin, CoopDismis
     }
 
     public boolean isViewOpen() {
-        return viewOpen;
+        return view.isOpen();
     }
 
     /** The open battle view's panel, or null; for tests and the agent bridge. */
     public JointBattleViewPanel viewPanel() {
-        return viewPanel;
+        return view.isOpen() ? view.panel() : null;
     }
 
     /**
@@ -117,7 +112,7 @@ public final class JointMapDialog implements InteractionDialogPlugin, CoopDismis
             sendWatch(true);
         }
         // Tab switches between the view and the map: the one closing must be gone before the other opens.
-        if (mapAfterView && !viewOpen && !closed) {
+        if (mapAfterView && !view.isOpen() && !closed) {
             mapAfterView = false;
             openMap();
         }
@@ -134,7 +129,7 @@ public final class JointMapDialog implements InteractionDialogPlugin, CoopDismis
 
     @Override
     public String bridgeTitle() {
-        return "Joint tactical map" + (mapOpen ? " (open)" : viewOpen ? " (battle view open)" : "");
+        return "Joint tactical map" + (mapOpen ? " (open)" : view.isOpen() ? " (battle view open)" : "");
     }
 
     @Override
@@ -214,7 +209,7 @@ public final class JointMapDialog implements InteractionDialogPlugin, CoopDismis
         }
         closed = true;
         closeMap();
-        closeView();
+        view.close();
         InteractionDialogAPI open = dialog;
         dialog = null;
         if (open == null) {
@@ -240,7 +235,7 @@ public final class JointMapDialog implements InteractionDialogPlugin, CoopDismis
     }
 
     private void openMap() {
-        if (mapOpen || viewOpen || dialog == null) {
+        if (mapOpen || view.isOpen() || dialog == null) {
             return;
         }
         float[] size = mapSize(screenWidth(), screenHeight());
@@ -275,58 +270,17 @@ public final class JointMapDialog implements InteractionDialogPlugin, CoopDismis
     }
 
     private void openView() {
-        if (viewOpen || mapOpen || dialog == null || closed) {
+        if (view.isOpen() || mapOpen || dialog == null || closed) {
             return;
         }
-        float w = screenWidth();
-        float h = screenHeight();
-        float[] size = viewSize(w, h);
-        try {
-            viewSession = JointViewSession.live();
-            viewPanel = new JointBattleViewPanel(viewSession);
-            viewPanel.setOnEscape(this::closeView);
-            viewPanel.setOnTab(() -> {
-                mapAfterView = true;
-                closeView();
-            });
-            dialog.showCustomVisualDialog(size[0], size[1], new ViewDelegate());
-            viewOpen = true;
-            viewSession.open();
-            CoopLog.info(JointMapDialog.class, "Coop battle view opened " + (int) size[0] + "x" + (int) size[1]
-                    + "; keys: " + viewSession.keys().describe());
-        } catch (Throwable ex) {
-            viewOpen = false;
-            if (viewSession != null) {
-                viewSession.close();
+        boolean opened = view.open(dialog, () -> mapAfterView = true, null, () -> {
+            if (!closed) {
+                renderOptions(TEXT_OPEN);
             }
-            warnOnce("could not open the battle view", ex);
+        });
+        if (!opened) {
             renderOptions(TEXT_OPEN);
         }
-    }
-
-    private void closeView() {
-        JointViewSession session = viewSession;
-        if (session != null) {
-            session.close(); // lets go of the ship and stops the stream, even if the dismiss is never reported
-        }
-        viewOpen = false;
-        CustomVisualDialogDelegate.DialogCallbacks callbacks = viewCallbacks;
-        viewCallbacks = null;
-        if (callbacks == null) {
-            return;
-        }
-        try {
-            callbacks.dismissDialog();
-        } catch (Throwable ex) {
-            CoopLog.warn(JointMapDialog.class, "Coop battle view could not be closed", ex);
-        }
-    }
-
-    /** The battle view's size: the whole screen less a thin margin. Package-private for tests. */
-    static float[] viewSize(float screenWidth, float screenHeight) {
-        float w = Float.isFinite(screenWidth) && screenWidth > 0f ? screenWidth - VIEW_MARGIN * 2f : 1024f;
-        float h = Float.isFinite(screenHeight) && screenHeight > 0f ? screenHeight - VIEW_MARGIN * 2f : 700f;
-        return new float[]{Math.max(400f, w), Math.max(300f, h)};
     }
 
     /** Width and height for the map: the screen less a margin, capped. Package-private for tests. */
@@ -432,41 +386,6 @@ public final class JointMapDialog implements InteractionDialogPlugin, CoopDismis
             mapCallbacks = null;
             if (!closed) {
                 renderOptions(TEXT_REOPEN);
-            }
-        }
-    }
-
-    /** The battle view: vanilla's custom visual dialog holding {@link JointBattleViewPanel}. */
-    private final class ViewDelegate implements CustomVisualDialogDelegate {
-
-        @Override
-        public void init(CustomPanelAPI panel, DialogCallbacks callbacks) {
-            viewCallbacks = callbacks;
-        }
-
-        @Override
-        public CustomUIPanelPlugin getCustomPanelPlugin() {
-            return viewPanel;
-        }
-
-        @Override
-        public float getNoiseAlpha() {
-            return 0f;
-        }
-
-        @Override
-        public void advance(float amount) {
-        }
-
-        @Override
-        public void reportDismissed(int option) {
-            if (viewSession != null) {
-                viewSession.close();
-            }
-            viewOpen = false;
-            viewCallbacks = null;
-            if (!closed) {
-                renderOptions(TEXT_OPEN);
             }
         }
     }

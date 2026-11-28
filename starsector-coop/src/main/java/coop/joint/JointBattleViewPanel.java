@@ -55,6 +55,7 @@ public class JointBattleViewPanel implements CustomUIPanelPlugin {
     private JointViewModel.Scene scene;
     private Runnable onEscape;
     private Runnable onTab;
+    private String noShipHint;
     private CoopBitmapFont font;
     private boolean fontTried;
     private int drawFailures;
@@ -70,6 +71,11 @@ public class JointBattleViewPanel implements CustomUIPanelPlugin {
 
     public void setOnTab(Runnable onTab) {
         this.onTab = onTab;
+    }
+
+    /** The line shown while the player flies nothing; null for the default (take a ship with a key). */
+    public void setNoShipHint(String noShipHint) {
+        this.noShipHint = noShipHint == null || noShipHint.isBlank() ? null : noShipHint;
     }
 
     public JointViewSession session() {
@@ -564,7 +570,8 @@ public class JointBattleViewPanel implements CustomUIPanelPlugin {
                 top.add("No picture for " + scene.sinceFrameMillis() / 1000L + " s: the link may be slow or the battle over.");
             }
             if (me == null) {
-                top.add("Press " + keyName("SELECT_SHIP") + " to take a ship (Cooperative Combat player 2 on the other game).");
+                top.add(noShipHint != null ? noShipHint
+                        : "Press " + keyName("SELECT_SHIP") + " to take a ship (Cooperative Combat player 2 on the other game).");
             }
         }
         float ty = y + h - 8f;
@@ -578,7 +585,8 @@ public class JointBattleViewPanel implements CustomUIPanelPlugin {
                     + keyName("TURN_RIGHT") + " fly, " + keyName("STRAFE_LEFT") + "/" + keyName("STRAFE_RIGHT")
                     + " strafe, " + keyName("USE_SYSTEM") + " system, " + keyName("VENT_FLUX") + " vent, "
                     + keyName("SELECT_GROUP") + " next group, " + keyName("NEXT_TARGET") + " target, "
-                    + keyName("SELECT_SHIP") + " next ship. Wheel zooms, Tab map, Esc closes.";
+                    + keyName("SELECT_SHIP") + " next ship. Wheel zooms, " + (onTab != null ? "Tab map, " : "")
+                    + "Esc closes.";
             text(f, help, x + 12f, y + 30f, DIM, alphaMult);
         }
         if (scene == null || scene.pilot() == null || scene.pilotShip() == null) {

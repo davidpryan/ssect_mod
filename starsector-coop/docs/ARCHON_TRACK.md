@@ -352,8 +352,9 @@ or not their own fleet is there.
    in `coop.pilotResult.p2`, and publishes `coop.pilotedShip.p<N>` every frame. The fighting player
    is not asked; their screen says "<name> now flies <ship>".
 4. The joiner flies it on the fighting player's screen over Parsec or Steam Remote Play, or at the
-   same keyboard. The prompt then offers Pick another ship, Stop flying (the AI takes it back) and
-   Close. If their ship is lost, the list comes back. Not this battle or Close puts it away until the
+   same keyboard, or (with joint command on) from their own screen: Fly it from here (battle view)
+   opens the battle view, which their own keys and mouse fly (`archon-coop/features/battle-view`).
+   The prompt then offers Pick another ship, Stop flying (the AI takes it back) and Close. If their ship is lost, the list comes back. Not this battle or Close puts it away until the
    next battle; Cooperative Combat's own Pilot Next Ship key still works over the stream.
 
 Pausing needed no change. The host holds both clocks while either side's battle runs
