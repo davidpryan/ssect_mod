@@ -404,8 +404,12 @@ the reconnect grace.
 
 ### Archon track: shared wallet, joint command, following
 
-Four session rules and one ability bar toggle let you play as one faction with two fleets. All of
+These session rules and ability bar buttons let you play as one faction with two fleets. All of
 them are off until someone turns them on.
+
+- **Archon mode**, a session rule. One switch for all of the shared rules below (wallet,
+  experience, story points, free respec, ship recovery), plus joint command with both players able
+  to order every ship. Each rule's own switch still works on its own.
 
 - **Shared treasury (one wallet)**, a session rule. Both players spend from and earn into one
   balance. The first session with it on adds your two balances together, once. While it is on, the
@@ -414,16 +418,30 @@ them are off until someone turns them on.
   makes is added to the other, so you level up together. The first session brings whoever is behind
   up to the one ahead, once. When your ships fight in your partner's battle, your officers also get
   the experience share they would have had in your own.
+- **Shared story points**, a session rule. One story point pool: a point gained or spent by either
+  of you is gained or spent for both. The first session keeps the higher of your two pools.
+- **Free skill respec**, a session rule. Respec on the Character screen as usual; the story point it
+  costs comes back a moment later. Each of you still picks your own skills.
 - **Recover ships lost in your partner's battles**, a session rule. Ships you lose fighting
-  alongside your partner are offered back afterwards, damaged and possibly with D-mods, as after
-  your own battle. Answer the offer before you save and quit: it does not survive a reload.
+  alongside your partner may be offered back afterwards, with the same chance and the same damage
+  and D-mods as after your own battle. Answer the offer before you save and quit: it does not
+  survive a reload.
+- **Partner Exchange**, an ability bar button. Give one of your ships (not your flagship or your
+  last ship) or some of your cargo straight to your partner. The ship arrives with its fit, D-mods and
+  damage. Its officer stays with you. Your partner has to be connected.
 - **Joint command in battle (experimental)**, a session rule that is read at the start of each
   battle. When your partner's fleet fights alongside yours, the player fighting the battle can order
   the partner's ships from the tactical map. It may not take effect in every battle yet. Leave it off
   if orders to the partner's ships are ignored.
 - **Follow Partner**, an ability bar toggle next to **Fight Alongside**. While it is on, your fleet
   stays within close range of your partner's fleet in the same system or in hyperspace, so their
-  fights can pull you in. It does not follow through jump points.
+  fights can pull you in. It does not follow through jump points. How close it keeps you is the
+  **Follow distance** setting (100 to 2000, default 250), which each player sets for themselves.
+- While **Fight Alongside** is on, your ships fight in your partner's battles with your own
+  weapons and hullmods, not the stock versions.
+- When you connect, the game also checks that both PCs loaded the same ships, weapons, hullmods and
+  factions. If one of you edited a mod's files, the connection is refused with a line naming what
+  differs.
 
 ### Reading a row
 
