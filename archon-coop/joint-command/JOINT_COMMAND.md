@@ -1,0 +1,164 @@
+# Joint fleet command
+
+Archon track add-on, package `coop.joint`, 2026-11-28. Lets both players command the two fleets in a
+shared battle and steer each other's fleets on the campaign map. **Not yet run in a live game.** All
+code compiles against the 0.98a-RC7 API source (github.com/jaghaimo/starsector-api) and 118 unit
+tests pass; engine behaviour behind the calls is unverified until the probe below runs.
+
+Design answers (2026-11-28) this follows: partner commands through hotkeys over the
+stream first, then a remote map (Q1); the allied admiral picks deployments, the flagship is always
+added, and a partner hotkey deploys the next ship (Q9); partner orders are free (Q10, so
+`coop.joint.cp` defaults to `FREE`); a "follow my partner" toggle (Q11, built in the main mod as
+`coop_follow`; partner FOLLOW_ME requests drive it). Later answers: co-admirals under Archon mode
+(J1); the fighting player orders the partner's ships from the war room if probe check 6 passes, with
+Right Ctrl hotkeys as the fallback (J2); order keys are Right Ctrl plus your Cooperative Combat keys
+(J4); either player's full retreat pulls both fleets (J9); either player edits the shared doctrine,
+which the host's campaign keeps (J8).
+
+Wiring for the main mod is in [JOINT_COMMAND_HOOKS.md](JOINT_COMMAND_HOOKS.md). Everything is off
+until host policy `coop.joint.mode` is set, and inert in any battle without the partner's fleet.
+
+## What it adds
+
+| Feature | Who uses it | How it reaches the engine | Needs network work |
+| --- | --- | --- | --- |
+| Wingman hotkeys (Right Ctrl plus a key, see "Keys"): escort me, engage my target, rally on me, defend nearest objective, cancel, retreat damaged, all-out attack, cycle stance | the partner over Parsec (keys arrive as local keys) for their own ships; the fighter for the partner's ships, as the fallback while the war room cannot show them | the task manager each ship's DFM flag names (the ally manager for partner ships) | none |
+| Deploy-next hotkey (Right Ctrl plus your Pilot Next Ship key, Insert by default): flagship first, then combat ships in fleet order, then civilians, within side 0's deployment points, 2 s apart | the partner over Parsec | `spawnFleetMember` on the real mirror member, tagged for Cooperative Combat | none |
+| Remote tactical map: offered once per battle in a small dialog on the partner's machine. It draws the live battle, showing enemies only where side 0's fog reveals them, as the fighter sees them. The partner selects ships and gives right-click or armed orders, with accepted or refused feedback | the partner, in their paused campaign | same | `JOINT_ORDER` drained during combat, `JOINT_ORDER_ACK`, `JOINT_TACTICAL` |
+| Command modes: own ships, co-admirals, fighter admiral, partner admiral | host policy | `JointCommandMode.canCommand` | none |
+| Command points: free, vanilla pools, or a mod ledger (shared pot or one each) | host policy | `useCommandPoint` flag, or `JointCommandPoints` | none |
+| Shared doctrine: automatic retreat under a hull or CR line, a fleet stance, for either or both fleets. Either player sets it in the "Shared doctrine" block on the Coop Options page (J8) | host policy `coop.joint.doctrine`, saved with the campaign | retreat orders; `ShipAIConfig.personalityOverride` | `JOINT_DOCTRINE` carries a guest's edit to the host |
+| Shared full retreat: the fighter's full retreat also pulls the partner's ships, including any that deploy afterwards, and deploy-next is refused while it lasts (on by default) | host policy | per-ship `orderRetreat` on the ally manager | none |
+| Transfer-of-command guard if a partner ship ever becomes selectable in the war room | host policy | `setPlayerShipExternal` (block) or a warning | none |
+| Quiet allied admiral once the partner takes command | host policy, off by default | `AdmiralAIPlugin.setNoOrders(true)` after deployment | none |
+| Campaign: follow my partner | each player | the main mod's `coop_follow` when wired (`JointHooks.setFollowToggle`); otherwise a built-in follow that keeps station, pauses when you steer and follows across jumps | none for the toggle |
+| Campaign: requests to the partner (follow me, stop, come to me, go to a point or place, intercept, hold) under the receiver's consent: never, ask, always | each player | same, on the receiver's client | `JOINT_FLEET_REQUEST`, `JOINT_FLEET_REPLY` |
+| Probe: one battle that answers the open engine questions | developer | logging only, plus three opt-in experiments | none |
+
+## Keys
+
+Hold **Right Ctrl** and press a key (design J4). The partner's keys are their own Cooperative Combat
+player 2 keys: the Cooperative Combat fork publishes them at combat start (`coop.ccKeys.p2`), so the
+orders follow whatever the player bound there, and while Right Ctrl is held the fork ignores its keys
+(`coop.orderModifierKey`), so an order press never also fires, turns or vents the ship. Without the
+updated fork the orders sit on Cooperative Combat's default keys and a press also reaches the ship.
+The fighting player's keys are the navigation block, ordering the partner's ships (design J2). The
+two sets share no key, which is how the plugin knows who pressed.
+
+| Order | Partner: Right Ctrl plus your Cooperative Combat key (default) | Fighter: Right Ctrl plus |
+| --- | --- | --- |
+| Engage my target | Fire (Numpad 0) | Page Up |
+| Escort me (the three nearest) | Decelerate (Numpad 5) | Home |
+| Rally on me | Backwards (Numpad 2) | End |
+| Cancel orders | Hold Fire (Numpad -) | Page Down |
+| Retreat the damaged | Vent (Numpad /) | Delete |
+| All-out attack | Forward (Numpad 8) | Up arrow |
+| Defend the nearest objective | Shield (Numpad +) | Down arrow |
+| Cycle stance | Weapon group (Enter) | Right arrow |
+| Deploy the next ship | Pilot Next Ship (Insert) | Left arrow |
+
+`coop.joint.partnerKeys` and `coop.joint.fighterKeys` override single actions
+(`ESCORT_ME=59,CANCEL_ALL=0`) or the modifier (`MODIFIER=0` needs none). The log line
+`Coop joint keys: partner N on ... keys, modifier 157` says which set a battle uses. The fighter's
+keys still obey the command mode: with `OWN_SHIPS` they are refused.
+
+## Engine facts it relies on
+
+From the API source and the repo's own Phase 22 decompile notes:
+
+- Side 0 has two task managers. `getTaskManager(true)` governs exactly the deployed members whose
+  `DeployedFleetMemberAPI.isAlly()` is true; the war room binds only `getTaskManager(false)`. Vanilla
+  code branches on the DFM flag (`NeuralLinkScript:316`, `DwellerCombatStrategyAI:60-102`,
+  `ThreatCombatStrategyAI:71-146`), never on `ShipAPI.isAlly`. So every order is routed per ship to the
+  manager its DFM flag names (`JointOrderPlan`), and one order touching both fleets becomes two steps.
+- A paid order on an empty pool fails silently. `JointEngineTaskPort` reads every order back
+  (`getAssignmentFor`, `isRetreating`) and the count it returns is what the engine confirmed.
+- `IGNORE` is not offered (guarded out for allies); stations are never subjects; ships a person flies
+  (the player ship, a Cooperative Combat pilot) are dropped from subjects.
+- `FleetEncounterContext` keys recovery, XP and loot on `FleetMemberAPI.isAlly`; joint command never
+  touches that flag (the probe's `flipMember` experiment does, and restores it).
+
+## How an order flows
+
+```text
+hotkey (JointWingman)  ─┐
+remote map (JOINT_ORDER)├─> JointOrderAuthority ──accepted──> JointOrderPlan ──> JointOrderExecutor ──> JointEngineTaskPort
+doctrine (DOCTRINE seat)┘     mode, seq, rate,                one step per          catches per step     create/give, read back
+                              subjects, target, CP            task manager
+                                   │refused                                              │nothing took: refund CP
+                                   └──────────── combat message (local) or JOINT_ORDER_ACK (remote) ◄──┘
+```
+
+Seats are relative to the battle: the fighter is whoever's machine runs it, the partner is the
+other player. Remote orders carry increasing seqs and replays are dropped; hotkey orders use seq -1.
+Queued remote orders are discarded when a battle starts, so nothing meant for an earlier battle is
+replayed.
+
+## Live checks (run the probe)
+
+Launch the fighting machine with `-Dcoop.joint.probe=read,order` for the first ally battle,
+`read,flipShip` for the second and, on a throwaway save, `read,flipMember` for the third. Every line
+starts with `Coop joint probe` in `starsector.log`.
+
+| # | Question | Log line that answers it | Changes |
+| --- | --- | --- | --- |
+| 1 | Is there an allied admiral on side 0, and of what class? | `side-0 admiral <class>` | whether quiet-admiral works |
+| 2 | Do combat plugins advance while paused? | `advance runs while combat is paused`. A no shows as `Coop combat plugins are not advanced while combat is paused` | whether the render-pass fallback is ever used |
+| 3 | Ally command-point pool at frame 1, and whether it is a separate object | `frame 1 CP player ..., ally ..., same manager object false` | default CP mode |
+| 4 | Which ally flags partner ships carry, and which manager reports their assignment | `ship p:... ship.isAlly=... member.isAlly=... dfm.isAlly=... playerMgr=... allyMgr=...` | routing |
+| 5 | Does an ally-manager ENGAGE stick against the allied admiral? | `order read-back after 2s` and `after 5s` still `allyMgr=ENGAGE` | whether to quiet the admiral |
+| 6 | Does `ShipAPI.setAlly(false)` move a ship into the war room? | `flipShip ... after ... dfm.isAlly=...`, then try to select it on the tactical map | the integration thread's `coop.jointCommand` |
+| 7 | Does `FleetMemberAPI.setAlly(false)` before deployment put partner reserves in your deploy list? | `flipMember: cleared ...`, then look at the deploy dialog | "one commander" route |
+| 8 | Enemies visible to side 0 | `enemies N, visible to side 0 M` | that the map's fog filter hides some and shows the rest |
+| 9 | Combat member ids map to the owner's ids | `memberId=...` against the owner's roster | `JointHooks.setIdentity` |
+
+Then the hotkeys, with `coop.joint.mode` `CO_ADMIRALS` (Archon mode sets it). Keys as in "Keys",
+with Cooperative Combat's default player 2 bindings:
+
+| Do this | Pass | Fail |
+| --- | --- | --- |
+| Battle starts with the partner's fleet | log `Coop joint keys: partner 9 on their own Cooperative Combat keys, modifier 157` (or `default keys` with the old fork) | no line |
+| Partner flies the flagship, three wingmen alive, holds Right Ctrl and presses Numpad 5 | log `Coop joint order PARTNER ESCORT ... applied to 3`; three ships form on them; "3 escorting you" on screen; their own ship does not slow down | `refused (ENGINE_REFUSED)`, no log line, or the ship also decelerates |
+| Partner targets an enemy, Right Ctrl + Numpad 0 | wingmen turn on it; `ENGAGE ... applied to N`; the partner's ship does not fire | refused, or it fires |
+| With ships held in reserve, partner presses Right Ctrl + Insert | a partner ship enters from the bottom edge; `Coop joint deploy: <name> spawned true, dfm.isAlly=true` | `spawned false`, or `dfm.isAlly=false` (it joined the fighter's war room) |
+| Right Ctrl + Insert twice quickly | second press says "one ship at a time" | two ships |
+| Partner presses Numpad 0 without Right Ctrl | the ship fires, no order | an order |
+| Fighting player holds Right Ctrl and presses Home | the partner's ships near you escort you; `Coop joint order FIGHTER ESCORT ...` | refused under `CO_ADMIRALS`, or your own ships move |
+| Partner presses Right Ctrl + Numpad - | wingmen back on the allied admiral's orders | refused |
+| Fighting player orders a full retreat, then the partner presses Right Ctrl + Insert | every partner ship on the field heads out ("Full retreat: the partner's ships are leaving too", once), and the deploy is refused with "everyone is retreating" | a partner ship stays and fights, or a new one deploys |
+| Battle with no partner fleet | `Coop joint command idle: no partner fleet here`, keys do nothing | anything else |
+
+Then the partner's map. It needs the `JOINT_*` messages on the wire (HOOKS step 4):
+
+| Do this | Pass | Fail |
+| --- | --- | --- |
+| Joint command on. The partner's fleet joins the other player's battle | the partner's machine shows "Open tactical map" or "Close", and the log has `Coop joint map will be offered for this battle` | no dialog |
+| Open tactical map | the battle draws with own, partner and visible enemy ships, and `Coop joint map opened WxH` is logged | blank panel, or the game errors out |
+| Select own ships, right-click an enemy | `Coop joint order PARTNER ENGAGE ... applied to N` on the fighter's log, and "accepted" on the map's status line | `refused`, or no answer within 3 s |
+| Fighter pauses combat for a minute while the partner gives orders | the orders still apply, and no `no BATTLE_STATUS for` warning appears on the partner's log | the partner's world unfreezes or shows a battle-over banner |
+| Esc twice, then Close | the map closes, then the dialog closes, and no second offer comes this battle | it reopens |
+| Battle ends with the map open | the map and dialog close by themselves | they stay up |
+
+Then the shared doctrine (J8), on the Coop Options intel page, "Shared doctrine" block:
+
+| Do this | Pass | Fail |
+| --- | --- | --- |
+| Host presses "Change to 20%" on the hull line | both pages show 20% within a second or two; both feeds say `Co-op: the shared doctrine is now retreat below 20% hull, both fleets.` | the guest's page stays at off |
+| Guest presses "Change to steady" on the stance | the guest's block says "Sent to the host", then shows steady; the host's log has `Coop joint doctrine from the partner: retreat below 20% hull, steady stance, both fleets` | it stays at "Sent to the host" |
+| Host saves, quits and reloads, then the guest reconnects | the doctrine is still set on both pages | it is back to off |
+| Joint battle with the 20% hull line | a ship of either fleet that drops under 20% hull retreats by itself; the fighter's log has `Coop joint order DOCTRINE RETREAT` | it keeps fighting |
+
+## Known limits
+
+- Right Ctrl is believed unbound in vanilla combat, and Parsec and Steam Remote Play are believed to
+  pass it through; check on first run. If either fails, set `MODIFIER=` to another key in
+  `coop.joint.partnerKeys`, and the fork follows it.
+- While anyone holds Right Ctrl the fork ignores every player's keys, so the fighting player's
+  Right Ctrl orders also pause the partner's ship for that moment.
+- Stance writes `ShipAIConfig.personalityOverride` and asks for a re-evaluation; whether the ship
+  AI reads it live is unverified. Stances are restored at combat end.
+- The tactical map panel is plain GL11 and has never been drawn. The mouse button number for middle
+  drag is assumed. Its dialog has not been opened in game either. The log shows
+  `Coop joint map opened WxH` when it does.
+- After "Close", the map is not offered again until the next battle.
+- Follow uses `setMoveDestination`, so a click always wins; it pauses six seconds and resumes.

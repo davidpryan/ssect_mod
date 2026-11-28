@@ -1,0 +1,120 @@
+# Archon coop: install and test
+
+Two players run separate fleets in one shared faction. They share money, experience, planets and
+time, and they fight together whenever either one gets into a battle. Everything below is built and
+compiles against the Starsector 0.98a API source. **None of it has been run in a live game yet.**
+
+The starsector-coop test suite was run outside Gradle: 4,760 tests. All passed except 6, and those 6
+fail the same way on the untouched original in a Linux container (Windows path checks and two
+debug-bridge commands).
+
+## What you get
+
+Each new feature is a session rule on the **Coop Options** intel page, unless the table says
+otherwise. The host sets the rules. All of them start off, so the mod plays exactly as before until
+you turn them on. **Archon mode** turns on every shared rule at once.
+
+| Feature | How to get it |
+| --- | --- |
+| Shared planets, colonies, storage (also how you swap ships), reputation, markets and clock | Already in starsector-coop |
+| **Everything at once.** Wallet, experience, story points, free respec and ship recovery, plus joint command with both players able to order every ship | Turn on *Archon mode* |
+| **One wallet.** The first session adds both balances together. The host's balance is written to both games every 15 seconds, so they never drift. Storage fees are charged once, month-end debt is carried by the host only, and a fleet wipe's 20% loss comes out of the wallet once | Turn on *Shared treasury (one wallet)* |
+| **Level up together.** Every experience gain is shared. The first session brings whoever is behind up to the one ahead. Your officers get their share from your partner's battles | Turn on *Shared experience (level up together)* |
+| **One story point pool.** Gained or spent on either side, it counts for both. The first session keeps the higher pool | Turn on *Shared story points* |
+| **Free skill respec.** Respec on the Character screen; the story point comes back. Each player picks their own skills | Turn on *Free skill respec* |
+| **Get your ships back.** Ships you lost in your partner's battle get vanilla's recovery chance and are offered back in a dialog, damaged and possibly with D-mods, as after your own battle | Turn on *Recover ships lost in your partner's battles* |
+| **Give a ship or send cargo** straight to your partner. Ships keep their fit, D-mods and damage; officers stay with you | Ability bar: *Partner Exchange* |
+| **Your own fits in joint battles.** Your ships fight in your partner's battle with your weapons and hullmods, not stock | Automatic while *Fight Alongside* is on |
+| **Fight together.** Your fleet joins your partner's battles as allies | Ability bar: *Fight Alongside* |
+| **Stay close.** Your fleet follows your partner's fleet. Click to steer yourself; following resumes after 2 seconds | Ability bar: *Follow Partner*. Distance: the *Follow distance* setting (100 to 2000) |
+| **Fly your own flagship** in your partner's battle, over Parsec or Steam Remote Play, with Cooperative Combat's player 2 keys | Install the Cooperative Combat fork. In LunaLib's Player 2 tab, turn on *Partner ships only* and *Auto-pilot my flagship* |
+| **Command ships** in your partner's battle with hotkeys: hold Right Ctrl and press your own Cooperative Combat keys (Fire = engage, Decelerate = escort, Pilot Next Ship = deploy the next ship), or from your own tactical map, offered when the battle starts. Orders cost no command points | *Partner commands own ships in battle*: `OWN_SHIPS` (your ships only) or `CO_ADMIRALS` (every ship, the Archon mode default) |
+| A full retreat ordered by the fighting player pulls back both fleets | On with joint command (`coop.joint.sharedFullRetreat`) |
+| Both PCs must load the same content. A changed ship, weapon or faction file is refused at connect with a line naming what differs | Always on |
+| **Nexerelin.** Both players run Nexerelin; the host runs the war and the guest sees who owns each market, its size and new NPC colonies within seconds. A market the guest invades for the player is kept. Needs the same Nexerelin version and settings on both | Turn on *Nexerelin support (share market owners)* before the first session. Use Nexerelin 0.12.2d (0.12.3 needs Starsector 0.98.5a) |
+| Experimental: the fighting player orders your ships from the tactical map | *Joint command in battle (experimental)*. Leave it off unless the probe shows it works |
+
+Whoever fought gets the loot screen. With the shared treasury on, credits go into the one wallet.
+Items can be handed over afterwards through shared storage.
+
+## Files here
+
+| File | What it is |
+| --- | --- |
+| `starsector-coop-archon.bundle` | Everything above as one git branch (`archon/shared-treasury-coopcombat`), on top of AyoKeito/starsector-coop `18d93b9` |
+| `starsector-coop-patch/*.patch` | The same changes as twenty-one patches |
+| `coopcombat-partner-pilot.bundle`, `coopcombat-patch/` | The Cooperative Combat fork (branch `coop-partner-pilot`), on top of NickWWest/starsectorcoopcombat `734daac` |
+| `joint-command/` | The joint-command add-on's own docs, verifier and open questions. The code is already merged into the branch above |
+| `research/API_REFERENCE.md` | Every game call checked against the API source, with line links |
+| `research/NEXERELIN_COMPAT.md` | Nexerelin support design and limits. The code is merged into the main bundle |
+
+## Build (needs a Starsector 0.98a install)
+
+1. Clone the mod and check out the branch:
+   `git clone https://github.com/AyoKeito/starsector-coop`, then
+   `git fetch <path>/starsector-coop-archon.bundle archon/shared-treasury-coopcombat:archon`, then
+   `git checkout archon`.
+2. Build and test: `gradlew clean test build -PstarsectorCore=<your starsector-core folder>`. Expect
+   all green. The 6 Linux-only failures should pass on Windows.
+3. Clone `https://bitbucket.org/NickWWest/starsectorcoopcombat`, then fetch
+   `coopcombat-partner-pilot.bundle` the same way. Compile with the `javac` line in its `CLAUDE.md`
+   and pack the output into `jars/StarSectorCoOpCombat.jar`.
+4. Both players install the same three mods: starsector-coop, the Cooperative Combat fork and
+   LunaLib. For Nexerelin, both also install Nexerelin 0.12.2d from the same archive, with the same
+   settings, and the host turns on *Nexerelin support* before the first session.
+
+## Test plan (one or two evenings, two players)
+
+| # | Do this | Pass | Fail |
+| --- | --- | --- | --- |
+| 1 | Build step 2 | All tests green | Any failure |
+| 2 | Host turns on *Shared treasury*; both check credits | Both show the sum of the two balances | Different numbers |
+| 3 | Each player buys and sells, then waits 15 seconds | Wallets match | They still differ after 15 seconds |
+| 4 | Save, quit, reload both games and reconnect | Balances unchanged, no second merge | Money doubles |
+| 5 | Let a month pass with something in storage | Storage fee charged once; the guest's log says `refunded this side's storage fee` | Charged twice |
+| 6 | Host turns on *Shared experience*; the lower-level player checks their level | It matches the higher player's | No change |
+| 7 | One player wins a battle | Both gain the same XP and level together | Only one gains |
+| 8 | Partner turns on *Fight Alongside* and *Follow Partner*; host flies around | The partner's fleet trails within close range, and a click lets them steer | It never follows, or the click is ignored |
+| 9 | Host engages with the partner close by | Banner says the partner's fleet joined; the partner sees the stream hint | No banner |
+| 10 | Partner, on Parsec, presses Pilot Next Ship | They fly their own flagship (automatically, if that option is on) | Keys do nothing |
+| 11 | *Archon mode* on (or *Partner commands own ships* `CO_ADMIRALS`); partner holds Right Ctrl and presses Numpad 5, then Numpad 0, then Insert; host holds Right Ctrl and presses Home | Partner's wingmen escort, then engage, then the next ship deploys; on Home the partner's ships near the host escort the host. Numpad 0 without Right Ctrl just fires | `refused` in the log, or the partner's own ship also slows or fires |
+| 12 | Finish a joint battle in which partner officers fought | The partner's log says `Coop partner officer XP: ... gained N XP` | No such line |
+| 13 | With *Recover ships* on, the partner loses a ship | A dialog offers it back, and it returns damaged | No dialog |
+| 14 | Fight a battle with no partner nearby | Everything plays as before | Anything new appears |
+| 15 | Host turns on *Archon mode* only | Every shared rule reads on in Coop Options | Any stays off |
+| 16 | *Shared story points* on: one player spends a point, then you both level up | Both pools drop by one, then rise by one | Rise by two, or only one side changes |
+| 17 | *Free skill respec* on: respec on the Character screen | Story points unchanged a moment later; log says `Coop free respec` | Point stays spent |
+| 18 | *Partner Exchange*: give a refitted, damaged ship, then send 100 supplies | Partner gets the same fit, D-mods and damage, and the supplies; your officer is unassigned | Stock ship, or nothing arrives |
+| 19 | *Fight Alongside* on, refit a ship, wait 10 s, fight a joint battle | The fighter sees your fit on that ship | Stock loadout |
+| 20 | Partner opens the tactical map offered at battle start and gives an order | The ship obeys on the fighter's screen | `Waiting for the battle...` never clears |
+| 21 | Nexerelin on both, *Nexerelin support* on, connect | Guest log: `Coop guest Nexerelin pass removed` | No such line, or a Nexerelin invasion fleet spawns near the guest only |
+| 22 | Wait for (or console-trigger) a Nexerelin invasion that takes an NPC market, then save, quit and reconnect | The guest's map shows the new owner within 5 s; the reconnect is accepted | Owners differ, or the reconnect is refused with a fingerprint mismatch |
+| 23 | Guest invades a market for the player | Host gets the market too, and both show the same size | Host keeps the old owner, or the log says `refused guest market owner` |
+| 24 | Guest attacks an NPC fleet with a second NPC fleet nearby | One enemy fleet in the battle; guest log `put mirror ... back out` | Both fleets fight, then the second is back whole afterwards |
+| 25 | Nexerelin on, *Nexerelin support* off | Host sees one warning line per session | No warning |
+
+If something fails, send back `starsector-core/starsector.log` from both machines. Search it for
+`shared treasury`, `shared XP`, `shared story points`, `free respec`, `gift`, `FLEET_REFIT`,
+`partner officer XP`, `Coop recovery`, `partner flagship`, `joint`, `follow`, `market owner`,
+`NPC market`, `Nexerelin` and `put mirror`.
+
+The joint-command probe answers nine engine questions in one battle. Turn it on with
+`-Dcoop.joint.probe=read,order` on the fighting machine. See `docs/JOINT_COMMAND.md`, "Live checks".
+
+## Known limits
+
+- The recovery offer is gone if you reload before answering it.
+- A gift is lost if the receiving game crashes in the second between send and arrival.
+- The free respec spots a respec by skill levels dropping; if vanilla applies a respec differently,
+  test 17 fails and the point stays spent.
+- Two purchases in the same instant can take the wallet below zero for a moment.
+- With Nexerelin, play the campaign only together: a host that plays alone moves markets the guest's
+  save lacks, and the reconnect is refused. Nexerelin's intel, alliances and NPC-built industries stay
+  on the host; respawn bases and the player outpost are not copied.
+- Cooperative Combat's shared-screen limits still apply: one camera on the fighting player,
+  forward-only aiming and AI-aimed shields.
+
+## Licences
+
+starsector-coop is CC BY-NC 4.0 (AyoKeito): fine to modify and share non-commercially, with credit.
+Cooperative Combat is MIT (Nick XR). Both credits are kept in the changed files.
