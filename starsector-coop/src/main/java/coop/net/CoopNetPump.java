@@ -574,6 +574,8 @@ public class CoopNetPump implements EveryFrameScript {
             new coop.ui.CoopDialogController("mark", this::nowMillis);
     /** Archon track: the partner's tactical map; ranks below every other coop dialog. */
     private final coop.joint.JointMapController jointMap = new coop.joint.JointMapController(this::nowMillis);
+    /** Archon track: join any battle, the player who is not fighting ({@code coop.joint.JoinBattleController}). */
+    private final coop.joint.JoinBattleController joinBattle = new coop.joint.JoinBattleController(this::nowMillis);
     /**
      * The marker itself: the per-session counter, both log lines, the partner's copy and the HUD
      * acknowledgement. Every seam is a bound {@code this::} reference rather than a lambda over a
@@ -1041,6 +1043,8 @@ public class CoopNetPump implements EveryFrameScript {
                                 coopFleetId, clockMillis.getAsLong())));
         this.battleBridge.setBattleResultSink(this::onLocalBattleResult);
         this.battleBridge.setMidCombatInboundDrain(this::drainJointOrdersMidCombat);
+        // Archon track, join any battle: the other player's picks reach Cooperative Combat here.
+        this.battleBridge.setJoinHost(new coop.joint.JoinBattleHost());
         this.battleBridge.setBattleFleetSink(new CoopBattleBridge.BattleFleetListener() {
             @Override
             public void onLocalBattleBegun(List<String> coopFleetIds) {
@@ -1315,7 +1319,7 @@ public class CoopNetPump implements EveryFrameScript {
      */
     public java.util.List<coop.ui.CoopDialogController> coopDialogsForBridge() {
         return java.util.List.of(reconnectDialogs, desyncDialogs, lobbyDialogs, connectingDialogs,
-                markDialogs, jointMap.dialogs());
+                markDialogs, joinBattle.dialogs(), jointMap.dialogs());
     }
 
     /** Bridge-only: the same predicate the pump gates gameplay replication on. */
@@ -3599,10 +3603,13 @@ public class CoopNetPump implements EveryFrameScript {
         // Last of the dialog controllers: it yields to every other coop dialog, and it has
         // anything to do only on the handful of frames after the marker key was pressed.
         tickMarkDialog();
-        // Archon track: after the marker, because it yields to all of them.
-        jointMap.tick(battleBridge.isRemoteBattleActive(), reconnectDialogs.isRequested()
-                || desyncDialogs.isRequested() || lobbyDialogs.isRequested()
-                || connectingDialogs.isRequested() || markDialogs.isRequested());
+        // Archon track: after the marker, because they yield to all of them; the join prompt first,
+        // because the tactical map yields to it too (CoopDialogArbiter).
+        boolean higherCoopDialog = reconnectDialogs.isRequested() || desyncDialogs.isRequested()
+                || lobbyDialogs.isRequested() || connectingDialogs.isRequested() || markDialogs.isRequested();
+        joinBattle.tick(battleBridge.remoteBattleId(), battleBridge.remoteStatus(), battleBridge.remoteStatusBody(),
+                higherCoopDialog);
+        jointMap.tick(battleBridge.isRemoteBattleActive(), higherCoopDialog || joinBattle.isRequested());
         t = profiler.split(SECTION_LOBBY, t);
         // Phase 21: after the lobby, so the release that starts the session is already visible and
         // isSessionPlayable() is true on the very frame the first sample is taken.
