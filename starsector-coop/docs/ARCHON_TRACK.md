@@ -15,7 +15,8 @@ of Nick XR's Cooperative Combat (MIT, https://bitbucket.org/NickWWest/starsector
 | Shared treasury: one wallet for both players | `coop.campaign.CoopSharedTreasury`, host policy `coop.sharedTreasury` | on (Archon mode) |
 | Shared story points: one pool, first session keeps the higher | `CoopSharedTreasury` in MAX mode under `sp:` reasons, host policy `coop.sharedStoryPoints` | on (Archon mode) |
 | Free skill respec: the vanilla respec's story point comes back | `coop.campaign.CoopFreeRespec`, host policy `coop.freeRespec` | on (Archon mode) |
-| Partner Exchange: give a ship or send cargo to the partner | `coop.campaign.CoopExchangeAbility` (`coop_exchange`, local) and `CoopGift` over `COOP_GIFT` | on the ability bar |
+| Partner Exchange: give ships or send cargo to the partner; its tooltip says why it is greyed out | `coop.campaign.CoopExchangeAbility` (`coop_exchange`, local) and `CoopGift` over `COOP_GIFT`; every sentence in `CoopExchangeText` | on the ability bar |
+| Session-start tips: once per load, a few feed lines when the session first goes live (the co-op abilities, Archon mode, where the shared rules are) | `coop.ui.CoopSessionTips`, transient | always |
 | Partner's ships fight with their real loadouts | `coop.fleet.CoopMirrorRefits` over `FLEET_REFIT`, sent while the owner's Fight Alongside is on | with Fight Alongside |
 | Content fingerprint in the handshake | `coop.handshake.CoopContentFingerprint` | always |
 | Partner ships tagged for Cooperative Combat in joint battles | `coop.combat.CoopPartnerPilotCombatPlugin` | on only when `CoOpCombat` is enabled |
@@ -126,7 +127,9 @@ have been offered after their own battle. The offer is transient: a game load or
 
 ## Partner Exchange and real loadouts
 
-`coop_exchange` opens a dialog: Give a ship (any but the flagship, never the last ship) or Send cargo.
+`coop_exchange` opens a dialog: Give ships (several at once, any but the flagship, so never the last
+ship) or Send cargo. The dialog, the giver's result line and the receiver's feed line name the
+partner, each ship and each cargo item with its count.
 A ship travels as a `CoopShipDetail` line, the same record shared storage uses, so the refit,
 D-mods, S-mods, hull, CR, name and modules arrive intact. The officer stays with the giver, and an AI
 core goes back into the giver's cargo. The giver removes the gift only after the send (for cargo,
@@ -154,8 +157,13 @@ the `coop_follow` toggle, the outbound sink) from `CoopNetPump.installJointHooks
 messages are plain TCP with a `{"body": ...}` payload; `JOINT_TACTICAL` is coalesced. The sink
 flushes on every send, because the fighting machine sends from combat frames. The campaign pump is
 stopped in combat, so `CoopBattleBridge.onCombatFrame` runs `CoopNetPump.drainJointOrdersMidCombat`:
-`JOINT_ORDER` goes to the module at once, and everything else is parked in arrival order for the first
-campaign drain (at most 4,096; nothing is read during a reconnect grace).
+`JOINT_ORDER` goes to the module at once, and everything else is parked in arrival order for the
+campaign drain (at most 4,096; nothing is read during a reconnect grace). Whole-state snapshots (the
+outbound coalescing whitelist) replace their own parked copy from the same sender and connection. After
+the battle the park replays over as many frames as it takes, at most 256 entries or about 4 ms per
+frame; fresh traffic queues behind it, except `PING` and `PONG`, which are answered at once so the
+replay is not timed as link latency. One `Coop replayed the battle's parked inbound` line per battle
+gives the counts.
 
 ## Joint command design
 
@@ -412,14 +420,16 @@ joiner's log says why once. The contract gains `coop.ccPilotRequests`, `coop.pil
 | 39 | Not this battle; the battle ends; then a second battle | no prompt for the rest of the first, one for the second; both clocks run again after the first |
 | 40 | The fighting machine without Cooperative Combat, or with the old fork | no prompt; the joiner's log `Coop join: no join prompt for battle ...` says why |
 | 41 | Joint battle (the joiner's fleet there) with joint command on | their own ships head the list; after Close, the tactical map dialog comes up |
-| 42 | `coop.guestQuests` on, the host has a person bounty | within about 2 s host log `Coop sent BOUNTY_SET bounties=1`; the guest's intel screen shows "Personal Bounty - <name>" with the host's reward, days left and hideout |
-| 43 | The guest flies to that target, the host elsewhere | the target is hostile on the guest's map and the guest can engage it |
-| 44 | The guest kills the target, shared treasury on | host log `Coop bounty paid for the partner's kill`; both wallets rise by the reward once; both intel screens read "Bounty Completed"; the host's reputation moves as it does solo |
-| 45 | Same with `coop.sharedTreasury` off | the guest's credits rise by the reward and the host's do not; guest feed `Bounty payout: N credits.`; host feed `Your partner collected the bounty on ...` |
-| 46 | The guest destroys only the escort of a target fleet with two ships of the flagship's hull | no payout; the bounty stays active; the host's fleet keeps the flagship with the person aboard |
-| 47 | The host kills a bounty itself | paid once, by vanilla; no `partner's kill` line; the guest's entry turns completed |
-| 48 | `coop.guestQuests` turned off mid-session | the guest's bounty entries go within about 3 s; no further `BOUNTY_SET` lines |
-| 49 | Save and reload the guest while it shows an entry | loads cleanly; the entry is back after the host's next set; in a solo load it ends itself after 10 days |
+| 42 | Hover over Partner Exchange in the lobby, then once the session is live | `Unavailable: the session has not started...` in red, then `Ready: <partner> is connected.` in green |
+| 43 | Start a session on both sides and wait 5 s on the campaign map | each feed shows `Co-op is live with <partner>`, the `coop_` abilities by name, and where the rules are; log `Coop session tips shown` once per load, not again after a reconnect |
+| 44 | `coop.guestQuests` on, the host has a person bounty | within about 2 s host log `Coop sent BOUNTY_SET bounties=1`; the guest's intel screen shows "Personal Bounty - <name>" with the host's reward, days left and hideout |
+| 45 | The guest flies to that target, the host elsewhere | the target is hostile on the guest's map and the guest can engage it |
+| 46 | The guest kills the target, shared treasury on | host log `Coop bounty paid for the partner's kill`; both wallets rise by the reward once; both intel screens read "Bounty Completed"; the host's reputation moves as it does solo |
+| 47 | Same with `coop.sharedTreasury` off | the guest's credits rise by the reward and the host's do not; guest feed `Bounty payout: N credits.`; host feed `Your partner collected the bounty on ...` |
+| 48 | The guest destroys only the escort of a target fleet with two ships of the flagship's hull | no payout; the bounty stays active; the host's fleet keeps the flagship with the person aboard |
+| 49 | The host kills a bounty itself | paid once, by vanilla; no `partner's kill` line; the guest's entry turns completed |
+| 50 | `coop.guestQuests` turned off mid-session | the guest's bounty entries go within about 3 s; no further `BOUNTY_SET` lines |
+| 51 | Save and reload the guest while it shows an entry | loads cleanly; the entry is back after the host's next set; in a solo load it ends itself after 10 days |
 
 Unverified until checks 26 to 33 run: that vanilla, MagicLib and the common faction mods mark
 their quest targets `$missionImportant` or listen to them from an intel at the moment the fleet joins
@@ -432,7 +442,7 @@ from sector persistent data, so it still works on the guest after the manager's 
 Its commissioner side effect on the player's own standing is a raw `adjustRelationship` that fires no
 reputation listener, so that part is lost: the host's 30 s standings snapshot puts the old value back.
 
-Unverified until checks 42 to 49 run: that `reportBattleOccurred` pays with the synthetic battle and
+Unverified until checks 44 to 51 run: that `reportBattleOccurred` pays with the synthetic battle and
 nothing else it reads differs from a real one; that removing the flagship from the host's copy of the target
 does not hand the person to another ship through some path other than the one `payPartnerKill`
 checks; that the guest's pirate styling holds between host snapshots (the mirror re-factions only
@@ -465,14 +475,13 @@ Follow Partner smoothing (2026-11-28). The first version steered only from outsi
 go the moment it was back inside, so behind a moving partner it flipped between steered and released
 many times a second: the "jerky" report. `CoopFollowSteering` now steers every frame while the partner
 moves (smoothed velocity, moving above 12 su/s and stopped below 6), toward a station half the ring
-behind them along their heading, led by `v^2 / 2a` from the follower's own `getAcceleration()` plus a
-slow trim that holds the trailing distance whatever the engine's braking curve is. The station swings
-at most 90 degrees a second. With the partner stopped (for 0.75 s) the old ring rule applies, and on
-letting go it calls `setMoveDestination` on the last aim point so the fleet coasts to a stop there
-instead of turning back to an older click. The click that switches the toggle on is not taken as the
-player steering. Unit-tested against a fleet model with two braking curves; unverified in the game:
-that the player fleet's own destination persists after the override stops (vanilla
-`HassleNPCScript` re-issues the override every frame, which suggests it lasts one frame), and that a
-fleet brakes smoothly into a moving destination. A click on a UI button while following still leaves
-the fleet heading for its previous destination for the 2 s yield. In the same pass the interpolation
-delay now narrows only after 30 s without a wider ask (`CoopNetPump.INTERP_DELAY_NARROW_CALM_MILLIS`).
+behind them along their heading. The station is led by the game's own steering lag, `v^2 / 3a + v / 4`
+(from `SmoothMovementModule.advance` in the RC9 jar, with `a` = the follower's `getAcceleration()`),
+plus a slow trim that holds the trailing distance. The station swings at most 90 degrees a second.
+When the partner slows, the aim never comes closer than where the follower would glide to, so it
+does not overshoot and back up. With the partner stopped (for 0.75 s) the old ring rule applies. The
+click that switches the toggle on is not taken as the player steering. Verified in the RC9 bytecode:
+`setMoveDestinationOverride` writes the fleet's own move destination, and the override flag is
+cleared after each movement step, so the destination persists after following lets go. Unit-tested
+against a model of that steering; not yet run in the game. In the same pass the interpolation delay
+now narrows only after 30 s without a wider ask (`CoopNetPump.INTERP_DELAY_NARROW_CALM_MILLIS`).

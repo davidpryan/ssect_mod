@@ -409,7 +409,9 @@ the reconnect grace.
 
 These session rules and ability bar buttons let you play as one faction with two fleets. Archon
 mode is on in a new campaign, so all of them start on. The host turns it off under **Session rules**
-on the Coop Options page, and the guest sees the host's value there.
+on the Coop Options page, and the guest sees the host's value there. A few seconds after a session
+first goes live, the message feed on each side names your co-op abilities and says where these rules
+are, once per load.
 
 - **Archon mode**, a session rule, on by default. One switch for all of the shared rules below
   (wallet, experience, story points, free respec, ship recovery), the guest's own quests and the
@@ -432,9 +434,10 @@ on the Coop Options page, and the guest sees the host's value there.
   alongside your partner may be offered back afterwards, with the same chance and the same damage
   and D-mods as after your own battle. Answer the offer before you save and quit: it does not
   survive a reload.
-- **Partner Exchange**, an ability bar button. Give one of your ships (not your flagship or your
-  last ship) or some of your cargo straight to your partner. The ship arrives with its fit, D-mods and
-  damage. Its officer stays with you. Your partner has to be connected. Fight Alongside, Follow
+- **Partner Exchange**, an ability bar button. Give ships (pick several at once; never your
+  flagship) or some of your cargo straight to your partner. A ship arrives with its fit, D-mods and
+  damage. Its officer stays with you. Your partner has to be connected; when the button is greyed
+  out, its tooltip says why. Both of you see what was sent, by name and count. Fight Alongside, Follow
   Partner and Partner Exchange always go on the first ability bar; when it is full, its last game
   ability moves to bar 2 and the message feed names it.
 - **Shared doctrine**, its own block on the Coop Options page, which both of you can change. It

@@ -26,7 +26,7 @@ by default in a new campaign; the host turns it off under Session rules on the C
 | **One story point pool.** Gained or spent on either side, it counts for both. The first session keeps the higher pool | Turn on *Shared story points* |
 | **Free skill respec.** Respec on the Character screen; the story point comes back. Each player picks their own skills | Turn on *Free skill respec* |
 | **Get your ships back.** Ships you lost in your partner's battle get vanilla's recovery chance and are offered back in a dialog, damaged and possibly with D-mods, as after your own battle | Turn on *Recover ships lost in your partner's battles* |
-| **Give a ship or send cargo** straight to your partner. Ships keep their fit, D-mods and damage; officers stay with you | Ability bar: *Partner Exchange* |
+| **Give ships or send cargo** straight to your partner. Ships keep their fit, D-mods and damage; officers stay with you. When it is greyed out, its tooltip says why | Ability bar: *Partner Exchange* |
 | **Your own fits in joint battles.** Your ships fight in your partner's battle with your weapons and hullmods, not stock | Automatic while *Fight Alongside* is on |
 | **Fight together.** Your fleet joins your partner's battles as allies | Ability bar: *Fight Alongside* |
 | **Stay close.** Your fleet keeps pace behind your partner's fleet and parks beside them when they stop. Click to steer yourself; following waits while you stay within range and picks up once you leave it | Ability bar: *Follow Partner*. Distance: the *Follow distance* setting (100 to 2000) |
