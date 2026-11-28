@@ -32,10 +32,18 @@ public final class CoopPartnerPilot {
 
     /**
      * Engine custom data this mod writes while joint-command hotkeys are live: the LWJGL key code of
-     * the order modifier ({@code Integer}, Right Ctrl by default). While it is held the Cooperative
-     * Combat fork ignores its own keys, because the same keys then give fleet orders (design J4).
+     * the first order modifier ({@code Integer}: Right Ctrl, or Right Option on a Mac). While it is
+     * held the Cooperative Combat fork ignores its own keys, because the same keys then give fleet
+     * orders (design J4). Kept for forks that know only one modifier.
      */
     public static final String ORDER_MODIFIER_KEY = "coop.orderModifierKey";
+
+    /**
+     * Engine custom data written beside {@link #ORDER_MODIFIER_KEY}: every key that counts as the
+     * order modifier ({@code List<Integer>}, Right Ctrl and Right Option by default). A fork that
+     * reads it pauses its keys while any of them is held.
+     */
+    public static final String ORDER_MODIFIER_KEYS = "coop.orderModifierKeys";
 
     /**
      * Engine custom data the Cooperative Combat fork writes at combat start, one per player:

@@ -30,7 +30,7 @@ of Nick XR's Cooperative Combat (MIT, https://bitbucket.org/NickWWest/starsector
 | Player 2 can cycle only their own ships | Cooperative Combat fork, LunaLib `p2_PARTNER_SHIPS_ONLY` | off |
 | Player 2 gets their flagship automatically | Cooperative Combat fork, LunaLib `p2_AUTO_PILOT_PARTNER_FLAGSHIP` | off |
 | Shared doctrine (auto-retreat lines, stance, which fleets), set by either player on the Coop Options page | host policy `coop.joint.doctrine`; a guest's edit travels as `JOINT_DOCTRINE` | none set |
-| Fleet orders on Right Ctrl plus your Cooperative Combat keys; the fighting player orders the partner's ships on Right Ctrl plus the navigation block | `coop.joint` (`JointKeyBindings`) and the fork, which publishes `coop.ccKeys.p2` and ignores its keys while `coop.orderModifierKey` is held | on with joint command |
+| Fleet orders on Right Ctrl or Right Option plus your Cooperative Combat keys (Mac keys on a Mac); the fighting player orders the partner's ships on the modifier plus the navigation block (plus 8, 9, 0, backslash and delete on a Mac) | `coop.joint` (`JointKeyBindings`, `JointPlatform`) and the fork, which publishes `coop.ccKeys.p2` and ignores its keys while one of `coop.orderModifierKeys` is held | on with joint command |
 | Nexerelin support: market owners, sizes and new NPC colonies copied from the host; the guest stops running Nexerelin's world sims; mirrors Nexerelin's battle dialog pulls in are put back out | `coop.compat.nex`, host policy `coop.nexerelinCompat` | off |
 
 Everything already shared stays as shipped: planets, colonies and raids, station storage (also how
@@ -217,7 +217,7 @@ Known gaps, by design for this pass:
 | 7 | Battle with no partner fleet, Cooperative Combat installed | nothing tagged, no banner, old behaviour |
 | 8 | `coop.jointCommand` on, joint battle: order a partner ship from the tactical map | it obeys; log `Coop joint command: N partner ship(s)`; after the battle `restored the ally flag`; partner's losses still reconcile, no duplicated hull |
 | 10 | Joint-command probe (`-Dcoop.joint.probe=read,order`, then `read,flipShip`): see `docs/JOINT_COMMAND.md` "Live checks" | its nine questions answered in `Coop joint probe` log lines; check 6 decides whether `coop.jointCommand` stays |
-| 11 | Joint command on, partner over Parsec: Right Ctrl + Numpad 5, Numpad 0, Insert; then the fighting player Right Ctrl + Home | wingmen escort, engage, next ship deploys, and the partner's ship does not also act; the partner's ships escort the fighter; log lines as in `docs/JOINT_COMMAND.md` "Then the hotkeys" |
+| 11 | Joint command on, partner over Parsec: Right Ctrl + Numpad 5, Numpad 0, Insert (on a Mac: Right Option + M, ;, N); then the fighting player Right Ctrl + Home (Right Option + 8 on a Mac) | wingmen escort, engage, next ship deploys, and the partner's ship does not also act; the partner's ships escort the fighter; log lines as in `docs/JOINT_COMMAND.md` "Then the hotkeys" |
 | 12 | Partner's tactical map, once the `JOINT_*` messages are wired: offer, open, order, a paused minute, close | as in `docs/JOINT_COMMAND.md` "Then the partner's map"; no `no BATTLE_STATUS for` warning during the pause |
 | 9 | Follow Partner on, partner flies off in-system | your fleet trails within about 250 units and stops steering inside that ring; click inside the ring works |
 | 13 | Host turns on `coop.archonMode` only | every rule in the table reads on; `coop.joint.mode` reads `CO_ADMIRALS` |

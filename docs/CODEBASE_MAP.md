@@ -323,7 +323,9 @@ Owns: every wire type, since the enum lives here.
   - the `JointHooks` seam, wired from `CoopNetPump.installJointHooks`;
   - `JointCommandCombatPlugin` and `JointCommandProbePlugin`;
   - the partner's tactical map: `JointMapController`, ticked by the pump and ranked last in
-    `CoopDialogArbiter`, plus `JointMapDialog` and `JointTacticalMapPanel`.
+    `CoopDialogArbiter`, plus `JointMapDialog` and `JointTacticalMapPanel`;
+  - the order keys: `JointKeyBindings` (Right Ctrl or Right Option plus the player's Cooperative
+    Combat keys), laid out for the computer the game runs on by `JointPlatform`.
 
   Host policies are `coop.joint.mode`, `coop.joint.cp` and `coop.joint.doctrine` (the shared
   doctrine, which either player edits on the Coop Options page; a guest's edit is `JOINT_DOCTRINE`).

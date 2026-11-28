@@ -42,10 +42,11 @@ until it is registered:
 Client preferences, `Tier.CLIENT`: `coop.joint.partnerKeys` and `coop.joint.fighterKeys`
 (`ACTION=keycode,...` over the defaults, `MODIFIER=keycode` for the held key, 0 for none; see
 `JointKeyBindings` and "Keys" in `JOINT_COMMAND.md`), `coop.joint.steering` (`NEVER`, `ASK`,
-`ALWAYS`; default `ASK`). The partner's defaults are Right Ctrl plus their Cooperative Combat keys,
-which the fork publishes as `coop.ccKeys.p2`; the plugin publishes the modifier as
-`coop.orderModifierKey` so the fork ignores its keys while it is held. Both literals are pinned in
-`CoopPartnerPilot` and its test, and in the fork's `PartnerShips`.
+`ALWAYS`; default `ASK`). The partner's defaults are Right Ctrl or Right Option plus their
+Cooperative Combat keys, which the fork publishes as `coop.ccKeys.p2` (Mac keys on a Mac); the
+plugin publishes the modifiers as `coop.orderModifierKeys` and the first as `coop.orderModifierKey`,
+so the fork ignores its keys while one is held. The literals are pinned in `CoopPartnerPilot` and
+its test, and in the fork's `PartnerShips`.
 
 Your experimental `coop.jointCommand` (the `ShipAPI.setAlly(false)` flip) is independent; probe
 check 6 decides whether it stays.
