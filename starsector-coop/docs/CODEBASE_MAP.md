@@ -1,6 +1,6 @@
 # Codebase Map
 
-Orientation map for the Starsector co-op mod. Last checked against the tree on 2026-11-28 (0.2.2 RC9 port plus the Archon-track branch, through `archon/shared-bounties`, Follow Partner smoothing, the usability pass, Teleport to Partner, the view-lag pass, remote pilot and the battle stream).
+Orientation map for the Starsector co-op mod. Last checked against the tree on 2026-11-28 (0.2.2 RC9 port plus the Archon-track branch, through `archon/shared-bounties`, Follow Partner smoothing, the usability pass, Teleport to Partner, remote pilot, the battle view, the battle stream and the view-lag pass).
 
 P26 remains PARTIAL. M1/M2, shared wrecks and M3 are accepted within their recorded scope. M4/M5 have bounded MCP execution, lifecycle and travel evidence; native visual acceptance remains open. Guest-proximity encounter triggering remains unbuilt. Decisions and deferred gates live in [the plan](COOP_MP_IMPLEMENTATION_PLAN_V1.md#phase-26-hyperspace-ambient-world-replication-post-v1--slipstreams--abyssal-encounters); dated M3, M4 and M4/M5 acceptance reports retain the run history.
 
@@ -155,7 +155,7 @@ toggle too).
   and the Phase 20.4 abuse limits.
 - `CoopNetPump` - the `EveryFrameScript` that drives everything: ~9.5k lines, the frame order above.
 - `CoopNetPumpInstaller` - installs it as a transient script.
-- `CoopMessages` - the `Type` enum (102 constants), the envelope codec, datagram header parse,
+- `CoopMessages` - the `Type` enum (103 constants), the envelope codec, datagram header parse,
   `isReliableOneShot`, `wireToken`, `MAX_DATAGRAM_CHUNKS`.
 - `CoopPeerLink` - everything known about one peer: TCP channel, half-written frame, inbound
   assembly, validated send address, watermarks.
@@ -344,6 +344,13 @@ Owns: every wire type, since the enum lives here.
     partner's machine send their keys and mouse as `JK1` lines inside `JOINT_ORDER` (`JP1` there is a join any battle request);
     `JointRemotePilot` on the fighting machine keeps the newest and publishes it as engine custom
     data `coop.remotePilot.p<N>`, which the Cooperative Combat fork reads as player N's keys and aim.
+  - the battle view: `JointViewCapture` on the fighting machine reads the engine into a
+    `JointViewFrame` (`JOINT_VIEW`, about 20 Hz while `JointViewWatch` says the partner is looking;
+    `JointViewDefSchedule` decides which sprite definitions ride along); on the partner's machine
+    `JointViewSession` and `JointViewModel` play the frames back on the fighter's clock
+    (`JointViewClock`) and `JointBattleViewPanel` draws them with `JointViewSprites`.
+    `JointBattleViewWindow` opens it over `JointMapDialog` or over `JoinBattleDialog`'s flying page;
+    with no partner fleet in the battle, `JointCommandCombatPlugin`'s idle branch still streams it.
   - the battle stream ("Watch and fly", beta): `JointStreamCombatPlugin` on the fighting machine
     grabs the screen (`JointScreenGrab`: FBO blit plus `glReadPixels`), JPEG-encodes it
     (`JointJpeg`, `JointStreamEncoder`) and sends `JOINT_FRAME` (coalesced, high frequency) while
@@ -467,7 +474,7 @@ Owns: every wire type, since the enum lives here.
 
 ## Wire Protocol
 
-Types are declared in `coop/net/CoopMessages.java` as `CoopMessages.Type`: **102 constants**. The
+Types are declared in `coop/net/CoopMessages.java` as `CoopMessages.Type`: **103 constants**. The
 envelope is flat JSON with six fields. Structured payloads travel as primitive text using their
 record codec, including delimiter or length-prefixed formats:
 

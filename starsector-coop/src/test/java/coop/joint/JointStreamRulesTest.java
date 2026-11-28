@@ -133,12 +133,13 @@ class JointStreamRulesTest {
 
     @Test
     void everyJointLineTagIsDistinct() {
-        // JOINT_ORDER alone carries five kinds of line, and each is routed by its tag: two features
+        // JOINT_ORDER alone carries six kinds of line, and each is routed by its tag: two features
         // that pick the same tag silently starve one of them (join any battle and the remote pilot
         // both used JP1 once).
         List<String> tags = List.of(JointOrderCodec.ORDER_TAG, JointOrderCodec.ACK_TAG, JointFleetRequest.TAG,
-                JointFleetRequest.REPLY_TAG, JointDoctrine.TAG, JointMapWatch.TAG, JointPilotInput.TAG,
-                JoinBattleWire.REQUEST_TAG, JointStreamWatch.TAG, JointFrameCodec.TAG, JointFrameCodec.NOTICE_TAG);
+                JointFleetRequest.REPLY_TAG, JointDoctrine.TAG, JointMapWatch.TAG, JointViewWatch.TAG,
+                JointPilotInput.TAG, JoinBattleWire.REQUEST_TAG, JointStreamWatch.TAG, JointFrameCodec.TAG,
+                JointFrameCodec.NOTICE_TAG);
         assertEquals(tags.size(), new java.util.HashSet<>(tags).size(), "duplicate tag in " + tags);
     }
 

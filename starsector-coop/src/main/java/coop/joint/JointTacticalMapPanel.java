@@ -17,8 +17,9 @@ import java.util.List;
  * <p>Controls: left click or drag selects your ships, shift adds; right click gives the obvious
  * order; keys arm an order then left click its target: E engage, S escort, D defend, C capture,
  * G rally, R retreat, X cancel, A full assault, F full retreat; Ctrl+A (Cmd+A on a Mac) selects
- * all; Esc disarms, then closes the map; Tab switches to the battle stream; mouse wheel zooms;
- * middle drag pans; Home (fn + Left on a Mac keyboard) fits the map.
+ * all; Esc disarms, then closes the map; Tab switches to the battle view, or to the battle stream
+ * when the view is not offered; mouse wheel zooms; middle drag pans; Home (fn + Left on a Mac
+ * keyboard) fits the map.
  *
  * <p>Drawing is plain GL11 like {@code CoopBitmapFont}: untested in game, so the first live check
  * is just "does it draw" (see the probe checklist in HOOKS.md).
@@ -45,7 +46,7 @@ public class JointTacticalMapPanel implements CustomUIPanelPlugin {
         this.onEscape = onEscape;
     }
 
-    /** What Tab does (the host dialog switches to the battle stream with it); null leaves Tab alone. */
+    /** What Tab does (the host dialog switches to the battle view or stream with it); null leaves Tab alone. */
     public void setOnTab(Runnable onTab) {
         this.onTab = onTab;
     }

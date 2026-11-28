@@ -75,7 +75,7 @@ class CoopMessageTypePolicyTest {
             CoopMessages.Type.SESSION_LEAVE, CoopMessages.Type.MARK,
             CoopMessages.Type.ALLY_BATTLE_JOIN, CoopMessages.Type.ALLY_BATTLE_RESULT,
             CoopMessages.Type.JOINT_ORDER, CoopMessages.Type.JOINT_ORDER_ACK,
-            CoopMessages.Type.JOINT_TACTICAL, CoopMessages.Type.JOINT_FLEET_REQUEST,
+            CoopMessages.Type.JOINT_TACTICAL, CoopMessages.Type.JOINT_VIEW, CoopMessages.Type.JOINT_FLEET_REQUEST,
             CoopMessages.Type.JOINT_FLEET_REPLY, CoopMessages.Type.COOP_GIFT,
             CoopMessages.Type.FLEET_REFIT, CoopMessages.Type.JOINT_DOCTRINE,
             CoopMessages.Type.BOUNTY_SET,
@@ -95,7 +95,7 @@ class CoopMessageTypePolicyTest {
             CoopMessages.Type.PLAYER_REP_SNAPSHOT, CoopMessages.Type.MISSION_POOL_SNAPSHOT,
             CoopMessages.Type.LINK_STATUS,
             // Archon track: the partner's tactical map wants the latest picture only.
-            CoopMessages.Type.JOINT_TACTICAL, CoopMessages.Type.FLEET_REFIT,
+            CoopMessages.Type.JOINT_TACTICAL, CoopMessages.Type.JOINT_VIEW, CoopMessages.Type.FLEET_REFIT,
             CoopMessages.Type.JOINT_DOCTRINE,
             // Archon track battle stream: only the newest video frame is worth sending.
             CoopMessages.Type.JOINT_FRAME);
@@ -261,7 +261,7 @@ class CoopMessageTypePolicyTest {
             CoopMessages.Type.FLEET_SNAPSHOT, CoopMessages.Type.NPC_FLEET_MOTION,
             CoopMessages.Type.STORM_GRID, CoopMessages.Type.STORM_CONTROL,
             CoopMessages.Type.STREAM_ADD,
-            CoopMessages.Type.BATTLE_STATUS, CoopMessages.Type.JOINT_TACTICAL,
+            CoopMessages.Type.BATTLE_STATUS, CoopMessages.Type.JOINT_TACTICAL, CoopMessages.Type.JOINT_VIEW,
             CoopMessages.Type.JOINT_FRAME);
 
     private static CoopMessages.Message message(CoopMessages.Type type) {

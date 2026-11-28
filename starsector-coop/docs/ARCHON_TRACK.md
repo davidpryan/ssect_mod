@@ -190,8 +190,8 @@ its pump read a guest's request (if not, the guest is told there was no answer).
 Built in a parallel thread and merged here; design and hooks in `docs/JOINT_COMMAND.md` and
 `docs/JOINT_COMMAND_HOOKS.md`. Wired: both combat plugins in `settings.json`, the `coop.joint.mode`
 and `coop.joint.cp` host policies, and `JointHooks` (settings, partner name, mirror-to-owner ids,
-the `coop_follow` toggle, the outbound sink) from `CoopNetPump.installJointHooks`. The five `JOINT_*`
-messages are plain TCP with a `{"body": ...}` payload; `JOINT_TACTICAL` is coalesced. The sink
+the `coop_follow` toggle, the outbound sink) from `CoopNetPump.installJointHooks`. The `JOINT_*`
+messages are plain TCP with a `{"body": ...}` payload; `JOINT_TACTICAL` and `JOINT_VIEW` are coalesced. The sink
 flushes on every send, because the fighting machine sends from combat frames. The campaign pump is
 stopped in combat, so `CoopBattleBridge.onCombatFrame` runs `CoopNetPump.drainJointOrdersMidCombat`:
 `JOINT_ORDER` goes to the module at once, and everything else is parked in arrival order for the
@@ -388,10 +388,12 @@ or not their own fleet is there.
    The fork hands that ship to player 2 in its render pass (so also while combat is paused), answers
    in `coop.pilotResult.p2`, and publishes `coop.pilotedShip.p<N>` every frame. The fighting player
    is not asked; their screen says "<name> now flies <ship>".
-4. The joiner flies it from their own game with Watch and fly (the battle stream, with joint command
-   on), or on the fighting player's screen over Parsec or Steam Remote Play, or at the same keyboard.
-   The prompt then offers Watch and fly, Pick another ship, Stop flying (the AI takes it back) and
-   Close. If their ship is lost, the list comes back. Not this battle or Close puts it away until the
+4. The joiner flies it from their own game, with joint command on: Watch and fly (the battle stream,
+   the fighting player's screen as video) or Fly it from here (the battle view, the battle drawn from
+   streamed state with their own camera, `archon-coop/features/battle-view`). Or they fly it on the
+   fighting player's screen over Parsec or Steam Remote Play, or at the same keyboard. The prompt
+   then offers both of those, Pick another ship, Stop flying (the AI takes it back) and Close. If
+   their ship is lost, the list comes back. Not this battle or Close puts it away until the
    next battle; Cooperative Combat's own Pilot Next Ship key still works over the stream.
 
 Pausing needed no change. The host holds both clocks while either side's battle runs
@@ -476,6 +478,9 @@ joiner's log says why once. The contract gains `coop.ccPilotRequests`, `coop.pil
 | 56 | Session on a clean link (same machine or LAN), wait a minute on the campaign map | after 30 s each feed shows `Co-op: state stream 20 Hz - clean 30 s` and the status line ends in `20 Hz`; within about a minute `Coop interpolation delay ->` lands near 110 ms; the partner's icon still glides, no stutter |
 | 57 | Same session, a sector with a few hundred NPC fleets (late game or Nexerelin) | no hitch every 6 to 10 s on the guest; the host's log has no `Coop TCP outbound NPC_FLEET_SET frame is` warning; NPC fleets on both maps agree |
 | 58 | Joint command on, partner opens the tactical map during a fight with ships moving | ships glide on the partner's map; pausing combat stops them dead; a ship that warps or phases far jumps at once rather than sliding |
+| 59 | Battle view: the partner picks their flagship on the join prompt, then Fly it from here (battle view) | within a second the battle shows with real sprites, centred on their ship; the top line reads `Flying: <ship>` and about `20/s, 100 ms behind` (full list: `archon-coop/features/battle-view/README.md`) |
+| 60 | Same view: W, A, S, D, the mouse and both buttons | the ship moves within about 0.2 s; turrets follow the mouse and fire at it; the fighter's screen shows the cyan aim ring; Esc returns to the prompt and the ship stops what it was doing |
+| 61 | Battle view with no partner fleet in the battle (Fight Alongside off, pick one of the fighter's ships) | the same picture and control; the fighter's log says `idle: no partner fleet here` and then `Coop battle view open on the partner's side` |
 
 Unverified until checks 26 to 33 run: that vanilla, MagicLib and the common faction mods mark
 their quest targets `$missionImportant` or listen to them from an intel at the moment the fleet joins

@@ -101,6 +101,15 @@ public class JointCommandCombatPlugin extends BaseEveryFrameCombatPlugin {
     private final JointRemotePilot remotePilot = new JointRemotePilot();
     private int pilotPlayer = JointRemotePilot.DEFAULT_PLAYER;
     private Boolean pilotActiveLogged;
+    /** Whether the partner's battle view is open; the view streams only then. */
+    private final JointViewWatch viewWatch = new JointViewWatch();
+    private final JointViewCapture viewCapture = new JointViewCapture();
+    private long viewIntervalMillis = 1000L / JointViewWatch.DEFAULT_RATE;
+    private long viewAtMillis;
+    private Boolean viewLogged;
+    private long viewFrames;
+    private long viewBytes;
+    private int viewLargest;
 
     @Override
     public void init(CombatEngineAPI engine) {
@@ -116,6 +125,7 @@ public class JointCommandCombatPlugin extends BaseEveryFrameCombatPlugin {
             authority = new JointOrderAuthority(settings, new JointCommandPoints(settings));
             battleId = Long.toString(System.currentTimeMillis(), 36);
             pilotPlayer = JointRemotePilot.player(JointHooks.rawSettings());
+            viewIntervalMillis = JointViewWatch.intervalMillis(JointHooks.rawSettings());
             int stale = JointHooks.drainRemoteOrders().size();
             if (stale > 0) {
                 // Orders queued before this battle were meant for an earlier one; never replay them here.
@@ -166,7 +176,8 @@ public class JointCommandCombatPlugin extends BaseEveryFrameCombatPlugin {
             keysReadBeforeCore = false;
             long nowMillis = System.currentTimeMillis();
             for (String body : JointHooks.drainRemoteOrders()) {
-                if (remotePilot.offer(body, nowMillis) || mapSignal(body, nowMillis)) {
+                if (remotePilot.offer(body, nowMillis) || mapSignal(body, nowMillis)
+                        || viewSignal(body, nowMillis)) {
                     continue;
                 }
                 JointOrder order = JointOrderCodec.decode(body);
@@ -184,6 +195,7 @@ public class JointCommandCombatPlugin extends BaseEveryFrameCombatPlugin {
             guardTransfer();
             maybeQuietAdmiral();
             maybeSendTactical(nowMillis);
+            maybeSendView(nowMillis);
         } catch (RuntimeException | LinkageError ex) {
             if (failures++ < 5) {
                 CoopLog.warn(JointCommandCombatPlugin.class, "Coop joint command frame failed", ex);
@@ -224,7 +236,7 @@ public class JointCommandCombatPlugin extends BaseEveryFrameCombatPlugin {
     @Override
     public void renderInUICoords(ViewportAPI viewport) {
         if (finished || engine == null || settings == null || !settings.enabled() || authority == null
-                || !Boolean.TRUE.equals(partnerInBattle)) {
+                || partnerInBattle == null) {
             return;
         }
         long nowMillis = System.currentTimeMillis();
@@ -236,11 +248,16 @@ public class JointCommandCombatPlugin extends BaseEveryFrameCombatPlugin {
                 CoopLog.info(JointCommandCombatPlugin.class, "Coop joint command: advance stopped while"
                         + " paused; remote orders and the map stream continue from the render pass");
             }
+            if (!partnerInBattle) {
+                drainWithoutJointCommand(nowMillis);
+                return;
+            }
             // The engine clock may stand still with advance; the rate limit and ack timing must not.
             float now = Math.max(engine.getTotalElapsedTime(true),
                     lastAdvanceNow + stall.sinceAdvanceMillis(nowMillis) / 1000f);
             for (String body : JointHooks.drainRemoteOrders()) {
-                if (remotePilot.offer(body, nowMillis) || mapSignal(body, nowMillis)) {
+                if (remotePilot.offer(body, nowMillis) || mapSignal(body, nowMillis)
+                        || viewSignal(body, nowMillis)) {
                     continue;
                 }
                 JointOrder order = JointOrderCodec.decode(body);
@@ -250,6 +267,7 @@ public class JointCommandCombatPlugin extends BaseEveryFrameCombatPlugin {
             }
             publishRemotePilot(nowMillis);
             maybeSendTactical(nowMillis);
+            maybeSendView(nowMillis);
         } catch (RuntimeException | LinkageError ex) {
             if (failures++ < 5) {
                 CoopLog.warn(JointCommandCombatPlugin.class, "Coop joint command paused frame failed", ex);
@@ -724,19 +742,27 @@ public class JointCommandCombatPlugin extends BaseEveryFrameCombatPlugin {
 
     /**
      * No partner fleet in this battle, so no joint command, but join any battle may still have handed
-     * the partner a ship here as Cooperative Combat player 2: their keys and mouse still count. Every
-     * other line (an order, a map line) needs joint command and is dropped, as it was before.
+     * the partner a ship here as Cooperative Combat player 2: their keys and mouse still count, and
+     * their battle view still streams. Every other line (an order, a map line) needs joint command
+     * and is dropped, as it was before.
      */
     private void flyWithoutJointCommand() {
         if (engine.isCombatOver()) {
             finish();
             return;
         }
-        long nowMillis = System.currentTimeMillis();
+        drainWithoutJointCommand(System.currentTimeMillis());
+    }
+
+    /** The partner's pilot and battle view lines, from {@link #advance} or the paused render pass. */
+    private void drainWithoutJointCommand(long nowMillis) {
         for (String body : JointHooks.drainRemoteOrders()) {
-            remotePilot.offer(body, nowMillis);
+            if (!remotePilot.offer(body, nowMillis)) {
+                viewSignal(body, nowMillis);
+            }
         }
         publishRemotePilot(nowMillis);
+        maybeSendView(nowMillis);
     }
 
     /**
@@ -770,7 +796,56 @@ public class JointCommandCombatPlugin extends BaseEveryFrameCombatPlugin {
         }
     }
 
+    // ---- battle view stream ----------------------------------------------------------------------
+
+    /** A {@link JointViewWatch} line from the partner's battle view; false for anything else. */
+    private boolean viewSignal(String body, long nowMillis) {
+        Boolean open = JointViewWatch.decode(body);
+        if (open == null) {
+            return false;
+        }
+        if (viewWatch.onSignal(open, nowMillis)) {
+            viewCapture.resend(); // a view that has just opened has none of the definitions
+            viewAtMillis = 0L;
+        }
+        return true;
+    }
+
+    /** About 20 frames a second while the partner's battle view is open, none otherwise. */
+    private void maybeSendView(long nowMillis) {
+        boolean watching = viewWatch.watching(nowMillis);
+        if (viewLogged == null ? watching : viewLogged != watching) {
+            viewLogged = watching;
+            if (watching) {
+                CoopLog.info(JointCommandCombatPlugin.class, "Coop battle view open on the partner's side: a frame every "
+                        + viewIntervalMillis + " ms");
+            } else {
+                logViewClosed();
+            }
+        }
+        if (!watching) {
+            return;
+        }
+        if (nowMillis - viewAtMillis < viewIntervalMillis && nowMillis >= viewAtMillis) {
+            return;
+        }
+        viewAtMillis = nowMillis;
+        ShipAPI pilot = JointViewCapture.shipById(engine,
+                engine.getCustomData().get(JointRemotePilot.pilotShipKey(pilotPlayer)));
+        JointViewFrame frame = viewCapture.capture(engine, battleId, pilot, nowMillis);
+        String body = frame.encode(JointViewFrame.DEFAULT_MAX_BYTES);
+        JointHooks.send(JointWire.JOINT_VIEW, body);
+        viewFrames++;
+        viewBytes += body.length();
+        viewLargest = Math.max(viewLargest, body.length());
+    }
+
     // ---- tactical stream -------------------------------------------------------------------------
+
+    private void logViewClosed() {
+        CoopLog.info(JointCommandCombatPlugin.class, "Coop battle view closed: " + viewFrames + " frames sent, about "
+                + (viewFrames == 0 ? 0 : viewBytes / viewFrames) + " bytes each, largest " + viewLargest);
+    }
 
     /** A {@link JointMapWatch} line from the partner's map; false for anything else (an order). */
     private boolean mapSignal(String body, long nowMillis) {
@@ -848,6 +923,10 @@ public class JointCommandCombatPlugin extends BaseEveryFrameCombatPlugin {
 
     private void finish() {
         finished = true;
+        if (Boolean.TRUE.equals(viewLogged)) {
+            viewLogged = false;
+            logViewClosed(); // the battle ended with the partner's view still open
+        }
         try {
             engine.getCustomData().remove(JointRemotePilot.key(pilotPlayer));
         } catch (RuntimeException | LinkageError ignored) {

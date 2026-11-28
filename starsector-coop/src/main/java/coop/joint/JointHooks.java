@@ -45,6 +45,9 @@ public final class JointHooks {
     private static final Deque<String> fleetReplies = new ArrayDeque<>();
     private static String latestTactical;
     private static final Deque<String> orderAcks = new ArrayDeque<>();
+    /** Battle view frames: a few are kept, because the view plays back between consecutive ones. */
+    private static final Deque<String> views = new ArrayDeque<>();
+    public static final int MAX_QUEUED_VIEWS = 8;
     /** Battle stream: the partner's {@link JointStreamWatch} lines, split off the order queue. */
     private static final Deque<String> streamSignals = new ArrayDeque<>();
     /** Battle stream: the newest {@link JointWire#JOINT_FRAME} body on the partner's machine. */
@@ -157,6 +160,17 @@ public final class JointHooks {
         if (body != null) {
             latestTactical = body;
         }
+    }
+
+    /** A {@link JointWire#JOINT_VIEW} body arrived on the partner's machine. */
+    public static void offerView(String body) {
+        if (body == null) {
+            return;
+        }
+        if (views.size() >= MAX_QUEUED_VIEWS) {
+            views.removeFirst();
+        }
+        views.addLast(body);
     }
 
     public static void offerFleetRequest(String body) {
@@ -322,6 +336,10 @@ public final class JointHooks {
         return body;
     }
 
+    public static List<String> drainViews() {
+        return drain(views);
+    }
+
     public static List<String> drainFleetRequests() {
         return drain(fleetRequests);
     }
@@ -346,6 +364,7 @@ public final class JointHooks {
         fleetRequests.clear();
         fleetReplies.clear();
         latestTactical = null;
+        views.clear();
         streamSignals.clear();
         latestFrame = null;
         flush = () -> { };
