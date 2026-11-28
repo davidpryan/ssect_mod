@@ -118,7 +118,7 @@ Starsector caps per-frame `dt`. A minimized or background window gets fewer fram
 
 ### Fast-forward
 
-Vanilla has two fast-forward input modes. The settings checkbox `Campaign "speed up time" is a toggle` controls a static boolean on `com.fs.starfarer.settings.StarfarerSettings`. On 0.98.5a-RC5, `CampaignState.processInput` calls `Oo0000()Z` to read the flag. The `if(Z)V` overload writes that same field. `CoopFastForwardLock` binds both methods by their exact signatures because RC5 renamed the former `class` field.
+Vanilla has two fast-forward input modes. The settings checkbox `Campaign "speed up time" is a toggle` controls a static boolean on `com.fs.starfarer.settings.StarfarerSettings`. On 0.98.5a-RC9 that is the private static field `class`: `CampaignState.processInput` reads it through `Oo0000()Z`, and `ö00000(Z)V` (U+00F6) writes it. `CoopFastForwardLock` binds the field itself, then those two methods, then the older `if(Z)V`; if none resolves, co-op holds the campaign at 1x.
 
 **Hold mode** (vanilla default) cannot be mirrored or blocked from a mod. The loop lives in obfuscated `CampaignState.advance(float, ...)`, polls the Shift key directly and calls `CampaignEngine.advance()` twice per frame. Consuming the `FAST_FORWARD` input event does not stop it. `SectorAPI.isInFastAdvance()` and `isFastForwardIteration()` both read `false` from an `EveryFrameScript` while it runs, `setFastForwardIteration` is overwritten every frame, and `setInFastAdvance(true)` sticks but does not change the clock rate (it drives a separate extra `CampaignClock.advance()`, the ">>" path). The only public read is `CampaignUIAPI.isFastForward()`.
 

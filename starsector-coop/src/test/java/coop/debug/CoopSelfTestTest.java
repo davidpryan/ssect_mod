@@ -106,6 +106,25 @@ class CoopSelfTestTest {
     }
 
     @Test
+    void theLoggedPathIsWhereTheGameWrites() {
+        // william's Mac: the game runs in Contents/Resources/Java with saves=../../../saves.
+        assertEquals("/Applications/Starsector.app/Contents/Resources/Java/../../../saves/common/x.json.data",
+                CoopSelfTestPlan.commonPath("/Applications/Starsector.app/Contents/Resources/Java", "../../../saves", "x.json"));
+        assertEquals("/abs/saves/common/x.json.data", CoopSelfTestPlan.commonPath("/game", "/abs/saves", "x.json"));
+        assertEquals("C:/Games/saves/common/x.json.data", CoopSelfTestPlan.commonPath("K:/x", "C:\\Games\\saves", "x.json"));
+        assertEquals("/game/saves/common/x.json.data", CoopSelfTestPlan.commonPath("/game/", null, "x.json"));
+        assertEquals("saves/common/x.json.data", CoopSelfTestPlan.commonPath(null, null, "x.json"));
+    }
+
+    @Test
+    void aBattleRowWithoutARecorderIsSafe() throws Exception {
+        System.clearProperty(CoopSelfTestPlan.PROPERTY);
+        CoopSelfTest.install(null);
+        CoopSelfTest.battleRow(new JSONObject().put("elapsed", 0));
+        assertFalse(CoopSelfTest.recording());
+    }
+
+    @Test
     void theRecorderAvoidsWhatTheScriptClassloaderRefuses() throws Exception {
         for (String name : new String[]{"CoopSelfTest", "CoopSelfTestPlan"}) {
             String source = Files.readString(Path.of("src/main/java/coop/debug/" + name + ".java"));
