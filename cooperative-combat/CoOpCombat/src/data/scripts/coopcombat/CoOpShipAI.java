@@ -80,6 +80,13 @@ public final class CoOpShipAI implements ShipAIPlugin
     private final boolean useShieldDirectionAi;
     private final IntervalUtil shieldCheckInterval = new IntervalUtil(0.1f, 0.25f);
 
+    // starsector-coop pairing: the ship's own AI flies it while the remote player for this seat is
+    // away (RemotePilot.away), and hands it back the moment their input returns (pN_AI_WHEN_AWAY).
+    private final boolean aiWhenAway;
+    private ShipAIPlugin awayAi;
+    private boolean awayAiFailed;
+    private boolean awayAiFlying;
+
     public CoOpShipAI(ShipAPI ship, PlayerConfig playerConfig, boolean[] isWeaponGroupDefaultAutoFire)
     {
         _elapsedTime = 0;  // might not be zero from the simulator
@@ -88,6 +95,7 @@ public final class CoOpShipAI implements ShipAIPlugin
         this.ship = ship;
         this.playerId = playerConfig == null ? 0 : playerConfig.playerId;
         this.isWeaponGroupDefaultAutoFire = isWeaponGroupDefaultAutoFire;
+        this.aiWhenAway = playerConfig != null && playerConfig.aiWhenAway;
 
         // build the list of keys the user has defined to check for press
         List<KeyToCommand> keysToCommandList = new ArrayList<>();
@@ -135,6 +143,17 @@ public final class CoOpShipAI implements ShipAIPlugin
 
         try {
             long start = System.currentTimeMillis();
+
+            // starsector-coop pairing: the remote player for this seat has gone away; the AI flies.
+            if (aiWhenAway && RemotePilot.awayNow(playerId)) {
+                if (flyWhileAway(amount)) {
+                    _elapsedTime += System.currentTimeMillis() - start;
+                    _frameCount++;
+                    return;
+                }
+            } else if (awayAiFlying) {
+                handBackFromAway();
+            }
 
             // NOTE: Can't seem to give commands while game is paused, seems to be a limitation of ShipAPI.giveCommand
 
@@ -215,6 +234,65 @@ public final class CoOpShipAI implements ShipAIPlugin
         }
     }
 
+    /**
+     * starsector-coop pairing: one frame of the ship's own AI while the remote player is away. The
+     * weapon groups go back to their default autofire first, as when a player hands a ship back.
+     *
+     * @return false if no AI could be made, so the frame runs as before (nothing held)
+     */
+    private boolean flyWhileAway(float amount) {
+        ShipAIPlugin ai = awayAi();
+        if (ai == null) {
+            return false;
+        }
+        if (!awayAiFlying) {
+            awayAiFlying = true;
+            restoreDefaultAutofire();
+            ai.forceCircumstanceEvaluation();
+            log.info("starsector-coop pairing: player " + playerId + " sent no input for "
+                    + RemotePilot.AWAY_AFTER_MILLIS / 1000 + " s; the AI flies " + ship.getName()
+                    + " until they are back");
+        }
+        executeNextAutoFireCommand();
+        ai.advance(amount);
+        return true;
+    }
+
+    /** starsector-coop pairing: the remote player is back; their keys fly the ship from this frame. */
+    private void handBackFromAway() {
+        awayAiFlying = false;
+        if (awayAi != null) {
+            awayAi.cancelCurrentManeuver();
+        }
+        List<WeaponGroupAPI> groups = ship.getWeaponGroupsCopy();
+        if (groups != null && weaponGroupIndex < groups.size()) {
+            ship.giveCommand(ShipCommand.SELECT_GROUP, null, weaponGroupIndex); // the AI may have picked another
+        }
+        restoreDefaultAutofire();
+        enterWeaponGroup = true;
+        log.info("starsector-coop pairing: player " + playerId + " is back; they fly " + ship.getName() + " again");
+    }
+
+    /** The AI that flies while the remote player is away: the one the game would pick for this ship. */
+    private ShipAIPlugin awayAi() {
+        if (awayAi == null && !awayAiFailed) {
+            try {
+                ShipAIPlugin picked = null;
+                try {
+                    picked = Global.getSettings().pickShipAIPlugin(ship.getFleetMember(), ship);
+                } catch (Throwable ignored) {
+                    // no mod picks one; the default below is what the game would use
+                }
+                awayAi = picked != null ? picked : Global.getSettings().createDefaultShipAI(ship, new ShipAIConfig());
+            } catch (Throwable t) {
+                awayAiFailed = true;
+                log.warn("starsector-coop pairing: could not make an AI to fly " + ship.getName()
+                        + " while player " + playerId + " is away", t);
+            }
+        }
+        return awayAi;
+    }
+
     // Can only execute one auto-fire command per frame, so we have a queue to manage it
     // worth noting is if the AI is unassigned it wont get calls to advance() and this queue will never get processed
     private void addAutoFireCommandQueue(int i){
@@ -287,6 +365,9 @@ public final class CoOpShipAI implements ShipAIPlugin
     //Can be called outside the AI
     @Override
     public void setDoNotFireDelay(float amount) {
+        if (awayAiFlying && awayAi != null) {
+            awayAi.setDoNotFireDelay(amount);
+        }
     }
 
     //Only called when Player puts ship back under AI control
@@ -297,22 +378,36 @@ public final class CoOpShipAI implements ShipAIPlugin
     //Only gets set via other scripts here, but can be caught by other AI scripts (carriers or healing drones, for example).
     @Override
     public boolean needsRefit() {
-        return false;
+        return awayAiFlying && awayAi != null && awayAi.needsRefit();
     }
 
 	@Override
 	public ShipwideAIFlags getAIFlags() {
+        if (awayAiFlying && awayAi != null) {
+            return awayAi.getAIFlags(); // starsector-coop pairing: the AI flying while the player is away
+        }
 		return new ShipwideAIFlags();
 	}
 
     @Override
     public void cancelCurrentManeuver() {
+        if (awayAiFlying && awayAi != null) {
+            awayAi.cancelCurrentManeuver();
+        }
     }
 
     @Override
     public ShipAIConfig getConfig() {
+        if (awayAiFlying && awayAi != null) {
+            return awayAi.getConfig();
+        }
         ShipAIConfig ret = new ShipAIConfig();
         return ret;
+    }
+
+    /** starsector-coop pairing: whether the ship's own AI is flying because the remote player is away. */
+    public boolean isAwayAiFlying() {
+        return awayAiFlying;
     }
 
     public static Vector2f getLocationInFront(float distance, Vector2f location, double angle){

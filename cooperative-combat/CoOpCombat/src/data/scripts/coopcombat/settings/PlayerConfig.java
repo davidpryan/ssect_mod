@@ -47,6 +47,11 @@ public class PlayerConfig {
     public final boolean partnerShipsOnly;
     /** starsector-coop pairing: hand this player the partner's flagship at battle start. Off by default. */
     public final boolean autoPilotPartnerFlagship;
+    /**
+     * starsector-coop pairing: when this seat is flown from another computer and that player sends
+     * nothing for a few seconds, the AI flies the ship until they are back. On by default.
+     */
+    public final boolean aiWhenAway;
     /** Whether keys left at their PC defaults moved to the Mac keys (pN_KEY_LAYOUT, see MacKeys). */
     public final boolean macKeys;
 
@@ -77,15 +82,21 @@ public class PlayerConfig {
 
         partnerShipsOnly = getBool(playerId, "PARTNER_SHIPS_ONLY");
         autoPilotPartnerFlagship = getBool(playerId, "AUTO_PILOT_PARTNER_FLAGSHIP");
+        aiWhenAway = getBool(playerId, "AI_WHEN_AWAY", true);
     }
 
     /** A missing or unreadable setting is false, which is the shipped behaviour. */
     private static boolean getBool(int playerId, String setting) {
+        return getBool(playerId, setting, false);
+    }
+
+    /** A missing or unreadable setting is {@code fallback}. */
+    private static boolean getBool(int playerId, String setting, boolean fallback) {
         try {
             Boolean value = LunaSettings.getBoolean("CoOpCombat", "p" + playerId + "_" + setting);
-            return value != null && value;
+            return value == null ? fallback : value;
         } catch (Throwable t) {
-            return false;
+            return fallback;
         }
     }
 
