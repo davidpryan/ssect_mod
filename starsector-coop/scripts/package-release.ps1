@@ -402,6 +402,12 @@ try {
     }
     Copy-Item -LiteralPath $dataDir -Destination (Join-Path $stagedMod 'data') -Recurse -Force
 
+    # graphics\: the mod's own ability icons (Archon track), referenced from data\campaignbilities.csv.
+    $graphicsDir = Join-Path $modRoot 'graphics'
+    if (Test-Path -LiteralPath $graphicsDir -PathType Container) {
+        Copy-Item -LiteralPath $graphicsDir -Destination (Join-Path $stagedMod 'graphics') -Recurse -Force
+    }
+
     # docs\player\ only. The design and plan documents stay in the repo.
     $playerDocs = Join-Path $modRoot 'docs\player'
     if (-not (Test-Path -LiteralPath $playerDocs -PathType Container)) {

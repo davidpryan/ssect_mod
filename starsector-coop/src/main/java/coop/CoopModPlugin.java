@@ -435,7 +435,7 @@ public class CoopModPlugin extends BaseModPlugin {
      *         (test seam)
      */
     static boolean ensureAllyAbility(com.fs.starfarer.api.campaign.SectorAPI sector) {
-        return ensureCoopAbility(sector, CoopAllyToggleAbility.ABILITY_ID, "ally");
+        return ensureCoopAbility(sector, CoopAllyToggleAbility.ABILITY_ID, "Fight Alongside");
     }
 
     /**
@@ -468,6 +468,9 @@ public class CoopModPlugin extends BaseModPlugin {
             if (slot != null) {
                 changed = true;
             }
+            if (slot != null) {
+                coop.ui.CoopAbilityBarHint.install(sector, label, barNumber(slot));
+            }
             if (changed) {
                 CoopLog.info(CoopModPlugin.class, "Coop gave the player the " + id + " toggle"
                         + (slot == null ? "" : " on ability bar slot " + slot)
@@ -478,6 +481,19 @@ public class CoopModPlugin extends BaseModPlugin {
             CoopLog.warn(CoopModPlugin.class, "Coop could not add the " + label
                     + " toggle (" + id + ") to the player fleet", ex);
             return false;
+        }
+    }
+
+    /** The 1-based bar number of a "bar/slot" string from {@link #ensureAbilitySlot}, or 0. */
+    static int barNumber(String slot) {
+        if (slot == null) {
+            return 0;
+        }
+        int cut = slot.indexOf('/');
+        try {
+            return Integer.parseInt(cut < 0 ? slot : slot.substring(0, cut)) + 1;
+        } catch (NumberFormatException ex) {
+            return 0;
         }
     }
 
