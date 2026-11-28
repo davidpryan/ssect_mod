@@ -429,6 +429,12 @@ them are off until someone turns them on.
 - **Partner Exchange**, an ability bar button. Give one of your ships (not your flagship or your
   last ship) or some of your cargo straight to your partner. The ship arrives with its fit, D-mods and
   damage. Its officer stays with you. Your partner has to be connected.
+- **Shared doctrine**, its own block on the Coop Options page, which both of you can change. It
+  sets rules your ships follow in every joint battle without anyone giving an order: retreat ships
+  below a hull line (20 to 50%) or a combat-readiness line (20 to 40%), a combat stance (steady,
+  aggressive or cautious, or each officer's own), and whether it covers both fleets or only one.
+  The host's campaign keeps it. When the guest presses a button, the block says `Sent to the host`
+  until the change comes back, and both feeds then say `Co-op: the shared doctrine is now ...`.
 - **Joint command in battle (experimental)**, a session rule that is read at the start of each
   battle. When your partner's fleet fights alongside yours, the player fighting the battle can order
   the partner's ships from the tactical map. It may not take effect in every battle yet. Leave it off
@@ -450,6 +456,7 @@ Every value carries a tag saying where it came from:
 | Tag | Means |
 |---|---|
 | `(host setting)` | You are the guest, and this is one of the host's session rules. The missing button is the design, not a fault. |
+| `(shared rule)` | You are the guest, and this session rule is one either of you can change: the shared doctrine, in its own block lower on the page. |
 | `(this campaign)` | A session rule this campaign has stored in its save. |
 | `(command line)` | Set as `-Dcoop.<key>=` in `vmparams`, and that layer is the one supplying the value on screen, so the row is read-only. A campaign that has already stored its own value for a session rule reads `(this campaign)` instead, and the host can still change it. |
 | `(your settings)` | It comes from your `saves\common\coop_options.json.data`. |

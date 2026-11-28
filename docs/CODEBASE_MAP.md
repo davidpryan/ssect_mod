@@ -325,8 +325,10 @@ Owns: every wire type, since the enum lives here.
   - the partner's tactical map: `JointMapController`, ticked by the pump and ranked last in
     `CoopDialogArbiter`, plus `JointMapDialog` and `JointTacticalMapPanel`.
 
-  Host policies are `coop.joint.mode` and `coop.joint.cp`. Its five `JOINT_*` messages are plain TCP
-  with a `{"body": ...}` payload, dispatched to `JointHooks.offer*`; the fighting machine reads
+  Host policies are `coop.joint.mode`, `coop.joint.cp` and `coop.joint.doctrine` (the shared
+  doctrine, which either player edits on the Coop Options page; a guest's edit is `JOINT_DOCTRINE`).
+  Its `JOINT_*` messages are plain TCP with a `{"body": ...}` payload, dispatched to
+  `JointHooks.offer*`; the fighting machine reads
   `JOINT_ORDER` mid-combat through `CoopNetPump.drainJointOrdersMidCombat`, run by
   `CoopBattleBridge.onCombatFrame`. `coop.combat.CoopStalledAdvance` lets
   combat plugins keep their network work going from the render pass if `advance` stops while

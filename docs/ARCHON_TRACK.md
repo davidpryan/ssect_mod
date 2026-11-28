@@ -29,6 +29,7 @@ of Nick XR's Cooperative Combat (MIT, https://bitbucket.org/NickWWest/starsector
 | Follow Partner: your fleet keeps within 250 units of your partner's fleet (a click pauses it for 2 s) | `coop.campaign.CoopFollowPartnerAbility` (`coop_follow`, local); distance is the client setting `coop.followDistance` (100 to 2000) | off until toggled |
 | Player 2 can cycle only their own ships | Cooperative Combat fork, LunaLib `p2_PARTNER_SHIPS_ONLY` | off |
 | Player 2 gets their flagship automatically | Cooperative Combat fork, LunaLib `p2_AUTO_PILOT_PARTNER_FLAGSHIP` | off |
+| Shared doctrine (auto-retreat lines, stance, which fleets), set by either player on the Coop Options page | host policy `coop.joint.doctrine`; a guest's edit travels as `JOINT_DOCTRINE` | none set |
 | Fleet orders on Right Ctrl plus your Cooperative Combat keys; the fighting player orders the partner's ships on Right Ctrl plus the navigation block | `coop.joint` (`JointKeyBindings`) and the fork, which publishes `coop.ccKeys.p2` and ignores its keys while `coop.orderModifierKey` is held | on with joint command |
 | Nexerelin support: market owners, sizes and new NPC colonies copied from the host; the guest stops running Nexerelin's world sims; mirrors Nexerelin's battle dialog pulls in are put back out | `coop.compat.nex`, host policy `coop.nexerelinCompat` | off |
 
@@ -227,6 +228,7 @@ Known gaps, by design for this pass:
 | 22 | Nexerelin colony expedition lands on the host | host log `Coop new NPC market`; the colony exists on the guest with the same name, owner and size; reconnect accepted |
 | 23 | Guest engages an NPC with another NPC fleet close by | guest log `Coop put mirror ... back out of the local battle`; the battle has one enemy fleet |
 | 24 | Nexerelin on, policy off | host feed line and log warning once per session; nothing else changes |
+| 25 | Either player changes the shared doctrine on the Coop Options page, then a joint battle | both pages agree; a ship under the hull line retreats by itself; as in `docs/JOINT_COMMAND.md` "Then the shared doctrine" |
 
 Unverified until checks 19 to 24 run: that `ListenerManagerAPI.removeListenerOfClass` removes a
 listener registered as that exact class; that the guest's `NexFleetInteractionDialogPluginImpl` is the

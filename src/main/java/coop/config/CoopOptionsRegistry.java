@@ -279,6 +279,12 @@ public final class CoopOptionsRegistry {
      * back out. Read by {@code coop.compat.nex.CoopNexCompat}.
      */
     public static final String NEXERELIN_COMPAT = "coop.nexerelinCompat";
+    /**
+     * Archon track: the shared doctrine, {@code coop.joint.JointDoctrine}'s {@code JD1} line. Either
+     * player edits it on the options page (design J8); a guest's edit reaches the host as
+     * {@code JOINT_DOCTRINE}.
+     */
+    public static final String JOINT_DOCTRINE = "coop.joint.doctrine";
 
     // ---- client preferences ------------------------------------------------------------------
 
@@ -455,6 +461,11 @@ public final class CoopOptionsRegistry {
                         + " Nexerelin's invasions, diplomacy and colony growth, and fleets pulled into"
                         + " a battle by Nexerelin's dialog are put back out. Guest captures of a market"
                         + " for the player's faction are kept. false leaves Nexerelin unsupported."));
+        options.add(stringOption(JOINT_DOCTRINE, Tier.POLICY, "", true, "Archon track",
+                "next battle", ApplyBoundary.IMMEDIATE,
+                "The shared doctrine for joint battles: retreat ships below a hull or combat-readiness"
+                        + " line, a combat stance, and which fleets it covers. Either player sets it on"
+                        + " the Coop Options page. Empty means none."));
 
         // -- Tier 3: per-client preferences ----------------------------------------------------
         options.add(boolOption(HUD_DISABLE, Tier.CLIENT, "false", "Phase 20.6",
