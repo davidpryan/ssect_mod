@@ -10,6 +10,7 @@ import com.fs.starfarer.api.combat.CombatEngineAPI;
 import com.fs.starfarer.api.combat.CombatFleetManagerAPI;
 import com.fs.starfarer.api.combat.CombatTaskManagerAPI;
 import com.fs.starfarer.api.combat.DeployedFleetMemberAPI;
+import com.fs.starfarer.api.combat.FogOfWarAPI;
 import com.fs.starfarer.api.combat.ShipAPI;
 import com.fs.starfarer.api.fleet.FleetMemberAPI;
 import com.fs.starfarer.api.input.InputEventAPI;
@@ -532,8 +533,20 @@ public class JointCommandCombatPlugin extends BaseEveryFrameCombatPlugin {
         }
         JointTacticalSnapshot snapshot = new JointTacticalSnapshot(battleId, ++tacticalSeq,
                 (long) (engine.getTotalElapsedTime(false) * 1000f), engine.getMapWidth(), engine.getMapHeight(),
-                cpLeft(JointSeat.FIGHTER, false), cpLeft(JointSeat.PARTNER, true), current.roster().entries(), objectives);
+                cpLeft(JointSeat.FIGHTER, false), cpLeft(JointSeat.PARTNER, true), visibleToSide0(current), objectives);
         JointHooks.send(JointWire.JOINT_TACTICAL, snapshot.encode(JointTacticalSnapshot.DEFAULT_MAX_BYTES));
+    }
+
+    /** Enemies hidden by side 0's fog stay off the partner's map, as on the fighter's own. */
+    private List<JointRoster.Entry> visibleToSide0(JointRosterReader.Snapshot current) {
+        FogOfWarAPI fog = engine.getFogOfWar(0);
+        if (fog == null) {
+            return current.roster().entries();
+        }
+        return JointTacticalSnapshot.fogged(current.roster().entries(), entry -> {
+            ShipAPI ship = current.ships().get(entry.key());
+            return ship != null && fog.isVisible(ship);
+        });
     }
 
     private int cpLeft(JointSeat seat, boolean allyManager) {

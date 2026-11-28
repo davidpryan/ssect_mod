@@ -67,6 +67,20 @@ class JointTacticalSnapshotTest {
     }
 
     @Test
+    void foggedKeepsEveryFriendlyAndOnlyVisibleEnemies() {
+        List<JointRoster.Entry> all = List.of(
+                JointTestShips.ship("f:a", JointShipOwner.FIGHTER_FLEET),
+                JointTestShips.ship("p:x", JointShipOwner.PARTNER_FLEET),
+                JointTestShips.ship("n:npc", JointShipOwner.NPC_ALLY),
+                JointTestShips.ship("e:seen", JointShipOwner.ENEMY),
+                JointTestShips.ship("e:hidden", JointShipOwner.ENEMY));
+        List<JointRoster.Entry> shown = JointTacticalSnapshot.fogged(all, e -> e.key().equals("e:seen"));
+        assertEquals(List.of("f:a", "p:x", "n:npc", "e:seen"), shown.stream().map(JointRoster.Entry::key).toList());
+        assertEquals(5, JointTacticalSnapshot.fogged(all, null).size());
+        assertTrue(JointTacticalSnapshot.fogged(null, e -> true).isEmpty());
+    }
+
+    @Test
     void latestWins() {
         JointTacticalSnapshot current = snapshot(List.of());
         assertTrue(JointTacticalSnapshot.isNewer("b1", 4L, current));
