@@ -11,6 +11,7 @@ import data.scripts.coopcombat.settings.PlayerConfig;
 import data.scripts.coopcombat.util.Helpers;
 import data.scripts.coopcombat.util.PartnerShips;
 import data.scripts.coopcombat.util.KeyToCommand;
+import data.scripts.coopcombat.util.RemotePilot;
 import org.apache.log4j.Logger;
 import org.lwjgl.util.vector.Vector2f;
 
@@ -79,7 +80,13 @@ public final class CoOpEveryFrameCombatPlugin extends BaseEveryFrameCombatPlugin
 
                 handleCycleTarget(aiData);
                 PlayerShip.render(aiData.currentShip, ai.getWeaponGroupIndex(), aiData.playerConfig.playerColor, engine);
+                // starsector-coop pairing: show everyone where a remote pilot is aiming
+                Vector2f remoteAim = RemotePilot.aimNow(aiData.playerConfig.playerId);
+                if (remoteAim != null) {
+                    PlayerShip.renderRemoteAim(remoteAim, aiData.playerConfig.playerColor, viewport);
+                }
             }
+            publishPilotShips(engine);
         } catch (Exception e){
             log.error("Error processing CoOpEveryFrameCombatPlugin.renderInWorldCoords  reason: " + e.getMessage(), e);
             Helpers.logCombatErrorMessage("Error while rendering coop combat mod UI, see log for details");
@@ -107,6 +114,30 @@ public final class CoOpEveryFrameCombatPlugin extends BaseEveryFrameCombatPlugin
 
             // this saves as a side effect
             getDefaultAutoFireForShip(ship);
+        }
+    }
+
+    /**
+     * starsector-coop pairing: tell it which ship each player flies ({@link RemotePilot#PILOT_PREFIX}),
+     * so a partner watching from another computer gets a camera on their own ship.
+     */
+    private static void publishPilotShips(CombatEngineAPI engine) {
+        try {
+            Map<String, Object> data = engine.getCustomData();
+            for (PlayerAiData aiData : _playerAiData) {
+                if (aiData == null || aiData.playerConfig == null) {
+                    continue;
+                }
+                String key = RemotePilot.PILOT_PREFIX + aiData.playerConfig.playerId;
+                ShipAPI s = aiData.currentShip;
+                if (s != null && s.isAlive() && getCoOpAi(s) != null && s.getId() != null) {
+                    data.put(key, s.getId());
+                } else {
+                    data.remove(key);
+                }
+            }
+        } catch (Throwable t) {
+            // only a camera hint for starsector-coop; never worth a battle
         }
     }
 
@@ -393,15 +424,15 @@ public final class CoOpEveryFrameCombatPlugin extends BaseEveryFrameCombatPlugin
             for(PlayerConfig playerConfig : CoOpConfig.getPlayerConfigs()){
                 ActionKeyIndex selectShipAction = playerConfig.getKeyForAction("SELECT_SHIP");
                 if(selectShipAction == null) continue;
-                KeyToCommand selectShipCommand = new KeyToCommand(selectShipAction.index, true);
+                KeyToCommand selectShipCommand = new KeyToCommand(selectShipAction.index, true, playerConfig.playerId, "SELECT_SHIP");
 
                 ActionKeyIndex nextTargetAction = playerConfig.getKeyForAction("NEXT_TARGET");
                 if(nextTargetAction == null) continue;
-                KeyToCommand nextTargetCommand = new KeyToCommand(nextTargetAction.index, true);
+                KeyToCommand nextTargetCommand = new KeyToCommand(nextTargetAction.index, true, playerConfig.playerId, "NEXT_TARGET");
 
                 ActionKeyIndex prevTargetAction = playerConfig.getKeyForAction("PREV_TARGET");
                 if(prevTargetAction == null) continue;
-                KeyToCommand prevTargetCommand = new KeyToCommand(prevTargetAction.index, true);
+                KeyToCommand prevTargetCommand = new KeyToCommand(prevTargetAction.index, true, playerConfig.playerId, "PREV_TARGET");
 
                 PlayerAiData aiData = new PlayerAiData(playerConfig, selectShipCommand, nextTargetCommand, prevTargetCommand, getLastUsedShipName(playerConfig.playerId));
                 _playerAiData.add(aiData);

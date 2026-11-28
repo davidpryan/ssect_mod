@@ -59,6 +59,14 @@ first Mac battle confirms it):
 The battle log line `Player 2 keys: Mac keys for any left at the PC defaults [...]` (or `as set`)
 says which keys a battle uses.
 
+Flying from your own computer: when starsector-coop sends your keys and mouse from your own game
+(its battle view or battle stream), they count as player 2's keys exactly as if they were pressed on
+the host's keyboard, and your mouse aims. Your mouse becomes the ship's cursor, so the game turns the
+selected weapon group toward it (each weapon at its own turn rate, inside its arc) instead of the
+fork locking it forward. Fire shoots at your mouse, an omni shield faces your mouse instead of the
+nearest enemy, and a ring with a cross marks where you aim. With no input for 0.4 seconds the ship
+goes back to forward-locked weapons, so a dropped link lets go of it. The host's own player 2 keys keep working at the same time.
+
 The contract is engine and ship custom data only. Neither mod depends on the other at compile time.
 
 | Key | Written by | What it is |
@@ -67,10 +75,13 @@ The contract is engine and ship custom data only. Neither mod depends on the oth
 | `coop.ccKeys.p2`, `coop.ccKeys.p3` (engine custom data, `Map<String, Integer>`) | this mod, at combat start | each player's bindings, action name to LWJGL key code, so starsector-coop's orders follow them |
 | `coop.orderModifierKeys` (engine custom data, `List<Integer>`) | starsector-coop, when its order keys are live | every key that, while held, pauses this mod's keys (Right Ctrl and Right Option by default) |
 | `coop.orderModifierKey` (engine custom data, `Integer`) | starsector-coop, beside the list | the first of them, for an older fork that reads one key |
+| `coop.remotePilot.p2`, `coop.remotePilot.p3` (engine custom data, `Map`) | starsector-coop, each frame while the partner flies from their own game | `actions` (`Set<String>` of action names held now), `aim` (`float[2]` world point, absent when not aiming), `atMillis` (`Long` wall clock it arrived), `seq` (`Long`); older than 400 ms counts as nothing held |
+| `coop.ccPilot.p2`, `coop.ccPilot.p3` (engine custom data, `String`) | this mod, each frame | the combat id of the ship that player flies, absent when none, so starsector-coop can follow it |
 
-Changed files: `util/PartnerShips.java` (new), `util/MacKeys.java` (new), `util/KeyToCommand.java`, `settings/PlayerConfig.java`,
-`CoOpEveryFrameCombatPlugin.java`, `data/config/LunaSettings.csv`, and the tests
-`PartnerShipsTest.java` and `MacKeysTest.java`.
+Changed files: `util/PartnerShips.java` (new), `util/MacKeys.java` (new), `util/RemotePilot.java` (new),
+`util/KeyToCommand.java`, `settings/PlayerConfig.java`, `CoOpShipAI.java`,
+`PlayerShip.java`, `CoOpEveryFrameCombatPlugin.java`, `data/config/LunaSettings.csv`, and the tests
+`PartnerShipsTest.java`, `MacKeysTest.java` and `RemotePilotTest.java`.
 
 Build as before (IntelliJ module, classpath: `starfarer.api.jar`, `lwjgl.jar`, `lwjgl_util.jar`,
 `log4j-1.2.9.jar` from `starsector-core`, plus LunaLib's jar). Output: `jars/StarSectorCoOpCombat.jar`.
