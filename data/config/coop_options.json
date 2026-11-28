@@ -176,6 +176,12 @@
 	# true|false | applies: next battle | Archon track
 	"coop.jointCommand":false,
 
+	# Archon track. true makes a campaign with Nexerelin playable in co-op: market owners, sizes and
+	# new NPC colonies are copied from the host, the guest stops running Nexerelin's world sims,
+	# and fleets Nexerelin's battle dialog pulls in are put back out. false leaves it unsupported.
+	# true|false | applies: immediately | Archon track
+	"coop.nexerelinCompat":false,
+
 
 	##############################################################
 	# Tier: client preferences (local only, never synced)

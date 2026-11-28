@@ -9,6 +9,7 @@ import com.fs.starfarer.api.campaign.comm.IntelInfoPlugin;
 import com.fs.starfarer.api.campaign.comm.IntelManagerAPI;
 import com.fs.starfarer.api.campaign.rules.MemoryAPI;
 import coop.campaign.CoopSensorGhostManager;
+import coop.compat.nex.CoopNexCompat;
 import coop.net.CoopConnectionRole;
 import coop.util.CoopDebug;
 import coop.util.CoopLog;
@@ -145,6 +146,12 @@ public final class CoopNpcFleetSuppressor {
     static final long SWEEP_INTERVAL_MILLIS = 250L;
 
     private boolean spawnersSuppressed;
+    /**
+     * Archon track ({@code coop.nexerelinCompat}): whether this session's Nexerelin pass has run. Its
+     * own flag because the guest learns the host's policy from the options snapshot, which can land
+     * after the session-start pass: the pass then runs on the first tick the policy reads on.
+     */
+    private boolean nexPassDone;
     /** Sentinel: the first tick of a session sweeps immediately (see {@link #shouldSweep}). */
     private long lastSweepAtMillis = Long.MIN_VALUE;
     private int spawnerSuppressionRuns;
@@ -177,6 +184,14 @@ public final class CoopNpcFleetSuppressor {
                 CoopLog.warn(CoopNpcFleetSuppressor.class, "Failed to suppress NPC spawner scripts", ex);
             }
         }
+        if (spawnersSuppressed && !nexPassDone && CoopNexCompat.enabled()) {
+            nexPassDone = true;
+            try {
+                runNexPass(sector);
+            } catch (RuntimeException | LinkageError ex) {
+                CoopLog.warn(CoopNpcFleetSuppressor.class, "Failed to remove Nexerelin guest sims", ex);
+            }
+        }
         if (!shouldSweep(lastSweepAtMillis, nowMillis)) {
             return;
         }
@@ -206,6 +221,7 @@ public final class CoopNpcFleetSuppressor {
      */
     public void reset() {
         spawnersSuppressed = false;
+        nexPassDone = false;
         lastSweepAtMillis = Long.MIN_VALUE;
     }
 
@@ -237,35 +253,68 @@ public final class CoopNpcFleetSuppressor {
         logCoverage(coverage);
     }
 
+    /**
+     * Archon track ({@code coop.nexerelinCompat}), once per session on the guest: the Nexerelin
+     * scripts the first pass could not know about (the policy may have arrived since), and
+     * Nexerelin's listeners. Does not re-run the base-intel cleanup, which must stay once per session.
+     */
+    private void runNexPass(SectorAPI sector) {
+        int removed = removeSpawnerScripts(sector.getScripts(), sector, "persistent", null);
+        removed += removeSpawnerScripts(sector.getTransientScripts(), sector, "transient", null);
+        int listeners = CoopNexCompat.removeGuestSims(sector);
+        CoopLog.info(CoopNpcFleetSuppressor.class, "Coop guest Nexerelin pass removed " + removed
+                + " more script(s) and " + listeners + " listener registration(s)");
+    }
+
     private int removeSpawnerScripts(List<EveryFrameScript> scripts, SectorAPI sector,
                                      String listName, List<String> coverage) {
         if (scripts == null) {
             return 0;
         }
+        boolean nexCompat = CoopNexCompat.enabled();
         List<EveryFrameScript> toRemove = new ArrayList<>();
+        List<String> names = new ArrayList<>();
         for (EveryFrameScript script : scripts) {
             if (script == null) {
                 continue;
             }
-            boolean suppressed = isSpawnerScriptName(script.getClass().getSimpleName());
+            String name = suppressionName(script, nexCompat);
+            boolean suppressed = name != null;
             if (suppressed) {
                 toRemove.add(script);
+                names.add(name);
             }
             if (coverage != null) {
                 coverage.add(coverageLine(listName, script.getClass().getSimpleName(), suppressed));
             }
         }
-        for (EveryFrameScript script : toRemove) {
+        for (int i = 0; i < toRemove.size(); i++) {
+            EveryFrameScript script = toRemove.get(i);
             sector.removeScript(script);
             sector.removeTransientScript(script);
-            applyManagerHandlePolicy(sector, script);
+            applyManagerHandlePolicy(sector, script, names.get(i));
         }
         return toRemove.size();
     }
 
+    /**
+     * The name a script is suppressed under, or {@code null} to keep it. The vanilla rule is the
+     * class's own simple name. With {@code coop.nexerelinCompat} on, Nexerelin's listed sims go too,
+     * and so does a subclass of a {@link #KNOWN_SPAWNERS} manager under another name
+     * ({@code Nex_PirateBaseManager} and the like), keyed by the vanilla ancestor's name so the
+     * memory-handle policy below still applies to it.
+     */
+    static String suppressionName(Object script, boolean nexCompat) {
+        String simpleName = script.getClass().getSimpleName();
+        if (isSpawnerScriptName(simpleName)) {
+            return simpleName;
+        }
+        return nexCompat ? CoopNexCompat.suppressionName(script, KNOWN_SPAWNERS::contains) : null;
+    }
+
     /** Clear or backfill the sector-memory handle vanilla caches for a manager we just removed. */
-    private void applyManagerHandlePolicy(SectorAPI sector, EveryFrameScript script) {
-        ManagerHandle handle = managerHandle(script.getClass().getSimpleName());
+    private void applyManagerHandlePolicy(SectorAPI sector, EveryFrameScript script, String name) {
+        ManagerHandle handle = managerHandle(name);
         if (handle == null) {
             return;
         }

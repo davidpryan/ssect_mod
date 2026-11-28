@@ -118,7 +118,7 @@ public final class CoopSectorFingerprint {
      * not received yet. Exclude those systems and their markets from the seed-lock fingerprint.
      * Hidden base markets are also excluded - see {@link #includeMarket(MarketAPI)}.
      */
-    static boolean includeSystem(StarSystemAPI system) {
+    public static boolean includeSystem(StarSystemAPI system) {
         return system != null && !system.hasTag(Tags.TEMPORARY_LOCATION);
     }
 
@@ -129,7 +129,7 @@ public final class CoopSectorFingerprint {
      * client by construction and they are host-authoritative - so they are excluded from the
      * deterministic seed-lock fingerprint (and replicated separately for gameplay correctness).
      */
-    static boolean includeMarket(MarketAPI market) {
+    public static boolean includeMarket(MarketAPI market) {
         return market != null && !market.isHidden();
     }
 

@@ -273,6 +273,12 @@ public final class CoopOptionsRegistry {
     public static final String JOINT_CP = "coop.joint.cp";
     /** Archon track, experimental: the fighting player commands the partner's ships in a joint battle. */
     public static final String JOINT_COMMAND = "coop.jointCommand";
+    /**
+     * Archon track: Nexerelin support. Market owners, sizes and new NPC colonies are copied from the
+     * host, the guest stops running Nexerelin's world sims, and mirrors pulled into a battle are put
+     * back out. Read by {@code coop.compat.nex.CoopNexCompat}.
+     */
+    public static final String NEXERELIN_COMPAT = "coop.nexerelinCompat";
 
     // ---- client preferences ------------------------------------------------------------------
 
@@ -442,6 +448,13 @@ public final class CoopOptionsRegistry {
                 "Experimental. true lets the player fighting a battle order the partner's allied ships"
                         + " from the tactical map, as if they were their own. Read once when each"
                         + " battle starts. false leaves the partner's ships to the allied admiral."));
+        options.add(boolOption(NEXERELIN_COMPAT, Tier.POLICY, "false", "Archon track",
+                "immediately", ApplyBoundary.IMMEDIATE,
+                "true makes a campaign with Nexerelin playable in co-op: market owners, market sizes"
+                        + " and new NPC colonies are copied from the host, the guest stops running"
+                        + " Nexerelin's invasions, diplomacy and colony growth, and fleets pulled into"
+                        + " a battle by Nexerelin's dialog are put back out. Guest captures of a market"
+                        + " for the player's faction are kept. false leaves Nexerelin unsupported."));
 
         // -- Tier 3: per-client preferences ----------------------------------------------------
         options.add(boolOption(HUD_DISABLE, Tier.CLIENT, "false", "Phase 20.6",

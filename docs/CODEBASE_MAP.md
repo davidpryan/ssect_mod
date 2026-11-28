@@ -337,6 +337,14 @@ Owns: every wire type, since the enum lives here.
   (`FLEET_REFIT`, the partner's real loadouts on their mirror); `coop.combat.CoopPartnerRecovery`,
   `CoopPartnerOfficerXp`; `coop.handshake.CoopContentFingerprint` (loaded-content hash in the
   manifest). Design and live checks in `docs/ARCHON_TRACK.md`.
+- **`coop.compat.nex`** (7) - Archon track Nexerelin support, host policy `coop.nexerelinCompat`.
+  `CoopMarketOwnershipSync` (pure core) + `CoopMarketStateWatcher` + `CoopLiveMarketEngine`: market
+  owners, sizes and new NPC colonies on `WORLD_DELTA(MARKET_OWNER / MARKET_SIZE / MARKET_CREATED)`,
+  ticked from `CoopCampaignReplicator.tickSkeletonMutations`. `CoopNexGuestScripts` lists the
+  Nexerelin sims the guest removes; `CoopNpcFleetSuppressor` calls `CoopNexCompat.removeGuestSims`.
+  `CoopMirrorBattleGuard`, ticked by `CoopNetPump.tickNexCompat`, puts pulled-in mirrors back out of
+  the local battle. `CoopNexBridge` is the one `MethodHandles` call into Nexerelin
+  (`SectorManager.transferMarket`).
 - **`coop.time`** (4) - shared clock. `CoopTimeLock` captures the host clock for `TIME_SNAPSHOT` and
   installs the input listeners; `CoopSharedPauseCoordinator` computes the effective pause;
   `CoopFastForwardLock` owns every `MethodHandles` touch of the engine's fast-forward state;
@@ -677,6 +685,7 @@ Most important first.
 | Touching pause or time | `coop/time/CoopSharedPauseCoordinator.java`; `coop/time/CoopTimeLock.java`; `coop/time/CoopClockReconciler.java`; `coop/time/CoopFastForwardLock.java`; `coop/input/CoopCampaignInputBlocker.java`; `CoopNetPump.syncSharedPause` / `syncGuestInputBlocker` / `tickClockReconciler` |
 | Guest-side mirror behaviour | `coop/fleet/CoopFleetMirror.java`; `coop/fleet/CoopNpcMirror.java`; `coop/fleet/CoopFleetMirrorRegistry.java`; `coop/fleet/CoopMotionInterpolator.java` + `CoopMotionTimeline.java`; `coop/fleet/CoopNpcFleetSuppressor.java`; `coop/fleet/CoopMirrorTags.java` |
 | Market or storage sync | `coop/campaign/CoopMarketSync.java`; `coop/campaign/CoopMarketSyncGate.java`; `coop/campaign/CoopStorageUnlockSync.java`; `coop/campaign/CoopMarketIds.java` + `CoopMemberIds.java`; `coop/campaign/CoopShipDetail.java` + `CoopPersonDetail.java` |
+| Content mods, Nexerelin | `coop/compat/nex/CoopMarketOwnershipSync.java`; `coop/compat/nex/CoopNexGuestScripts.java`; `coop/fleet/CoopNpcFleetSuppressor.java`; `coop/seed/CoopSectorFingerprint.java` (what a reconnect checks); `docs/ARCHON_TRACK.md` "Nexerelin support design" |
 | Colony sync | `coop/colony/CoopColonySync.java`; `coop/colony/CoopColonyManagement.java`; `coop/colony/CoopColonyIncome.java`; `coop/rewards/CoopRewardSplitter.java`; `coop/colony/CoopExpeditionWarningSync.java`; `CoopCampaignReplicator.tickColony*` |
 | Launcher setting | `coop/config/CoopOptionsRegistry.java` (add the key to the schema first); `src/launcher/java/coop/launcher/CoopLauncherConfig.java`; `src/launcher/java/coop/launcher/CoopLauncherApp.java`; `coop/CoopModPlugin.java` (`publishLauncherProperties`, `oneShotConsentKeys`); `docs/player/INSTALL.md` |
 | A new hotkey or HUD line | `coop/input/CoopMarkInputListener.java` (the pattern); `CoopTimeLock.syncMarkInputListener`; `coop/ui/CoopLinkHud.java`; `coop/ui/CoopHudState.java` + `CoopHudNotice.java`; `coop/ui/CoopBitmapFont.java` for anything drawn rather than written |

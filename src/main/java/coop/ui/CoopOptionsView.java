@@ -143,6 +143,7 @@ public record CoopOptionsView(List<Section> sections) {
         LABELS.put(CoopOptionsRegistry.JOINT_MODE, "Partner commands own ships in battle");
         LABELS.put(CoopOptionsRegistry.JOINT_CP, "Command points for partner orders");
         LABELS.put(CoopOptionsRegistry.JOINT_COMMAND, "Joint command in battle (experimental)");
+        LABELS.put(CoopOptionsRegistry.NEXERELIN_COMPAT, "Nexerelin support (share market owners)");
         LABELS.put(CoopOptionsRegistry.HUD_DISABLE, "Hide the link HUD");
         LABELS.put(CoopOptionsRegistry.HUD_CORNER, "Link HUD corner");
         LABELS.put(CoopOptionsRegistry.FEED_VERBOSITY, "Event feed detail");

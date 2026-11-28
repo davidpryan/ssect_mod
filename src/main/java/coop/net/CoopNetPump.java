@@ -704,6 +704,8 @@ public class CoopNetPump implements EveryFrameScript {
      */
     private CoopFleetMirrorRegistry npcFleetRegistry;
     private final CoopNpcFleetSuppressor npcFleetSuppressor = new CoopNpcFleetSuppressor();
+    /** Archon track ({@code coop.nexerelinCompat}): the mirror battle guard and the off-switch warning. */
+    private final coop.compat.nex.CoopNexCompat nexCompat = new coop.compat.nex.CoopNexCompat();
     private final CoopBarGenerationSuppressor barGenerationSuppressor = new CoopBarGenerationSuppressor();
     private final CoopNpcFleetReplicator npcFleetReplicator;
     private final CoopBaseAuthority baseAuthority;
@@ -3645,6 +3647,8 @@ public class CoopNetPump implements EveryFrameScript {
         syncStormReplication();
         t = profiler.split(SECTION_NPC_REPLICATION, t);
         tickNpcThreatWatcher();
+        // Archon track: Nexerelin support's battle guard, timed with the threat watcher's eject.
+        tickNexCompat();
         t = profiler.split(SECTION_NPC_THREAT_WATCHER, t);
         syncBaseReplication();
         t = profiler.split(SECTION_BASE_REPLICATION, t);
@@ -7984,6 +7988,7 @@ public class CoopNetPump implements EveryFrameScript {
             npcFleetReplicator.reset();
             npcFleetSuppressor.reset();
             npcThreatWatcher.reset();
+            nexCompat.reset();
             battleResultReconciler.reset();
             wiretap.sessionStarted();
             npcReplicationStreaming = true;
@@ -9754,6 +9759,22 @@ public class CoopNetPump implements EveryFrameScript {
      * injected {@code INTERCEPT} chase, the customs {@code DIALOG_BEGIN}, and the load-bearing
      * battle-eject recovery. Host-only; the guest has no mirror of itself to defend.
      */
+    /**
+     * Archon track ({@code coop.nexerelinCompat}), both roles while the session streams: puts mirrors
+     * a battle dialog pulled in back out, and on the host warns once a session when Nexerelin is on
+     * and the policy is not.
+     */
+    private void tickNexCompat() {
+        if (!shouldStreamFleet()) {
+            return;
+        }
+        try {
+            nexCompat.tick(Global.getSector(), service.role() == CoopConnectionRole.HOST);
+        } catch (RuntimeException | LinkageError ex) {
+            CoopLog.warn(CoopNetPump.class, "Failed to tick coop Nexerelin support", ex);
+        }
+    }
+
     private void tickNpcThreatWatcher() {
         if (!shouldStreamFleet() || service.role() != CoopConnectionRole.HOST) {
             return;
