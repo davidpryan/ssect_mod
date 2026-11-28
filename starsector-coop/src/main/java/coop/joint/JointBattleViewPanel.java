@@ -480,6 +480,10 @@ public class JointBattleViewPanel implements CustomUIPanelPlugin {
         double a = Math.toRadians(shot.facing());
         float dx = (float) Math.cos(a);
         float dy = (float) Math.sin(a);
+        if (def.kind() == 'g') {
+            drawPlasma(shot, def, alpha);
+            return;
+        }
         if (def.kind() == 'm' || def.kind() == 's') {
             SpriteAPI sprite = sprites.get(def.sprite());
             if (sprite != null) {
@@ -515,6 +519,28 @@ public class JointBattleViewPanel implements CustomUIPanelPlugin {
         streak(shot.x(), shot.y(), shot.x() - dx * len, shot.y() - dy * len, wid, new Color(def.fringe(), true), alpha);
         streak(shot.x(), shot.y(), shot.x() - dx * len, shot.y() - dy * len, wid * 0.45f, new Color(def.core(), true),
                 alpha);
+        GL11.glBlendFunc(GL11.GL_SRC_ALPHA, GL11.GL_ONE_MINUS_SRC_ALPHA);
+    }
+
+    /** A plasma shot: a soft halo in its fringe colour round a bright core, as the game draws it. */
+    private static void drawPlasma(JointViewModel.ShownShot shot, JointViewFrame.ShotDef def, float alpha) {
+        Color core = new Color(def.core(), true);
+        Color fringe = new Color(def.fringe(), true);
+        float r = Math.max(4f, def.width() / 2f);
+        float halo = Math.max(r * 1.8f, def.length() * 0.5f);
+        untextured();
+        GL11.glBlendFunc(GL11.GL_SRC_ALPHA, GL11.GL_ONE);
+        GL11.glBegin(GL11.GL_TRIANGLE_FAN);
+        GL11.glColor4f(fringe.getRed() / 255f, fringe.getGreen() / 255f, fringe.getBlue() / 255f, 0.7f * alpha);
+        GL11.glVertex2f(shot.x(), shot.y());
+        GL11.glColor4f(fringe.getRed() / 255f, fringe.getGreen() / 255f, fringe.getBlue() / 255f, 0f);
+        for (int i = 0; i <= 16; i++) {
+            double t = Math.PI * 2 * i / 16;
+            GL11.glVertex2f(shot.x() + (float) Math.cos(t) * halo, shot.y() + (float) Math.sin(t) * halo);
+        }
+        GL11.glEnd();
+        GL11.glColor4f(core.getRed() / 255f, core.getGreen() / 255f, core.getBlue() / 255f, 0.95f * alpha);
+        polygon(shot.x(), shot.y(), r * 0.6f, 12, 0f, true);
         GL11.glBlendFunc(GL11.GL_SRC_ALPHA, GL11.GL_ONE_MINUS_SRC_ALPHA);
     }
 

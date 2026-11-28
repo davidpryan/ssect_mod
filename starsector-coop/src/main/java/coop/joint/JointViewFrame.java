@@ -26,7 +26,7 @@ import java.util.Locale;
  * Q|t|kind|sprite|core|fringe|length|width|cx|cy                       one kind of shot
  * S|n|x|y|facing|vx|vy|hull|flux|hard|flags|alpha|shieldFacing|shieldArc|angles
  * M|n|cr|speed|system|state|cooldownTenths|ammo|maxAmmo|group|groups|target|guns
- * K|hull|hullMax|armor|flux|fluxMax|hard|shield|shieldOn|overloadTenths|ventTenths|peak|maxSpeed|boost|pullBack
+ * K|hull|hullMax|armor|flux|fluxMax|hard|shield|shieldOn|overloadTenths|ventTenths|peak|maxSpeed|boost|pullBack|defense
  * L|group|weaponId|type|ammo|maxAmmo|cooldown|range|arc|arcFacing|drawn|flags   one weapon of the pilot's ship
  * W|wing|alive|size|returning                                          one fighter wing of the pilot's ship
  * O|index|x|y|owner|type                                               objective
@@ -46,7 +46,9 @@ import java.util.Locale;
  * {@code E} order, comma separated. {@code groups} is {@code count:autofire} per weapon group,
  * comma separated; {@code guns} is {@code i:ammo:maxAmmo:cooldown%:disabled} per weapon of the
  * selected group, comma separated. Shot {@code kind} is {@code b} (bolt drawn as a streak),
- * {@code s} (sprite bullet) or {@code m} (missile).
+ * {@code s} (sprite bullet), {@code g} (plasma glow ball; {@code length} is the glow's radius) or
+ * {@code m} (missile); an older partner draws {@code g} as a streak. {@code X} carries ship deaths,
+ * area explosions (flak, missile blast areas) and the flash where a shot hit something.
  *
  * <p>{@code K L W} describe the pilot's own ship for the loadout HUD and follow its {@code M}
  * record. {@code K} is whole hull points, armor percent, whole flux, the shield type ({@code n}
@@ -140,11 +142,23 @@ public record JointViewFrame(Header header, Background background, List<ShipDef>
     /**
      * The pilot ship's condition ({@code K}). {@code shield}: {@code n} none, {@code f} front,
      * {@code o} omni, {@code p} phase cloak; {@code shieldOn} is a raised shield or an active cloak.
-     * {@code peakSeconds} is -1 when the ship does not lose CR in combat.
+     * {@code peakSeconds} is -1 when the ship does not lose CR in combat. {@code defense} names the
+     * ship's right-click system (a phase cloak or another), empty when it has none.
      */
     public record Status(int hull, int hullMax, int armor, int flux, int fluxMax, int hard, char shield,
                          boolean shieldOn, int overloadTenths, int ventTenths, int peakSeconds, int maxSpeed,
-                         boolean boost, boolean pullBack) {
+                         boolean boost, boolean pullBack, String defense) {
+        public Status {
+            defense = defense == null ? "" : defense;
+        }
+
+        /** Without the defence system's name. */
+        public Status(int hull, int hullMax, int armor, int flux, int fluxMax, int hard, char shield, boolean shieldOn,
+                      int overloadTenths, int ventTenths, int peakSeconds, int maxSpeed, boolean boost,
+                      boolean pullBack) {
+            this(hull, hullMax, armor, flux, fluxMax, hard, shield, shieldOn, overloadTenths, ventTenths, peakSeconds,
+                    maxSpeed, boost, pullBack, "");
+        }
     }
 
     /**
@@ -384,7 +398,7 @@ public record JointViewFrame(Header header, Background background, List<ShipDef>
         return "K|" + k.hull() + '|' + k.hullMax() + '|' + k.armor() + '|' + k.flux() + '|' + k.fluxMax() + '|'
                 + k.hard() + '|' + k.shield() + '|' + (k.shieldOn() ? 1 : 0) + '|' + k.overloadTenths() + '|'
                 + k.ventTenths() + '|' + k.peakSeconds() + '|' + k.maxSpeed() + '|' + (k.boost() ? 1 : 0) + '|'
-                + (k.pullBack() ? 1 : 0);
+                + (k.pullBack() ? 1 : 0) + '|' + CoopDelimited.field(k.defense());
     }
 
     static String armLine(Arm a) {
@@ -521,7 +535,7 @@ public record JointViewFrame(Header header, Background background, List<ShipDef>
                         if (f.size() >= 15 && !f.get(7).isEmpty()) {
                             status = new Status(n(f, 1), n(f, 2), n(f, 3), n(f, 4), n(f, 5), n(f, 6), f.get(7).charAt(0),
                                     "1".equals(f.get(8)), n(f, 9), n(f, 10), n(f, 11), n(f, 12), "1".equals(f.get(13)),
-                                    "1".equals(f.get(14)));
+                                    "1".equals(f.get(14)), f.size() >= 16 ? f.get(15) : "");
                         }
                     }
                     case 'L' -> {

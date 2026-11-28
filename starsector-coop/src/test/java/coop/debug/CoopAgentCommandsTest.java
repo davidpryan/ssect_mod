@@ -201,6 +201,8 @@ class CoopAgentCommandsTest {
                         "teleport", "visibility", "streams", "storms", "streamadd", "streamdespawn", "clockalign",
                         "wrecks", "wreckspawn", "wreckconsume", "encounters", "encounterspawn", "lights", "lightspawn",
                         "lightgrantfault", "lightmessagehold", "course",
+                        // the battle view's content check (JointViewCheck)
+                        "viewcheck",
                         // archon-coop/test-bot verbs (CoopTestHarness)
                         "harness", "archon", "option", "wallet", "xp", "storypoints", "ships", "refit",
                         "gift", "lobby", "dialog", "battle", "combatscript", "cleanup",

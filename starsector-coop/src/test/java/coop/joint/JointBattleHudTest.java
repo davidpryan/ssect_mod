@@ -64,6 +64,24 @@ class JointBattleHudTest {
     }
 
     @Test
+    void theDefenceNameRidesOnTheStatusAndAnOlderStatusStillReads() {
+        JointViewFrame.Status named = new JointViewFrame.Status(1, 2, 3, 4, 5, 6, 'p', true, 7, 8, 9, 10, false, true,
+                "Phase | Skimmer");
+        JointViewFrame.Pilot p = pilot(0, named, List.of());
+        String text = frame(p, List.of(ship(2, 0f, 0f, "e"))).encode(0);
+        assertEquals(named, JointViewFrame.decode(text).pilot().status(), "the name survives, a bar in it too");
+
+        // An older host sends the K record without the name: fifteen fields.
+        String older = text.replaceAll("(?m)^(K(\\|[^|\\n]*){14})\\|[^\\n]*$", "$1");
+        assertTrue(older.lines().anyMatch(l -> l.startsWith("K|") && l.split("\\|", -1).length == 15), older);
+        JointViewFrame.Status back = JointViewFrame.decode(older).pilot().status();
+        assertNotNull(back);
+        assertEquals("", back.defense());
+        assertEquals(named.hull(), back.hull());
+        assertTrue(back.pullBack());
+    }
+
+    @Test
     void aFighterWithoutTheLoadoutStillGivesThePilotLine() {
         JointViewFrame.Pilot old = new JointViewFrame.Pilot(2, 70, 85, "Burn Drive", 'r', 0, 0, 0, 0,
                 List.of(new JointViewFrame.Group(1, false)), -1, List.of(new JointViewFrame.Gun(0, 0, 0, 0, false)));
@@ -168,6 +186,10 @@ class JointBattleHudTest {
                 "85 / 150 su/s   ZERO-FLUX BOOST", "CR 70%   peak 1:35 left"), lines);
         assertEquals("Phase cloak off", JointBattleHud.shipLines(pilot(0, status('p', false, 0, false), List.of()),
                 ship(2, 0f, 0f, "")).get(0));
+        JointViewFrame.Status damper = new JointViewFrame.Status(1, 1, 1, 1, 1, 1, 'p', true, 0, 0, -1, 1, false,
+                false, "Damper Field");
+        assertEquals("Damper Field ON", JointBattleHud.shipLines(pilot(0, damper, List.of()), ship(2, 0f, 0f, ""))
+                .get(0), "a right-click defence that is not a phase cloak goes by its own name");
         assertEquals("CR 70%   past peak: CR falling", JointBattleHud.shipLines(
                 pilot(0, status('n', false, 0, false), List.of()), ship(2, 0f, 0f, "")).get(3));
         assertEquals("CR 70%   no CR loss", JointBattleHud.shipLines(

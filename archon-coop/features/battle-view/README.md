@@ -39,7 +39,8 @@ Either way:
   shoots at it, and an omni shield faces it.
 - A HUD shows your ship and the battle around it:
   - **Ship panel** (bottom left): hull and flux in points and as bars (hard flux brighter), armor
-    left over the whole hull, shield or phase cloak and whether it is up, overload or vent time
+    left over the whole hull, the shield, or the ship's right-click system by its own name (a phase
+    cloak, for example), and whether it is up, overload or vent time
     left, the ship system with its cooldown or charges, speed against top speed and zero-flux
     boost, CR and the peak time left (or "past peak: CR falling"), and for carriers each fighter
     wing (alive out of its size, how many are rearming) with the engage or regroup order.
@@ -58,8 +59,9 @@ Either way:
     and labels for you, the other player and your target. You keep flying while it is open, and
     the mouse aims at the spot it points to on the map. M or Esc closes it.
 
-The visuals are simpler than the real game: no particles, hit flashes, damage decals, weapon
-recoil, glows or missile trails, and explosions are plain expanding circles.
+The visuals are simpler than the real game: no particles, damage decals, weapon recoil, weapon
+glows or missile trails. Plasma shots are glowing balls; flak bursts, missile blast areas, hits and
+ship deaths are plain expanding flashes in the game's own colours.
 
 ### Keys in the battle view
 
@@ -181,6 +183,36 @@ address>` on the partner's (section 4 of `MAC_QUICKSTART.md`). Also check:
 | 14 | Upload | The fighter's log line when the view closes (or the battle ends), `Coop battle view closed: N frames sent, about X bytes each`, shows X under about 30,000 in a normal battle (20 pictures a second at 30 KB is 600 KB/s) |
 | 15 | Over the internet | Flying still works at the delay your connection has; the top line's "behind" figure grows by about the one-way trip |
 
+## Content check: every weapon, hull, wing and system
+
+A check that goes through everything the game (and any content mod) has and says how the battle
+view handles each one. It runs on one game; no partner is needed.
+
+1. Add `-Dcoop.viewcheck=1` to the launch line (`Contents/MacOS/starsector_mac.sh`, next to the
+   other `-Dcoop` flags) and start the game.
+2. Load any save. The data half runs once, right away: every weapon, hull (stations and modules
+   included), fighter wing and ship system spec, through the same rules the view uses. The log says
+   `Coop view check (data): N checks: a ok, b notes, c warnings, d failures`, then one line per
+   warning or failure.
+3. Open the Simulator from the refit screen and start any battle. After 1.5 s the combat half fires
+   one shot of every weapon that fires shots, 16 at a time, at an empty spot away from every ship,
+   removes each shot the next frame (before it can hit anything), and checks each one the way the
+   partner would get it: the view can draw it, it is drawn as the kind its data says (streak,
+   sprite bullet, plasma glow, missile), its sprite loads, and it survives the wire. It also sets
+   off one harmless blast (no damage, collides with nothing) and reads every ship in the battle as
+   if a partner flew it. It takes about 20 seconds; a battle message says when it is done.
+4. The report is `saves/common/coop_viewcheck.json.data` (inside `Starsector.app`). Send it, or the
+   log lines, back.
+
+Pass: no `failure` lines. A `warning` names something drawn plainer than it should be (a sprite
+that does not load, a weapon named by its id); a `note` is a known limit, such as a weapon with its
+own script, whose extra visuals are not in the picture (those are listed but not fired: fire them
+by hand in the Simulator with the view open from a partner game).
+
+The bridge verb `viewcheck` does the same from the test runner (`{"run":true}` sweeps the data
+now, `{"combat":true}` arms the firing for the next battle of any kind) and returns the report so
+far. It is not in the `test` verb set; launch with `coop.debug.bridge.verbs=test,viewcheck`.
+
 ## What to look for in the logs
 
 `find /Applications/Starsector.app -name starsector.log` prints where a log is.
@@ -206,7 +238,9 @@ Partner's log:
 ## Known limits
 
 - The picture is simplified (see above). Ship sprites, weapons, shields, engine flames, beams,
-  bullets, missiles and asteroids are drawn; particles, hit sparks, damage and EMP arcs are not.
+  bullets, plasma, missiles, blasts, hit flashes and asteroids are drawn; particles, damage decals
+  and EMP arcs are not (the game offers no list of arcs to read). A weapon or ship system with its
+  own script draws its usual shots and beams, but not the extra effects its script makes.
 - A weapon's barrel sprite is read from `data/weapons/<id>.wpn`; a modded weapon whose file lives
   elsewhere is drawn without its barrel.
 - Only one partner flies: player 2 by default (or 3 through the map dialog route). Joint command
@@ -221,7 +255,8 @@ Partner's log:
 | Piece | Where | What it does |
 | --- | --- | --- |
 | `JointViewFrame` | starsector-coop `coop.joint` | the picture: a line-based text codec with a 48 KB budget (far shots dropped first). The pilot's own ship adds `K` (hull, armor, flux, shield, timers, peak time), one `L` per weapon in every group and one `W` per fighter wing, sent before the ships; an older partner skips them |
-| `JointViewCapture` | fighter | reads the engine into a frame; numbers ships and shot kinds for the battle; fog of war applied |
+| `JointViewCapture` | fighter | reads the engine into a frame; numbers ships and shot kinds for the battle; fog of war applied; flak and blast areas, hits and deaths become `X` blasts |
+| `JointViewContent`, `JointViewCheck`, `JointViewCheckCombatPlugin` | one game | the content check: pure rules per weapon, hull, wing and system; the data sweep at game load; the live firing in the Simulator |
 | `JointViewDefSchedule` | fighter | sends each sprite definition once when it appears, then repeats it every 3 s |
 | `JointViewWatch` | both | `JW1|open` every 2 s while the view is open, `JW1|closed` when it closes, inside `JOINT_ORDER`; the stream stops 6 s after the last `open` |
 | `JointCommandCombatPlugin` | fighter | streams `JOINT_VIEW` at the set rate while the view is open, also from the paused render pass and also when no partner fleet is in the battle (join any battle) |
@@ -246,3 +281,7 @@ Partner's log:
   absence without joint command), the map dialog, and streaming in a battle joined without a fleet,
   paused included. Full-suite numbers are in the pull request.
 - Cooperative Combat fork: its JUnit tests, including the remote pilot contract.
+- The content check: `JointViewContentTest` covers every rule (shot kinds, sprites, barrels, odd
+  spawn types, scripts, ammo, launch bays and decorative pieces, hulls, stations and modules, wings,
+  systems, the summary); `JointBattleHudTest` covers the defence name on the status record, an
+  older fighter's status without it, and the HUD line.
