@@ -382,15 +382,13 @@ from sector persistent data, so it still works on the guest after the manager's 
 Its commissioner side effect on the player's own standing is a raw `adjustRelationship` that fires no
 reputation listener, so that part is lost: the host's 30 s standings snapshot puts the old value back.
 
-Unverified until checks 34 to 41 run: that `CoopPartnerKillBattle` compiles against the real 0.98.5a
-`BattleAPI` (every method was written from the API source, so a signature the jar disagrees on fails
-the Mac build, not the game); that `reportBattleOccurred` pays with the synthetic battle and nothing
-else it reads differs from a real one; that removing the flagship from the host's copy of the target
+Unverified until checks 34 to 41 run: that `reportBattleOccurred` pays with the synthetic battle and
+nothing else it reads differs from a real one; that removing the flagship from the host's copy of the target
 does not hand the person to another ship through some path other than the one `payPartnerKill`
 checks; that the guest's pirate styling holds between host snapshots (the mirror re-factions only
-when the host's value changes, and the style tick puts it back within a second). Checked against the
-API source: `PersonBountyIntel`'s public getters and `BountyResult`'s public fields and constructor,
-which `CoopBountyAuthority` reads.
+when the host's value changes, and the style tick puts it back within a second). Checked: the tree compiles
+against the 0.98.5a-RC9 game jars, `CoopPartnerKillBattle` included, and the bounty tests pass
+against them, including the mapping of every RC9 `BountyResultType` to a stage.
 
 Unverified until checks 19 to 24 run: that `ListenerManagerAPI.removeListenerOfClass` removes a
 listener registered as that exact class; that the guest's `NexFleetInteractionDialogPluginImpl` is the
