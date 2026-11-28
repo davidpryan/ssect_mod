@@ -2,9 +2,10 @@
 
 First pass, 2026-11-28, branch `archon/shared-treasury-coopcombat`. Pairs this mod with a small fork
 of Nick XR's Cooperative Combat (MIT, https://bitbucket.org/NickWWest/starsectorcoopcombat), branch
-`coop-partner-pilot`. **Not yet run in a live game.** Unit tests for the new logic pass; the game
-API calls were checked only against hand-written stubs, because no Starsector install was
-available where this was written.
+`coop-partner-pilot`. **Not yet run in a live game.** Both mods compile against the 0.98a API source
+(jaghaimo/starsector-api mirror) plus this repo's `forks/`. The whole test suite ran outside Gradle:
+4,571 tests, all green except 6 that fail identically on untouched `main` in a Linux container
+(Windows path separators and the Dweller bridge commands).
 
 ## What it adds
 
@@ -14,6 +15,8 @@ available where this was written.
 | Partner ships tagged for Cooperative Combat in joint battles | `coop.combat.CoopPartnerPilotCombatPlugin` | on only when `CoOpCombat` is enabled |
 | Partner flagship deployed if the allied admiral held it back | same plugin, once, 4 to 15 s into the battle | same |
 | "Open your stream" hints on both screens | combat message on the pilot's screen; campaign feed line on the owner's when `ALLY_BATTLE_JOIN` lands | same |
+| Joint command: the fighting player orders the partner's deployed ships from the tactical map | `coop.combat.CoopJointCommand`, host policy `coop.jointCommand` | off (experimental) |
+| Follow Partner: your fleet keeps within 250 units of your partner's fleet | `coop.campaign.CoopFollowPartnerAbility` (`coop_follow`, local) | off until toggled |
 | Player 2 can cycle only their own ships | Cooperative Combat fork, LunaLib `p2_PARTNER_SHIPS_ONLY` | off |
 | Player 2 gets their flagship automatically | Cooperative Combat fork, LunaLib `p2_AUTO_PILOT_PARTNER_FLAGSHIP` | off |
 
@@ -42,9 +45,27 @@ wallets that start equal and apply the same changes stay equal.
   20% respawn loss comes out of the shared pot. Storage unlocks still bill a fee on each engine.
   Drift is logged (`Coop shared treasury drift`), never corrected.
 
+## Joint command design
+
+Vanilla keeps a ship with `ShipAPI.isAlly()` true out of the player's command: the allied admiral
+flies it. With `coop.jointCommand` on, `CoopPartnerPilotCombatPlugin` clears that combat-ship flag on
+each partner ship as it deploys and puts every one back the frame `engine.isCombatOver()` turns
+true. It never touches `FleetMemberAPI.setAlly`: `FleetEncounterContext` reads that after combat to
+keep recovery, experience and loot off an allied fleet's ships, so changing it could duplicate a
+partner hull. The policy is read once per battle. Joint command works without Cooperative Combat.
+
+Likely not enough on its own. Decompile notes (`docs/PHASE22_TACTICAL_FEASIBILITY.md`) show vanilla
+picks a ship's task manager from `DeployedFleetMemberAPI.isAlly()`, which comes from the campaign
+member flag at deployment and has no setter; the war room binds only `getTaskManager(false)`. So the
+flip may change selection and looks while orders still go to the allied manager. A one-battle probe
+settles it; the fallback is issuing partner orders through `getTaskManager(true)` (the joint-command
+add-on, package `coop.joint`). Also open: a full retreat is per task manager, and Transfer Command
+onto a ship player 2 is flying.
+
 ## Joint battle flow
 
-1. Partner turns on `coop_ally` and stays near. Either player engages.
+1. Partner turns on `coop_ally` (Fight Alongside) and `coop_follow` (Follow Partner). Either
+   player engages.
 2. The fighting machine runs the battle. `CoopPartnerPilotCombatPlugin` tags the partner's ships,
    shows the stream hint, and deploys the partner flagship if needed.
 3. The partner opens Parsec or Steam Remote Play to that screen. Keys sent over the stream reach the
@@ -63,7 +84,10 @@ wallets that start equal and apply the same changes stay equal.
 | 5 | Flagship held in reserve by the allied admiral | log line `Coop deployed the partner's flagship` and the ship enters from the player edge |
 | 6 | Over Parsec, player 2 auto-pilots the flagship and Pilot Next Ship cycles only partner ships | as described; with the options off, the old cycle |
 | 7 | Battle with no partner fleet, Cooperative Combat installed | nothing tagged, no banner, old behaviour |
+| 8 | `coop.jointCommand` on, joint battle: order a partner ship from the tactical map | it obeys; log `Coop joint command: N partner ship(s)`; after the battle `restored the ally flag`; partner's losses still reconcile, no duplicated hull |
+| 9 | Follow Partner on, partner flies off in-system | your fleet trails within about 250 units and stops steering inside that ring; click inside the ring works |
 
-Unverified API assumptions: the fourth argument of `CombatFleetManagerAPI.spawnFleetMember` is
-treated as an initial burn duration; allied members are assumed to be in fleet manager 0's
-reserves; `CombatUIAPI.addMessage(int, Object...)` is assumed to show a line.
+Checked against the API source: `spawnFleetMember(member, location, facing, initialBurnDur)`,
+`CombatUIAPI.addMessage(int, Object...)`, `ShipAPI.setAlly(boolean)`, `CampaignFleetAPI.setMoveDestination`.
+Still assumed: allied members sit in fleet manager 0's reserves; `graphics/icons/abilities/sustained_burn.png`
+exists in vanilla for the Follow Partner icon.

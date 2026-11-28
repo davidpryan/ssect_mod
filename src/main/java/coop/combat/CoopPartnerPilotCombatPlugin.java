@@ -31,7 +31,11 @@ import java.util.List;
  *   <li>shows one line telling the partner to open their stream.</li>
  * </ol>
  *
- * <p><b>Inert unless Cooperative Combat is enabled</b>, a coop session is live and this is a
+ * <p>With the host policy {@code coop.jointCommand} on, it also clears the combat ship's ally flag
+ * on each partner ship so the fighting player can order it, and restores the flag the frame the
+ * battle ends (see {@link CoopJointCommand}).
+ *
+ * <p><b>Inert unless Cooperative Combat is enabled or joint command is on</b>, a coop session is live and this is a
  * campaign battle with a partner mirror on it. Otherwise nothing is tagged, deployed or shown, so
  * every existing battle behaves as before.
  *
@@ -45,6 +49,26 @@ public class CoopPartnerPilotCombatPlugin extends BaseEveryFrameCombatPlugin {
     private String partnerFlagshipId;
     private boolean bannerShown;
     private boolean deployChecked;
+    private Boolean jointCommandOn;
+    private boolean jointBannerShown;
+    private final CoopJointCommand<ShipAPI> jointCommand = new CoopJointCommand<>(
+            new CoopJointCommand.Flags<ShipAPI>() {
+                @Override
+                public String id(ShipAPI ship) {
+                    FleetMemberAPI member = ship.getFleetMember();
+                    return member == null ? ship.getId() : member.getId();
+                }
+
+                @Override
+                public boolean isAlly(ShipAPI ship) {
+                    return ship.isAlly();
+                }
+
+                @Override
+                public void setAlly(ShipAPI ship, boolean ally) {
+                    ship.setAlly(ally);
+                }
+            });
 
     @Override
     public void init(CombatEngineAPI engine) {
@@ -54,11 +78,19 @@ public class CoopPartnerPilotCombatPlugin extends BaseEveryFrameCombatPlugin {
     @Override
     public void advance(float amount, List<InputEventAPI> events) {
         try {
-            if (engine == null || engine.isPaused() || !engine.isInCampaign()
+            if (engine == null) {
+                return;
+            }
+            if (engine.isCombatOver()) {
+                restoreJointCommand();
+                return;
+            }
+            if (engine.isPaused() || !engine.isInCampaign()
                     || engine.isInCampaignSim() || engine.isSimulation()) {
                 return;
             }
-            if (!coopCombatEnabled()) {
+            boolean coopCombat = coopCombatEnabled();
+            if (!CoopPartnerPilot.pluginActive(coopCombat, jointCommandOn())) {
                 return;
             }
             if (CoopBattleBridge.active() == null) {
@@ -73,17 +105,52 @@ public class CoopPartnerPilotCombatPlugin extends BaseEveryFrameCombatPlugin {
                 return;
             }
             int tagged = tagPartnerShips(battle);
-            if (tagged > 0 && !bannerShown) {
+            if (coopCombat && tagged > 0 && !bannerShown) {
                 bannerShown = true;
                 showBanner(CoopPartnerPilot.fighterBanner());
             }
+            if (jointCommandOn() && jointCommand.grantedCount() > 0 && !jointBannerShown) {
+                jointBannerShown = true;
+                showBanner(CoopPartnerPilot.jointCommandBanner(jointCommand.grantedCount()));
+                CoopLog.info(CoopPartnerPilotCombatPlugin.class, "Coop joint command: "
+                        + jointCommand.grantedCount() + " partner ship(s) now take this player's orders");
+            }
             float elapsed = engine.getTotalElapsedTime(false);
-            if (CoopPartnerPilot.shouldCheckDeploy(elapsed, deployChecked, partnerFlagshipId != null)) {
+            if (coopCombat
+                    && CoopPartnerPilot.shouldCheckDeploy(elapsed, deployChecked, partnerFlagshipId != null)) {
                 deployChecked = true;
                 deployPartnerFlagshipIfHeldBack();
             }
         } catch (RuntimeException | LinkageError ex) {
             CoopLog.warn(CoopPartnerPilotCombatPlugin.class, "Coop partner-pilot frame failed", ex);
+        }
+    }
+
+    /** The host policy, read once per battle so a mid-fight change cannot half-apply. */
+    private boolean jointCommandOn() {
+        if (jointCommandOn == null) {
+            boolean on = false;
+            try {
+                coop.config.CoopOptionsPolicy policy = coop.config.CoopOptionsPolicy.active();
+                on = policy != null
+                        && policy.effectiveBool(coop.config.CoopOptionsRegistry.JOINT_COMMAND);
+            } catch (RuntimeException | LinkageError ex) {
+                CoopLog.warn(CoopPartnerPilotCombatPlugin.class, "Coop could not read joint command", ex);
+            }
+            jointCommandOn = on;
+        }
+        return jointCommandOn;
+    }
+
+    /** Puts back every ally flag joint command cleared, before anything reads them after combat. */
+    private void restoreJointCommand() {
+        if (jointCommand.isRestored()) {
+            return;
+        }
+        List<String> ids = jointCommand.restoreAll();
+        if (!ids.isEmpty()) {
+            CoopLog.info(CoopPartnerPilotCombatPlugin.class,
+                    "Coop joint command: restored the ally flag on " + ids.size() + " partner ship(s)");
         }
     }
 
@@ -133,6 +200,9 @@ public class CoopPartnerPilotCombatPlugin extends BaseEveryFrameCombatPlugin {
             }
             ship.setCustomData(CoopPartnerPilot.PARTNER_SHIP_KEY, Boolean.TRUE);
             tagged++;
+            if (jointCommandOn()) {
+                jointCommand.grant(ship);
+            }
             FleetMemberAPI flagship = source.getFlagship();
             if (flagship != null) {
                 partnerFlagshipId = flagship.getId();
