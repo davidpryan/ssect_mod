@@ -14,7 +14,8 @@ solo play and the preview features that still need in-game checking.
 - **Sensor ghosts stay local.** The guest runs a restricted cosmetic subset; the host's ghosts are
   not mirrored. Star-corona and pulsar flares also remain local.
 - **The Galatia Academy chain is the host's.** The mod removes the guest's entry points.
-  Contacts and system bounties are local to each player. With the host's **Guest's own quests and
+  System bounties are local to each player; contacts are shared while the host's **Shared contacts**
+  rule is on (the default on the Archon track). With the host's **Guest's own quests and
   bounties** option, the guest's quest and bounty fleets survive and the host sees them, and both of
   you see the host's person bounties and either kill pays.
 - **No trade screen between the two of you.** Cargo goes by jettisoned pod, ships through shared
@@ -146,7 +147,10 @@ breaks anything; both explain a "my Shift became a toggle" surprise.
 **Shared.** Host-owned campaign state: NPC fleets, markets and their stock, colonies and their
 industries, survey levels, explored ruins, salvaged wrecks, faction reputation, and the campaign
 clock. Markets share four counters, not one: the open market, the black market, the military
-submarket and the storage locker.
+submarket and the storage locker. On the Archon track, with Archon mode on, its rules also share the
+abilities either of you learns, the systems and discoveries either explores, one hyperspace
+topography survey, the faction's name, flag and colours, the fleet doctrine and contacts; each has
+its own switch on the Coop Options page.
 
 **Per-player.** Your fleet, your cargo, your officers and which skills you pick. On the Archon track
 with Archon mode on (the default in a new campaign) your credits, experience level and story points
@@ -154,7 +158,8 @@ are shared; with it off they are yours alone, and the Coop Options page's Send c
 thing that moves money between you. The player who salvages keeps the loot; consuming a shared wreck
 removes it from the other map. Survey data stays with the player who performed the survey.
 
-**Neither, in this release.** Contacts and the missions contacts offer are local to each player.
+**Neither, in this release.** The missions contacts offer are local to each player: with **Shared
+contacts** on you both have the contact, but each game offers its own missions.
 The guest's game posts no person bounties of its own; the script that generates them is one of the
 ones held back so it does not spawn a second copy of the host's world. With the option below on, the
 guest sees the host's instead. System bounties are posted by each game separately, so the guest sees
