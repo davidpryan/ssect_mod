@@ -27,6 +27,14 @@ import java.util.Set;
 public final class JointRemotePilot {
 
     public static final String KEY_PREFIX = "coop.remotePilot.p";
+    /**
+     * Engine custom data, {@code Boolean.TRUE} only while this game runs the test bridge
+     * ({@code -Dcoop.debug.bridge}): Cooperative Combat then lets the ship's AI fly a partner's ship
+     * whose remote pilot has sent nothing for a few seconds, so a test run's battle keeps moving while
+     * the runner has the other window in front. Never written in a normal game, where an idle
+     * partner's ship just waits for them.
+     */
+    public static final String KEY_TEST_AI_WHEN_AWAY = "coop.remotePilot.testAiWhenAway";
     /** Which Cooperative Combat player the partner flies (2 unless the fighter has a third player). */
     public static final String KEY_PLAYER = "coop.joint.pilotPlayer";
     public static final int DEFAULT_PLAYER = 2;
@@ -133,6 +141,11 @@ public final class JointRemotePilot {
      */
     public static String pilotShipKey(int player) {
         return JoinBattleWire.PILOTED_SHIP_PREFIX + player;
+    }
+
+    /** The {@value #KEY_TEST_AI_WHEN_AWAY} value to publish: TRUE in a test run, else null (removed). */
+    public static Boolean testAiWhenAway(boolean testBridgeInstalled) {
+        return testBridgeInstalled ? Boolean.TRUE : null;
     }
 
     /** The custom-data key for one Cooperative Combat player. */

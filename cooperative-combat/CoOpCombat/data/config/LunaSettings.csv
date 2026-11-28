@@ -22,7 +22,6 @@ p2_PULL_BACK_FIGHTERS,Toggle Fighter Behavior,Keycode,81,,,,,Player 2 Controls
 p2_KEY_LAYOUT,Keyboard layout,Radio,Automatic,"Automatic, PC, Mac","Which keys player 2 uses while they are still at the defaults above. Automatic: on a Mac, which has no numpad or Insert key, I and K forward and back, J and L turn, H and ' strafe, M slow down, ; fire, N pilot next ship, comma shield, period system, / vent, - hold fire, = autofire, P fighters, with Enter and the brackets as above; on a PC the keys above. PC: always the keys above (a PC keyboard plugged into a Mac). Mac: the Mac keys on any computer, for a player typing on a Mac keyboard over Parsec. A key you change above is used as you set it.",,,Player 2 Controls
 p2_PARTNER_SHIPS_ONLY,Partner ships only (starsector-coop),Boolean,false,,"With starsector-coop: Pilot Next Ship only offers ships from your own fleet when it joined someone else's battle. No effect in other battles.",,,Player 2 Controls
 p2_AUTO_PILOT_PARTNER_FLAGSHIP,Auto-pilot my flagship (starsector-coop),Boolean,false,,"With starsector-coop: take control of your own flagship automatically when your fleet joins someone else's battle. No effect in other battles.",,,Player 2 Controls
-p2_AI_WHEN_AWAY,AI flies my ship while I am away (starsector-coop),Boolean,true,,"With starsector-coop: when you fly this seat from another computer and send nothing for 3 seconds (your game window is in the background, or the link dropped), the AI flies the ship until you are back. No effect for a player on this keyboard.",,,Player 2 Controls
 
 p3_ExplanationText,Instructions,Text,"These values control player 3's ship. Use the `Pilot Next Ship` key to select a new ship during combat.",,,,,Player 3 Controls
 p3_SELECT_SHIP,Pilot Next Ship,Keycode,0,,,,,Player 3 Controls
@@ -46,7 +45,6 @@ p3_PULL_BACK_FIGHTERS,Toggle Fighter Behavior,Keycode,0,,,,,Player 3 Controls
 p3_KEY_LAYOUT,Keyboard layout,Radio,Automatic,"Automatic, PC, Mac","As for player 2. Player 3 ships with no keys, so this only matters once you set some.",,,Player 3 Controls
 p3_PARTNER_SHIPS_ONLY,Partner ships only (starsector-coop),Boolean,false,,"With starsector-coop: Pilot Next Ship only offers ships from your own fleet when it joined someone else's battle. No effect in other battles.",,,Player 3 Controls
 p3_AUTO_PILOT_PARTNER_FLAGSHIP,Auto-pilot my flagship (starsector-coop),Boolean,false,,"With starsector-coop: take control of your own flagship automatically when your fleet joins someone else's battle. No effect in other battles.",,,Player 3 Controls
-p3_AI_WHEN_AWAY,AI flies my ship while I am away (starsector-coop),Boolean,true,,"With starsector-coop: when you fly this seat from another computer and send nothing for 3 seconds (your game window is in the background, or the link dropped), the AI flies the ship until you are back. No effect for a player on this keyboard.",,,Player 3 Controls
 
 MaxCycleTargets,Max Cycle Targets,Int,12,,How many targets we'll cycle through at a time,6,30,General
 MaxCycleTargetRange,Max Cycle Target Range,Int,3500,,How far we'll look for targets to cycle through (We take the closest 'Max Cycle Targets'),1000,7000,General

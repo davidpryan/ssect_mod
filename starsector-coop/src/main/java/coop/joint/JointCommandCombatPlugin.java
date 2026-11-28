@@ -786,6 +786,12 @@ public class JointCommandCombatPlugin extends BaseEveryFrameCombatPlugin {
         } else {
             data.put(key, value);
         }
+        // Test runs only: lets Cooperative Combat's AI fly a partner ship whose pilot has gone quiet.
+        if (JointRemotePilot.testAiWhenAway(coop.debug.CoopAgentBridge.installed()) == null) {
+            data.remove(JointRemotePilot.KEY_TEST_AI_WHEN_AWAY);
+        } else {
+            data.put(JointRemotePilot.KEY_TEST_AI_WHEN_AWAY, Boolean.TRUE);
+        }
         boolean active = value != null;
         if (pilotActiveLogged == null ? active : pilotActiveLogged != active) {
             pilotActiveLogged = active;
