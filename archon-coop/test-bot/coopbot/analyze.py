@@ -419,6 +419,51 @@ def _battles(timeline):
     return [sorted(rows, key=lambda r: r["t"]) for rows in out.values()]
 
 
+def _ships_snapshot(timeline, t, after, within):
+    """The own-fleet ship list nearest t: the last at or before t, or the first after (within ms)."""
+    rows = [(s["t"], s.get("ships")) for s in timeline.samples if isinstance(s.get("ships"), list)]
+    if after:
+        rows = [r for r in rows if t < r[0] <= t + within]
+        return rows[0] if rows else (None, None)
+    rows = [r for r in rows if t - within <= r[0] <= t]
+    return rows[-1] if rows else (None, None)
+
+
+def _battle_losses(fighter, partner, who, start, end):
+    """(detail or None, mirror_behind): ships the fighter came out of a battle without.
+
+    A ship can leave a fleet in a battle the vanilla way (destroyed and not recovered, which a retreat
+    makes certain), so a loss alone is a note, not a failure. What fails is the host's copy of the
+    guest's fleet still listing more ships than the guest has, 20 s or more after the battle.
+    """
+    before_n = _value_before(fighter, start, ("fleetSize",))
+    after_rows = [s for s in fighter.samples if end < s["t"] <= end + 60_000 and s.get("fleetSize") is not None]
+    if before_n is None or not after_rows:
+        return None, False
+    after_n = after_rows[0]["fleetSize"]
+    if after_n >= before_n:
+        return None, False
+    _t0, ships_before = _ships_snapshot(fighter, start, after=False, within=120_000)
+    t1, ships_after = _ships_snapshot(fighter, end, after=True, within=120_000)
+    names = ""
+    if ships_before and ships_after is not None:
+        left = {sh.get("memberId") for sh in ships_after}
+        gone = [sh.get("hullId") or "?" for sh in ships_before if sh.get("memberId") not in left]
+        names = f" (lost: {', '.join(gone)})" if gone else ""
+    detail = (f"  the {who} came out with {before_n - after_n} ship(s) fewer{names}. Destroyed and not"
+              f" recovered is vanilla, and certain after a retreat")
+    behind = False
+    if who == "guest" and t1 is not None:
+        copies = [(s["t"], s.get("partnerShips")) for s in partner.samples
+                  if isinstance(s.get("partnerShips"), list) and s["t"] >= end + 20_000]
+        if copies:
+            n = len(copies[0][1])
+            behind = n > after_n
+            detail += (f"; the host's copy of the guest's fleet shows {n} ship(s)"
+                       + (": STILL HAS THE LOST SHIP" if behind else ", which matches"))
+    return detail, behind
+
+
 def check_battles(host, guest):
     details, failed, seen = [], False, 0
     for fighter, partner, who in ((host, guest, "host"), (guest, host, "guest")):
@@ -459,6 +504,10 @@ def check_battles(host, guest):
                     details.append(f"  XP: fighter +{gained_f}, partner +{gained_p} (shared XP off)")
             if any(r.get("deploymentDialog") for r in rows):
                 details.append("  the deployment screen was up during the battle")
+            loss, mirror_behind = _battle_losses(fighter, partner, who, start, end)
+            if loss:
+                details.append(loss)
+            failed |= mirror_behind
     if not seen:
         return result("battles", [7, 9, 14], NOT_SEEN, "no battle recorded")
     return result("battles", [7, 9, 14], FAIL if failed else PASS, "; ".join(details))
