@@ -581,6 +581,7 @@ campaign already in progress; use the options page for that.
 | `coop.lootSplit` | `equal` | How salvage from a jointly fought battle is divided. No effect in this build. |
 | `coop.incomeSplit` | `equal` | `equal` splits colony income 50/50; `host-banks` pays it all to the host. No effect in this build. |
 | `coop.guestColonizationConsent` | `false` | `true` makes a guest founding a colony ask the host first. No effect in this build. |
+| `coop.nexerelinCompat` | `false` | Archon track. `true` makes a Nexerelin campaign playable in co-op: market owners, market sizes and new NPC colonies are copied from the host, the guest stops running Nexerelin's invasions, diplomacy and colony growth, and fleets Nexerelin's battle dialog pulls in are put back out. A guest's own capture of a market for the player's faction is kept. Turning it off stops the copying at once; the guest's Nexerelin sims come back at its next load. |
 
 **Your preferences.** Local, never sent to your partner.
 

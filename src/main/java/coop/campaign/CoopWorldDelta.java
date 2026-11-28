@@ -168,7 +168,40 @@ public record CoopWorldDelta(String entityId, Kind kind, boolean consumed,
          */
         COMMISSION,
         /** Saved exploration flags of one recipe-bearing abyssal entity. Bidirectional. */
-        ENCOUNTER_STATE;
+        ENCOUNTER_STATE,
+        /**
+         * A market changed hands (Archon track, {@code coop.nexerelinCompat}). {@code entityId} is the
+         * market id of a fingerprinted market (not hidden, in a permanent system), and the payload is
+         * the new owning faction id. Captured by {@code coop.compat.nex.CoopMarketOwnershipSync}.
+         *
+         * <p>Bidirectional, with a host-side rule instead of {@link #hostOnly()}: the host's sims
+         * (Nexerelin invasions, rebellions, diplomacy) produce most flips, but a guest can capture a
+         * market through its own local invasion dialog. The host admits a guest flip only when the new
+         * owner is the player's faction or the player's commission, and answers any other guest flip
+         * with the owner it holds, so a guest-local sim leak is undone rather than adopted.
+         *
+         * <p>{@link #latestWins() Latest-wins}: a market goes A&rarr;B&rarr;A as a war swings.
+         */
+        MARKET_OWNER,
+        /**
+         * A market's size changed on the host (Archon track, {@code coop.nexerelinCompat}): Nexerelin
+         * grows and shrinks NPC markets, which vanilla never does. Payload is the new size.
+         * {@link #hostOnly() Host-only}: the guest's growth sim is removed, and a raid's size loss
+         * already reaches the host as a {@code RAID_RESULT}.
+         *
+         * <p>{@link #latestWins() Latest-wins}: sizes go up and come back down.
+         */
+        MARKET_SIZE,
+        /**
+         * An NPC faction founded a colony on the host (Archon track, {@code coop.nexerelinCompat}).
+         * Payload is a {@code CoopColonySync.Event} encoding of the finished market, the same blob
+         * {@code COLONY_FOUNDED} carries for a player colony. {@link #hostOnly() Host-only}: the
+         * guest's colony-expedition sim is removed.
+         *
+         * <p>{@link #latestWins() Latest-wins}: the payload's event id is unique per founding, so a
+         * planet colonized, lost to decivilization and colonized again is applied both times.
+         */
+        MARKET_CREATED;
 
         /**
          * Whether the {@link Ledger} should dedup this kind by <em>payload</em> rather than by the
@@ -177,7 +210,8 @@ public record CoopWorldDelta(String entityId, Kind kind, boolean consumed,
          */
         public boolean latestWins() {
             return this == OBJECTIVE_OWNERSHIP || this == GATE_ACTIVATED || this == SURVEY
-                    || this == DECIV || this == COMMISSION || this == ENCOUNTER_STATE;
+                    || this == DECIV || this == COMMISSION || this == ENCOUNTER_STATE
+                    || this == MARKET_OWNER || this == MARKET_SIZE || this == MARKET_CREATED;
         }
 
         /**
@@ -193,12 +227,15 @@ public record CoopWorldDelta(String entityId, Kind kind, boolean consumed,
          * pays its salary and posts its bounties, and the guest only mirrors the memory flag. A
          * guest-originated one could only be an echo of what the host just told it, or a desync.
          *
+         * <p>{@link #MARKET_SIZE} and {@link #MARKET_CREATED}: the guest's Nexerelin growth and
+         * colony sims are removed, so a guest-originated one is a leak.
+         *
          * <p>Guests are trusted friends, so this is not a security boundary — it is the check that
          * keeps a modified or desynced jar from silently erasing a colony, and it costs one enum
          * test per delta.
          */
         public boolean hostOnly() {
-            return this == DECIV || this == COMMISSION;
+            return this == DECIV || this == COMMISSION || this == MARKET_SIZE || this == MARKET_CREATED;
         }
     }
 

@@ -30,6 +30,7 @@ of Nick XR's Cooperative Combat (MIT, https://bitbucket.org/NickWWest/starsector
 | Player 2 can cycle only their own ships | Cooperative Combat fork, LunaLib `p2_PARTNER_SHIPS_ONLY` | off |
 | Player 2 gets their flagship automatically | Cooperative Combat fork, LunaLib `p2_AUTO_PILOT_PARTNER_FLAGSHIP` | off |
 | Fleet orders on Right Ctrl plus your Cooperative Combat keys; the fighting player orders the partner's ships on Right Ctrl plus the navigation block | `coop.joint` (`JointKeyBindings`) and the fork, which publishes `coop.ccKeys.p2` and ignores its keys while `coop.orderModifierKey` is held | on with joint command |
+| Nexerelin support: market owners, sizes and new NPC colonies copied from the host; the guest stops running Nexerelin's world sims; mirrors Nexerelin's battle dialog pulls in are put back out | `coop.compat.nex`, host policy `coop.nexerelinCompat` | off |
 
 Everything already shared stays as shipped: planets, colonies and raids, station storage (also how
 ships move between fleets), reputation, markets, the clock and fast-forward, and the Phase 33
@@ -140,6 +141,53 @@ settles it; the fallback is issuing partner orders through `getTaskManager(true)
 add-on, package `coop.joint`). Also open: a full retreat is per task manager, and Transfer Command
 onto a ship player 2 is flying.
 
+## Nexerelin support design (`coop.compat.nex`)
+
+Branch `archon/nexerelin-compat`. Research and the full reasoning:
+`archon-coop/research/NEXERELIN_COMPAT.md` in the project files. Nexerelin is an optional mod the
+two players install themselves; nothing here links against it.
+
+| State | Owner | How it crosses |
+| --- | --- | --- |
+| Market owner (fingerprinted markets) | host; a guest capture for the player's faction or commission is kept | `WORLD_DELTA(MARKET_OWNER)`, both ways, latest-wins. The host answers any other guest flip with its own owner. |
+| Market size | host | `WORLD_DELTA(MARKET_SIZE)`, host-only. Sent after every admitted guest capture too, because Nexerelin's invasion shrinks the guest's copy and the host's transfer does not. |
+| New NPC colony | host | `WORLD_DELTA(MARKET_CREATED)`, host-only, payload a `CoopColonySync.Event`; applied by `CoopColonySync.applyToEngine` and then made NPC-owned |
+| Nexerelin's world sims | host only | the guest removes them: `CoopNexGuestScripts.REMOVED`, plus any subclass of a vanilla manager in `KNOWN_SPAWNERS` |
+| A mirror in the local battle | the other engine | `CoopMirrorBattleGuard` makes it leave, unless it is the dialog target or its owner invited it |
+
+- **Polling.** `CoopMarketOwnershipSync` rides the skeleton poll (5 s) and reads exactly the markets
+  `CoopSectorFingerprint` hashes. The first poll of a session seeds silently. On a resume the host
+  resends every owner and size as a baseline, because changes inside a reconnect grace are recorded
+  and lost.
+- **Applying.** Through Nexerelin's `SectorManager.transferMarket` when it resolves
+  (`CoopNexBridge`, `MethodHandles`), else a plain hand-over. The guest passes `playerInvolved` and
+  `isCapture` false and `silent` true, so the conquest side effects (rebellion roll, credits lost,
+  stability timeout) run once, on the host. The host applying a guest capture passes both true and
+  `silent` false. Rep change strength is 0 on both: a guest's own capture already reported its
+  reputation through `GUEST_REP_DELTA`. Sizes are set directly (population condition, size, weight),
+  because vanilla's step helpers refuse beyond the colony cap and below 3.
+- **Guest-side removal.** `CoopNpcFleetSuppressor` runs a Nexerelin pass once per session with the
+  policy on, after the vanilla pass, because the guest may learn the policy from the options snapshot
+  after the session-start pass has run. It removes frame scripts and, per class, the listener-manager
+  and campaign-event registrations (`SectorManager` and `ColonyManager` keep their event listeners:
+  prisoner loot and the guest's own market screens).
+- **Off.** With the policy off nothing above runs, and the host logs and posts a warning once a
+  session when Nexerelin is enabled.
+- **No new message types.** `CoopMessageTypePolicyTest` is unchanged.
+
+Known gaps, by design for this pass:
+
+- Hidden Nexerelin markets (faction respawn bases, the player outpost) are not fingerprinted and not
+  copied.
+- NPC industries built after founding, alliances, NPC agent actions and Nexerelin's intel are not
+  copied. The guest sees the results that matter to the fingerprint and to fleets (owners, sizes,
+  relations through `FACTION_REL_DELTA`, fleets through the NPC mirror).
+- A market that leaves the economy without decivilizing is not reported.
+- A rebellion created on the guest mid-session (by its own capture) runs until the next session
+  start; anything it does to ownership is refused and undone by the host.
+- A host that plays the campaign without the guest moves markets the guest's save does not have, and
+  the next reconnect is refused, exactly as it would be for a decivilization.
+
 ## Joint battle flow
 
 1. Partner turns on `coop_ally` (Fight Alongside) and `coop_follow` (Follow Partner). Either
@@ -173,6 +221,20 @@ onto a ship player 2 is flying.
 | 16 | Partner Exchange: give a refitted ship, then send 100 supplies | it arrives with the same weapons, hullmods, D-mods and hull damage; the giver's officer is unassigned, not gone |
 | 17 | Fight Alongside on, refit a ship, wait 10 s, then fight a joint battle | the partner's screen shows your fit on that ship, not the stock variant |
 | 18 | One player edits a hull's OP in a mod CSV, then connects | refused at handshake with a `content hulls:` line |
+| 19 | Nexerelin on both, `coop.nexerelinCompat` on: guest log after connect | `Coop guest Nexerelin pass removed N more script(s) and M listener registration(s)`; the suppression coverage (with `coop.debug.diagnostics`) shows `SectorManager`, `DiplomacyManager`, `Nex_PirateBaseManager` suppressed |
+| 20 | Host's Nexerelin invades an NPC market (or `runcode` a `SectorManager.transferMarket`) | guest map shows the new owner within about 5 s; host log `Coop market owner`; save both, quit, reconnect: accepted |
+| 21 | Guest invades a market for the player | host gets the market and the `MarketTransferIntel`; guest's size matches the host's; no `refused guest market owner` warning |
+| 22 | Nexerelin colony expedition lands on the host | host log `Coop new NPC market`; the colony exists on the guest with the same name, owner and size; reconnect accepted |
+| 23 | Guest engages an NPC with another NPC fleet close by | guest log `Coop put mirror ... back out of the local battle`; the battle has one enemy fleet |
+| 24 | Nexerelin on, policy off | host feed line and log warning once per session; nothing else changes |
+
+Unverified until checks 19 to 24 run: that `ListenerManagerAPI.removeListenerOfClass` removes a
+listener registered as that exact class; that the guest's `NexFleetInteractionDialogPluginImpl` is the
+dialog plugin that pulls mirrors in (it is `ExerelinCampaignPlugin`'s pick at `MOD_GENERAL`); that
+Nexerelin's classes resolve through `SettingsAPI.getScriptClassLoader()`. Checked against the
+Nexerelin source (0.12.3, 5d9e073): the `transferMarket` signature and its side effects,
+`ColonyExpeditionIntel.createColonyStatic` reusing the planet's own market id, and every class name in
+`CoopNexGuestScripts.REMOVED`.
 
 Checked against the API source: `spawnFleetMember(member, location, facing, initialBurnDur)`,
 `CombatUIAPI.addMessage(int, Object...)`, `ShipAPI.setAlly(boolean)`, `CampaignFleetAPI.setMoveDestination`.

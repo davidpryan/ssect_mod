@@ -88,6 +88,21 @@ release note says a save carries over, finish a campaign on the build you starte
 together either way: the handshake compares the git commit baked into the jar, so one of you
 updating alone refuses the session with `COOP-MODS`.
 
+## Nexerelin
+
+Nexerelin works only with the host's **Nexerelin support** option on (`coop.nexerelinCompat`, Archon
+track; turn it on before the first session). With it on, the host runs the war: invasions, diplomacy,
+rebellions, colony expeditions and market growth happen on the host, and the guest sees their results
+(who owns each market, how big it is, new NPC colonies, faction relations) within a few seconds. A
+market the guest invades for the player's faction is kept. Without the option, the first market
+Nexerelin moves ends the campaign for the guest: the next reconnect is refused.
+
+Things that stay the host's alone: Nexerelin's intel entries, alliances, NPC agent actions and
+industries an NPC builds after founding a colony. Respawn bases and the player outpost are not copied.
+Both players need the same Nexerelin version and the same Nexerelin settings; the handshake checks the
+version but not the settings. Play the campaign only together: a host that plays alone moves markets
+the guest's save does not have.
+
 ## Playing alone
 
 Turn the mod off for solo campaigns. With it enabled the game is under co-op rules whether or not a

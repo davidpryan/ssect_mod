@@ -306,18 +306,47 @@ class CoopWorldDeltaTest {
     // ---- Direction ------------------------------------------------------------------------------
 
     /**
-     * Two kinds a host refuses from a peer. DECIV deletes a colony out of the authoritative world
+     * The kinds a host refuses from a peer. DECIV deletes a colony out of the authoritative world
      * and the guest's own saturation bombardment already reaches the host as a RAID_RESULT.
      * COMMISSION is the host's own contract: the guest mirrors the memory flag and nothing else, so
-     * a guest-originated one could only be an echo or a desync.
+     * a guest-originated one could only be an echo or a desync. MARKET_SIZE and MARKET_CREATED come
+     * from the host's Nexerelin sims, which the guest does not run.
      */
     @Test
-    void decivAndCommissionAreTheOnlyHostOnlyKinds() {
+    void theHostOnlyKindsAreExactlyThese() {
         for (CoopWorldDelta.Kind kind : CoopWorldDelta.Kind.values()) {
             boolean expected = kind == CoopWorldDelta.Kind.DECIV
-                    || kind == CoopWorldDelta.Kind.COMMISSION;
+                    || kind == CoopWorldDelta.Kind.COMMISSION
+                    || kind == CoopWorldDelta.Kind.MARKET_SIZE
+                    || kind == CoopWorldDelta.Kind.MARKET_CREATED;
             assertEquals(expected, kind.hostOnly(), kind.name());
         }
+    }
+
+    /**
+     * A guest captures a market in its own invasion dialog, so ownership travels both ways; the host
+     * filters it by rule in CoopMarketOwnershipSync instead.
+     */
+    @Test
+    void marketOwnershipIsNotHostOnlyAndAllMarketKindsAreLatestWins() {
+        assertFalse(CoopWorldDelta.Kind.MARKET_OWNER.hostOnly());
+        assertTrue(CoopWorldDelta.Kind.MARKET_OWNER.latestWins());
+        assertTrue(CoopWorldDelta.Kind.MARKET_SIZE.latestWins());
+        assertTrue(CoopWorldDelta.Kind.MARKET_CREATED.latestWins());
+    }
+
+    /** A market that changes hands and comes back is applied each time, and an echo is inert. */
+    @Test
+    void marketOwnershipFlipsBackAndForth() {
+        CoopWorldDelta.Ledger ledger = new CoopWorldDelta.Ledger();
+        assertTrue(ledger.apply(new CoopWorldDelta("market_a", CoopWorldDelta.Kind.MARKET_OWNER, false,
+                "pirates", "host")));
+        assertFalse(ledger.apply(new CoopWorldDelta("market_a", CoopWorldDelta.Kind.MARKET_OWNER, false,
+                "pirates", "guest")));
+        assertTrue(ledger.apply(new CoopWorldDelta("market_a", CoopWorldDelta.Kind.MARKET_OWNER, false,
+                "hegemony", "host")));
+        assertTrue(ledger.apply(new CoopWorldDelta("market_a", CoopWorldDelta.Kind.MARKET_OWNER, false,
+                "pirates", "host")));
     }
 
     /** The unlock is paid inside whichever player's dock dialog, so it travels both ways. */

@@ -62,6 +62,9 @@ import com.fs.starfarer.api.campaign.TextPanelAPI;
 import com.fs.starfarer.api.campaign.comm.IntelInfoPlugin;
 import com.fs.starfarer.api.campaign.comm.IntelManagerAPI;
 import coop.colony.CoopColonyIncome;
+import coop.compat.nex.CoopLiveMarketEngine;
+import coop.compat.nex.CoopMarketOwnershipSync;
+import coop.compat.nex.CoopNexCompat;
 import coop.colony.CoopColonyManagement;
 import coop.colony.CoopColonySync;
 import coop.colony.CoopExpeditionWarning;
@@ -234,6 +237,22 @@ public final class CoopCampaignReplicator
     // planet list per location, every few seconds.
     static final long SKELETON_POLL_INTERVAL_MILLIS = 5000L;
     private final CoopSkeletonMutationWatcher skeletonWatcher = new CoopSkeletonMutationWatcher();
+    /**
+     * Archon track ({@code coop.nexerelinCompat}): market owners, sizes and new NPC colonies, polled
+     * on the skeleton cadence and carried on {@code WORLD_DELTA(MARKET_*)}. Off with the policy.
+     */
+    private final CoopMarketOwnershipSync npcMarketSync = new CoopMarketOwnershipSync(
+            new CoopLiveMarketEngine(), new CoopMarketOwnershipSync.Wire() {
+                @Override
+                public boolean emit(CoopWorldDelta.Kind kind, String marketId, String payload) {
+                    return emitWorldDelta(kind, marketId, payload);
+                }
+
+                @Override
+                public void emitBaseline(CoopWorldDelta.Kind kind, String marketId, String payload) {
+                    emitWorldDeltaBaseline(kind, marketId, payload);
+                }
+            });
     private long lastSkeletonPollMillis;
     private DecivCapture decivCapture;
 
@@ -621,6 +640,7 @@ public final class CoopCampaignReplicator
         barPoolInjector.reset();
         barAcceptanceWatcher.reset();
         skeletonWatcher.clear();
+        npcMarketSync.clear();
         repTable.clear();
         factionRelations.clear();
         missionBoard.clear();
@@ -4208,6 +4228,13 @@ public final class CoopCampaignReplicator
                     + delta.actingPlayerId() + ": that kind never travels guest->host");
             return;
         }
+        // Archon track: a guest's market capture is kept only when a player made it; any other one is
+        // answered with the host's owner. Same place as the direction check, for the same reason.
+        if (isHost() && delta.kind() == CoopWorldDelta.Kind.MARKET_OWNER
+                && !(CoopNexCompat.enabled()
+                        && npcMarketSync.admitGuestOwner(delta.entityId(), delta.newStateJson()))) {
+            return;
+        }
         boolean firstApply = worldLedger.apply(delta);
         if (firstApply && delta.consumed()) {
             // Phase 21 stats. Dedup guarantee: worldLedger.apply() returns true exactly once per
@@ -4282,6 +4309,12 @@ public final class CoopCampaignReplicator
                 // Host-only, so this only ever runs on a guest: handleWorldDelta refuses a
                 // guest-originated COMMISSION on the host before it reaches the engine at all.
                 commissionSync.applyRemote(delta.newStateJson());
+                return;
+            }
+            case MARKET_OWNER, MARKET_SIZE, MARKET_CREATED -> {
+                // Applied whatever this engine's own policy reads: on the guest the host decided, and
+                // on the host handleWorldDelta has already admitted it.
+                npcMarketSync.apply(delta, isHost());
                 return;
             }
             default -> {
@@ -4731,6 +4764,9 @@ public final class CoopCampaignReplicator
                     : skeletonWatcher.diffGateStates(gateStates)) {
                 emitSkeletonDelta(CoopWorldDelta.Kind.GATE_ACTIVATED, flip);
             }
+            if (CoopNexCompat.enabled()) {
+                npcMarketSync.poll(isHost());
+            }
         } catch (RuntimeException | LinkageError ex) {
             CoopLog.warn(CoopCampaignReplicator.class, "Skeleton mutation poll failed", ex);
         }
@@ -4901,6 +4937,9 @@ public final class CoopCampaignReplicator
     public void rearmSessionBaselines() {
         storageUnlockSync.reset();
         commissionSync.reset();
+        if (CoopNexCompat.enabled() && isActive()) {
+            npcMarketSync.rearm(isHost());
+        }
     }
 
     /**
