@@ -61,6 +61,7 @@ public class CoopModPlugin extends BaseModPlugin {
         CoopLog.info(CoopModPlugin.class, "CoopModPlugin loaded");
         publishLauncherProperties();
         publishStormRole();
+        keepCoopLaunchRunningInBackground();
         checkGameVersion();
         String newGameSeed = CoopNetStartupConfig.newGameSeedFromSystemProperties();
         if (!newGameSeed.isEmpty()) {
@@ -69,6 +70,24 @@ public class CoopModPlugin extends BaseModPlugin {
                             + CoopNetStartupConfig.NEW_GAME_SEED_PROPERTY
                             + "=" + newGameSeed);
             publishSeedForTheForks(newGameSeed);
+        }
+    }
+
+    /**
+     * A launch with a co-op role keeps running while its window is in the background, from the
+     * title screen on: vanilla idles a paused game whose window is not active, and the co-op lobby is
+     * paused by design (see {@link coop.ui.CoopBackgroundRun}). The pump repeats this when it takes a
+     * role, which covers the launches whose role arrives with the save rather than the command line.
+     */
+    static void keepCoopLaunchRunningInBackground() {
+        coop.net.CoopConnectionRole role;
+        try {
+            role = CoopNetStartupConfig.fromSystemProperties().role();
+        } catch (RuntimeException | LinkageError ex) {
+            return; // the pump reports bad role flags; this is only an early start on the same fix
+        }
+        if (role != coop.net.CoopConnectionRole.NONE) {
+            coop.ui.CoopBackgroundRun.keepRunningInBackground("launched as " + role);
         }
     }
 
