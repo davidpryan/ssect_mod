@@ -18,6 +18,7 @@ of Nick XR's Cooperative Combat (MIT, https://bitbucket.org/NickWWest/starsector
 | Shared experience: both players level up together | `CoopSharedTreasury` in MAX mode under `xp:` reasons, host policy `coop.sharedXp` | off |
 | Partner's officers get their vanilla share of battle XP | `CoopPartnerOfficerXp` + `CoopCampaignReplicator.tickPartnerOfficerXp`, `oxp:<member>` grants | with `coop.sharedXp` |
 | Recovery offer for ships lost in the partner's battle | `CoopPartnerRecovery` / `CoopRecoveryPen`, host policy `coop.allyRecovery` | off |
+| Partner commands own ships over the stream (route B): hotkeys for escort, engage and deploy-next | `coop.joint` add-on, host policy `coop.joint.mode` (`OWN_SHIPS`), orders free with `coop.joint.cp` `FREE` | `OFF` |
 | Joint command: the fighting player orders the partner's deployed ships from the tactical map | `coop.combat.CoopJointCommand`, host policy `coop.jointCommand` | off (experimental) |
 | Follow Partner: your fleet keeps within 250 units of your partner's fleet (a click pauses it for 2 s) | `coop.campaign.CoopFollowPartnerAbility` (`coop_follow`, local) | off until toggled |
 | Player 2 can cycle only their own ships | Cooperative Combat fork, LunaLib `p2_PARTNER_SHIPS_ONLY` | off |
@@ -85,6 +86,15 @@ fleet's recovered ranges, and the officer comes back if still free. Every lost s
 because the owner never saw the battle to roll vanilla's per-ship chance. The offer is transient: a
 reload before answering loses it.
 
+## Joint command add-on (`coop.joint`)
+
+Built in a parallel thread and merged here; design and hooks in `docs/JOINT_COMMAND.md` and
+`docs/JOINT_COMMAND_HOOKS.md`. Wired: both combat plugins in `settings.json`, the `coop.joint.mode`
+and `coop.joint.cp` host policies, and `JointHooks` (settings, partner name, mirror-to-owner ids,
+the `coop_follow` toggle) from `CoopNetPump.installJointHooks`. Not wired yet: the five `JOINT_*`
+wire messages, which route A (the partner's own tactical map) and campaign requests need. Route B
+(hotkeys over the stream) does not.
+
 ## Joint command design
 
 Vanilla keeps a ship with `ShipAPI.isAlly()` true out of the player's command: the allied admiral
@@ -125,6 +135,8 @@ onto a ship player 2 is flying.
 | 6 | Over Parsec, player 2 auto-pilots the flagship and Pilot Next Ship cycles only partner ships | as described; with the options off, the old cycle |
 | 7 | Battle with no partner fleet, Cooperative Combat installed | nothing tagged, no banner, old behaviour |
 | 8 | `coop.jointCommand` on, joint battle: order a partner ship from the tactical map | it obeys; log `Coop joint command: N partner ship(s)`; after the battle `restored the ally flag`; partner's losses still reconcile, no duplicated hull |
+| 10 | Joint-command probe (`-Dcoop.joint.probe=read,order`, then `read,flipShip`): see `docs/JOINT_COMMAND.md` "Live checks" | its nine questions answered in `Coop joint probe` log lines; check 6 decides whether `coop.jointCommand` stays |
+| 11 | `coop.joint.mode` `OWN_SHIPS`, partner over Parsec: Home, Page Up, Left arrow | wingmen escort, engage, next ship deploys; log lines as in `docs/JOINT_COMMAND.md` |
 | 9 | Follow Partner on, partner flies off in-system | your fleet trails within about 250 units and stops steering inside that ring; click inside the ring works |
 
 Checked against the API source: `spawnFleetMember(member, location, facing, initialBurnDur)`,

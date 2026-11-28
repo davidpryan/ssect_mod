@@ -259,6 +259,10 @@ public final class CoopOptionsRegistry {
     public static final String SHARED_XP = "coop.sharedXp";
     /** Archon track: offer to recover ships lost fighting alongside the partner. */
     public static final String ALLY_RECOVERY = "coop.allyRecovery";
+    /** Archon track: how the partner commands their own ships in a joint battle (coop.joint). */
+    public static final String JOINT_MODE = "coop.joint.mode";
+    /** Archon track: what partner orders cost in command points. */
+    public static final String JOINT_CP = "coop.joint.cp";
     /** Archon track, experimental: the fighting player commands the partner's ships in a joint battle. */
     public static final String JOINT_COMMAND = "coop.jointCommand";
 
@@ -395,6 +399,17 @@ public final class CoopOptionsRegistry {
                 "true offers each player the ships they lost fighting alongside their partner, to"
                         + " recover as after their own battle (damaged, possibly with D-mods). false"
                         + " loses them outright, as Fight Alongside always has."));
+        options.add(enumOption(JOINT_MODE, Tier.POLICY, "OFF",
+                List.of("OFF", "OWN_SHIPS", "CO_ADMIRALS", "FIGHTER_ADMIRAL", "PARTNER_ADMIRAL"), "Archon track",
+                "next battle", ApplyBoundary.IMMEDIATE,
+                "How the partner commands their own ships in a battle the other player fights."
+                        + " OWN_SHIPS: the partner orders their ships with hotkeys over the stream."
+                        + " The other values split command further; see docs/ARCHON_TRACK.md. OFF"
+                        + " leaves the partner's ships to the allied admiral."));
+        options.add(enumOption(JOINT_CP, Tier.POLICY, "FREE", List.of("FREE", "VANILLA_POOLS", "MOD_LEDGER"),
+                "Archon track", "next battle", ApplyBoundary.IMMEDIATE,
+                "What a partner order costs. FREE: nothing. VANILLA_POOLS: the allied command-point"
+                        + " pool. MOD_LEDGER: a pool this mod keeps."));
         options.add(boolOption(JOINT_COMMAND, Tier.POLICY, "false", "Archon track",
                 "next battle", ApplyBoundary.IMMEDIATE,
                 "Experimental. true lets the player fighting a battle order the partner's allied ships"

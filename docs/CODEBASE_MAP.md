@@ -318,6 +318,10 @@ Owns: every wire type, since the enum lives here.
 
 ### The smaller packages
 
+- **`coop.joint`** - Archon track joint fleet command add-on: pure order rules, the `JointHooks`
+  seam (wired from `CoopNetPump.installJointHooks`), `JointCommandCombatPlugin` and
+  `JointCommandProbePlugin`. Host policies `coop.joint.mode` / `coop.joint.cp`. Its `JOINT_*` wire
+  messages are designed (`docs/JOINT_COMMAND_HOOKS.md`) but not on the wire yet.
 - **`coop.time`** (4) - shared clock. `CoopTimeLock` captures the host clock for `TIME_SNAPSHOT` and
   installs the input listeners; `CoopSharedPauseCoordinator` computes the effective pause;
   `CoopFastForwardLock` owns every `MethodHandles` touch of the engine's fast-forward state;

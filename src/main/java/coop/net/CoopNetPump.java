@@ -955,6 +955,7 @@ public class CoopNetPump implements EveryFrameScript {
         this.npcFleetRegistry = new CoopFleetMirrorRegistry(CoopFleetMirror::new, clockMillis);
         this.campaignReplicator = new CoopCampaignReplicator(service, sessionState, clockMillis);
         this.battleBridge = new CoopBattleBridge(service, sessionState, clockMillis, pauseCoordinator);
+        installJointHooks();
         // S5-A: a PING answered across a battle times a stopped pump, not the link. The bridge is the
         // only thing that knows a battle is open on either side, so it supplies that state here rather
         // than the measurement reaching into it.
@@ -8997,6 +8998,68 @@ public class CoopNetPump implements EveryFrameScript {
     }
 
     /** Display name for the player holding the claim we lost; falls back to a neutral label. */
+    /**
+     * Archon track: the joint-command add-on ({@code coop.joint}) reads its options, the partner's
+     * name and mirror-to-owner member ids through these seams. Its wire messages are not wired yet
+     * (remote map, route A); with no sink, its sends are dropped, which route B (hotkeys over the
+     * stream) never needs.
+     */
+    private void installJointHooks() {
+        try {
+            coop.joint.JointHooks.reset();
+            coop.joint.JointHooks.setSettingsSource(CoopNetPump::jointSettings);
+            coop.joint.JointHooks.setIdentity(id -> {
+                String owner = fleetMirror == null ? null : fleetMirror.ownerMemberIdFor(id);
+                return owner == null ? id : owner;
+            });
+            coop.joint.JointHooks.setPartnerName(this::remoteDisplayName);
+            coop.joint.JointHooks.setFollowToggle(on -> {
+                com.fs.starfarer.api.characters.AbilityPlugin follow = followAbility();
+                if (follow == null) {
+                    return;
+                }
+                if (on && !follow.isActive() && follow.isUsable()) {
+                    follow.activate();
+                } else if (!on && follow.isActive()) {
+                    follow.deactivate();
+                }
+            }, () -> {
+                com.fs.starfarer.api.characters.AbilityPlugin follow = followAbility();
+                return follow != null && follow.isActive();
+            });
+        } catch (RuntimeException | LinkageError ex) {
+            CoopLog.warn(CoopNetPump.class, "Coop could not install the joint-command hooks", ex);
+        }
+    }
+
+    /** -Dcoop.joint.* flags, overlaid by the host policy for the keys the options page carries. */
+    static java.util.Map<String, String> jointSettings() {
+        java.util.Map<String, String> out = new java.util.HashMap<>();
+        try {
+            for (String name : System.getProperties().stringPropertyNames()) {
+                if (name.startsWith("coop.joint.")) {
+                    out.put(name, System.getProperty(name));
+                }
+            }
+            coop.config.CoopOptionsPolicy policy = coop.config.CoopOptionsPolicy.active();
+            if (policy != null) {
+                out.put(coop.config.CoopOptionsRegistry.JOINT_MODE,
+                        policy.effective(coop.config.CoopOptionsRegistry.JOINT_MODE));
+                out.put(coop.config.CoopOptionsRegistry.JOINT_CP,
+                        policy.effective(coop.config.CoopOptionsRegistry.JOINT_CP));
+            }
+        } catch (RuntimeException | LinkageError ex) {
+            CoopLog.warn(CoopNetPump.class, "Coop could not read joint-command settings", ex);
+        }
+        return out;
+    }
+
+    private static com.fs.starfarer.api.characters.AbilityPlugin followAbility() {
+        com.fs.starfarer.api.campaign.CampaignFleetAPI fleet =
+                Global.getSector() == null ? null : Global.getSector().getPlayerFleet();
+        return fleet == null ? null : fleet.getAbility(coop.campaign.CoopFollowPartnerAbility.ABILITY_ID);
+    }
+
     private String remoteDisplayName() {
         String name = sessionState.remoteName();
         return name == null || name.isEmpty() ? "The other player" : name;
