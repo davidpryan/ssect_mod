@@ -78,6 +78,7 @@ CoopModPlugin.onGameLoad(newGame)
   -> CoopLinkHud.install()
   -> CoopSessionIntel / CoopSessionStatsIntel / CoopOptionsPage .ensureRegistered()
   -> CoopAgentBridge.install()       dormant without -Dcoop.debug.bridge=<port>
+  -> CoopSelfTest.install()          dormant without -Dcoop.selftest=record|script
   -> CoopSeedSync.storeCurrentSectorFingerprint()
   -> installExpectedCampaignNotice()
 ```
@@ -408,9 +409,11 @@ Owns: every wire type, since the enum lives here.
   the campaign day count (cycle times 360 plus the day into the cycle). Owns `MARK`.
 - **`coop.newgame`** (3) - `CoopNewGameDialogPlugin` (guest-aware New Game dialog),
   `CoopNewGameChoices`, `CoopWorldSettings` (the two settings a sector cannot be asked for later).
-- **`coop.debug`** (4) - `CoopAgentBridge` (dormant localhost TCP listener), `CoopAgentCommands`
+- **`coop.debug`** (9) - `CoopAgentBridge` (dormant localhost TCP listener), `CoopAgentCommands`
   (verb -> handler registry + JSON codec), `CoopOwnFleetProbe`, `CoopDebugClockAlignment`
-  (paused, forward-only clock alignment for paired QA samples).
+  (paused, forward-only clock alignment for paired QA samples), `CoopTestHarness` (Archon test
+  verbs), `CoopTestCombatScript` + `CoopTestHarnessCombatPlugin` (armed battle script, census),
+  `CoopSelfTest` + `CoopSelfTestPlan` (in-game recorder and scripted steps).
 - **`coop.util`** (5) - `CoopLog`, `CoopDebug` (diagnostics opt-in), `CoopText`, `CoopFrameProfiler`,
   `CoopIntelFacts`.
 - **`coop.rewards`** (1) - `CoopRewardSplitter`, the co-op share policy as pure arithmetic.
@@ -601,6 +604,17 @@ src/launcher/java/coop/launcher/   22 classes
   without acquiring claims, changing the world or adding an action/verb.
   Four things are deliberately **not** verbs (market buy/sell, officer hire, bar-offer accept, market
   open/close) because a UI listener drives each and a verb would bypass the listener under test.
+- **Archon test verbs.** `CoopTestHarness` registers 14 more bridge verbs (`harness`, `archon`,
+  `option`, `wallet`, `xp`, `storypoints`, `ships`, `refit`, `gift`, `lobby`, `dialog`, `battle`,
+  `combatscript`, `cleanup`). `battle` arms `CoopTestHarnessCombatPlugin` (settings.json
+  `coopTestHarnessPlugin`), inert until armed.
+- **Self-test recorder.** `CoopSelfTest`, a transient campaign script behind `-Dcoop.selftest`:
+  `record` samples role, session, rules in force, wallet, XP, story points, position and abilities
+  every 2 s, fits every 30 s and market owners every 60 s, plus a battle census from the combat
+  plugin, into `saves/common/coop_selftest_<run>_<n>.json.data` (300 samples per file, flushed every
+  15 s); `script` also runs `CoopSelfTestPlan`'s steps (about 6 minutes, host changes rules, both
+  sides change wallet, XP, story points, supplies and one fit, then undo the wallet and rules). No
+  socket. The test bot's `coopbot analyze` grades the two copies' files offline.
 - **MCP server.** `tools/starsector-mcp` (Node, stdio) wraps host port 7801 and guest 7802 into
   `ss_status`, `ss_dump`, `ss_diff`, `ss_act`, `ss_advance_days`, `ss_align_clocks`.
   The alignment tool checks the shared pause and matching session, then advances only the earlier

@@ -200,7 +200,10 @@ class CoopAgentCommandsTest {
                         "pause", "rep", "save", "screen", "setcr", "status", "survey", "surveyset",
                         "teleport", "visibility", "streams", "storms", "streamadd", "streamdespawn", "clockalign",
                         "wrecks", "wreckspawn", "wreckconsume", "encounters", "encounterspawn", "lights", "lightspawn",
-                        "lightgrantfault", "lightmessagehold", "course"),
+                        "lightgrantfault", "lightmessagehold", "course",
+                        // archon-coop/test-bot verbs (CoopTestHarness)
+                        "harness", "archon", "option", "wallet", "xp", "storypoints", "ships", "refit",
+                        "gift", "lobby", "dialog", "battle", "combatscript", "cleanup"),
                 new CoopAgentCommands().verbs());
     }
 

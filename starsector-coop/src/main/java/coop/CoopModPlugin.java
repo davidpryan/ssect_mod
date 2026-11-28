@@ -394,6 +394,9 @@ public class CoopModPlugin extends BaseModPlugin {
         // live channels and XStream must never walk it into a save. Installed after the pump so the
         // scan that finds the pump's capture code has something to find on the first bridged frame.
         CoopAgentBridge.install(Global.getSector());
+        // archon-coop/test-bot: dormant unless -Dcoop.selftest=record|script; a transient recorder that
+        // writes this copy's state timeline into saves/common for the offline analyzer.
+        coop.debug.CoopSelfTest.install(Global.getSector());
         CoopSeedSync.storeCurrentSectorFingerprint();
         // Phase 31: "is this the save the invite is for?", answered here rather than at the seed lock
         // minutes later. Warns and proceeds - the check itself decides nothing, and the seed lock on
