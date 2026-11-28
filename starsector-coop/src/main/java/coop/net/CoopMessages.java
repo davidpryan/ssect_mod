@@ -404,7 +404,25 @@ public final class CoopMessages {
          * during a battle. Latest wins: coalesced, high frequency, never replayed. The sender keeps
          * at most a few unacknowledged frames in flight, so the queue never backs up behind it.
          */
-        JOINT_FRAME
+        JOINT_FRAME,
+        /**
+         * The periodic state check ({@code coop.campaign.CoopStateDigest}), host &rarr; guest once a
+         * minute: one short fingerprint per shared part of the game. Whole state, latest wins:
+         * coalesced, not reliable, and not replayed past a drop (the next one is a minute away).
+         */
+        STATE_DIGEST,
+        /**
+         * Guest &rarr; host: the parts of the game that disagreed with two digests in a row, and the
+         * ones the guest is now warning about. The host answers each with that part's whole state.
+         * Not reliable and not replayed: a lost request is asked again after the next two digests.
+         */
+        STATE_REPAIR,
+        /**
+         * Host &rarr; guest: every faction-to-faction relation, player faction aside. Sent when a
+         * session starts and as a state-check repair; the per-change {@link #FACTION_REL_DELTA} still
+         * carries ordinary moves. Whole state, latest wins, and a world fact that survives a drop.
+         */
+        FACTION_REL_SET
     }
 
     /**
@@ -507,6 +525,9 @@ public final class CoopMessages {
                  TELEPORT_REQUEST, TELEPORT_RESULT,
                  // Archon track battle stream: a video frame is stale a tenth of a second later.
                  JOINT_FRAME,
+                 // The state check: a digest is resent every minute, a lost repair request is asked
+                 // again after two more digests, and a relation set is whole state.
+                 STATE_DIGEST, STATE_REPAIR, FACTION_REL_SET,
                  PING, PONG, UDP_PROBE, PATH_PROBE -> false;
         };
     }
@@ -871,19 +892,67 @@ public final class CoopMessages {
     public static Message seedLockRequest(String sessionId, long seq, long sentAtMillis, long seedLong,
                                           String seedString, String sectorFingerprint, String campaignId,
                                           boolean campaignIdMinted) {
+        return seedLockRequest(sessionId, seq, sentAtMillis, seedLong, seedString, sectorFingerprint,
+                campaignId, campaignIdMinted, null);
+    }
+
+    /**
+     * {@code pairing} is the host's save pair stamp ({@code coop.save.CoopSavePairing}); null leaves the
+     * three fields off, which a reader takes as "a save from before pair tags".
+     */
+    public static Message seedLockRequest(String sessionId, long seq, long sentAtMillis, long seedLong,
+                                          String seedString, String sectorFingerprint, String campaignId,
+                                          boolean campaignIdMinted, coop.save.CoopSavePairing.Stamp pairing) {
         return new Message(Type.SEED_LOCK_REQUEST, requireText(sessionId, "sessionId"), seq, sentAtMillis,
                 "{\"seedLong\":" + seedLong + ","
                         + "\"seedString\":\"" + escapeJson(requireText(seedString, "seedString")) + "\","
                         + "\"sectorFingerprint\":\""
                         + escapeJson(requireText(sectorFingerprint, "sectorFingerprint")) + "\","
                         + "\"campaignId\":\"" + escapeJson(requireText(campaignId, "campaignId")) + "\","
-                        + "\"campaignIdMinted\":\"" + campaignIdMinted + "\"}");
+                        + "\"campaignIdMinted\":\"" + campaignIdMinted + "\""
+                        + pairingFields(pairing) + "}");
     }
 
     public static Message seedLockAck(String sessionId, long seq, long sentAtMillis, String sectorFingerprint) {
+        return seedLockAck(sessionId, seq, sentAtMillis, sectorFingerprint, null);
+    }
+
+    /** {@code pairing}: the guest's save pair stamp, as on {@link #seedLockRequest}. */
+    public static Message seedLockAck(String sessionId, long seq, long sentAtMillis, String sectorFingerprint,
+                                      coop.save.CoopSavePairing.Stamp pairing) {
         return new Message(Type.SEED_LOCK_ACK, requireText(sessionId, "sessionId"), seq, sentAtMillis,
                 "{\"sectorFingerprint\":\""
-                        + escapeJson(requireText(sectorFingerprint, "sectorFingerprint")) + "\"}");
+                        + escapeJson(requireText(sectorFingerprint, "sectorFingerprint")) + "\""
+                        + pairingFields(pairing) + "}");
+    }
+
+    /** The save pair stamp's three fields with a leading comma, or {@code ""} for none. */
+    private static String pairingFields(coop.save.CoopSavePairing.Stamp pairing) {
+        if (pairing == null) {
+            return "";
+        }
+        return ",\"" + coop.save.CoopSavePairing.FIELD_TAG + "\":\"" + escapeJson(pairing.tag()) + "\","
+                + "\"" + coop.save.CoopSavePairing.FIELD_TAG_CLOCK + "\":" + pairing.tagClock() + ","
+                + "\"" + coop.save.CoopSavePairing.FIELD_CLOCK_NOW + "\":" + pairing.clockNow();
+    }
+
+    /**
+     * The save pair stamp a {@code SEED_LOCK_REQUEST}, {@code SEED_LOCK_ACK} or {@code SAVE_CHECKPOINT}
+     * carries, or null when it carries none (a build from before pair tags). Never throws.
+     */
+    public static coop.save.CoopSavePairing.Stamp pairingStamp(Message message) {
+        try {
+            Payload payload = payload(message);
+            if (!payload.raw().containsKey(coop.save.CoopSavePairing.FIELD_TAG)) {
+                return null;
+            }
+            return new coop.save.CoopSavePairing.Stamp(
+                    payload.optionalString(coop.save.CoopSavePairing.FIELD_TAG, ""),
+                    payload.optionalLong(coop.save.CoopSavePairing.FIELD_TAG_CLOCK, 0L),
+                    payload.optionalLong(coop.save.CoopSavePairing.FIELD_CLOCK_NOW, 0L));
+        } catch (RuntimeException ex) {
+            return null;
+        }
     }
 
     public static Message seedLockReject(String sessionId, long seq, long sentAtMillis, String reason) {
@@ -1978,6 +2047,30 @@ public final class CoopMessages {
                 "{\"body\":\"" + escapeJson(body == null ? "" : body) + "\"}");
     }
 
+    /** Host &rarr; guest: one state-check digest ({@code coop.campaign.CoopStateDigest#encode}). */
+    public static Message stateDigest(String sessionId, long seq, long sentAtMillis, String digest) {
+        return new Message(Type.STATE_DIGEST, requireText(sessionId, "sessionId"), seq, sentAtMillis,
+                "{\"digest\":\"" + escapeJson(digest == null ? "" : digest) + "\"}");
+    }
+
+    /**
+     * Guest &rarr; host: domains to repair, domains the guest is now warning about, and warned
+     * domains that came back into step. Each is a {@code CoopStateDigest#encodeDomains} list.
+     */
+    public static Message stateRepair(String sessionId, long seq, long sentAtMillis, String domains,
+                                      String warn, String recovered) {
+        return new Message(Type.STATE_REPAIR, requireText(sessionId, "sessionId"), seq, sentAtMillis,
+                "{\"domains\":\"" + escapeJson(domains == null ? "" : domains) + "\","
+                        + "\"warn\":\"" + escapeJson(warn == null ? "" : warn) + "\","
+                        + "\"recovered\":\"" + escapeJson(recovered == null ? "" : recovered) + "\"}");
+    }
+
+    /** Host &rarr; guest: every faction-to-faction relation ({@code CoopStateDigest#encodeRelations}). */
+    public static Message factionRelSet(String sessionId, long seq, long sentAtMillis, String pairs) {
+        return new Message(Type.FACTION_REL_SET, requireText(sessionId, "sessionId"), seq, sentAtMillis,
+                "{\"pairs\":\"" + escapeJson(pairs == null ? "0" : pairs) + "\"}");
+    }
+
     /**
      * Host &rarr; guest: the host just saved (manual, autosave, or session end). The guest takes its
      * own vanilla autosave as soon as no screen is open, keeping the two saves temporally aligned.
@@ -1986,9 +2079,20 @@ public final class CoopMessages {
      */
     public static Message saveCheckpoint(String sessionId, long seq, long sentAtMillis,
                                          long checkpointId, String reason) {
+        return saveCheckpoint(sessionId, seq, sentAtMillis, checkpointId, reason, null);
+    }
+
+    /**
+     * {@code pairing}: the host save's pair tag ({@code coop.save.CoopSavePairing}), which the guest
+     * writes into its coordinated autosave. Null leaves the fields off.
+     */
+    public static Message saveCheckpoint(String sessionId, long seq, long sentAtMillis,
+                                         long checkpointId, String reason,
+                                         coop.save.CoopSavePairing.Stamp pairing) {
         return new Message(Type.SAVE_CHECKPOINT, requireText(sessionId, "sessionId"), seq, sentAtMillis,
                 "{\"checkpointId\":" + checkpointId + ","
-                        + "\"reason\":\"" + escapeJson(reason == null ? "" : reason) + "\"}");
+                        + "\"reason\":\"" + escapeJson(reason == null ? "" : reason) + "\""
+                        + pairingFields(pairing) + "}");
     }
 
     // ---- Phase 17: fleet wipe ---------------------------------------------------------------------

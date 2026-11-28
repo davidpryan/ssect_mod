@@ -1197,7 +1197,9 @@ public class CoopNetService {
                  // Archon track: the partner's map wants the latest picture only.
                  JOINT_TACTICAL, JOINT_VIEW, FLEET_REFIT, JOINT_DOCTRINE,
                  // Archon track battle stream: only the newest video frame is worth sending.
-                 JOINT_FRAME -> {
+                 JOINT_FRAME,
+                 // The state check's digest and its relation set: whole state, the newest wins.
+                 STATE_DIGEST, FACTION_REL_SET -> {
                 return message.type().name();
             }
             case STATE_DATAGRAM -> {

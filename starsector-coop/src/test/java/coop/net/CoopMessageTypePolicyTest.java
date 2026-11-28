@@ -83,7 +83,11 @@ class CoopMessageTypePolicyTest {
             // table below: not coalesced, not connection-scoped, not reliable, not allowed during
             // the grace window, and dropped at the drop edge (the guest has given up by then).
             CoopMessages.Type.TELEPORT_REQUEST, CoopMessages.Type.TELEPORT_RESULT,
-            CoopMessages.Type.JOINT_FRAME);
+            CoopMessages.Type.JOINT_FRAME,
+            // The periodic state check: a digest and its relation set are coalesced whole state; a
+            // repair request is in no table (not reliable, not replayed past a drop).
+            CoopMessages.Type.STATE_DIGEST, CoopMessages.Type.STATE_REPAIR,
+            CoopMessages.Type.FACTION_REL_SET);
 
     // ---- table: CoopNetService.coalesceKey(Message) ------------------------------------------
     // Whitelist of whole-state snapshots that may supersede a queued copy of themselves; every
@@ -98,7 +102,9 @@ class CoopMessageTypePolicyTest {
             CoopMessages.Type.JOINT_TACTICAL, CoopMessages.Type.JOINT_VIEW, CoopMessages.Type.FLEET_REFIT,
             CoopMessages.Type.JOINT_DOCTRINE,
             // Archon track battle stream: only the newest video frame is worth sending.
-            CoopMessages.Type.JOINT_FRAME);
+            CoopMessages.Type.JOINT_FRAME,
+            // The state check: the newest digest and the newest relation set are the only ones worth sending.
+            CoopMessages.Type.STATE_DIGEST, CoopMessages.Type.FACTION_REL_SET);
 
     // ---- table: CoopNetService.isConnectionScopedControl(Type) -------------------------------
     // The lobby round and the verdicts that end it: meaning is scoped to the TCP connection that
@@ -234,7 +240,9 @@ class CoopMessageTypePolicyTest {
             // Archon track: a doctrine edit outlives the socket.
             CoopMessages.Type.JOINT_DOCTRINE,
             // Archon track: the host's bounties are a world fact, resent whole on change.
-            CoopMessages.Type.BOUNTY_SET);
+            CoopMessages.Type.BOUNTY_SET,
+            // The state check's relation set: the host's world, true after the drop.
+            CoopMessages.Type.FACTION_REL_SET);
 
     // ---- table: CoopNetPump.isTerminalRejectType(Type) ---------------------------------------
     // The peer's verdicts on a join, dispatched a few lines early out of the pre-drop drain so

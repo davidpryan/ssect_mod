@@ -649,6 +649,9 @@ public final class CoopCampaignReplicator
         listener = null;
         factionRelationsSeeded = false;
         lastPlayerRepSyncMillis = 0L;
+        lastStateDigestMillis = 0L;
+        relationSetOwed = true;
+        stateTracker.reset();
         lastSkeletonPollMillis = 0L;
         resetOrbitSweep();
         storageUnlockSync.reset();
@@ -732,6 +735,9 @@ public final class CoopCampaignReplicator
             case ABILITY_ACTIVATE -> hostHandleAbilityActivate(message);
             case ORBIT_SNAPSHOT -> applyOrbitSnapshot(message);
             case CREDITS_GRANT -> handleCreditsGrant(message);
+            case STATE_DIGEST -> guestCompareStateDigest(message);
+            case STATE_REPAIR -> hostRepairState(message);
+            case FACTION_REL_SET -> applyFactionRelSet(message);
             default -> {
                 return false;
             }
@@ -1100,6 +1106,319 @@ public final class CoopCampaignReplicator
         }
     }
 
+    // ---- The periodic state check (CoopStateDigest) -------------------------------------------
+
+    /** Guest: the per-domain mismatch streaks; reset with the session. */
+    private final CoopStateDigest.Tracker stateTracker = new CoopStateDigest.Tracker();
+    private long lastStateDigestMillis;
+
+    /**
+     * Host: the whole faction relation set is owed to the guest at the start of every session and
+     * on every resume (the guest may be a fresh process on an older save). FACTION_REL_DELTA only
+     * carries changes, so before this a war one save had and the other did not stayed for good.
+     */
+    private boolean relationSetOwed = true;
+
+    /**
+     * Host, every frame: the session's relation set first, then once a minute the digest of every
+     * shared part of the game this engine can read now. The first digest waits one interval, so the
+     * session's opening burst (seeds, baselines, the relation set itself) has landed before it.
+     */
+    public void tickStateDigest() {
+        if (!isHost() || replayGuard.isReplaying() || !isActive()) {
+            return;
+        }
+        if (relationSetOwed) {
+            relationSetOwed = false;
+            sendFactionRelationSet("session start");
+        }
+        long nowMillis = now();
+        if (lastStateDigestMillis == 0L) {
+            lastStateDigestMillis = nowMillis;
+            return;
+        }
+        if (nowMillis - lastStateDigestMillis < CoopStateDigest.HOST_INTERVAL_MILLIS) {
+            return;
+        }
+        lastStateDigestMillis = nowMillis;
+        try {
+            String digest = CoopStateDigest.encode(localStateDigests());
+            if (!digest.isEmpty()) {
+                send(CoopMessages.stateDigest(session.sessionId(), service.nextSeq(), nowMillis, digest));
+            }
+        } catch (RuntimeException | LinkageError ex) {
+            CoopStateDigest.warnFailure("the host digest failed", ex);
+        }
+    }
+
+    /**
+     * This engine's digests. A domain it cannot read settled this frame (a counter with a change in
+     * flight, a feature switched off) is left out, and left out means "not compared".
+     */
+    Map<CoopStateDigest.Domain, String> localStateDigests() {
+        Map<CoopStateDigest.Domain, String> out = new java.util.EnumMap<>(CoopStateDigest.Domain.class);
+        try {
+            SectorAPI sector = Global.getSector();
+            if (sector == null) {
+                return out;
+            }
+            Map<String, Float> pairs = currentFactionPairs(sector);
+            if (!pairs.isEmpty()) {
+                out.put(CoopStateDigest.Domain.RELATIONS, CoopStateDigest.hashRelations(pairs));
+            }
+            Map<String, Float> standings = currentPlayerStandings(sector);
+            if (!standings.isEmpty()) {
+                out.put(CoopStateDigest.Domain.STANDINGS, CoopStateDigest.hashRelations(standings));
+            }
+            if (treasuryRunning) {
+                putCounter(out, CoopStateDigest.Domain.TREASURY, sharedTreasury.valueForCheck());
+            }
+            if (xpRunning) {
+                putCounter(out, CoopStateDigest.Domain.XP, sharedXp.valueForCheck());
+            }
+            if (spRunning) {
+                putCounter(out, CoopStateDigest.Domain.STORY_POINTS, sharedStoryPoints.valueForCheck());
+            }
+            String fingerprint = coop.seed.CoopSeedSync.currentSectorFingerprint();
+            if (!fingerprint.isEmpty()) {
+                out.put(CoopStateDigest.Domain.MARKETS, fingerprint.length() > 16 ? fingerprint.substring(0, 16)
+                        : fingerprint);
+            }
+        } catch (RuntimeException | LinkageError ex) {
+            CoopStateDigest.warnFailure("could not read this game's state", ex);
+        }
+        return out;
+    }
+
+    private static void putCounter(Map<CoopStateDigest.Domain, String> out, CoopStateDigest.Domain domain,
+                                   long value) {
+        if (value != CoopSharedTreasury.NO_WALLET) {
+            out.put(domain, Long.toString(value));
+        }
+    }
+
+    /** Every faction-to-faction relation, player faction aside, keyed by {@link CoopFactionRelations#pairKey}. */
+    private static Map<String, Float> currentFactionPairs(SectorAPI sector) {
+        Map<String, Float> pairs = new java.util.TreeMap<>();
+        FactionAPI playerFaction = sector.getPlayerFaction();
+        String playerFactionId = playerFaction == null ? null : playerFaction.getId();
+        List<FactionAPI> factions = sector.getAllFactions();
+        for (int i = 0; i < factions.size(); i++) {
+            FactionAPI a = factions.get(i);
+            if (a == null || a.getId() == null || a.getId().equals(playerFactionId)) {
+                continue;
+            }
+            for (int j = i + 1; j < factions.size(); j++) {
+                FactionAPI b = factions.get(j);
+                if (b == null || b.getId() == null || b.getId().equals(playerFactionId)) {
+                    continue;
+                }
+                pairs.put(CoopFactionRelations.pairKey(a.getId(), b.getId()), a.getRelationship(b.getId()));
+            }
+        }
+        return pairs;
+    }
+
+    /** The player faction's standing with every other faction. */
+    private static Map<String, Float> currentPlayerStandings(SectorAPI sector) {
+        Map<String, Float> standings = new java.util.TreeMap<>();
+        FactionAPI player = sector.getPlayerFaction();
+        if (player == null) {
+            return standings;
+        }
+        for (FactionAPI faction : sector.getAllFactions()) {
+            if (faction == null || faction.getId() == null || faction.getId().equals(player.getId())) {
+                continue;
+            }
+            standings.put(faction.getId(), player.getRelationship(faction.getId()));
+        }
+        return standings;
+    }
+
+    /** Guest: compare the host's digest with this game, and ask for repairs that are due. */
+    private void guestCompareStateDigest(CoopMessages.Message message) {
+        if (!isGuest() || !isActive()) {
+            return;
+        }
+        try {
+            Map<CoopStateDigest.Domain, String> host = CoopStateDigest.decode(
+                    CoopMessages.requiredPayloadString(message, "digest"));
+            Map<CoopStateDigest.Domain, String> local = localStateDigests();
+            CoopStateDigest.Outcome outcome = stateTracker.compare(host, local);
+            if (!outcome.differing().isEmpty() && outcome.repair().isEmpty()) {
+                CoopLog.info(CoopCampaignReplicator.class, "Coop state check: "
+                        + CoopStateDigest.encodeDomains(outcome.differing())
+                        + " differ from the host this time; asking for a repair if the next check agrees");
+            }
+            if (outcome.quiet()) {
+                return;
+            }
+            CoopLog.info(CoopCampaignReplicator.class, CoopStateDigest.logLine(outcome));
+            if (!outcome.repair().isEmpty() || !outcome.warn().isEmpty() || !outcome.recovered().isEmpty()) {
+                send(CoopMessages.stateRepair(session.sessionId(), service.nextSeq(), now(),
+                        CoopStateDigest.encodeDomains(outcome.repair()),
+                        CoopStateDigest.encodeDomains(outcome.warn()),
+                        CoopStateDigest.encodeDomains(outcome.recovered())));
+            }
+            if (outcome.repair().contains(CoopStateDigest.Domain.XP)) {
+                lastXpRaiseMillis = 0L; // shared XP is raised by whoever is ahead, so this side too
+            }
+            if (!outcome.warn().isEmpty()) {
+                warnStateCheck(outcome.warn(), false);
+            }
+            if (!outcome.recovered().isEmpty()) {
+                CoopFeed.post(CoopStateDigest.recoveredNotice(outcome.recovered(), false,
+                        session.remoteName()), null);
+            }
+        } catch (RuntimeException | LinkageError ex) {
+            CoopStateDigest.warnFailure("could not compare the host's digest", ex);
+        }
+    }
+
+    /** Host: answer a guest's repair request with each domain's whole state. */
+    private void hostRepairState(CoopMessages.Message message) {
+        if (!isHost() || !isActive()) {
+            return;
+        }
+        try {
+            java.util.Set<CoopStateDigest.Domain> domains = CoopStateDigest.decodeDomains(
+                    CoopMessages.requiredPayloadString(message, "domains"));
+            java.util.Set<CoopStateDigest.Domain> warn = CoopStateDigest.decodeDomains(
+                    CoopMessages.optionalPayloadString(message, "warn", ""));
+            java.util.Set<CoopStateDigest.Domain> recovered = CoopStateDigest.decodeDomains(
+                    CoopMessages.optionalPayloadString(message, "recovered", ""));
+            if (!domains.isEmpty()) {
+                CoopLog.info(CoopCampaignReplicator.class, "Coop state check: the guest asked for a repair of "
+                        + CoopStateDigest.encodeDomains(domains));
+            }
+            for (CoopStateDigest.Domain domain : domains) {
+                switch (domain) {
+                    case RELATIONS -> sendFactionRelationSet("state check repair");
+                    case STANDINGS -> forceResendPlayerRepSnapshot();
+                    case TREASURY -> lastTreasurySyncMillis = 0L;
+                    case XP -> lastXpRaiseMillis = 0L;
+                    case STORY_POINTS -> lastStoryPointSyncMillis = 0L;
+                    case MARKETS -> {
+                        if (CoopNexCompat.enabled()) {
+                            npcMarketSync.rearm(true);
+                        }
+                    }
+                    default -> {
+                    }
+                }
+            }
+            if (!warn.isEmpty()) {
+                warnStateCheck(warn, true);
+            }
+            if (!recovered.isEmpty()) {
+                CoopLog.info(CoopCampaignReplicator.class, "Coop state check: back in step with the guest: "
+                        + CoopStateDigest.encodeDomains(recovered));
+                CoopFeed.post(CoopStateDigest.recoveredNotice(recovered, true, session.remoteName()), null);
+            }
+        } catch (RuntimeException | LinkageError ex) {
+            CoopStateDigest.warnFailure("could not repair the guest's state", ex);
+        }
+    }
+
+    /** One warning per domain per streak, on this side's screen and in its log. */
+    private void warnStateCheck(java.util.Set<CoopStateDigest.Domain> domains, boolean forHost) {
+        String text = CoopStateDigest.warning(domains, forHost, session.remoteName());
+        CoopLog.warn(CoopCampaignReplicator.class, text);
+        CoopFeed.post(text, java.awt.Color.ORANGE);
+        if (domains.contains(CoopStateDigest.Domain.MARKETS)) {
+            // The two logs then hold the two canonical fingerprints, one line per market, to diff.
+            CoopLog.warn(CoopCampaignReplicator.class, "Coop state check: this game's market fingerprint"
+                    + " lines follow, to compare with the other log:\n"
+                    + coop.seed.CoopSeedSync.currentSectorFingerprintCanonical());
+        }
+    }
+
+    /** Host: pull the next relation set forward (a queue overflow dropped the last one). */
+    public void forceResendFactionRelations() {
+        if (isHost() && isActive()) {
+            sendFactionRelationSet("resend after a dropped copy");
+        }
+    }
+
+    /** Host: every faction-to-faction relation, as one FACTION_REL_SET. */
+    private void sendFactionRelationSet(String why) {
+        if (!isHost() || !isActive()) {
+            return;
+        }
+        try {
+            SectorAPI sector = Global.getSector();
+            if (sector == null) {
+                return;
+            }
+            Map<String, Float> pairs = currentFactionPairs(sector);
+            for (Map.Entry<String, Float> entry : pairs.entrySet()) {
+                String[] ids = entry.getKey().split("\\|", 2);
+                if (ids.length == 2) {
+                    factionRelations.applyResult(ids[0], ids[1], entry.getValue());
+                }
+            }
+            send(CoopMessages.factionRelSet(session.sessionId(), service.nextSeq(), now(),
+                    CoopStateDigest.encodeRelations(pairs)));
+            CoopLog.info(CoopCampaignReplicator.class, "Coop sent FACTION_REL_SET (" + why + "): "
+                    + pairs.size() + " faction pairs");
+        } catch (RuntimeException | LinkageError ex) {
+            CoopLog.warn(CoopCampaignReplicator.class, "Failed to send the faction relation set", ex);
+        }
+    }
+
+    /**
+     * Guest: adopt every relation in the host's set that differs here. A move this game made since
+     * the last guest scan is reported first, exactly as {@link #applyFactionRelDelta} does, so the
+     * host's set never erases a player's own diplomacy.
+     */
+    private void applyFactionRelSet(CoopMessages.Message message) {
+        if (!isGuest()) {
+            return;
+        }
+        Map<String, Float> pairs = CoopStateDigest.decodeRelations(
+                CoopMessages.requiredPayloadString(message, "pairs"));
+        int changed = 0;
+        replayGuard.begin();
+        try {
+            SectorAPI sector = Global.getSector();
+            if (sector == null) {
+                return;
+            }
+            for (Map.Entry<String, Float> entry : pairs.entrySet()) {
+                String[] ids = entry.getKey().split("\\|", 2);
+                if (ids.length != 2) {
+                    continue;
+                }
+                float resulting = entry.getValue();
+                factionRelations.applyResult(ids[0], ids[1], resulting);
+                FactionAPI a = sector.getFaction(ids[0]);
+                if (a == null || sector.getFaction(ids[1]) == null) {
+                    continue;
+                }
+                float local = a.getRelationship(ids[1]);
+                CoopGuestRelationWatcher.Change pending = guestRelations.noteHost(ids[0], ids[1], resulting, local);
+                if (pending != null && guestFactionActionsReportable()) {
+                    sendGuestPairMove(pending);
+                }
+                if (Math.abs(local - resulting) > 0.0001f) {
+                    a.setRelationship(ids[1], resulting);
+                    changed++;
+                }
+            }
+        } catch (RuntimeException | LinkageError ex) {
+            CoopLog.warn(CoopCampaignReplicator.class, "Failed to apply FACTION_REL_SET", ex);
+        } finally {
+            replayGuard.end();
+        }
+        CoopLog.info(CoopCampaignReplicator.class, "Coop applied FACTION_REL_SET: " + changed + " of "
+                + pairs.size() + " faction pairs corrected to the host's values");
+    }
+
+    /** Guest's state check counters; tests and the bridge. */
+    CoopStateDigest.Tracker stateTrackerForTest() {
+        return stateTracker;
+    }
+
     // ---- Faction-to-faction relations ---------------------------------------------------------
     // No vanilla event reports inter-faction standing changes, so the host diffs all faction pairs
     // on each economy tick (bounded by faction count, daily cadence) and broadcasts only changes.
@@ -1218,6 +1537,8 @@ public final class CoopCampaignReplicator
                     }
                 }
             }
+            // The seeding scan records silently: the session's whole set already went out from
+            // tickStateDigest (relationSetOwed), so the guest starts from the host's values.
             factionRelationsSeeded = true;
         } catch (RuntimeException | LinkageError ex) {
             CoopLog.warn(CoopCampaignReplicator.class, "Failed to capture faction relation changes", ex);
@@ -5309,6 +5630,8 @@ public final class CoopCampaignReplicator
      * military-submarket access clause read the wrong answer until the host's next commission change.
      */
     public void rearmSessionBaselines() {
+        relationSetOwed = true;
+        stateTracker.reset();
         storageUnlockSync.reset();
         commissionSync.reset();
         if (CoopNexCompat.enabled() && isActive()) {
