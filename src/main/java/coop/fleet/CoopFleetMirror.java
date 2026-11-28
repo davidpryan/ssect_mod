@@ -793,6 +793,11 @@ public class CoopFleetMirror implements CoopNpcMirror {
      * owner's snapshot comes back it has applied the losses, but a battle that killed nothing still
      * leaves a mirror the engine rearranged, and the structural hash cannot see either.
      */
+    /** The owner's own member id for a mirror member's engine id, or null when unknown. */
+    public String ownerMemberIdFor(String engineMemberId) {
+        return engineMemberId == null ? null : senderIdsByEngineId.get(engineMemberId);
+    }
+
     public coop.combat.CoopAllyBattleOutcome takeAllyBattleOutcome() {
         coop.combat.CoopAllyBattleOutcome outcome = battleTracker.takeOutcome();
         if (outcome != null) {

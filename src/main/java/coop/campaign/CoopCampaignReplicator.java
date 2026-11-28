@@ -7271,6 +7271,11 @@ public final class CoopCampaignReplicator
     private void handleCreditsGrant(CoopMessages.Message message) {
         try {
             CoopMessages.CreditsGrant grant = CoopMessages.parseCreditsGrant(message);
+            if (coop.combat.CoopPartnerOfficerXp.isReason(grant.reason())) {
+                // Officer experience for one of our ships, earned in the partner's battle.
+                applyPartnerOfficerXp(grant.ledgerId(), grant.amount(), grant.reason());
+                return;
+            }
             if (sharedXp.owns(grant.reason())) {
                 // Shared experience, never money. Checked before the gift path, which would
                 // otherwise pay an xp: grant out as credits.
@@ -7589,5 +7594,139 @@ public final class CoopCampaignReplicator
                 CoopLog.warn(CoopCampaignReplicator.class, "Coop shared XP: could not save the catch-up flag", ex);
             }
         }
+    }
+
+    // ---- Archon track: the partner's officers gain experience in our battles ----------------------
+
+    /** The battle dialog being watched: the encounter context plus the XP readings before it. */
+    private Object officerXpContext;
+    private long officerXpBefore = Long.MIN_VALUE;
+    private long officerBonusBefore;
+    private final java.util.Set<String> officerXpApplied = new java.util.LinkedHashSet<>();
+
+    /**
+     * Per-frame on the machine that fights. While a battle dialog is open, remembers its encounter
+     * context and the player's XP; when the battle is over, gives each of the partner's officers the
+     * share vanilla computed for them and then skipped (see {@link coop.combat.CoopPartnerOfficerXp}),
+     * as one {@code oxp:} grant per ship. Runs while {@code coop.sharedXp} is on.
+     *
+     * @param ownerIdForEngineId maps a mirror member's engine id to the owner's own member id
+     */
+    public void tickPartnerOfficerXp(java.util.function.Function<String, String> ownerIdForEngineId) {
+        try {
+            coop.config.CoopOptionsPolicy policy = coop.config.CoopOptionsPolicy.active();
+            if (policy == null || !policy.effectiveBool(coop.config.CoopOptionsRegistry.SHARED_XP)
+                    || !isActive()) {
+                officerXpContext = null;
+                officerXpBefore = Long.MIN_VALUE;
+                return;
+            }
+            SectorAPI sector = Global.getSector();
+            com.fs.starfarer.api.campaign.CampaignFleetAPI player = sector == null ? null : sector.getPlayerFleet();
+            if (player == null || sector.getPlayerStats() == null) {
+                return;
+            }
+            com.fs.starfarer.api.campaign.InteractionDialogAPI dialog =
+                    sector.getCampaignUI() == null ? null : sector.getCampaignUI().getCurrentInteractionDialog();
+            Object plugin = dialog == null ? null : dialog.getPlugin();
+            if (plugin instanceof com.fs.starfarer.api.impl.campaign.FleetInteractionDialogPluginImpl) {
+                Object context = ((com.fs.starfarer.api.impl.campaign.FleetInteractionDialogPluginImpl) plugin).getContext();
+                if (context instanceof com.fs.starfarer.api.impl.campaign.FleetEncounterContext) {
+                    if (officerXpContext != context) {
+                        officerXpContext = context;
+                        officerXpBefore = sector.getPlayerStats().getXP();
+                        officerBonusBefore = sector.getPlayerStats().getBonusXp();
+                    }
+                    return; // still in the dialog; vanilla hands out XP before it closes
+                }
+            }
+            if (officerXpContext == null || officerXpBefore == Long.MIN_VALUE) {
+                return;
+            }
+            com.fs.starfarer.api.impl.campaign.FleetEncounterContext context =
+                    (com.fs.starfarer.api.impl.campaign.FleetEncounterContext) officerXpContext;
+            long before = officerXpBefore;
+            long bonusBefore = officerBonusBefore;
+            officerXpContext = null;
+            officerXpBefore = Long.MIN_VALUE;
+            long battleXp = coop.combat.CoopPartnerOfficerXp.battleXp(before, sector.getPlayerStats().getXP(),
+                    bonusBefore, sector.getPlayerStats().getBonusXp());
+            if (battleXp <= 0L) {
+                return;
+            }
+            com.fs.starfarer.api.campaign.FleetEncounterContextPlugin.DataForEncounterSide side = context.getDataFor(player);
+            if (side == null || side.getOfficerData() == null || side.getFleetMemberDeploymentData() == null) {
+                return;
+            }
+            java.util.List<coop.combat.CoopPartnerOfficerXp.Officer> partnerOfficers = new java.util.ArrayList<>();
+            for (java.util.Map.Entry<com.fs.starfarer.api.fleet.FleetMemberAPI,
+                    com.fs.starfarer.api.campaign.FleetEncounterContextPlugin.DataForEncounterSide.OfficerEngagementData> e
+                    : side.getFleetMemberDeploymentData().entrySet()) {
+                com.fs.starfarer.api.campaign.FleetEncounterContextPlugin.DataForEncounterSide.OfficerEngagementData oed = e.getValue();
+                if (oed == null || oed.person == null || oed.sourceFleet == null || e.getKey() == null
+                        || oed.sourceFleet.getMemoryWithoutUpdate() == null
+                        || !oed.sourceFleet.getMemoryWithoutUpdate().getBoolean(coop.fleet.CoopMirrorTags.PLAYER_MIRROR_TAG)
+                        || !side.getOfficerData().containsKey(oed.person)) {
+                    continue;
+                }
+                String ownerId = ownerIdForEngineId.apply(e.getKey().getId());
+                partnerOfficers.add(new coop.combat.CoopPartnerOfficerXp.Officer(ownerId, oed.timeDeployed));
+            }
+            java.util.Map<String, Long> shares = coop.combat.CoopPartnerOfficerXp.shares(partnerOfficers,
+                    side.getMaxTimeDeployed(), side.getOfficerData().size(), battleXp);
+            GrantLink link = new GrantLink();
+            for (java.util.Map.Entry<String, Long> share : shares.entrySet()) {
+                if (!link.canSend()) {
+                    break;
+                }
+                int amount = (int) Math.min(CoopSharedTreasury.MAX_CHUNK, share.getValue());
+                link.sendGrant(link.mintLedgerId(), amount, coop.combat.CoopPartnerOfficerXp.REASON_PREFIX + share.getKey());
+            }
+            if (!shares.isEmpty()) {
+                CoopLog.info(CoopCampaignReplicator.class, "Coop partner officer XP: battle XP " + battleXp
+                        + ", sent shares for " + shares.size() + " partner officer(s)");
+            }
+        } catch (RuntimeException | LinkageError ex) {
+            officerXpContext = null;
+            officerXpBefore = Long.MIN_VALUE;
+            CoopLog.warn(CoopCampaignReplicator.class, "Coop partner officer XP tick failed", ex);
+        }
+    }
+
+    /** Owner side: one of our officers earned this in the partner's battle. Once per ledger id. */
+    private void applyPartnerOfficerXp(String ledgerId, int amount, String reason) {
+        String memberId = coop.combat.CoopPartnerOfficerXp.memberIdOf(reason);
+        if (memberId == null || amount <= 0 || ledgerId == null || !officerXpApplied.add(ledgerId)) {
+            return;
+        }
+        while (officerXpApplied.size() > CoopSharedTreasury.LEDGER_CAPACITY) {
+            java.util.Iterator<String> oldest = officerXpApplied.iterator();
+            oldest.next();
+            oldest.remove();
+        }
+        SectorAPI sector = Global.getSector();
+        com.fs.starfarer.api.campaign.CampaignFleetAPI fleet = sector == null ? null : sector.getPlayerFleet();
+        if (fleet == null) {
+            return;
+        }
+        for (com.fs.starfarer.api.fleet.FleetMemberAPI member : fleet.getFleetData().getMembersListCopy()) {
+            if (!memberId.equals(member.getId())) {
+                continue;
+            }
+            com.fs.starfarer.api.characters.PersonAPI captain = member.getCaptain();
+            com.fs.starfarer.api.characters.OfficerDataAPI officer =
+                    captain == null || captain.isPlayer() ? null : fleet.getFleetData().getOfficerData(captain);
+            if (officer == null) {
+                CoopLog.info(CoopCampaignReplicator.class, "Coop partner officer XP: " + member.getShipName()
+                        + " has no officer now; " + amount + " XP not applied");
+                return;
+            }
+            officer.addXP(amount, null);
+            CoopLog.info(CoopCampaignReplicator.class, "Coop partner officer XP: " + captain.getNameString()
+                    + " on " + member.getShipName() + " gained " + amount + " XP in the partner's battle");
+            return;
+        }
+        CoopLog.info(CoopCampaignReplicator.class, "Coop partner officer XP: no ship " + memberId
+                + " in this fleet (lost in the battle?); " + amount + " XP not applied");
     }
 }

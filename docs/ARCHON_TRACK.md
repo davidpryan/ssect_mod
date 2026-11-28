@@ -16,6 +16,8 @@ of Nick XR's Cooperative Combat (MIT, https://bitbucket.org/NickWWest/starsector
 | Partner flagship deployed if the allied admiral held it back | same plugin, once, 4 to 15 s into the battle | same |
 | "Open your stream" hints on both screens | combat message on the pilot's screen; campaign feed line on the owner's when `ALLY_BATTLE_JOIN` lands | same |
 | Shared experience: both players level up together | `CoopSharedTreasury` in MAX mode under `xp:` reasons, host policy `coop.sharedXp` | off |
+| Partner's officers get their vanilla share of battle XP | `CoopPartnerOfficerXp` + `CoopCampaignReplicator.tickPartnerOfficerXp`, `oxp:<member>` grants | with `coop.sharedXp` |
+| Recovery offer for ships lost in the partner's battle | `CoopPartnerRecovery` / `CoopRecoveryPen`, host policy `coop.allyRecovery` | off |
 | Joint command: the fighting player orders the partner's deployed ships from the tactical map | `coop.combat.CoopJointCommand`, host policy `coop.jointCommand` | off (experimental) |
 | Follow Partner: your fleet keeps within 250 units of your partner's fleet (a click pauses it for 2 s) | `coop.campaign.CoopFollowPartnerAbility` (`coop_follow`, local) | off until toggled |
 | Player 2 can cycle only their own ships | Cooperative Combat fork, LunaLib `p2_PARTNER_SHIPS_ONLY` | off |
@@ -66,6 +68,22 @@ counted twice. The receiver counts what its write actually moved, so a scaled or
 never echoed. `xp:` is routed before the gift path, which would otherwise pay it out as credits.
 Persistent flag `coop.sharedXp.seeded`. Officers keep their own experience; story points are spent
 by each player from their own pool.
+
+## Officer XP and recovery
+
+Vanilla's `FleetEncounterContext.gainOfficerXP` computes a share for every officer on the player's
+side and skips those whose source fleet is not the player's. On the fighting machine,
+`tickPartnerOfficerXp` keeps the battle dialog's encounter context, and when the dialog closes it
+gives each partner officer that same share (`f * battleXp / officerCount`, with battle XP measured as
+the player's gain minus what the bonus pool paid) as one `oxp:<owner member id>` grant. The owner adds
+it to the officer on that ship. Mirror ids map to owner ids through `CoopFleetMirror.ownerMemberIdFor`.
+
+With `coop.allyRecovery` on, `CoopAllyLossApplier` hands each lost ship to `CoopPartnerRecovery`
+before removing it. The next free campaign frame shows a dialog: Recover one, Recover all, or Leave
+them. Recovery follows vanilla's `recoverShips`: D-mods via `DModManager`, hull and CR from the
+fleet's recovered ranges, and the officer comes back if still free. Every lost ship is offered,
+because the owner never saw the battle to roll vanilla's per-ship chance. The offer is transient: a
+reload before answering loses it.
 
 ## Joint command design
 

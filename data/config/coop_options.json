@@ -143,6 +143,11 @@
 	# true|false | applies: immediately | Archon track
 	"coop.sharedXp":false,
 
+	# Archon track. true offers each player the ships they lost fighting alongside their partner,
+	# to recover as after their own battle. false loses them outright.
+	# true|false | applies: next battle result | Archon track
+	"coop.allyRecovery":false,
+
 	# Archon track, experimental. true lets the player fighting a battle order the partner's
 	# allied ships from the tactical map. Read once when each battle starts.
 	# true|false | applies: next battle | Archon track

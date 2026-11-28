@@ -60,12 +60,14 @@ public class CoopAllyToggleAbility extends BaseToggleAbility {
     public void createTooltip(TooltipMakerAPI tooltip, boolean expanded) {
         tooltip.addTitle("Fight Alongside");
         tooltip.addPara("While this is on, a battle your co-op partner starts can pull your fleet in"
-                + " as an ally. The fleet AI flies your ships; you cannot give them orders or retreat"
-                + " them.", 10f);
-        tooltip.addPara("Damage and losses are real. A ship destroyed while fighting alongside your"
-                + " partner is gone from your fleet, and there is no recovery for it.", 10f);
-        tooltip.addPara("Your partner keeps the spoils: salvage, credits, recovered hulls and the"
-                + " experience.", 10f);
+                + " as an ally. The fleet AI flies your ships unless you take one over with Cooperative"
+                + " Combat over a stream, or the host turned on joint command.", 10f);
+        tooltip.addPara("Damage and losses are real. A ship lost while fighting alongside your"
+                + " partner leaves your fleet. If the host turned on ship recovery, you are offered"
+                + " it back afterwards, damaged, as after your own battle.", 10f);
+        tooltip.addPara("Your partner picks the loot. With the shared treasury on, credits land in"
+                + " your one wallet; with shared experience on, you both gain the experience and your"
+                + " officers get their share.", 10f);
         tooltip.addPara("Your fleet joins only a fight against a side it is already hostile to."
                 + " Your partner attacking a neutral fleet is their fight alone.", 10f);
         tooltip.addPara("While this is off, your fleet is never pulled into your partner's battles.",
