@@ -12,6 +12,7 @@ import data.scripts.coopcombat.util.Helpers;
 import data.scripts.coopcombat.util.KeyGuard;
 import data.scripts.coopcombat.util.PartnerShips;
 import data.scripts.coopcombat.util.KeyToCommand;
+import data.scripts.coopcombat.util.RemotePilot;
 import org.apache.log4j.Logger;
 import org.lwjgl.util.vector.Vector2f;
 
@@ -127,6 +128,11 @@ public final class CoOpEveryFrameCombatPlugin extends BaseEveryFrameCombatPlugin
 
                 handleCycleTarget(aiData);
                 PlayerShip.render(aiData.currentShip, ai.getWeaponGroupIndex(), aiData.playerConfig.playerColor, engine);
+                // starsector-coop pairing: show everyone where a remote pilot is aiming
+                Vector2f remoteAim = RemotePilot.aimNow(aiData.playerConfig.playerId);
+                if (remoteAim != null) {
+                    PlayerShip.renderRemoteAim(remoteAim, aiData.playerConfig.playerColor, viewport);
+                }
             }
         } catch (Exception e){
             log.error("Error processing CoOpEveryFrameCombatPlugin.renderInWorldCoords  reason: " + e.getMessage(), e);
@@ -540,15 +546,15 @@ public final class CoOpEveryFrameCombatPlugin extends BaseEveryFrameCombatPlugin
             for(PlayerConfig playerConfig : CoOpConfig.getPlayerConfigs()){
                 ActionKeyIndex selectShipAction = playerConfig.getKeyForAction("SELECT_SHIP");
                 if(selectShipAction == null) continue;
-                KeyToCommand selectShipCommand = new KeyToCommand(selectShipAction.index, true);
+                KeyToCommand selectShipCommand = new KeyToCommand(selectShipAction.index, true, playerConfig.playerId, "SELECT_SHIP");
 
                 ActionKeyIndex nextTargetAction = playerConfig.getKeyForAction("NEXT_TARGET");
                 if(nextTargetAction == null) continue;
-                KeyToCommand nextTargetCommand = new KeyToCommand(nextTargetAction.index, true);
+                KeyToCommand nextTargetCommand = new KeyToCommand(nextTargetAction.index, true, playerConfig.playerId, "NEXT_TARGET");
 
                 ActionKeyIndex prevTargetAction = playerConfig.getKeyForAction("PREV_TARGET");
                 if(prevTargetAction == null) continue;
-                KeyToCommand prevTargetCommand = new KeyToCommand(prevTargetAction.index, true);
+                KeyToCommand prevTargetCommand = new KeyToCommand(prevTargetAction.index, true, playerConfig.playerId, "PREV_TARGET");
 
                 PlayerAiData aiData = new PlayerAiData(playerConfig, selectShipCommand, nextTargetCommand, prevTargetCommand, getLastUsedShipName(playerConfig.playerId));
                 _playerAiData.add(aiData);

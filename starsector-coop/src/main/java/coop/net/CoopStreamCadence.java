@@ -34,9 +34,9 @@ public final class CoopStreamCadence {
     }
 
     /**
-     * Polled once per frame by the sender. Returns true at most once per interval, and records the
-     * send itself — a caller that then fails to build its payload still waits a full interval, which
-     * is what the old {@code finally}-block timers did.
+     * Polled once per frame by the sender. Returns true at most once per frame and once per interval
+     * on average, and records the send itself — a caller that then fails to build its payload still
+     * waits for the next slot, which is what the old {@code finally}-block timers did.
      *
      * @param streamMillis current {@link CoopStreamClock#gameTimeMillis()}
      * @param wallMillis   current wall clock (the pump's injected {@code clockMillis})
@@ -49,12 +49,25 @@ public final class CoopStreamCadence {
             lastWallMillis = wallMillis;
             return false;
         }
-        boolean due = streamMillis - lastStreamMillis >= intervalMillis
-                || (streamFrozen && wallMillis - lastWallMillis >= intervalMillis);
+        boolean streamDue = streamMillis - lastStreamMillis >= intervalMillis;
+        boolean due = streamDue || (streamFrozen && wallMillis - lastWallMillis >= intervalMillis);
         if (!due) {
             return false;
         }
-        lastStreamMillis = streamMillis;
+        if (streamDue) {
+            // The schedule carries: the next send is due one interval after this one was due, not
+            // after the frame that happened to catch it. Re-arming from the frame wasted half a frame
+            // a send on average, so the 10 Hz tier sent about 8.5 times a second on 16 ms frames and
+            // 20 Hz would have sent about 15; the receiver sizes its buffer from the nominal rate.
+            lastStreamMillis += intervalMillis;
+            if (streamMillis - lastStreamMillis >= intervalMillis) {
+                // More than a whole interval late (a long frame, a retune): start over from here
+                // rather than firing a burst to catch up.
+                lastStreamMillis = streamMillis;
+            }
+        } else {
+            lastStreamMillis = streamMillis;
+        }
         lastWallMillis = wallMillis;
         return true;
     }

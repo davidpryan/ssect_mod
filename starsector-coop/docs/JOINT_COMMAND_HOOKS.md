@@ -80,16 +80,17 @@ already has. Until `setSettingsSource` is called, settings come from `-Dcoop.joi
 
 ## 4. Messages (`CoopMessages.Type` and the eight policy tables)
 
-Six types, each one string field `body` (constants in `JointWire`):
+Seven types, each one string field `body` (constants in `JointWire`):
 
 | Type | From, to | Delivery | On receive |
 | --- | --- | --- | --- |
-| `JOINT_ORDER` | partner, fighter | reliable; **must be dispatched during combat** | `JointHooks.offerRemoteOrder(body)`; also carries the map's `JV1` open and closed lines, and join requests (`JP1`, queued apart for `JoinBattleHost`) |
+| `JOINT_ORDER` | partner, fighter | reliable; **must be dispatched during combat** | `JointHooks.offerRemoteOrder(body)`; also carries the map's `JV1` open and closed lines, join requests (`JP1`, queued apart for `JoinBattleHost`), the remote pilot's keys (`JK1`) and the battle stream's watch and ack lines (`JS1`, queued apart for `JointStreamCombatPlugin`) |
 | `JOINT_ORDER_ACK` | fighter, partner | reliable | `JointHooks.offerOrderAck(body)` |
 | `JOINT_TACTICAL` | fighter, partner | latest wins, droppable, about 10 KB at 6 to 7 Hz while the partner's map is open, 1 Hz otherwise | `JointHooks.offerTactical(body)` |
 | `JOINT_FLEET_REQUEST` | either | reliable | `JointHooks.offerFleetRequest(body)` |
 | `JOINT_FLEET_REPLY` | either | reliable | `JointHooks.offerFleetReply(body)` |
 | `JOINT_DOCTRINE` | guest, host (campaign) | latest wins: coalesced, plain TCP, survives a drop | `JointHooks.offerDoctrine(body)`: the host writes it into `coop.joint.doctrine` through `setDoctrineWriter` |
+| `JOINT_FRAME` | fighter, partner | latest wins: coalesced, high frequency, never replayed; at most `coop.joint.stream.inFlight` frames unacknowledged, about 100 KB each at 15 Hz while the partner's battle stream is open | `JointHooks.offerFrame(body)`: a `JI1` JPEG frame or a `JI0` notice for `JointStreamView` |
 
 `JOINT_ORDER` needs the Phase 22 combat-frame inbound drain: call `service.beginFrame()` from the
 combat frame, and dispatch a whitelist (`JOINT_ORDER`, `PING`, `PONG`) from

@@ -392,7 +392,14 @@ public final class CoopMessages {
          */
         TELEPORT_REQUEST,
         /** The host's answer to one {@link #TELEPORT_REQUEST}: a landing spot, or the reason not. */
-        TELEPORT_RESULT
+        TELEPORT_RESULT,
+        /**
+         * Archon track battle stream ({@code coop.joint.JointStreamCombatPlugin}): one JPEG frame of
+         * the fighting machine's screen for the partner's "Watch and fly" view, fighter to partner,
+         * during a battle. Latest wins: coalesced, high frequency, never replayed. The sender keeps
+         * at most a few unacknowledged frames in flight, so the queue never backs up behind it.
+         */
+        JOINT_FRAME
     }
 
     /**
@@ -493,6 +500,8 @@ public final class CoopMessages {
                  // A request replayed after the guest gave up would move nobody, and a replayed
                  // answer is ignored by id, so a resend only costs the host a log line.
                  TELEPORT_REQUEST, TELEPORT_RESULT,
+                 // Archon track battle stream: a video frame is stale a tenth of a second later.
+                 JOINT_FRAME,
                  PING, PONG, UDP_PROBE, PATH_PROBE -> false;
         };
     }
@@ -1303,9 +1312,107 @@ public final class CoopMessages {
         // gameTimeMillis is the sender's stream time (CoopStreamClock) at capture, so the guest can
         // feed set positions into the same interpolation buffers the UDP motion sections fill
         // (Phase 29 M1) — a TCP Message has no datagram section stamp to carry it otherwise.
+        String set = encodedSet == null ? "" : encodedSet;
+        if (set.length() >= NPC_SET_DEFLATE_MIN_CHARS) {
+            byte[] raw = set.getBytes(StandardCharsets.UTF_8);
+            return new Message(Type.NPC_FLEET_SET, requireText(sessionId, "sessionId"), seq, sentAtMillis,
+                    "{\"gameTimeMillis\":" + gameTimeMillis + ","
+                            + "\"setLen\":" + raw.length + ","
+                            + "\"setZ\":\"" + java.util.Base64.getEncoder().encodeToString(deflateRaw(raw))
+                            + "\"}");
+        }
         return new Message(Type.NPC_FLEET_SET, requireText(sessionId, "sessionId"), seq, sentAtMillis,
                 "{\"gameTimeMillis\":" + gameTimeMillis + ","
-                        + "\"set\":\"" + escapeJson(encodedSet == null ? "" : encodedSet) + "\"}");
+                        + "\"set\":\"" + escapeJson(set) + "\"}");
+    }
+
+    /**
+     * Sets at least this long travel deflated. The whole sector's fleets go in every
+     * {@code NPC_FLEET_SET}: about 400 KB on the wire at 300 fleets and close to the 1 MB frame cap at
+     * 600, sent every few seconds over the one TCP stream every claim, pause and order also waits
+     * on. Raw deflate plus Base64 is about a third of that on random-looking test data and less on a
+     * real sector. Below this size the saving is not worth the CPU.
+     */
+    static final int NPC_SET_DEFLATE_MIN_CHARS = 16 * 1024;
+    /** Deflate level: 3 is within a few percent of 6 on this data at well under half the time. */
+    private static final int NPC_SET_DEFLATE_LEVEL = 3;
+    /** An inflated set above this is refused rather than allocated: a corrupt or hostile length. */
+    static final int NPC_SET_MAX_INFLATED_BYTES = 32 * 1024 * 1024;
+
+    /**
+     * The {@link coop.fleet.CoopNpcFleetSetSnapshot#encode()} blob an {@code NPC_FLEET_SET} payload
+     * carries, inflated when it travelled deflated ({@code setZ}) and read as is otherwise
+     * ({@code set}).
+     *
+     * @throws IllegalArgumentException when the deflated form is corrupt or its length is out of range
+     */
+    public static String npcFleetSetBody(Map<String, Object> payload) {
+        Object packed = payload.get("setZ");
+        if (packed == null) {
+            return String.valueOf(payload.getOrDefault("set", ""));
+        }
+        if (!(payload.get("setLen") instanceof Number length)) {
+            throw new IllegalArgumentException("NPC_FLEET_SET setZ without setLen");
+        }
+        long expected = length.longValue();
+        if (expected < 0L || expected > NPC_SET_MAX_INFLATED_BYTES) {
+            throw new IllegalArgumentException("NPC_FLEET_SET setLen out of range: " + expected);
+        }
+        byte[] compressed;
+        try {
+            compressed = java.util.Base64.getDecoder().decode(String.valueOf(packed));
+        } catch (IllegalArgumentException ex) {
+            throw new IllegalArgumentException("NPC_FLEET_SET setZ is not Base64", ex);
+        }
+        return new String(inflateRaw(compressed, (int) expected), StandardCharsets.UTF_8);
+    }
+
+    private static byte[] deflateRaw(byte[] raw) {
+        java.util.zip.Deflater deflater = new java.util.zip.Deflater(NPC_SET_DEFLATE_LEVEL, true);
+        try {
+            deflater.setInput(raw);
+            deflater.finish();
+            byte[] out = new byte[Math.max(64, raw.length / 4)];
+            int written = 0;
+            while (!deflater.finished()) {
+                if (written == out.length) {
+                    out = java.util.Arrays.copyOf(out, out.length * 2);
+                }
+                written += deflater.deflate(out, written, out.length - written);
+            }
+            return java.util.Arrays.copyOf(out, written);
+        } finally {
+            deflater.end();
+        }
+    }
+
+    private static byte[] inflateRaw(byte[] compressed, int expected) {
+        java.util.zip.Inflater inflater = new java.util.zip.Inflater(true);
+        try {
+            inflater.setInput(compressed);
+            byte[] raw = new byte[expected];
+            int read = 0;
+            while (read < expected) {
+                int count = inflater.inflate(raw, read, expected - read);
+                if (count == 0) {
+                    break; // finished early, or out of input: the length check below says which
+                }
+                read += count;
+            }
+            if (read != expected) {
+                throw new IllegalArgumentException("NPC_FLEET_SET inflated to " + read
+                        + " bytes, expected " + expected);
+            }
+            // Anything left means the declared length was short: refuse rather than truncate.
+            if (!inflater.finished() && inflater.inflate(new byte[1]) != 0) {
+                throw new IllegalArgumentException("NPC_FLEET_SET inflates past its declared length");
+            }
+            return raw;
+        } catch (java.util.zip.DataFormatException ex) {
+            throw new IllegalArgumentException("NPC_FLEET_SET setZ is not valid deflate", ex);
+        } finally {
+            inflater.end();
+        }
     }
 
     /**

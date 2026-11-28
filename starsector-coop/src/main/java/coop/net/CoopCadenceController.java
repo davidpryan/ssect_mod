@@ -105,8 +105,7 @@ public final class CoopCadenceController {
                 && nowMillis - cleanSinceMillis >= CLEAN_WINDOW_MILLIS) {
             tier = tier.upshift();
             reason = REASON_CLEAN;
-            // The window restarts, so climbing two steps takes two windows. Only reachable once TOP
-            // is certified; with TOP dark the ladder is one step and this line never runs twice.
+            // The window restarts, so climbing two steps (5 Hz to 20 Hz) takes two windows.
             cleanSinceMillis = nowMillis;
         }
         return new Decision(tier, reason, tier != before);

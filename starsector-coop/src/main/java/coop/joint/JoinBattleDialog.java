@@ -18,7 +18,9 @@ import java.util.function.LongSupplier;
  * "Join this battle" on the screen of the player who is not fighting: the ships of the other
  * player's battle they may fly, a way to decline, and once they fly one, what to do next. The pick
  * goes to the fighting machine, which hands the ship to Cooperative Combat player 2 there; the
- * player then flies it on that screen over Parsec or Steam Remote Play, or at the same keyboard.
+ * player then flies it from their own game with "Watch and fly" (the battle stream, a live picture of
+ * the fighter's screen with their own keys and mouse, {@link JointStreamWindow}), or on the fighter's
+ * screen over Parsec or Steam Remote Play, or at the same keyboard.
  *
  * <p>Three pages: the list ({@link Page#PICK}), waiting for the answer ({@link Page#ASKING}), and
  * flying ({@link Page#FLYING}). The list redraws as the battle changes, at most every
@@ -35,6 +37,7 @@ public final class JoinBattleDialog implements InteractionDialogPlugin, CoopDism
     static final String TEXT_ANOTHER = "Pick another ship";
     static final String TEXT_RELEASE = "Stop flying (the AI takes the ship back)";
     static final String TEXT_BACK_TO_LIST = "Back to the list";
+    static final String TEXT_STREAM = "Watch and fly";
     static final float REDRAW_SECONDS = 1.5f;
     private static final float POLL_SECONDS = 0.25f;
     /** How long the ASKING page waits before it gives up on an answer. */
@@ -47,6 +50,7 @@ public final class JoinBattleDialog implements InteractionDialogPlugin, CoopDism
     private static final Object OPTION_RELEASE = new Object();
     private static final Object OPTION_BACK_TO_LIST = new Object();
     private static final Object OPTION_BACK_TO_SHIP = new Object();
+    private static final Object OPTION_STREAM = new Object();
 
     private final JoinBattleController model;
     private final LongSupplier clock;
@@ -68,6 +72,9 @@ public final class JoinBattleDialog implements InteractionDialogPlugin, CoopDism
     private boolean introShown;
     private boolean closed;
     private boolean warned;
+    /** The battle stream window, made on the first "Watch and fly"; null before that or if it failed. */
+    private JointStreamWindow stream;
+    private boolean streamFailed;
 
     JoinBattleDialog(JoinBattleController model, LongSupplier clock) {
         this.model = model;
@@ -76,7 +83,8 @@ public final class JoinBattleDialog implements InteractionDialogPlugin, CoopDism
 
     @Override
     public String bridgeTitle() {
-        return "Join battle (" + page.name().toLowerCase(java.util.Locale.ROOT) + ")";
+        return "Join battle (" + page.name().toLowerCase(java.util.Locale.ROOT) + ")"
+                + (stream != null && stream.isShowing() ? " (stream)" : "");
     }
 
     @Override
@@ -143,6 +151,9 @@ public final class JoinBattleDialog implements InteractionDialogPlugin, CoopDism
             note = "";
         } else if (optionData == OPTION_BACK_TO_SHIP) {
             page = Page.FLYING;
+        } else if (optionData == OPTION_STREAM) {
+            openStream();
+            return;
         } else if (optionData == OPTION_RELEASE) {
             askedName = model.flying();
             askedSeq = model.release();
@@ -283,6 +294,11 @@ public final class JoinBattleDialog implements InteractionDialogPlugin, CoopDism
         if (pages > 1) {
             addOption(options, TEXT_MORE + " (page " + (listPage + 1) + " of " + pages + ")", OPTION_MORE);
         }
+        if (streamOffered()) {
+            addOption(options, TEXT_STREAM, OPTION_STREAM);
+            options.setTooltip(OPTION_STREAM, "A live picture of " + fighter + "'s screen, to look before you pick;"
+                    + " Esc comes back here.");
+        }
         if (!flying.isEmpty()) {
             addOption(options, "Back to " + flying, OPTION_BACK_TO_SHIP);
             addOption(options, TEXT_CLOSE, OPTION_CLOSE);
@@ -309,6 +325,11 @@ public final class JoinBattleDialog implements InteractionDialogPlugin, CoopDism
         text.addParagraph("You fly " + (flying.isEmpty() ? "a ship" : flying) + " in " + fighter + "'s battle.");
         text.addParagraph(howToFly(fighter));
         text.addParagraph("If the ship is lost, this list comes back so you can pick another.");
+        if (streamOffered()) {
+            addOption(options, TEXT_STREAM, OPTION_STREAM);
+            options.setTooltip(OPTION_STREAM, "A live picture of " + fighter + "'s screen. Fly your ship in it with"
+                    + " your own keyboard and mouse; Esc comes back here.");
+        }
         addOption(options, TEXT_ANOTHER, OPTION_ANOTHER);
         addOption(options, TEXT_RELEASE, OPTION_RELEASE);
         addOption(options, TEXT_CLOSE, OPTION_CLOSE);
@@ -317,13 +338,77 @@ public final class JoinBattleDialog implements InteractionDialogPlugin, CoopDism
 
     /** The paragraph on where and how the ship is flown; package-private for tests. */
     String howToFly(String fighter) {
-        return howToFly(fighter, model.keys());
+        return howToFly(fighter, model.keys(), streamOffered());
     }
 
     static String howToFly(String fighter, String keys) {
-        return "You fly it on " + fighter + "'s screen, through Parsec or Steam Remote Play, or at their keyboard,"
-                + " as Cooperative Combat's player 2." + (keys == null || keys.isBlank() ? "" : " " + keys + ".")
+        return howToFly(fighter, keys, false);
+    }
+
+    static String howToFly(String fighter, String keys, boolean stream) {
+        String where = stream
+                ? "You fly it from here with " + TEXT_STREAM + " (beta): a live picture of " + fighter + "'s screen,"
+                + " with your own keyboard and mouse. Or fly it on " + fighter + "'s screen, through Parsec or Steam"
+                + " Remote Play, or at their keyboard,"
+                : "You fly it on " + fighter + "'s screen, through Parsec or Steam Remote Play, or at their keyboard,";
+        return where + " as Cooperative Combat's player 2." + (keys == null || keys.isBlank() ? "" : " " + keys + ".")
                 + " Both campaigns stay paused until the battle ends.";
+    }
+
+    /**
+     * Whether "Watch and fly" is offered: it rides joint command (on in Archon mode), whose battle
+     * plugins answer it on the fighting machine. Package-private for tests.
+     */
+    boolean streamOffered() {
+        if (streamFailed) {
+            return false;
+        }
+        try {
+            return JointHooks.settings().enabled();
+        } catch (RuntimeException | LinkageError ex) {
+            return false;
+        }
+    }
+
+    private void openStream() {
+        if (dialog == null || closed) {
+            return;
+        }
+        try {
+            if (stream == null) {
+                stream = new JointStreamWindow(clock, model::fighterName, this::streamNote, this::streamClosed);
+            }
+            if (!stream.open(dialog)) {
+                note = "The battle stream could not open; see starsector.log.";
+                render();
+            }
+        } catch (RuntimeException | LinkageError ex) {
+            streamFailed = true;
+            stream = null;
+            CoopLog.warn(JoinBattleDialog.class, "Coop join dialog could not start the battle stream", ex);
+            note = "The battle stream is unavailable here; see starsector.log.";
+            render();
+        }
+    }
+
+    /** Said on the stream's status line while the player flies nothing. */
+    private String streamNote() {
+        try {
+            return model.flying().isEmpty() ? "You fly no ship now: Esc, then pick one." : "";
+        } catch (RuntimeException ex) {
+            return "";
+        }
+    }
+
+    private void streamClosed() {
+        if (!closed) {
+            render();
+        }
+    }
+
+    /** The battle stream window, for tests and the agent bridge; null until first opened. */
+    JointStreamWindow stream() {
+        return stream;
     }
 
     private void escapeTo(String text, Object data) {
@@ -355,6 +440,9 @@ public final class JoinBattleDialog implements InteractionDialogPlugin, CoopDism
             return;
         }
         closed = true;
+        if (stream != null) {
+            stream.close();
+        }
         InteractionDialogAPI open = dialog;
         dialog = null;
         if (open == null) {

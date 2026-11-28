@@ -31,7 +31,38 @@ class CoopStreamCadenceTest {
             }
         }
 
-        assertEquals(8, sends, "one send per completed 100 ms of stream time, snapped to frame steps");
+        // Due at 100, 200, ... 900 and caught on the first 16 ms frame at or past each; the 1000 ms
+        // slot falls on the frame after this loop ends. Re-arming from the catching frame instead
+        // wasted half a frame a send and managed 8.
+        assertEquals(9, sends, "one send per 100 ms of stream time, the schedule carried across frames");
+    }
+
+    @Test
+    void theTwentyHertzTierReallySendsTwentyTimesASecond() {
+        CoopStreamCadence cadence = new CoopStreamCadence(50L);
+        cadence.shouldSend(0L, 0L, false);
+
+        int sends = 0;
+        for (long stream = 16L; stream <= 1000L; stream += 16L) {
+            if (cadence.shouldSend(stream, 999_999L, false)) {
+                sends++;
+            }
+        }
+
+        // Slots at 50, 100, ... 950 (the 1000 ms one lands just past the loop). Re-arming from the
+        // catching frame turned every gap into four 16 ms frames and sent 15 times.
+        assertEquals(19, sends);
+    }
+
+    @Test
+    void aLongFrameRestartsTheScheduleInsteadOfBursting() {
+        CoopStreamCadence cadence = new CoopStreamCadence(100L);
+        cadence.shouldSend(0L, 0L, false);
+
+        assertTrue(cadence.shouldSend(350L, 350L, false), "a 350 ms hitch still sends once");
+        assertFalse(cadence.shouldSend(366L, 366L, false), "and does not try to make up the missed slots");
+        assertFalse(cadence.shouldSend(440L, 440L, false));
+        assertTrue(cadence.shouldSend(450L, 450L, false), "the schedule restarted from the hitch");
     }
 
     @Test
@@ -48,7 +79,7 @@ class CoopStreamCadenceTest {
             }
         }
 
-        assertEquals(15, sends, "2x game time over 1 s of wall time sends ~2x as often as 1x (8)");
+        assertEquals(19, sends, "2x game time over 1 s of wall time sends ~2x as often as 1x (9)");
     }
 
     @Test

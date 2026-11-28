@@ -22,6 +22,8 @@ quickstart's single-window check ends, and adds what two Macs and the full check
 - **Parsec** on both Macs for the battle-control checks (10, 11, 20). Parsec can host from a Mac;
   macOS asks to allow Screen Recording and Accessibility for it the first time. If you are in the
   same room, a second keyboard plugged into the fighting Mac does the same job without Parsec.
+  Or, without Parsec: the battle stream (`BATTLE_STREAM.md`) shows the fighter's screen inside the
+  partner's game and lets the partner fly from their own keyboard.
 - Optional but easiest: one USB PC keyboard with a numpad (step 3).
 - A backup of each Mac's `saves` folder.
 

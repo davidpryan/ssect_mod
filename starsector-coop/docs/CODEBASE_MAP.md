@@ -1,6 +1,6 @@
 # Codebase Map
 
-Orientation map for the Starsector co-op mod. Last checked against the tree on 2026-11-28 (0.2.2 RC9 port plus the Archon-track branch, through `archon/shared-bounties`, Follow Partner smoothing, the usability pass and Teleport to Partner, the background-run fix and the test bridge's token, allow-list and drive verbs).
+Orientation map for the Starsector co-op mod. Last checked against the tree on 2026-11-28 (0.2.2 RC9 port plus the Archon-track branch, through `archon/shared-bounties`, Follow Partner smoothing, the usability pass, Teleport to Partner, the view-lag pass, remote pilot, the battle stream, the background-run fix and the test bridge's token, allow-list and drive verbs).
 
 P26 remains PARTIAL. M1/M2, shared wrecks and M3 are accepted within their recorded scope. M4/M5 have bounded MCP execution, lifecycle and travel evidence; native visual acceptance remains open. Guest-proximity encounter triggering remains unbuilt. Decisions and deferred gates live in [the plan](COOP_MP_IMPLEMENTATION_PLAN_V1.md#phase-26-hyperspace-ambient-world-replication-post-v1--slipstreams--abyssal-encounters); dated M3, M4 and M4/M5 acceptance reports retain the run history.
 
@@ -155,7 +155,7 @@ toggle too).
   and the Phase 20.4 abuse limits.
 - `CoopNetPump` - the `EveryFrameScript` that drives everything: ~9.5k lines, the frame order above.
 - `CoopNetPumpInstaller` - installs it as a transient script.
-- `CoopMessages` - the `Type` enum (90 constants), the envelope codec, datagram header parse,
+- `CoopMessages` - the `Type` enum (102 constants), the envelope codec, datagram header parse,
   `isReliableOneShot`, `wireToken`, `MAX_DATAGRAM_CHUNKS`.
 - `CoopPeerLink` - everything known about one peer: TCP channel, half-written frame, inbound
   assembly, validated send address, watermarks.
@@ -332,13 +332,27 @@ Owns: every wire type, since the enum lives here.
   - the `JointHooks` seam, wired from `CoopNetPump.installJointHooks`;
   - `JointCommandCombatPlugin` and `JointCommandProbePlugin`;
   - the partner's tactical map: `JointMapController`, ticked by the pump and ranked last in
-    `CoopDialogArbiter`, plus `JointMapDialog` and `JointTacticalMapPanel`;
+    `CoopDialogArbiter`, plus `JointMapDialog` and `JointTacticalMapPanel`; `JointTacticalMotion`
+    moves ships on between the 150 ms snapshots and blends each correction in;
   - join any battle: on the player who is not fighting, `JoinBattleController` (ranked
     `JOIN_BATTLE`, just above the map), `JoinBattleOffer`, `JoinBattleChoices` and `JoinBattleDialog`;
     on the fighting machine, `JoinBattleHost`, installed with `CoopBattleBridge.setJoinHost`. The
     join lines (`JoinBattleWire`) ride in `BATTLE_STATUS` and the picks in `JOINT_ORDER`;
   - the order keys: `JointKeyBindings` (Right Ctrl or Right Option plus the player's Cooperative
     Combat keys), laid out for the computer the game runs on by `JointPlatform`.
+  - the remote pilot: `JointPilotKeys`, `JointPilotCapture` and `JointPilotSender` on the
+    partner's machine send their keys and mouse as `JK1` lines inside `JOINT_ORDER` (`JP1` there is a join any battle request);
+    `JointRemotePilot` on the fighting machine keeps the newest and publishes it as engine custom
+    data `coop.remotePilot.p<N>`, which the Cooperative Combat fork reads as player N's keys and aim.
+  - the battle stream ("Watch and fly", beta): `JointStreamCombatPlugin` on the fighting machine
+    grabs the screen (`JointScreenGrab`: FBO blit plus `glReadPixels`), JPEG-encodes it
+    (`JointJpeg`, `JointStreamEncoder`) and sends `JOINT_FRAME` (coalesced, high frequency) while
+    the partner's `JS1` lines (`JointStreamWatch`) say the view is open, at most
+    `coop.joint.stream.inFlight` frames unacknowledged (`JointStreamPacer`). The partner's
+    `JointStreamView` decodes and acks, `JointStreamPanel` draws it inside `JointMapDialog` (Tab to
+    the map) or `JointStreamWindow` (the join prompt, `JoinBattleDialog`), and `JointStreamPilot`
+    flies through the remote pilot with screen aims. Frame bodies are `JI1`, notices `JI0`. Settings are
+    `coop.joint.stream.*` on the fighting machine (`JointStreamSettings`).
 
   Host policies are `coop.joint.mode`, `coop.joint.cp` and `coop.joint.doctrine` (the shared
   doctrine, which either player edits on the Coop Options page; a guest's edit is `JOINT_DOCTRINE`).
@@ -455,7 +469,7 @@ Owns: every wire type, since the enum lives here.
 
 ## Wire Protocol
 
-Types are declared in `coop/net/CoopMessages.java` as `CoopMessages.Type`: **101 constants**. The
+Types are declared in `coop/net/CoopMessages.java` as `CoopMessages.Type`: **102 constants**. The
 envelope is flat JSON with six fields. Structured payloads travel as primitive text using their
 record codec, including delimiter or length-prefixed formats:
 
@@ -471,9 +485,12 @@ depth-2 redundancy on a lossy floor (`CoopDatagramRedundancy`).
 - **Budget:** `CoopNetService.MAX_DATAGRAM_BYTES = 1200`, `MAX_DATAGRAMS_PER_POLL = 256`,
   `CoopMessages.MAX_DATAGRAM_CHUNKS = 64`. A composed datagram over the cap is rerouted onto TCP by
   the pump, which owns the decision.
-- **Cadence:** `CoopCadenceTier` is the set of certified rates; `CoopCadenceController` picks 5 or
-  10 Hz per link from p50 RTT, loss, backlog and fallback state, with a 30 s clean window before a
-  rate rise and the fallback pinning the floor.
+- **Cadence:** `CoopCadenceTier` is the set of certified rates; `CoopCadenceController` picks 5, 10
+  or 20 Hz per link from p50 RTT, loss, backlog and fallback state, with a 30 s clean window before a
+  rate rise and the fallback pinning the floor. `CoopStreamCadence` schedules sends slot to slot, so
+  the tier's rate is the real one.
+- **Large sets:** an `NPC_FLEET_SET` of 16 K characters or more is sent as `setZ` (raw Deflate,
+  Base64) with its exact `setLen`; read it with `CoopMessages.npcFleetSetBody`, never `"set"` directly.
 - **Reliable one-shots:** `MARKET_TXN`, `CREDITS_GRANT`, `WORLD_DELTA`, `RAID_RESULT`, `SHIP_LOST`,
   `COLONY_FOUNDED`, `COLONY_ABANDONED`, `COLONY_MGMT`, `REP_DELTA`, `GUEST_REP_DELTA`,
   `FACTION_REL_DELTA`, `MARK`, `ALLY_BATTLE_RESULT`, `COOP_GIFT`. Campaign events with no producer that would resend them, so the

@@ -31,6 +31,41 @@ public final class PlayerShip {
         }
     }
 
+    /**
+     * starsector-coop pairing: a small crosshair where a player flying from another computer aims, in
+     * world coordinates, sized to stay readable at any zoom.
+     */
+    public static void renderRemoteAim(Vector2f aim, Color playerColor, ViewportAPI viewport) {
+        float mult = viewport == null ? 1f : Math.max(0.25f, viewport.getViewMult());
+        float r = 14f * mult;
+        org.lwjgl.opengl.GL11.glPushAttrib(org.lwjgl.opengl.GL11.GL_ALL_ATTRIB_BITS);
+        try {
+            org.lwjgl.opengl.GL11.glDisable(org.lwjgl.opengl.GL11.GL_TEXTURE_2D);
+            org.lwjgl.opengl.GL11.glEnable(org.lwjgl.opengl.GL11.GL_BLEND);
+            org.lwjgl.opengl.GL11.glBlendFunc(org.lwjgl.opengl.GL11.GL_SRC_ALPHA, org.lwjgl.opengl.GL11.GL_ONE_MINUS_SRC_ALPHA);
+            org.lwjgl.opengl.GL11.glColor4f(playerColor.getRed() / 255f, playerColor.getGreen() / 255f,
+                    playerColor.getBlue() / 255f, 0.85f);
+            org.lwjgl.opengl.GL11.glBegin(org.lwjgl.opengl.GL11.GL_LINE_LOOP);
+            for (int i = 0; i < 16; i++) {
+                double a = Math.PI * 2 * i / 16;
+                org.lwjgl.opengl.GL11.glVertex2f(aim.x + (float) Math.cos(a) * r, aim.y + (float) Math.sin(a) * r);
+            }
+            org.lwjgl.opengl.GL11.glEnd();
+            org.lwjgl.opengl.GL11.glBegin(org.lwjgl.opengl.GL11.GL_LINES);
+            org.lwjgl.opengl.GL11.glVertex2f(aim.x - r * 1.6f, aim.y);
+            org.lwjgl.opengl.GL11.glVertex2f(aim.x - r * 0.5f, aim.y);
+            org.lwjgl.opengl.GL11.glVertex2f(aim.x + r * 0.5f, aim.y);
+            org.lwjgl.opengl.GL11.glVertex2f(aim.x + r * 1.6f, aim.y);
+            org.lwjgl.opengl.GL11.glVertex2f(aim.x, aim.y - r * 1.6f);
+            org.lwjgl.opengl.GL11.glVertex2f(aim.x, aim.y - r * 0.5f);
+            org.lwjgl.opengl.GL11.glVertex2f(aim.x, aim.y + r * 0.5f);
+            org.lwjgl.opengl.GL11.glVertex2f(aim.x, aim.y + r * 1.6f);
+            org.lwjgl.opengl.GL11.glEnd();
+        } finally {
+            org.lwjgl.opengl.GL11.glPopAttrib();
+        }
+    }
+
     private static void renderReticle(ShipAPI s, int weaponGroupIndex, Color playerColor, CombatEngineAPI engine) {
         List<WeaponGroupAPI> weaponsGroup = s.getWeaponGroupsCopy();
         if (weaponsGroup == null || weaponGroupIndex >= weaponsGroup.size()) return;
