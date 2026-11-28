@@ -47,6 +47,7 @@ Items can be handed over afterwards through shared storage.
 | File | What it is |
 | --- | --- |
 | `MAC_QUICKSTART.md` | Build, install and a two-window smoke test on a Mac, with one script |
+| `WINDOWS_QUICKSTART.md` | A partner's Windows PC: install the host Mac's pack with `windows/coop-win.bat`, Tailscale, the host's address |
 | `starsector-coop-archon.bundle` | Older copy for Starsector 0.98a-RC8 (branch `archon/shared-treasury-coopcombat` on AyoKeito/starsector-coop `18d93b9`). The current code is in github.com/whryan/ssect_mod |
 | `starsector-coop-patch/*.patch` | The same changes as 28 patches |
 | `coopcombat-partner-pilot.bundle`, `coopcombat-patch/` | The Cooperative Combat fork (branch `coop-partner-pilot`), on top of NickWWest/starsectorcoopcombat `734daac` |
@@ -58,7 +59,8 @@ Items can be handed over afterwards through shared storage.
 
 ## Build (needs a Starsector 0.98.5a-RC9 install)
 
-On a Mac, follow `MAC_QUICKSTART.md` instead; its script does all four steps.
+On a Mac, follow `MAC_QUICKSTART.md` instead; its script does all four steps. A Windows PC playing
+with a Mac host needs no build: it installs the Mac's pack (`WINDOWS_QUICKSTART.md`).
 
 1. Clone `https://github.com/whryan/ssect_mod`. The mod is in `starsector-coop/`; the RC9 branch on
    its own is `archon/rc9` there.

@@ -22,6 +22,7 @@ upstream and Archon commit.
 ## Start here
 
 - On a Mac: `archon-coop/MAC_QUICKSTART.md` (one script builds, installs and sets up a two-window test).
+- A partner on Windows: `archon-coop/WINDOWS_QUICKSTART.md` (`archon-coop/windows/coop-win.bat` installs the host Mac's pack).
 - To install and test: `archon-coop/INSTALL_AND_TEST.md`.
 - For the design and the live checks still owed: `starsector-coop/docs/ARCHON_TRACK.md`.
 - For the joint-command design: `starsector-coop/docs/JOINT_COMMAND.md` and `archon-coop/joint-command/`.
