@@ -794,6 +794,43 @@ public class CoopFleetMirror implements CoopNpcMirror {
      * leaves a mirror the engine rearranged, and the structural hash cannot see either.
      */
     /** The owner's own member id for a mirror member's engine id, or null when unknown. */
+    /** Archon track: the partner's latest loadouts, keyed by their fleet member id. */
+    private java.util.Map<String, String> refitsBySenderId = java.util.Map.of();
+    private java.util.function.BiConsumer<FleetMemberAPI, String> refitApplier;
+
+    /**
+     * Archon track: stores the partner's loadouts and puts them on the mirror ships now. Ships built
+     * later get theirs in {@link #addMirrorMember}. Never fatal: a ship that keeps its stock loadout
+     * is the behaviour before this existed.
+     */
+    public void applyRefits(java.util.Map<String, String> refits,
+                            java.util.function.BiConsumer<FleetMemberAPI, String> applier) {
+        this.refitsBySenderId = java.util.Map.copyOf(refits);
+        this.refitApplier = applier;
+        if (mirrorFleet == null || battleTracker.frozen()) {
+            return;
+        }
+        try {
+            for (FleetMemberAPI member : mirrorFleet.getFleetData().getMembersListCopy()) {
+                applyRefit(member, senderIdsByEngineId.get(member.getId()));
+            }
+        } catch (RuntimeException | LinkageError ex) {
+            CoopLog.warn(CoopFleetMirror.class, "Coop mirror refits could not be applied", ex);
+        }
+    }
+
+    private void applyRefit(FleetMemberAPI member, String senderId) {
+        String detail = senderId == null ? null : refitsBySenderId.get(senderId);
+        if (detail == null || refitApplier == null) {
+            return;
+        }
+        try {
+            refitApplier.accept(member, detail);
+        } catch (RuntimeException | LinkageError ex) {
+            CoopLog.warn(CoopFleetMirror.class, "Coop mirror refit failed for " + senderId, ex);
+        }
+    }
+
     public String ownerMemberIdFor(String engineMemberId) {
         return engineMemberId == null ? null : senderIdsByEngineId.get(engineMemberId);
     }
@@ -1454,6 +1491,7 @@ public class CoopFleetMirror implements CoopNpcMirror {
             applyMothballed(created, member);
             applyCaptain(created, member);
             rememberSenderId(created, member);
+            applyRefit(created, member.fleetMemberId());
             return true;
         } catch (RuntimeException ex) {
             CoopLog.warn(CoopFleetMirror.class,

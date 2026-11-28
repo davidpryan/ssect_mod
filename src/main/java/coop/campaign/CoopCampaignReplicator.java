@@ -7256,6 +7256,26 @@ public final class CoopCampaignReplicator
         return detail == null ? null : detail.encode();
     }
 
+    /**
+     * Archon track: puts the partner's real loadout on one mirror ship, keeping the CR, hull and
+     * mothball state the fleet stream already wrote. Refuses a detail for a different hull.
+     */
+    public static void applyRefitToMirror(FleetMemberAPI member, String encodedDetail) {
+        if (member == null || member.getVariant() == null || member.getHullSpec() == null) {
+            return;
+        }
+        CoopShipDetail detail = CoopShipDetail.decode(encodedDetail);
+        ShipHullSpecAPI hull = hullSpecOrNull(detail.hullSpecId());
+        if (hull == null || !hull.getBaseHullId().equals(member.getHullSpec().getBaseHullId())) {
+            return;
+        }
+        ShipVariantAPI variant = member.getVariant().clone();
+        variant.setSource(VariantSource.REFIT);
+        variant.setOriginalVariant(null);
+        applyVariantDetail(variant, detail);
+        member.setVariant(variant, false, true);
+    }
+
     /** This engine's player fleet, as {@link CoopGift} sees it. */
     private static final class GiftEngine implements CoopGift.Engine {
 
