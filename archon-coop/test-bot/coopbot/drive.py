@@ -554,15 +554,7 @@ class Run:
         elif not self._host_in_combat():
             return self.record("fly", SKIP, "the battle already ended")
         else:
-            text = VIEW_TEXT[self.view]
-            data, why = self.guest.poll("press", text=text)
-            if not data or not data.get("pressed"):
-                self.record("fly", WARN, f"could not open '{text}' on the guest: {why or (data or {}).get('options')}")
-            else:
-                self.console.line(f"      opened '{text}' in the guest window")
-                self.console.todo("guest", "fly the ship for a bit: W A S D to move, the mouse to aim, left button to "
-                                  "fire, F for the ship system. Esc goes back to the list. The script ends the "
-                                  "battle by itself")
+            self._open_view(VIEW_TEXT[self.view])
         ended, how = self.wait(lambda: not self._host_in_combat() and (self.host.poll("status")[0] is not None),
                                self.fight_seconds + 240.0, self._combat_line)
         if not ended:
@@ -571,6 +563,26 @@ class Run:
         script, _ = self.host.poll("combatscript")
         return self.record("fly", PASS, "the battle ended" + (f": {script.get('lastRun')}" if script and
                                                               script.get("lastRun") else ""), script)
+
+    def _open_view(self, text):
+        """Opens the battle view (or stream) on the guest, or says where player 2 flies without one."""
+        page, _ = self.guest.poll("press")
+        offered = (page or {}).get("options")
+        if offered is not None and text not in offered:
+            # A build without the battle view and stream: player 2 flies on the fighter's own screen.
+            self.console.line(f"      this build has no '{text}' on the join prompt (no battle view or stream)")
+            self.console.todo("host", "player 2 flies on the host's screen in this build: click into the HOST "
+                              "window and fly with the player-2 keys the guest's join prompt names. The script "
+                              "ends the battle by itself")
+            return
+        data, why = self.guest.poll("press", text=text)
+        if not data or not data.get("pressed"):
+            self.record("fly", WARN, f"could not open '{text}' on the guest: {why or (data or {}).get('options')}")
+            return
+        self.console.line(f"      opened '{text}' in the guest window")
+        self.console.todo("guest", "fly the ship for a bit: W A S D to move, the mouse to aim, left button to "
+                          "fire, F for the ship system. Esc goes back to the list. The script ends the "
+                          "battle by itself")
 
     # 9 ------------------------------------------------------------------------------------------------
     def step_after(self):

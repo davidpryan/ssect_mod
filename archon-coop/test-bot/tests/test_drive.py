@@ -117,6 +117,14 @@ class DriveTest(unittest.TestCase):
         self.assertNotIn("finish the post-battle screens", text)
         self.assertLess(world.t, 30, "the after step waited on a dialog no battle opened")
 
+    def test_a_build_without_the_battle_view_has_player_2_fly_on_the_host_screen(self):
+        world, games = self.start(no_view=True)
+        code, run, text = _run(world, games, self.out, fight_seconds=20)
+        self.assertEqual(0, code, text)
+        self.assertIn("YOUR TURN, HOST WINDOW: player 2 flies on the host's screen", text)
+        self.assertEqual(drive.PASS, _statuses(run)["fly"], text)
+        self.assertEqual("", world.view)
+
     def test_the_runner_only_sends_test_list_verbs(self):
         world, games = self.start()
         _run(world, games, self.out, fight_seconds=10)

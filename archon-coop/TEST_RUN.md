@@ -2,8 +2,8 @@
 
 You start both games and load the campaign. A runner in Terminal then drives the test through the
 mod's own **in-game test bridge**: the lobby presses, the session check, Teleport to Partner, a test
-battle on the host, the guest joining it and opening the battle view, the checks after the battle,
-and the log collection. When only you can act (the deployment screen, flying), it prints
+battle on the host, the guest joining it (and opening the battle view, in a build that has one), the
+checks after the battle, and the log collection. When only you can act (the deployment screen, flying), it prints
 `>>> YOUR TURN, <WHICH> WINDOW: ...` and carries on by itself as soon as the game shows it was done.
 
 ## How it stays inside Starsector
@@ -60,9 +60,11 @@ Then follow the runner:
    `YOUR TURN, HOST WINDOW`, deploy your ships on the deployment screen.
 5. **Join:** the runner picks the guest's own ship on the join prompt and checks the host handed it
    to player 2.
-6. **Fly:** the runner opens "Fly it from here (battle view)" in the guest window. Fly for a bit
-   (W A S D, mouse to aim, left button fires, F for the system). The test script destroys the
-   enemies 90 seconds in and ends the battle at 100 seconds.
+6. **Fly:** in a build with the battle view (PR #21), the runner opens "Fly it from here (battle
+   view)" in the guest window; fly for a bit (W A S D, mouse to aim, left button fires, F for the
+   system). In a build without it (main before PRs #19 and #21 merge), it says `YOUR TURN, HOST
+   WINDOW`: player 2 flies on the host's screen with the player-2 keys the guest's join prompt names.
+   Either way the test script destroys the enemies 90 seconds in and ends the battle at 100 seconds.
 7. **After:** the runner leaves the host's post-battle dialog (if it offers only loot, it asks you to
    finish it), checks both games are still in the session and the join prompt is gone.
 8. **Logs:** both logs and recordings are copied next to the report.
@@ -85,7 +87,7 @@ testing:
 | Option | What it does |
 | --- | --- |
 | `--steps connect-teleport` | only some steps (`preflight, games, connect, session, teleport, battle, join, fly, after, logs`); logs are always collected |
-| `--view stream` | fly with "Watch and fly" (the battle stream) instead of the battle view; `--view none` opens neither |
+| `--view stream` | fly with "Watch and fly" (the battle stream, PR #19) instead of the battle view; `--view none` opens neither |
 | `--fight-seconds 150` | more time in the battle before the script destroys the enemies (default 90) |
 | `--no-teleport` | skip Teleport to Partner (its cooldown is one day) |
 
