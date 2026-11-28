@@ -148,6 +148,15 @@
 	# true|false | applies: next battle result | Archon track
 	"coop.allyRecovery":false,
 
+	# Archon track. How the partner commands their own ships in a battle the other player fights.
+	# OWN_SHIPS: hotkeys over the stream. OFF leaves them to the allied admiral.
+	# OFF|OWN_SHIPS|CO_ADMIRALS|FIGHTER_ADMIRAL|PARTNER_ADMIRAL | applies: next battle | Archon track
+	"coop.joint.mode":"OFF",
+
+	# Archon track. What a partner order costs in command points.
+	# FREE|VANILLA_POOLS|MOD_LEDGER | applies: next battle | Archon track
+	"coop.joint.cp":"FREE",
+
 	# Archon track, experimental. true lets the player fighting a battle order the partner's
 	# allied ships from the tactical map. Read once when each battle starts.
 	# true|false | applies: next battle | Archon track
