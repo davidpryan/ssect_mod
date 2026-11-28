@@ -61,14 +61,21 @@ public final class JointTacticalMapModel {
     private JointOrderType armed;
     private String armedArg = "";
 
-    private long nextSeq = 1;
+    /** Where order seqs come from; shared across maps so a reopened map never repeats one. */
+    private final java.util.function.LongSupplier seqs;
     private final Map<Long, Pending> pending = new LinkedHashMap<>();
     private final List<JointOrder> outbox = new ArrayList<>();
     private Feedback lastFeedback;
 
     public JointTacticalMapModel(JointSeat seat, JointCommandMode mode) {
+        this(seat, mode, JointOrderSeq.SHARED);
+    }
+
+    /** @param seqs order seq source; see {@link JointOrderSeq} for why it must outlive one map */
+    public JointTacticalMapModel(JointSeat seat, JointCommandMode mode, java.util.function.LongSupplier seqs) {
         this.seat = seat;
         this.mode = mode == null ? JointCommandMode.OFF : mode;
+        this.seqs = seqs == null ? JointOrderSeq.SHARED : seqs;
     }
 
     // ---- data ------------------------------------------------------------------------------------
@@ -291,7 +298,7 @@ public final class JointTacticalMapModel {
         }
         if (type.requiredTarget() == JointTargetKind.NONE || type == JointOrderType.FULL_ASSAULT
                 || type == JointOrderType.FULL_RETREAT) {
-            send(JointOrder.untargeted(nextSeq++, seat, type, new ArrayList<>(selected), arg), now);
+            send(JointOrder.untargeted(seqs.getAsLong(), seat, type, new ArrayList<>(selected), arg), now);
             return true;
         }
         state = State.AWAITING_TARGET;
@@ -320,18 +327,21 @@ public final class JointTacticalMapModel {
         JointRoster.Entry hit = pickShip(sx, sy);
         int objective = pickObjective(sx, sy);
         float[] world = screenToWorld(sx, sy);
-        if (type.acceptsTarget(JointTargetKind.SHIP) && hit != null) {
-            order = JointOrder.atShip(nextSeq, seat, type, subjects, hit.key(), arg);
-        } else if (type.acceptsTarget(JointTargetKind.OBJECTIVE) && objective >= 0) {
-            order = JointOrder.atObjective(nextSeq, seat, type, subjects, objective);
-        } else if (type.acceptsTarget(JointTargetKind.POINT)) {
-            order = JointOrder.atPoint(nextSeq, seat, type, subjects, world[0], world[1]);
-        }
-        if (order == null) {
+        boolean onShip = type.acceptsTarget(JointTargetKind.SHIP) && hit != null;
+        boolean onObjective = !onShip && type.acceptsTarget(JointTargetKind.OBJECTIVE) && objective >= 0;
+        boolean onPoint = !onShip && !onObjective && type.acceptsTarget(JointTargetKind.POINT);
+        if (!onShip && !onObjective && !onPoint) {
             feedback(-1, false, "Click a target: " + describeTarget(type), now);
             return true; // stay armed so the next click can try again
         }
-        nextSeq++;
+        long seq = seqs.getAsLong();
+        if (onShip) {
+            order = JointOrder.atShip(seq, seat, type, subjects, hit.key(), arg);
+        } else if (onObjective) {
+            order = JointOrder.atObjective(seq, seat, type, subjects, objective);
+        } else {
+            order = JointOrder.atPoint(seq, seat, type, subjects, world[0], world[1]);
+        }
         cancelArm();
         send(order, now);
         return true;
