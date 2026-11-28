@@ -102,8 +102,9 @@ public class JointTacticalMapPanel implements CustomUIPanelPlugin {
         GL11.glEnable(GL11.GL_BLEND);
         GL11.glBlendFunc(GL11.GL_SRC_ALPHA, GL11.GL_ONE_MINUS_SRC_ALPHA);
         GL11.glEnable(GL11.GL_SCISSOR_TEST);
-        GL11.glScissor((int) position.getX(), (int) position.getY(), (int) position.getWidth(),
-                (int) position.getHeight());
+        int[] clip = scissorBox(position.getX(), position.getY(), position.getWidth(), position.getHeight(),
+                screenScaleMult());
+        GL11.glScissor(clip[0], clip[1], clip[2], clip[3]);
         if (snap != null) {
             float[] a = toPanel(m.worldToScreen(-snap.mapWidth() / 2f, -snap.mapHeight() / 2f));
             float[] b = toPanel(m.worldToScreen(snap.mapWidth() / 2f, snap.mapHeight() / 2f));
@@ -143,6 +144,29 @@ public class JointTacticalMapPanel implements CustomUIPanelPlugin {
         }
         GL11.glDisable(GL11.GL_SCISSOR_TEST);
         GL11.glPopAttrib();
+    }
+
+    /**
+     * {@code glScissor} takes real window pixels, while the panel's position is in Starsector's UI
+     * units, which are pixels divided by {@code getScreenScaleMult()} (the UI scale setting, 2 on a
+     * Retina display). Unscaled, the map was clipped to a corner at any UI scale but 100%.
+     * Package-private for tests.
+     */
+    static int[] scissorBox(float x, float y, float width, float height, float scale) {
+        float s = Float.isFinite(scale) && scale > 0f ? scale : 1f;
+        int left = (int) Math.floor(x * s);
+        int bottom = (int) Math.floor(y * s);
+        int right = (int) Math.ceil((x + width) * s);
+        int top = (int) Math.ceil((y + height) * s);
+        return new int[]{left, bottom, Math.max(0, right - left), Math.max(0, top - bottom)};
+    }
+
+    private static float screenScaleMult() {
+        try {
+            return com.fs.starfarer.api.Global.getSettings().getScreenScaleMult();
+        } catch (Throwable ex) {
+            return 1f;
+        }
     }
 
     @Override
