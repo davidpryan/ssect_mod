@@ -30,7 +30,7 @@ you turn them on. **Archon mode** turns on every shared rule at once.
 | **Fight together.** Your fleet joins your partner's battles as allies | Ability bar: *Fight Alongside* |
 | **Stay close.** Your fleet follows your partner's fleet. Click to steer yourself; following resumes after 2 seconds | Ability bar: *Follow Partner*. Distance: the *Follow distance* setting (100 to 2000) |
 | **Fly your own flagship** in your partner's battle, over Parsec or Steam Remote Play, with Cooperative Combat's player 2 keys | Install the Cooperative Combat fork. In LunaLib's Player 2 tab, turn on *Partner ships only* and *Auto-pilot my flagship* |
-| **Command ships** in your partner's battle with hotkeys: hold Right Ctrl and press your own Cooperative Combat keys (Fire = engage, Decelerate = escort, Pilot Next Ship = deploy the next ship), or from your own tactical map, offered when the battle starts. Orders cost no command points | *Partner commands own ships in battle*: `OWN_SHIPS` (your ships only) or `CO_ADMIRALS` (every ship, the Archon mode default) |
+| **Command ships** in your partner's battle with hotkeys: hold Right Ctrl or Right Option and press your own Cooperative Combat keys (Mac keys on a Mac) (Fire = engage, Decelerate = escort, Pilot Next Ship = deploy the next ship), or from your own tactical map, offered when the battle starts. Orders cost no command points | *Partner commands own ships in battle*: `OWN_SHIPS` (your ships only) or `CO_ADMIRALS` (every ship, the Archon mode default) |
 | A full retreat ordered by the fighting player pulls back both fleets | On with joint command (`coop.joint.sharedFullRetreat`) |
 | Both PCs must load the same content. A changed ship, weapon or faction file is refused at connect with a line naming what differs | Always on |
 | **Nexerelin.** Both players run Nexerelin; the host runs the war and the guest sees who owns each market, its size and new NPC colonies within seconds. A market the guest invades for the player is kept. Needs the same Nexerelin version and settings on both | Turn on *Nexerelin support (share market owners)* before the first session. Use Nexerelin 0.12.3 (the build for Starsector 0.98.5a) |
@@ -81,7 +81,7 @@ On a Mac, follow `MAC_QUICKSTART.md` instead; its script does all four steps.
 | 8 | Partner turns on *Fight Alongside* and *Follow Partner*; host flies around | The partner's fleet trails within close range, and a click lets them steer | It never follows, or the click is ignored |
 | 9 | Host engages with the partner close by | Banner says the partner's fleet joined; the partner sees the stream hint | No banner |
 | 10 | Partner, on Parsec, presses Pilot Next Ship | They fly their own flagship (automatically, if that option is on) | Keys do nothing |
-| 11 | *Archon mode* on (or *Partner commands own ships* `CO_ADMIRALS`); partner holds Right Ctrl and presses Numpad 5, then Numpad 0, then Insert; host holds Right Ctrl and presses Home | Partner's wingmen escort, then engage, then the next ship deploys; on Home the partner's ships near the host escort the host. Numpad 0 without Right Ctrl just fires | `refused` in the log, or the partner's own ship also slows or fires |
+| 11 | *Archon mode* on (or *Partner commands own ships* `CO_ADMIRALS`); partner holds Right Ctrl (Right Option on a Mac) and presses Numpad 5, then Numpad 0, then Insert (on a Mac: M, ;, N); host holds the modifier and presses Home (8 on a Mac) | Partner's wingmen escort, then engage, then the next ship deploys; on Home or 8 the partner's ships near the host escort the host. Fire without the modifier just fires | `refused` in the log, or the partner's own ship also slows or fires |
 | 12 | Finish a joint battle in which partner officers fought | The partner's log says `Coop partner officer XP: ... gained N XP` | No such line |
 | 13 | With *Recover ships* on, the partner loses a ship | A dialog offers it back, and it returns damaged | No dialog |
 | 14 | Fight a battle with no partner nearby | Everything plays as before | Anything new appears |
@@ -91,11 +91,17 @@ On a Mac, follow `MAC_QUICKSTART.md` instead; its script does all four steps.
 | 18 | *Partner Exchange*: give a refitted, damaged ship, then send 100 supplies | Partner gets the same fit, D-mods and damage, and the supplies; your officer is unassigned | Stock ship, or nothing arrives |
 | 19 | *Fight Alongside* on, refit a ship, wait 10 s, fight a joint battle | The fighter sees your fit on that ship | Stock loadout |
 | 20 | Partner opens the tactical map offered at battle start and gives an order | The ship obeys on the fighter's screen | `Waiting for the battle...` never clears |
-| 21 | Nexerelin on both, *Nexerelin support* on, connect | Guest log: `Coop guest Nexerelin pass removed` | No such line, or a Nexerelin invasion fleet spawns near the guest only |
+| 21 | Nexerelin 0.12.3 on both, *Nexerelin support* on, connect | Guest log: `Coop guest Nexerelin pass removed` | No such line, or a Nexerelin invasion or mining fleet spawns near the guest only |
 | 22 | Wait for (or console-trigger) a Nexerelin invasion that takes an NPC market, then save, quit and reconnect | The guest's map shows the new owner within 5 s; the reconnect is accepted | Owners differ, or the reconnect is refused with a fingerprint mismatch |
 | 23 | Guest invades a market for the player | Host gets the market too, and both show the same size | Host keeps the old owner, or the log says `refused guest market owner` |
 | 24 | Guest attacks an NPC fleet with a second NPC fleet nearby | One enemy fleet in the battle; guest log `put mirror ... back out` | Both fleets fight, then the second is back whole afterwards |
 | 25 | Nexerelin on, *Nexerelin support* off | Host sees one warning line per session | No warning |
+| 26 | Guest reloads a save from before its first wallet merge, then connects | Host log `refused a second first-session merge`; within 15 s the guest's wallet equals the host's | Money doubles |
+| 27 | One player reloads a save a battle behind, then connects | `caught up by` in that player's log; XP totals equal | Totals stay apart |
+| 28 | Give a ship with an AI core aboard | The core is in the giver's cargo | The core is gone |
+| 29 | The partner's officered ship fights in your battle | `sent shares for N partner officer(s)` here, `gained ... XP in the partner's battle` there | No such lines |
+| 30 | Leave a recovery offer unanswered and load a different save | No offer there; log `dropped 1 unanswered ship(s) from the previous game` | The offer appears in the other save |
+| 31 | Shared treasury on: let a month end while both trade (RC9 changed crew and officer pay) | Wallets still match after the month end; storage fee charged once | Wallets differ |
 
 If something fails, send back `starsector-core/starsector.log` from both machines. Search it for
 `shared treasury`, `shared XP`, `shared story points`, `free respec`, `gift`, `FLEET_REFIT`,
@@ -108,7 +114,7 @@ The joint-command probe answers nine engine questions in one battle. Turn it on 
 ## Known limits
 
 - The recovery offer is gone if you reload before answering it.
-- A gift is lost if the receiving game crashes in the second between send and arrival.
+- A gift the partner can't take (full hold, no fleet) is retried for about 5 seconds, then sent back. If the session ends first, it returns to the giver. A gift can still be lost if both games crash in the same second.
 - The free respec spots a respec by skill levels dropping; if vanilla applies a respec differently,
   test 17 fails and the point stays spent.
 - Two purchases in the same instant can take the wallet below zero for a moment.

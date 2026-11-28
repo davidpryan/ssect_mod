@@ -140,7 +140,7 @@ PY
 
 build_coop() {
   say "== Building starsector-coop"
-  (cd "$COOP_SRC" && ./gradlew clean build -x test -PstarsectorCore="$CORE") \
+  (cd "$COOP_SRC" && sh ./gradlew clean build -x test -PstarsectorCore="$CORE") \
     || die "starsector-coop did not build; send the errors above"
   mkdir -p "$MODS/coop"
   rsync -a --delete --exclude .git --exclude build --exclude .gradle --exclude tmp_ff_analysis \
@@ -180,7 +180,7 @@ case "$cmd" in
            resolve_app "$dst"; patch_classpath; show
            say "Copied to $dst. Its mods and saves are separate only if they live inside the app; check 'Mods folder' above." ;;
   test)    resolve_app "${1:-}"; find_jdk17
-           (cd "$COOP_SRC" && ./gradlew test -PstarsectorCore="$CORE") ;;
+           (cd "$COOP_SRC" && sh ./gradlew test -PstarsectorCore="$CORE") ;;
   role)    resolve_app "${1:-}"; set_role "${2:-}" "${3:-}"; show ;;
   *) die "unknown command '$cmd' (check, install, test, guest-copy, role)" ;;
 esac
