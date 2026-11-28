@@ -15,6 +15,7 @@ of Nick XR's Cooperative Combat (MIT, https://bitbucket.org/NickWWest/starsector
 | Partner ships tagged for Cooperative Combat in joint battles | `coop.combat.CoopPartnerPilotCombatPlugin` | on only when `CoOpCombat` is enabled |
 | Partner flagship deployed if the allied admiral held it back | same plugin, once, 4 to 15 s into the battle | same |
 | "Open your stream" hints on both screens | combat message on the pilot's screen; campaign feed line on the owner's when `ALLY_BATTLE_JOIN` lands | same |
+| Shared experience: both players level up together | `CoopSharedTreasury` in MAX mode under `xp:` reasons, host policy `coop.sharedXp` | off |
 | Joint command: the fighting player orders the partner's deployed ships from the tactical map | `coop.combat.CoopJointCommand`, host policy `coop.jointCommand` | off (experimental) |
 | Follow Partner: your fleet keeps within 250 units of your partner's fleet (a click pauses it for 2 s) | `coop.campaign.CoopFollowPartnerAbility` (`coop_follow`, local) | off until toggled |
 | Player 2 can cycle only their own ships | Cooperative Combat fork, LunaLib `p2_PARTNER_SHIPS_ONLY` | off |
@@ -44,6 +45,18 @@ wallets that start equal and apply the same changes stay equal.
 - **Known edges.** Two spends in the same instant can dip below zero for a moment. A fleet wipe's
   20% respawn loss comes out of the shared pot. Storage unlocks still bill a fee on each engine.
   Drift is logged (`Coop shared treasury drift`), never corrected.
+
+## Shared experience design
+
+The same mirrored counter as the treasury, pointed at `MutableCharacterStatsAPI.getXP()`. Every
+local gain goes to the partner as `CREDITS_GRANT` with reason `xp:in:<total>` and is applied with
+`addXP(delta, null, false, false, true)`: no message, no bonus XP (the sender's gain already includes
+theirs), level-ups on. The first session does not sum: each side sends `xp:seed:<total>` once and the
+player behind adds the gap between the two seeds, so gains made while the seeds cross are not
+counted twice. The receiver counts what its write actually moved, so a scaled or rounded write is
+never echoed. `xp:` is routed before the gift path, which would otherwise pay it out as credits.
+Persistent flag `coop.sharedXp.seeded`. Officers keep their own experience; story points are spent
+by each player from their own pool.
 
 ## Joint command design
 

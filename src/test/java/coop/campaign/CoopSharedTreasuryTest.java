@@ -17,7 +17,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 class CoopSharedTreasuryTest {
 
     /** One engine's wallet plus the persistent merge flag. */
-    static final class Wallet implements CoopSharedTreasury.Engine {
+    static class Wallet implements CoopSharedTreasury.Engine {
         long credits;
         boolean seeded;
         boolean refuseWrites;

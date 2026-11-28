@@ -3669,6 +3669,7 @@ public class CoopNetPump implements EveryFrameScript {
         // Archon track: inert unless coop.sharedTreasury is on. Timed with the income section, its
         // nearest neighbour, rather than adding a profiler section the frame-profiler pins.
         campaignReplicator.tickSharedTreasury();
+        campaignReplicator.tickSharedXp();
         t = profiler.split(SECTION_REPLICATOR_COLONY_INCOME, t);
         campaignReplicator.tickExpeditionWarnings();
         t = profiler.split(SECTION_REPLICATOR_EXPEDITIONS, t);

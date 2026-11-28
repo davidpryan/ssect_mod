@@ -7271,6 +7271,12 @@ public final class CoopCampaignReplicator
     private void handleCreditsGrant(CoopMessages.Message message) {
         try {
             CoopMessages.CreditsGrant grant = CoopMessages.parseCreditsGrant(message);
+            if (sharedXp.owns(grant.reason())) {
+                // Shared experience, never money. Checked before the gift path, which would
+                // otherwise pay an xp: grant out as credits.
+                sharedXp.receive(grant.ledgerId(), grant.amount(), grant.reason());
+                return;
+            }
             if (CoopSharedTreasury.isTreasuryReason(grant.reason())) {
                 // Applied whatever this side's policy says: the guest can see the host's first
                 // deltas before the options snapshot that turns its own half on.
@@ -7347,6 +7353,8 @@ public final class CoopCampaignReplicator
             CoopMessages.CreditsGrant grant = CoopMessages.parseCreditsGrant(message);
             if (CoopSharedTreasury.isTreasuryReason(grant.reason())) {
                 sharedTreasury.onDiscarded(grant.ledgerId(), cause);
+            } else if (sharedXp.owns(grant.reason())) {
+                sharedXp.onDiscarded(grant.ledgerId(), cause);
             }
         } catch (RuntimeException | LinkageError ex) {
             CoopLog.warn(CoopCampaignReplicator.class, "Coop could not read a discarded treasury grant", ex);
@@ -7399,6 +7407,113 @@ public final class CoopCampaignReplicator
                 }
             } catch (RuntimeException | LinkageError ex) {
                 CoopLog.warn(CoopCampaignReplicator.class, "Coop shared treasury: could not save the merge flag", ex);
+            }
+        }
+    }
+
+    // ---- Archon track: shared experience ----------------------------------------------------------
+
+    /** Persistent-data key: this campaign's two players have been levelled to match once. */
+    static final String XP_SEEDED_KEY = "coop.sharedXp.seeded";
+
+    /**
+     * Both players level up together while {@code coop.sharedXp} is on: every local XP gain is sent
+     * to the partner and added there, and the first session brings the player behind up to the one
+     * ahead. Same machinery as the treasury, under the {@code xp:} reason.
+     */
+    private final CoopSharedTreasury sharedXp = new CoopSharedTreasury(new XpEngine(), new GrantLink(),
+            CoopSharedTreasury.XP_PREFIX, CoopSharedTreasury.FirstSession.MAX, "shared XP");
+
+    private boolean xpRunning;
+
+    /** Per-frame, beside the treasury. Off (the default), does nothing at all. */
+    public void tickSharedXp() {
+        boolean want = false;
+        try {
+            coop.config.CoopOptionsPolicy policy = coop.config.CoopOptionsPolicy.active();
+            want = policy != null && policy.effectiveBool(coop.config.CoopOptionsRegistry.SHARED_XP);
+        } catch (RuntimeException | LinkageError ex) {
+            CoopLog.warn(CoopCampaignReplicator.class, "Coop shared XP: could not read policy", ex);
+        }
+        if (!want) {
+            if (xpRunning) {
+                sharedXp.reset();
+                xpRunning = false;
+                CoopLog.info(CoopCampaignReplicator.class, "Coop shared XP stopped");
+            }
+            return;
+        }
+        if (!xpRunning) {
+            xpRunning = true;
+            CoopLog.info(CoopCampaignReplicator.class, "Coop shared XP running");
+        }
+        if (!isActive()) {
+            return; // keep the baseline across a gap, as the treasury does
+        }
+        try {
+            sharedXp.tick();
+        } catch (RuntimeException | LinkageError ex) {
+            CoopLog.warn(CoopCampaignReplicator.class, "Coop shared XP tick failed", ex);
+        }
+    }
+
+    /** The player character's experience, plus the persistent catch-up flag. */
+    private static final class XpEngine implements CoopSharedTreasury.Engine {
+
+        @Override
+        public long credits() {
+            try {
+                SectorAPI sector = Global.getSector();
+                com.fs.starfarer.api.characters.MutableCharacterStatsAPI stats =
+                        sector == null ? null : sector.getPlayerStats();
+                return stats == null ? CoopSharedTreasury.NO_WALLET : stats.getXP();
+            } catch (RuntimeException | LinkageError ex) {
+                return CoopSharedTreasury.NO_WALLET;
+            }
+        }
+
+        @Override
+        public boolean addCredits(long delta) {
+            try {
+                SectorAPI sector = Global.getSector();
+                com.fs.starfarer.api.characters.MutableCharacterStatsAPI stats =
+                        sector == null ? null : sector.getPlayerStats();
+                if (stats == null) {
+                    return false;
+                }
+                if (delta > 0L) {
+                    // No message, no bonus XP (the partner's gain already includes theirs), and
+                    // level-ups on, so a mirrored gain levels this player up exactly as it did them.
+                    stats.addXP(delta, null, false, false, true);
+                } else if (delta < 0L) {
+                    stats.setXP(Math.max(0L, stats.getXP() + delta));
+                }
+                return true;
+            } catch (RuntimeException | LinkageError ex) {
+                CoopLog.warn(CoopCampaignReplicator.class, "Coop shared XP: could not add " + delta, ex);
+                return false;
+            }
+        }
+
+        @Override
+        public boolean seeded() {
+            try {
+                SectorAPI sector = Global.getSector();
+                return sector != null && Boolean.TRUE.equals(sector.getPersistentData().get(XP_SEEDED_KEY));
+            } catch (RuntimeException | LinkageError ex) {
+                return true;
+            }
+        }
+
+        @Override
+        public void markSeeded() {
+            try {
+                SectorAPI sector = Global.getSector();
+                if (sector != null) {
+                    sector.getPersistentData().put(XP_SEEDED_KEY, Boolean.TRUE);
+                }
+            } catch (RuntimeException | LinkageError ex) {
+                CoopLog.warn(CoopCampaignReplicator.class, "Coop shared XP: could not save the catch-up flag", ex);
             }
         }
     }
