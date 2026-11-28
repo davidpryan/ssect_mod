@@ -403,9 +403,10 @@ public final class CoopOptionsRegistry {
                 List.of("OFF", "OWN_SHIPS", "CO_ADMIRALS", "FIGHTER_ADMIRAL", "PARTNER_ADMIRAL"), "Archon track",
                 "next battle", ApplyBoundary.IMMEDIATE,
                 "How the partner commands their own ships in a battle the other player fights."
-                        + " OWN_SHIPS: the partner orders their ships with hotkeys over the stream."
-                        + " The other values split command further; see docs/ARCHON_TRACK.md. OFF"
-                        + " leaves the partner's ships to the allied admiral."));
+                        + " OWN_SHIPS: each player orders only their own ships (hotkeys over the stream)."
+                        + " CO_ADMIRALS: both may order every ship, latest order wins. FIGHTER_ADMIRAL /"
+                        + " PARTNER_ADMIRAL: one player commands both fleets. OFF leaves the partner's"
+                        + " ships to the allied admiral."));
         options.add(enumOption(JOINT_CP, Tier.POLICY, "FREE", List.of("FREE", "VANILLA_POOLS", "MOD_LEDGER"),
                 "Archon track", "next battle", ApplyBoundary.IMMEDIATE,
                 "What a partner order costs. FREE: nothing. VANILLA_POOLS: the allied command-point"
