@@ -148,8 +148,8 @@ older build reads the line as a refit for a member no ship has.
 Built in a parallel thread and merged here; design and hooks in `docs/JOINT_COMMAND.md` and
 `docs/JOINT_COMMAND_HOOKS.md`. Wired: both combat plugins in `settings.json`, the `coop.joint.mode`
 and `coop.joint.cp` host policies, and `JointHooks` (settings, partner name, mirror-to-owner ids,
-the `coop_follow` toggle, the outbound sink) from `CoopNetPump.installJointHooks`. The five `JOINT_*`
-messages are plain TCP with a `{"body": ...}` payload; `JOINT_TACTICAL` is coalesced. The sink
+the `coop_follow` toggle, the outbound sink) from `CoopNetPump.installJointHooks`. The `JOINT_*`
+messages are plain TCP with a `{"body": ...}` payload; `JOINT_TACTICAL` and `JOINT_VIEW` are coalesced. The sink
 flushes on every send, because the fighting machine sends from combat frames. The campaign pump is
 stopped in combat, so `CoopBattleBridge.onCombatFrame` runs `CoopNetPump.drainJointOrdersMidCombat`:
 `JOINT_ORDER` goes to the module at once, and everything else is parked in arrival order for the first

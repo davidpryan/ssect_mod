@@ -4792,7 +4792,7 @@ public class CoopNetPump implements EveryFrameScript {
                  SESSION_RESUME_REQUEST, SESSION_RESUME_ACCEPT, SESSION_RESUME_REJECT,
                  READY_STATE, FLEET_ROSTER_REQUEST, LINK_STATUS,
                  // Archon track joint command: about a battle and a map that the drop ended.
-                 JOINT_ORDER, JOINT_ORDER_ACK, JOINT_TACTICAL, JOINT_FLEET_REQUEST, JOINT_FLEET_REPLY,
+                 JOINT_ORDER, JOINT_ORDER_ACK, JOINT_TACTICAL, JOINT_VIEW, JOINT_FLEET_REQUEST, JOINT_FLEET_REPLY,
                  PING, PONG, UDP_PROBE, PATH_PROBE -> false;
         };
     }
@@ -5508,7 +5508,7 @@ public class CoopNetPump implements EveryFrameScript {
             case BATTLE_RESULT -> handleBattleResult(message);
             case ALLY_BATTLE_JOIN -> handleAllyBattleJoin(message);
             case ALLY_BATTLE_RESULT -> handleAllyBattleResult(message);
-            case JOINT_ORDER, JOINT_ORDER_ACK, JOINT_TACTICAL, JOINT_FLEET_REQUEST, JOINT_FLEET_REPLY,
+            case JOINT_ORDER, JOINT_ORDER_ACK, JOINT_TACTICAL, JOINT_VIEW, JOINT_FLEET_REQUEST, JOINT_FLEET_REPLY,
                  JOINT_DOCTRINE -> {
                 if (isGameplaySessionActive()) {
                     offerJoint(message);
@@ -9156,6 +9156,7 @@ public class CoopNetPump implements EveryFrameScript {
             case JOINT_ORDER -> coop.joint.JointHooks.offerRemoteOrder(body);
             case JOINT_ORDER_ACK -> coop.joint.JointHooks.offerOrderAck(body);
             case JOINT_TACTICAL -> coop.joint.JointHooks.offerTactical(body);
+            case JOINT_VIEW -> coop.joint.JointHooks.offerView(body);
             case JOINT_FLEET_REQUEST -> coop.joint.JointHooks.offerFleetRequest(body);
             case JOINT_FLEET_REPLY -> coop.joint.JointHooks.offerFleetReply(body);
             // Only the host owns the policy; JointHooks.offerDoctrine also refuses on a guest.
@@ -10862,6 +10863,7 @@ public class CoopNetPump implements EveryFrameScript {
                 || type == CoopMessages.Type.STORM_CONTROL
                 || type == CoopMessages.Type.STREAM_ADD
                 || type == CoopMessages.Type.BATTLE_STATUS
-                || type == CoopMessages.Type.JOINT_TACTICAL;
+                || type == CoopMessages.Type.JOINT_TACTICAL
+                || type == CoopMessages.Type.JOINT_VIEW;
     }
 }

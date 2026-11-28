@@ -1,6 +1,6 @@
 # Codebase Map
 
-Orientation map for the Starsector co-op mod. Last checked against the tree on 2026-11-28 (0.2.2 RC9 port plus the Archon-track branch, Follow Partner smoothing, remote pilot).
+Orientation map for the Starsector co-op mod. Last checked against the tree on 2026-11-28 (0.2.2 RC9 port plus the Archon-track branch, Follow Partner smoothing, remote pilot, battle view).
 
 P26 remains PARTIAL. M1/M2, shared wrecks and M3 are accepted within their recorded scope. M4/M5 have bounded MCP execution, lifecycle and travel evidence; native visual acceptance remains open. Guest-proximity encounter triggering remains unbuilt. Decisions and deferred gates live in [the plan](COOP_MP_IMPLEMENTATION_PLAN_V1.md#phase-26-hyperspace-ambient-world-replication-post-v1--slipstreams--abyssal-encounters); dated M3, M4 and M4/M5 acceptance reports retain the run history.
 
@@ -333,6 +333,12 @@ Owns: every wire type, since the enum lives here.
     partner's machine send their keys and mouse as `JP1` lines inside `JOINT_ORDER`;
     `JointRemotePilot` on the fighting machine keeps the newest and publishes it as engine custom
     data `coop.remotePilot.p<N>`, which the Cooperative Combat fork reads as player N's keys and aim.
+  - the battle view: `JointViewCapture` on the fighting machine reads the engine into a
+    `JointViewFrame` (`JOINT_VIEW`, about 20 Hz while `JointViewWatch` says the partner is looking;
+    `JointViewDefSchedule` decides which sprite definitions ride along); on the partner's machine
+    `JointViewSession` and `JointViewModel` play the frames back on the fighter's clock
+    (`JointViewClock`) and `JointBattleViewPanel` draws them with `JointViewSprites`. It opens from
+    `JointMapDialog`.
 
   Host policies are `coop.joint.mode`, `coop.joint.cp` and `coop.joint.doctrine` (the shared
   doctrine, which either player edits on the Coop Options page; a guest's edit is `JOINT_DOCTRINE`).

@@ -27,6 +27,8 @@ import java.util.Set;
 public final class JointRemotePilot {
 
     public static final String KEY_PREFIX = "coop.remotePilot.p";
+    /** Written by the Cooperative Combat fork each frame: the combat id of the ship player N flies. */
+    public static final String PILOT_SHIP_PREFIX = "coop.ccPilot.p";
     /** Which Cooperative Combat player the partner flies (2 unless the fighter has a third player). */
     public static final String KEY_PLAYER = "coop.joint.pilotPlayer";
     public static final int DEFAULT_PLAYER = 2;
@@ -119,6 +121,11 @@ public final class JointRemotePilot {
             out.put("aim", new float[]{aim[0], aim[1]});
         }
         return out;
+    }
+
+    /** The custom-data key where the fork names the ship one Cooperative Combat player flies. */
+    public static String pilotShipKey(int player) {
+        return PILOT_SHIP_PREFIX + player;
     }
 
     /** The custom-data key for one Cooperative Combat player. */

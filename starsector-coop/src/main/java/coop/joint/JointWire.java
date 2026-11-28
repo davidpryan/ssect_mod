@@ -10,13 +10,16 @@ package coop.joint;
  *   <tr><th>Type</th><th>Direction</th><th>Delivery</th><th>Body</th></tr>
  *   <tr><td>{@value #JOINT_ORDER}</td><td>partner to fighter, during combat</td><td>reliable, in order;
  *       must be drained from the combat frame</td><td>{@link JointOrderCodec#encode}, or a
- *       {@link JointMapWatch} line saying whether the partner's map is open</td></tr>
+ *       {@link JointMapWatch} or {@link JointViewWatch} line saying whether the partner's map or
+ *       battle view is open, or a {@link JointPilotInput} line (the partner's keys and mouse)</td></tr>
  *   <tr><td>{@value #JOINT_ORDER_ACK}</td><td>fighter to partner</td><td>reliable</td>
  *       <td>{@link JointOrderCodec#encodeAck}</td></tr>
  *   <tr><td>{@value #JOINT_TACTICAL}</td><td>fighter to partner, about 7 Hz while the partner's map is
  *       open and 1 Hz otherwise</td><td>latest wins, may drop
  *       (TCP is fine at about 10 KB a frame; or append to BATTLE_STATUS)</td>
  *       <td>{@link JointTacticalSnapshot#encode}</td></tr>
+ *   <tr><td>{@value #JOINT_VIEW}</td><td>fighter to partner, about 20 Hz and only while the partner's
+ *       battle view is open</td><td>latest wins, may drop</td><td>{@link JointViewFrame#encode}</td></tr>
  *   <tr><td>{@value #JOINT_FLEET_REQUEST}</td><td>either way, campaign</td><td>reliable</td>
  *       <td>{@link JointFleetRequest#encode}</td></tr>
  *   <tr><td>{@value #JOINT_FLEET_REPLY}</td><td>either way, campaign</td><td>reliable</td>
@@ -35,6 +38,7 @@ public final class JointWire {
     public static final String JOINT_ORDER = "JOINT_ORDER";
     public static final String JOINT_ORDER_ACK = "JOINT_ORDER_ACK";
     public static final String JOINT_TACTICAL = "JOINT_TACTICAL";
+    public static final String JOINT_VIEW = "JOINT_VIEW";
     public static final String JOINT_FLEET_REQUEST = "JOINT_FLEET_REQUEST";
     public static final String JOINT_FLEET_REPLY = "JOINT_FLEET_REPLY";
     public static final String JOINT_DOCTRINE = "JOINT_DOCTRINE";

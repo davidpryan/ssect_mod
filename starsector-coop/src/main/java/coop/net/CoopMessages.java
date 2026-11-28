@@ -362,6 +362,11 @@ public final class CoopMessages {
         JOINT_ORDER_ACK,
         /** The fighter's battlefield picture for the partner's map: latest wins, coalesced. */
         JOINT_TACTICAL,
+        /**
+         * The fighter's battle as drawn, for the partner's battle view: about 20 Hz while that view is
+         * open, latest wins, coalesced.
+         */
+        JOINT_VIEW,
         /** A campaign request between the fleets (follow me, go to, intercept). */
         JOINT_FLEET_REQUEST,
         /** The answer to a {@link #JOINT_FLEET_REQUEST}. */
@@ -469,7 +474,7 @@ public final class CoopMessages {
                  ALLY_BATTLE_JOIN,
                  // Archon track joint command: battle-scoped and time-sensitive; a resend after a
                  // reconnect would order ships in a battle that has moved on.
-                 JOINT_ORDER, JOINT_ORDER_ACK, JOINT_TACTICAL, JOINT_FLEET_REQUEST, JOINT_FLEET_REPLY,
+                 JOINT_ORDER, JOINT_ORDER_ACK, JOINT_TACTICAL, JOINT_VIEW, JOINT_FLEET_REQUEST, JOINT_FLEET_REPLY,
                  // Archon track: whole state, resent every minute by its producer.
                  FLEET_REFIT,
                  // Whole state, latest wins, and the options snapshot is the durable copy.
