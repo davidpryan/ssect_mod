@@ -150,4 +150,31 @@ class CoopCampaignReplicatorCreditsTest {
 
         assertEquals(java.util.List.of("ship-a"), fleet.ships);
     }
+
+    @Test
+    void aTeleportRequestAndItsAnswerTravelAsTheirOwnMessageTypes() {
+        // Archon track: Teleport to Partner, through both replicators' real wire.
+        RecordingNetService guestService = new RecordingNetService(CoopConnectionRole.GUEST);
+        CoopCampaignReplicator guestSide =
+                new CoopCampaignReplicator(guestService, activeGuestSession(), () -> 10L);
+        CoopTeleportTest.Game guest = new CoopTeleportTest.Game();
+        guest.self = CoopTeleportTest.fleet("hyperspace", -5_000f, 0f);
+        CoopTeleport guestTeleport = guestSide.replaceTeleportEngineForTest(guest);
+        RecordingNetService hostService = new RecordingNetService(CoopConnectionRole.HOST);
+        CoopCampaignReplicator hostSide =
+                new CoopCampaignReplicator(hostService, activeHostSession(), () -> 10L);
+        CoopTeleportTest.Game host = new CoopTeleportTest.Game();
+        host.self = CoopTeleportTest.fleet("corvus", 2_000f, 0f);
+        hostSide.replaceTeleportEngineForTest(host);
+
+        assertEquals(CoopTeleport.Outcome.ASKED, guestTeleport.press());
+        CoopMessages.Message request = guestService.lastOfType(CoopMessages.Type.TELEPORT_REQUEST);
+        hostSide.handleTeleport(request);
+        CoopMessages.Message answer = hostService.lastOfType(CoopMessages.Type.TELEPORT_RESULT);
+        guestSide.handleTeleport(answer);
+
+        assertEquals(1, guest.jumps.size());
+        assertEquals("corvus", guest.jumps.get(0).locationKey());
+        assertTrue(host.jumps.isEmpty());
+    }
 }

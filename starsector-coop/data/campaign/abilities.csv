@@ -2,3 +2,4 @@ name,id,type,tags,activationDays,activationCooldown,durationDays,deactivationDay
 Fight Alongside,coop_ally,TOGGLE,,,,,,,TRUE,FALSE,,,,,,,,graphics/icons/abilities/coop_ally.png,coop.campaign.CoopAllyToggleAbility,,Let your partner's fights pull your fleet in as an AI ally.,950
 Follow Partner,coop_follow,TOGGLE,,,,,,,TRUE,FALSE,,,,,,,,graphics/icons/abilities/coop_follow.png,coop.campaign.CoopFollowPartnerAbility,,Keep your fleet close to your partner's fleet.,951
 Partner Exchange,coop_exchange,DURATION,,,,,,,TRUE,FALSE,,,,,,,,graphics/icons/abilities/coop_exchange.png,coop.campaign.CoopExchangeAbility,,Give a ship or cargo to your partner.,952
+Teleport to Partner,coop_teleport,DURATION,,,,,,1,TRUE,FALSE,,,,,,,,graphics/icons/abilities/coop_teleport.png,coop.campaign.CoopTeleportAbility,,Jump your fleet to your partner's fleet.,953

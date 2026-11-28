@@ -385,7 +385,14 @@ public final class CoopMessages {
          * Archon track, shared host bounties: the host's whole set of vanilla person bounties, host to
          * guest, set-reconciled like {@code EXPEDITION_WARNING} ({@code coop.campaign.CoopHostBounty}).
          */
-        BOUNTY_SET
+        BOUNTY_SET,
+        /**
+         * Archon track: a guest asks the host to jump its fleet beside the host's
+         * ({@code coop.campaign.CoopTeleport}). The guest waits a few seconds for the answer.
+         */
+        TELEPORT_REQUEST,
+        /** The host's answer to one {@link #TELEPORT_REQUEST}: a landing spot, or the reason not. */
+        TELEPORT_RESULT
     }
 
     /**
@@ -482,6 +489,10 @@ public final class CoopMessages {
                  // Archon track: a whole set, resent by its producer on change and on every session
                  // edge, like EXPEDITION_WARNING.
                  BOUNTY_SET,
+                 // Archon track: a request and its answer with a local timeout, like MISSION_CLAIM_*.
+                 // A request replayed after the guest gave up would move nobody, and a replayed
+                 // answer is ignored by id, so a resend only costs the host a log line.
+                 TELEPORT_REQUEST, TELEPORT_RESULT,
                  PING, PONG, UDP_PROBE, PATH_PROBE -> false;
         };
     }

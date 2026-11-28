@@ -16,6 +16,7 @@ of Nick XR's Cooperative Combat (MIT, https://bitbucket.org/NickWWest/starsector
 | Shared story points: one pool, first session keeps the higher | `CoopSharedTreasury` in MAX mode under `sp:` reasons, host policy `coop.sharedStoryPoints` | on (Archon mode) |
 | Free skill respec: the vanilla respec's story point comes back | `coop.campaign.CoopFreeRespec`, host policy `coop.freeRespec` | on (Archon mode) |
 | Partner Exchange: give ships or send cargo to the partner; its tooltip says why it is greyed out | `coop.campaign.CoopExchangeAbility` (`coop_exchange`, local) and `CoopGift` over `COOP_GIFT`; every sentence in `CoopExchangeText` | on the ability bar |
+| Teleport to Partner: jump your fleet beside your partner's, anywhere, for free; the host approves each jump | `coop.campaign.CoopTeleportAbility` (`coop_teleport`, local) carrying out `CoopTeleport` over `TELEPORT_REQUEST` / `TELEPORT_RESULT` | on the ability bar |
 | Session-start tips: once per load, a few feed lines when the session first goes live (the co-op abilities, Archon mode, where the shared rules are) | `coop.ui.CoopSessionTips`, transient | always |
 | Partner's ships fight with their real loadouts | `coop.fleet.CoopMirrorRefits` over `FLEET_REFIT`, sent while the owner's Fight Alongside is on | with Fight Alongside |
 | Content fingerprint in the handshake | `coop.handshake.CoopContentFingerprint` | always |
@@ -147,6 +148,41 @@ ignored. The flagship line exists because the fleet stream does not say which sh
 `CoopPartnerPilot.notePartnerFlagship` keeps it, and the combat plugins tag that mirror ship (by its
 owner-side id) as the partner's flagship instead of trusting the mirror's own `getFlagship()`. An
 older build reads the line as a refit for a member no ship has.
+
+## Teleport to Partner
+
+`coop_teleport` is a one-shot ability on bar 1, free (no fuel, supplies or CR), with a one-day
+cooldown (`deactivationCooldown` in `abilities.csv`) that is given back when a jump does not happen.
+Each player still owns their fleet, so the jump runs on the jumping player's machine; the host decides
+whether it may happen and where it lands (`CoopTeleport`):
+
+- The host's press is decided on the host. It needs a guest mirror, the guest not in a battle
+  (`CoopBattleBridge.isRemoteBattleActive`) and no guest dialog or menu
+  (`CoopSharedPauseCoordinator.guestScreenPauseIntent`); the host's fleet then jumps beside the mirror.
+- A guest's press checks its own screen and the host's battle, then sends `TELEPORT_REQUEST` with its
+  fleet radius. The host refuses while its own dialog is open, its fleet is mid-jump, or the guest is
+  in a battle or a menu, and otherwise answers `TELEPORT_RESULT` with a spot beside its real fleet.
+  The guest re-checks its own screen, jumps, and shows the reason when refused.
+- The landing spot is both fleet radii plus 100 units from the partner: behind them when they are
+  moving, otherwise away from the nearest planet, star or station, turned in 30 degree steps until
+  it is clear of all of them. A press within 100 units of that spot is refused as already beside.
+- Into another location the fleet goes through vanilla's jump (`SectorAPI.doHyperspaceTransition`
+  with a token at the spot, as Transverse Jump does), so the warp, the location switch and the jump
+  listeners run as for any jump. Inside one location, the usual case of two fleets far apart in
+  hyperspace, it is placed directly and its move destination reset so it does not fly back.
+- Nothing inbound is read during a battle, so a request can wait in the host's queue. The guest gives
+  up after 6 s and acts only on the answer to the question it is waiting for, so a late yes moves
+  nobody. Neither message is reliable or survives a reconnect.
+
+The other player sees the move through the fleet stream: a location change, or any jump over 2,000
+units, is a hard cut on the mirror; a shorter one glides in a fraction of a second. Checked against
+the RC9 bytecode: `CampaignEngine.doHyperspaceTransition` returns at once for a fleet already in a
+transition, then runs a script that removes the fleet from its old location, adds it to the token's,
+sets the current location for the player fleet and places it at the token (with
+`JumpDestination` min and max distance 0, exactly there). Unverified until checks 52 to 55 run: that
+the guest's and host's mirrors follow a cross-system jump without a stray copy, that a direct
+placement in hyperspace leaves no stale course, and that an interaction dialog on the host still lets
+its pump read a guest's request (if not, the guest is told there was no answer).
 
 ## Joint command add-on (`coop.joint`)
 
@@ -430,9 +466,13 @@ joiner's log says why once. The contract gains `coop.ccPilotRequests`, `coop.pil
 | 49 | The host kills a bounty itself | paid once, by vanilla; no `partner's kill` line; the guest's entry turns completed |
 | 50 | `coop.guestQuests` turned off mid-session | the guest's bounty entries go within about 3 s; no further `BOUNTY_SET` lines |
 | 51 | Save and reload the guest while it shows an entry | loads cleanly; the entry is back after the host's next set; in a solo load it ends itself after 10 days |
-| 52 | Session on a clean link (same machine or LAN), wait a minute on the campaign map | after 30 s each feed shows `Co-op: state stream 20 Hz - clean 30 s` and the status line ends in `20 Hz`; within about a minute `Coop interpolation delay ->` lands near 110 ms; the partner's icon still glides, no stutter |
-| 53 | Same session, a sector with a few hundred NPC fleets (late game or Nexerelin) | no hitch every 6 to 10 s on the guest; the host's log has no `Coop TCP outbound NPC_FLEET_SET frame is` warning; NPC fleets on both maps agree |
-| 54 | Joint command on, partner opens the tactical map during a fight with ships moving | ships glide on the partner's map; pausing combat stops them dead; a ship that warps or phases far jumps at once rather than sliding |
+| 52 | Host in one system, guest in another; the guest presses Teleport to Partner | a jump animation; the guest arrives beside the host's fleet (behind it if it was moving), the host sees "Your partner is jumping to you"; guest log `Coop teleport: guest fleet to <system>`; the button recharges for a day |
+| 53 | Both in hyperspace far apart; the host presses it | the host's fleet appears beside the guest's at once and stays put; the guest sees the host's fleet arrive within a second |
+| 54 | One player in a market dialog, or in a battle; the other presses it | refused with "Your partner is in a dialog or menu" or "is in a battle"; nothing moves; the button is ready again at once |
+| 55 | Guest presses it while the host is mid-jump through a jump point | refused with "in the middle of a jump"; pressed again after the host arrives, it works |
+| 56 | Session on a clean link (same machine or LAN), wait a minute on the campaign map | after 30 s each feed shows `Co-op: state stream 20 Hz - clean 30 s` and the status line ends in `20 Hz`; within about a minute `Coop interpolation delay ->` lands near 110 ms; the partner's icon still glides, no stutter |
+| 57 | Same session, a sector with a few hundred NPC fleets (late game or Nexerelin) | no hitch every 6 to 10 s on the guest; the host's log has no `Coop TCP outbound NPC_FLEET_SET frame is` warning; NPC fleets on both maps agree |
+| 58 | Joint command on, partner opens the tactical map during a fight with ships moving | ships glide on the partner's map; pausing combat stops them dead; a ship that warps or phases far jumps at once rather than sliding |
 
 Unverified until checks 26 to 33 run: that vanilla, MagicLib and the common faction mods mark
 their quest targets `$missionImportant` or listen to them from an intel at the moment the fleet joins
@@ -495,4 +535,4 @@ ledger is the Phase 29 entry in `docs/COOP_MP_IMPLEMENTATION_PLAN_V1.md`. A clea
 instead of 210 to 250; 10 Hz behaves as before. The streams send at their real rate (10 Hz had been
 running at about 8.5). A large `NPC_FLEET_SET` travels deflated at about a third of its size, so the
 whole-sector resync no longer holds up everything behind it on TCP. The partner's tactical map moves
-ships on between snapshots and blends corrections in (`JointTacticalMotion`). Live checks 52 to 54.
+ships on between snapshots and blends corrections in (`JointTacticalMotion`). Live checks 56 to 58.

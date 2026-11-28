@@ -78,7 +78,11 @@ class CoopMessageTypePolicyTest {
             CoopMessages.Type.JOINT_TACTICAL, CoopMessages.Type.JOINT_FLEET_REQUEST,
             CoopMessages.Type.JOINT_FLEET_REPLY, CoopMessages.Type.COOP_GIFT,
             CoopMessages.Type.FLEET_REFIT, CoopMessages.Type.JOINT_DOCTRINE,
-            CoopMessages.Type.BOUNTY_SET);
+            CoopMessages.Type.BOUNTY_SET,
+            // Archon track Teleport to Partner: a request and answer with a local timeout. In no
+            // table below: not coalesced, not connection-scoped, not reliable, not allowed during
+            // the grace window, and dropped at the drop edge (the guest has given up by then).
+            CoopMessages.Type.TELEPORT_REQUEST, CoopMessages.Type.TELEPORT_RESULT);
 
     // ---- table: CoopNetService.coalesceKey(Message) ------------------------------------------
     // Whitelist of whole-state snapshots that may supersede a queued copy of themselves; every

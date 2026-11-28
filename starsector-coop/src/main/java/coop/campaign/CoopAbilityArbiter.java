@@ -50,7 +50,11 @@ public final class CoopAbilityArbiter {
             // Archon track's follow toggle: steers only the activating player's own fleet.
             CoopFollowPartnerAbility.ABILITY_ID,
             // Archon track: opens a dialog on the activating player's machine only.
-            CoopExchangeAbility.ABILITY_ID);
+            CoopExchangeAbility.ABILITY_ID,
+            // Archon track: moves only the activating player's own fleet. The host's say on it
+            // rides TELEPORT_REQUEST / TELEPORT_RESULT, so ABILITY_ACTIVATE would only add a
+            // "no host-side effect" warning to the host's log.
+            CoopTeleportAbility.ABILITY_ID);
 
     /**
      * Vanilla ability ids that touch shared / NPC / world state and must be host-arbitrated. Kept as

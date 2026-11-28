@@ -76,7 +76,7 @@ class CoopLauncherConfigTest {
                 CoopLauncherConfig.HOST_PORT, "7777",
                 CoopLauncherConfig.MARK_KEY, "")));
         assertFalse(blanked.has(CoopLauncherConfig.MARK_KEY),
-                "blank drops the key so the shipped F11 default applies again");
+                "blank drops the key so the shipped F10 default applies again");
     }
 
     @Test
