@@ -132,6 +132,33 @@ class AnalyzeTest(unittest.TestCase):
         self.assertEqual(analyze.FAIL, doubled["status"])
         self.assertEqual(analyze.NOT_SEEN, analyze.check_reload([run(1000, lambda i: 1)])["status"])
 
+    def test_a_ship_lost_in_battle_is_noted_and_the_hosts_copy_must_catch_up(self):
+        # Second Mac session: the guest's Wolf was destroyed, then the guest retreated.
+        def lost(host_caught_up):
+            data = R.session()
+            end = R.ms(R.BATTLE[1])
+            for sample in data["samples"]["guest"]:
+                if sample["t"] > end:
+                    sample["fleetSize"] = 1
+                    if "ships" in sample:
+                        sample["ships"] = sample["ships"][:1]
+            for sample in data["samples"]["host"]:
+                sample["abilities"]["coop_ally"]["active"] = True  # the host's ships join the guest's fight
+                if sample["t"] > end + 20_000 and "partnerShips" in sample and not host_caught_up:
+                    continue
+                if sample["t"] > end and "partnerShips" in sample:
+                    sample["partnerShips"] = sample["partnerShips"][:1]
+            return data
+        for caught_up, status in ((True, analyze.PASS), (False, analyze.FAIL)):
+            with self.subTest(caught_up=caught_up):
+                root = tempfile.mkdtemp(dir=self.root)
+                host_dir, guest_dir = R.write(root, lost(caught_up))
+                host, guest = selftest.load(host_dir), selftest.load(guest_dir)
+                guest.battles, host.battles = host.battles, []  # make it the guest's battle
+                check = analyze.check_battles(host, guest)
+                self.assertEqual(status, check["status"], check["detail"])
+                self.assertIn("1 ship(s) fewer (lost: wolf)", check["detail"])
+
     def test_a_new_campaign_after_an_old_one_is_not_a_reload(self):
         # Second Mac session: a fresh campaign starts unseeded at 32,000 and merges to 64,000.
         fresh = self.host_run(10_000_000, lambda i: 32_000 if i < 5 else 64_000, seeded=False)
