@@ -515,11 +515,14 @@ class CoopInstallCheckTest {
         assertNotNull(relative);
         assertEquals(layout.forksJar().getCanonicalFile(), relative.getCanonicalFile());
 
+        // An absolute path on the machine running the test (D:\\... is only absolute on Windows).
+        java.io.File elsewhere = temp.resolve("Dev").resolve("coop").resolve("jars")
+                .resolve("coop-forks.jar").toAbsolutePath().toFile();
         java.io.File absolute = CoopInstallCheck.resolveForksEntry(layout,
                 "java.exe" + CoopVmparamsText.CLASSPATH_MARKER
-                        + "D:\\Dev\\coop\\jars\\coop-forks.jar;" + CLASSPATH_TAIL);
+                        + elsewhere.getPath() + ";" + CLASSPATH_TAIL);
         assertNotNull(absolute);
-        assertEquals(new java.io.File("D:\\Dev\\coop\\jars\\coop-forks.jar"), absolute);
+        assertEquals(elsewhere, absolute);
 
         assertNull(CoopInstallCheck.resolveForksEntry(layout, STOCK_VMPARAMS),
                 "a stock first entry is the classpath row's business, not this one's");

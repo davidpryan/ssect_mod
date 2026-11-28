@@ -66,6 +66,14 @@ public final class CoopAllyLossApplier {
 
         /** Called once after the last write, whether or not anything changed. */
         void finish();
+
+        /**
+         * The same fleet, told who piloted the battle so a ship held for the recovery offer can name
+         * them. The default ignores the name.
+         */
+        default PlayerFleetOps forPartner(String partnerName) {
+            return this;
+        }
     }
 
     /**
@@ -210,6 +218,7 @@ public final class CoopAllyLossApplier {
     private static final class EngineOps implements PlayerFleetOps {
         private final CampaignFleetAPI fleet;
         private final Map<String, FleetMemberAPI> members = new LinkedHashMap<>();
+        private String partnerName;
 
         EngineOps(CampaignFleetAPI fleet) {
             this.fleet = fleet;
@@ -220,6 +229,12 @@ public final class CoopAllyLossApplier {
                     }
                 }
             }
+        }
+
+        @Override
+        public PlayerFleetOps forPartner(String partnerName) {
+            this.partnerName = partnerName;
+            return this;
         }
 
         @Override
@@ -278,7 +293,7 @@ public final class CoopAllyLossApplier {
             try {
                 CoopOwnFleetProbe.noteSanctionedWrite(member, "allyBattleResult.remove");
                 // Archon track: with coop.allyRecovery on, the ship is held for the recovery offer.
-                CoopPartnerRecovery.hold(member, null);
+                CoopPartnerRecovery.hold(member, partnerName);
                 fleet.getFleetData().removeFleetMember(member);
                 members.remove(memberId);
                 return true;

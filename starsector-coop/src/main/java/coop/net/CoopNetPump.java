@@ -9387,6 +9387,9 @@ public class CoopNetPump implements EveryFrameScript {
                 if (entry == null) {
                     return;
                 }
+                // Same rule as dispatchOneInbound: any TCP message read proves the peer is alive. An
+                // order consumed here never reaches that method, so it is noted on reading.
+                linkQuality.noteInboundTcp(clockMillis.getAsLong());
                 // An order is battle-scoped and independent of the campaign traffic around it, so it
                 // may overtake what is parked; everything else keeps its order.
                 if (entry.message().type() == CoopMessages.Type.JOINT_ORDER) {
@@ -9403,6 +9406,11 @@ public class CoopNetPump implements EveryFrameScript {
         } catch (RuntimeException | LinkageError ex) {
             CoopLog.warn(CoopNetPump.class, "Coop joint: mid-combat inbound drain failed", ex);
         }
+    }
+
+    /** Test seam: how long since the link clock last saw a TCP message. */
+    long tcpSilenceMillisForTest(long nowMillis) {
+        return linkQuality.tcpSilenceMillis(nowMillis);
     }
 
     /** -Dcoop.joint.* flags, overlaid by the host policy for the keys the options page carries. */
@@ -9850,7 +9858,10 @@ public class CoopNetPump implements EveryFrameScript {
         String pilot = displayNameFor(result.pilotPlayerId());
         coop.combat.CoopAllyLossApplier.Report report;
         try {
-            report = coop.combat.CoopAllyLossApplier.apply(result.outcome(), allyFleetOps.get());
+            coop.combat.CoopAllyLossApplier.PlayerFleetOps ops = allyFleetOps.get();
+            // The pilot's name rides along so the recovery offer for a lost ship names them.
+            report = coop.combat.CoopAllyLossApplier.apply(result.outcome(),
+                    ops == null ? null : ops.forPartner(pilot));
         } catch (RuntimeException | LinkageError ex) {
             CoopLog.warn(CoopNetPump.class, "Failed to apply an ALLY_BATTLE_RESULT ledger="
                     + result.ledgerId(), ex);
