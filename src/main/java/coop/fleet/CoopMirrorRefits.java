@@ -19,6 +19,12 @@ import java.util.Objects;
  * their mirror can fight). The receiver keeps the latest set and applies it to mirror members as
  * they are built and when a new set lands.
  *
+ * <p>The body also names the sender's flagship, on a first line {@value #FLAGSHIP_LINE}{@code |<member
+ * id>}: the fleet stream does not say which ship is the flagship, and the fighting machine needs it
+ * to tag the ship Cooperative Combat's "auto-pilot my flagship" hands over. A receiver from before
+ * this line reads it as a refit for a member called {@value #FLAGSHIP_LINE}, which no ship has, so it
+ * is ignored there.
+ *
  * <p>Pure: the codec and the send decision. The engine halves live in the pump and the mirror.
  */
 public final class CoopMirrorRefits {
@@ -41,9 +47,17 @@ public final class CoopMirrorRefits {
         return true;
     }
 
+    /** Marker key of the line naming the sender's flagship; never a fleet member id. */
+    public static final String FLAGSHIP_LINE = "@flagship";
+
     /** The body to send now, or null when nothing changed and no resend is due. */
     public String bodyToSend(Map<String, String> detailsByMemberId, long now) {
-        String body = encode(detailsByMemberId);
+        return bodyToSend(detailsByMemberId, null, now);
+    }
+
+    /** {@link #bodyToSend(Map, long)} that also names the sender's flagship (null for none). */
+    public String bodyToSend(Map<String, String> detailsByMemberId, String flagshipMemberId, long now) {
+        String body = encode(detailsByMemberId, flagshipMemberId);
         if (body.equals(lastSentBody) && now - lastSentAt < RESEND_MILLIS) {
             return null;
         }
@@ -60,9 +74,17 @@ public final class CoopMirrorRefits {
     }
 
     public static String encode(Map<String, String> detailsByMemberId) {
+        return encode(detailsByMemberId, null);
+    }
+
+    /** Every loadout, after a first line naming the flagship when there is one. */
+    public static String encode(Map<String, String> detailsByMemberId, String flagshipMemberId) {
         StringBuilder out = new StringBuilder();
+        if (flagshipMemberId != null && !flagshipMemberId.isEmpty() && !FLAGSHIP_LINE.equals(flagshipMemberId)) {
+            out.append(CoopDelimited.field(FLAGSHIP_LINE)).append('|').append(CoopDelimited.field(flagshipMemberId));
+        }
         for (Map.Entry<String, String> e : detailsByMemberId.entrySet()) {
-            if (e.getKey() == null || e.getKey().isEmpty() || e.getValue() == null) {
+            if (e.getKey() == null || e.getKey().isEmpty() || e.getValue() == null || FLAGSHIP_LINE.equals(e.getKey())) {
                 continue;
             }
             if (out.length() > 0) {
@@ -84,8 +106,25 @@ public final class CoopMirrorRefits {
             if (f.size() != 2 || f.get(0).isEmpty()) {
                 throw new IllegalArgumentException("malformed refit line");
             }
+            if (FLAGSHIP_LINE.equals(f.get(0))) {
+                continue;
+            }
             out.put(f.get(0), f.get(1));
         }
         return out;
+    }
+
+    /** The sender's flagship member id from a body, or null when it names none. */
+    public static String flagshipOf(String body) {
+        if (body == null || body.isEmpty()) {
+            return null;
+        }
+        for (String line : body.split("\n", -1)) {
+            List<String> f = CoopDelimited.split(line);
+            if (f.size() == 2 && FLAGSHIP_LINE.equals(f.get(0))) {
+                return f.get(1).isEmpty() ? null : f.get(1);
+            }
+        }
+        return null;
     }
 }

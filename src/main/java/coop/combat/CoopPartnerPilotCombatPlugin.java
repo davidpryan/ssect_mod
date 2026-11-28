@@ -186,8 +186,9 @@ public class CoopPartnerPilotCombatPlugin extends BaseEveryFrameCombatPlugin {
     private int tagPartnerShips(BattleAPI battle) {
         int tagged = 0;
         for (ShipAPI ship : engine.getShips()) {
+            // Modules too stay untagged: Cooperative Combat must never offer, or auto-pilot, a module.
             if (ship == null || ship.getOwner() != 0 || ship.isFighter() || ship.isDrone()
-                    || ship.isShuttlePod()) {
+                    || ship.isShuttlePod() || ship.isStationModule()) {
                 continue;
             }
             FleetMemberAPI member = ship.getFleetMember();
@@ -203,10 +204,10 @@ public class CoopPartnerPilotCombatPlugin extends BaseEveryFrameCombatPlugin {
             if (jointCommandOn()) {
                 jointCommand.grant(ship);
             }
-            FleetMemberAPI flagship = source.getFlagship();
-            if (flagship != null) {
+            FleetMemberAPI flagship = partnerFlagshipOf(source);
+            if (flagship != null && flagship.getId() != null) {
                 partnerFlagshipId = flagship.getId();
-                if (flagship.getId() != null && flagship.getId().equals(member.getId())) {
+                if (flagship.getId().equals(member.getId())) {
                     ship.setCustomData(CoopPartnerPilot.PARTNER_FLAGSHIP_KEY, Boolean.TRUE);
                 }
             }
@@ -225,11 +226,42 @@ public class CoopPartnerPilotCombatPlugin extends BaseEveryFrameCombatPlugin {
             return;
         }
         for (CampaignFleetAPI fleet : side) {
-            if (isPartnerMirror(fleet) && fleet.getFlagship() != null) {
-                partnerFlagshipId = fleet.getFlagship().getId();
+            FleetMemberAPI flagship = isPartnerMirror(fleet) ? partnerFlagshipOf(fleet) : null;
+            if (flagship != null && flagship.getId() != null) {
+                partnerFlagshipId = flagship.getId();
+                String reported = CoopPartnerPilot.partnerFlagshipOwnerId();
+                String how = reported == null
+                        ? " (the mirror's own pick; the partner has not reported theirs)"
+                        : reported.equals(coop.joint.JointHooks.ownerMemberId(flagship.getId()))
+                        ? " (reported by the partner)"
+                        : " (the mirror's own pick; the partner's reported ship " + reported + " is not in this battle)";
+                CoopLog.info(CoopPartnerPilotCombatPlugin.class, "Coop partner flagship is the "
+                        + flagship.getShipName() + how);
                 return;
             }
         }
+    }
+
+    /**
+     * The partner's real flagship in their mirror fleet: the ship their {@code FLEET_REFIT} named, by
+     * its id in the partner's own fleet, else the mirror's {@code getFlagship()}. The fleet stream
+     * does not say which ship is the flagship, so the mirror's own answer is the engine's guess (or
+     * null). Shared with {@code JointCommandCombatPlugin}'s deploy-next key.
+     */
+    public static FleetMemberAPI partnerFlagshipOf(CampaignFleetAPI mirror) {
+        if (mirror == null) {
+            return null;
+        }
+        FleetMemberAPI engineFlagship = null;
+        try {
+            engineFlagship = mirror.getFlagship();
+        } catch (RuntimeException | LinkageError ex) {
+            // fall through with no engine answer
+        }
+        List<FleetMemberAPI> members = mirror.getFleetData() == null ? List.of()
+                : mirror.getFleetData().getMembersListCopy();
+        return CoopPartnerPilot.pickFlagship(members, m -> coop.joint.JointHooks.ownerMemberId(m.getId()),
+                CoopPartnerPilot.partnerFlagshipOwnerId(), engineFlagship);
     }
 
     private void deployPartnerFlagshipIfHeldBack() {
@@ -246,6 +278,13 @@ public class CoopPartnerPilotCombatPlugin extends BaseEveryFrameCombatPlugin {
         for (FleetMemberAPI reserve : manager.getReservesCopy()) {
             if (reserve == null || !partnerFlagshipId.equals(reserve.getId())) {
                 continue;
+            }
+            boolean mothballed = reserve.isMothballed();
+            float cr = reserve.getRepairTracker() == null ? 1f : reserve.getRepairTracker().getCR();
+            if (!CoopPartnerPilot.canForceDeploy(mothballed, cr)) {
+                CoopLog.info(CoopPartnerPilotCombatPlugin.class, "Coop left the partner's flagship "
+                        + reserve.getShipName() + " in reserve: " + (mothballed ? "mothballed" : "no combat readiness"));
+                return;
             }
             Vector2f where = new Vector2f(0f, -engine.getMapHeight() / 2f + 1200f);
             ShipAPI spawned = manager.spawnFleetMember(reserve, where, 90f,

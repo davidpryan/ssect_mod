@@ -62,4 +62,40 @@ class CoopMirrorRefitsTest {
         refits.reset();
         assertNotNull(refits.bodyToSend(a, 1L));
     }
+
+    @Test
+    void theFlagshipRidesAlongAndStaysOutOfTheLoadouts() {
+        Map<String, String> in = fleet("m1", "x", "m2", "y");
+        String body = CoopMirrorRefits.encode(in, "m2");
+        assertEquals("m2", CoopMirrorRefits.flagshipOf(body));
+        assertEquals(in, CoopMirrorRefits.decode(body));
+        assertNull(CoopMirrorRefits.flagshipOf(CoopMirrorRefits.encode(in)));
+        assertNull(CoopMirrorRefits.flagshipOf(""));
+        assertNull(CoopMirrorRefits.flagshipOf(null));
+    }
+
+    @Test
+    void aFleetOfOneFlagshipWithNoLoadoutsStillNamesIt() {
+        String body = CoopMirrorRefits.encode(Map.of(), "m9");
+        assertEquals("m9", CoopMirrorRefits.flagshipOf(body));
+        assertTrue(CoopMirrorRefits.decode(body).isEmpty());
+    }
+
+    /** A receiver from before the flagship line reads it as a refit for a member no ship has. */
+    @Test
+    void anOlderReceiverSeesOnlyAnUnknownMember() {
+        String body = CoopMirrorRefits.encode(fleet("m1", "x"), "m1");
+        String[] lines = body.split("\n", -1);
+        assertEquals(2, lines.length);
+        assertTrue(lines[0].startsWith(CoopMirrorRefits.FLAGSHIP_LINE + "|"));
+    }
+
+    @Test
+    void aChangedFlagshipIsSentAtOnce() {
+        CoopMirrorRefits refits = new CoopMirrorRefits();
+        Map<String, String> a = fleet("m1", "x", "m2", "y");
+        assertNotNull(refits.bodyToSend(a, "m1", 0L));
+        assertNull(refits.bodyToSend(a, "m1", 5_000L));
+        assertNotNull(refits.bodyToSend(a, "m2", 10_000L));
+    }
 }
