@@ -35,6 +35,7 @@ Everything the mod writes into the sector's persistent data is in the table belo
 | `coop.guestFleetSnapshot` | `coop.save.CoopGuestSnapshotStore`, from `CoopModPlugin.beforeGameSave()` | **nothing — deliberately write-only** |
 | `coop.sessionStats` | `coop.stats.CoopSessionStats.writeInto`, via `CoopSessionStatsStore` | `CoopNetPump.sessionStats()`, which is what makes the stats page survive a reload |
 | `coop.options.<key>`, `coop.optionsPolicyVersion` | `coop.config.CoopOptionsPolicy.persist` (host only) | `CoopOptionsPolicy.ensureSeeded`, where a stored value beats the install default |
+| `coop.sharedTreasury.seeded` | `CoopCampaignReplicator.TreasuryEngine.markSeeded`, on both clients, the first session the shared treasury runs | `TreasuryEngine.seeded`, so a reload never merges the two wallets a second time |
 
 Two sector-memory flags ride alongside: `$coopStatsPinned` (`CoopSessionStatsIntel`) and `$coopOptionsPinned` (`CoopOptionsPage`) remember whether the player pinned those intel pages.
 

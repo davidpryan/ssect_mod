@@ -402,6 +402,22 @@ Three changes stop and ask first, with a dialog that names what you lose rather 
 you are sure: turning off the pause while a guest reads a screen, clearing the password, and moving
 the reconnect grace.
 
+### Archon track: shared wallet, joint command, following
+
+Two session rules and one ability bar toggle let you play as one faction with two fleets. All of
+them are off until someone turns them on.
+
+- **Shared treasury (one wallet)**, a session rule. Both players spend from and earn into one
+  balance. The first session with it on adds your two balances together, once. While it is on, the
+  send-credits row refuses, because there is nothing to send.
+- **Joint command in battle (experimental)**, a session rule that is read at the start of each
+  battle. When your partner's fleet fights alongside yours, the player fighting the battle can order
+  the partner's ships from the tactical map. It may not take effect in every battle yet. Leave it off
+  if orders to the partner's ships are ignored.
+- **Follow Partner**, an ability bar toggle next to **Fight Alongside**. While it is on, your fleet
+  stays within close range of your partner's fleet in the same system or in hyperspace, so their
+  fights can pull you in. It does not follow through jump points.
+
 ### Reading a row
 
 Every value carries a tag saying where it came from:
