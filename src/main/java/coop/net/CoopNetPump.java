@@ -5146,7 +5146,9 @@ public class CoopNetPump implements EveryFrameScript {
             throw ex;
         }
         campaignReplicator.handle(message);
-        if (campaignReplicator.creditTransfer().hasApplied(grant.ledgerId())) {
+        // Archon track: the treasury, experience, story point and officer-XP grants keep their own
+        // ledgers; asking only the gift transfer left every one of them unacknowledged.
+        if (campaignReplicator.creditGrantSettled(grant.ledgerId(), grant.reason())) {
             noteReliableApplied(message);
         }
         // Refusal leaves the sender owing this grant. Its reliable replay can retry the payment;

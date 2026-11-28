@@ -7405,6 +7405,11 @@ public final class CoopCampaignReplicator
             send(CoopMessages.creditsGrant(session.sessionId(), service.nextSeq(), now(),
                     ledgerId, amount, reason));
         }
+
+        @Override
+        public boolean isAuthority() {
+            return isHost();
+        }
     }
 
     /** The sender-side transfer, for the options page's Send button and for tests. */
@@ -7460,14 +7465,50 @@ public final class CoopCampaignReplicator
         }
     }
 
+    /**
+     * Whether an inbound {@code CREDITS_GRANT} has reached a final state on this side, so the
+     * transport may acknowledge it. Routed exactly as {@link #handleCreditsGrant} routes: the
+     * Archon counters (officer XP, story points, experience, treasury) keep their own ledgers, and
+     * only the gift transfer's is {@link CoopCreditTransfer#hasApplied}. Asking the gift ledger
+     * about an Archon grant answered "no" for every one of them, so none was ever acknowledged: the
+     * sender's unacknowledged list filled, evicted and re-sent them for ever, and a session end
+     * replayed them into a freshly loaded partner that applied them all again.
+     */
+    public boolean creditGrantSettled(String ledgerId, String reason) {
+        if (ledgerId == null) {
+            return false;
+        }
+        if (coop.combat.CoopPartnerOfficerXp.isReason(reason)) {
+            return officerXpApplied.contains(ledgerId);
+        }
+        if (sharedStoryPoints.owns(reason)) {
+            return sharedStoryPoints.hasSettled(ledgerId);
+        }
+        if (sharedXp.owns(reason)) {
+            return sharedXp.hasSettled(ledgerId);
+        }
+        if (CoopSharedTreasury.isTreasuryReason(reason)) {
+            return sharedTreasury.hasSettled(ledgerId);
+        }
+        return creditTransfer.hasApplied(ledgerId);
+    }
+
     // ---- Archon track: shared treasury -------------------------------------------------------------
 
     /** Persistent-data key: this campaign's two balances have been merged once. */
     static final String TREASURY_SEEDED_KEY = "coop.sharedTreasury.seeded";
+    /** Persistent-data key, host save only: the guest's first-session balance is in the pot. */
+    static final String TREASURY_PARTNER_MERGED_KEY = "coop.sharedTreasury.partnerMerged";
 
     /** One wallet for both players while {@code coop.sharedTreasury} is on. Reuses {@link GrantLink}. */
-    private final CoopSharedTreasury sharedTreasury =
-            new CoopSharedTreasury(new TreasuryEngine(), new GrantLink());
+    private CoopSharedTreasury sharedTreasury =
+            new CoopSharedTreasury(new TreasuryEngine(this::isHost), new GrantLink());
+
+    /** Test seam: the treasury over a fake wallet, with this replicator's real {@link GrantLink}. */
+    CoopSharedTreasury replaceTreasuryEngineForTest(CoopSharedTreasury.Engine engine) {
+        sharedTreasury = new CoopSharedTreasury(engine, new GrantLink());
+        return sharedTreasury;
+    }
 
     /** Whether the treasury ran last frame, so turning the policy off resets it exactly once. */
     private boolean treasuryRunning;
@@ -7591,6 +7632,11 @@ public final class CoopCampaignReplicator
     /** The live wallet, shared with the gift transfer's, plus the persistent merge flag. */
     private static final class TreasuryEngine implements CoopSharedTreasury.Engine {
         private final CoopCreditTransfer.LiveEngine wallet = new CoopCreditTransfer.LiveEngine();
+        private final java.util.function.BooleanSupplier host;
+
+        TreasuryEngine(java.util.function.BooleanSupplier host) {
+            this.host = host;
+        }
 
         @Override
         public long credits() {
@@ -7649,9 +7695,46 @@ public final class CoopCampaignReplicator
                 SectorAPI sector = Global.getSector();
                 if (sector != null) {
                     sector.getPersistentData().put(TREASURY_SEEDED_KEY, Boolean.TRUE);
+                    if (host.getAsBoolean()
+                            && !sector.getPersistentData().containsKey(TREASURY_PARTNER_MERGED_KEY)) {
+                        // Seeded under this protocol: the guest's merge is still to come. A save
+                        // seeded before it (no key at all) merged both sides already.
+                        sector.getPersistentData().put(TREASURY_PARTNER_MERGED_KEY, Boolean.FALSE);
+                    }
                 }
             } catch (RuntimeException | LinkageError ex) {
                 CoopLog.warn(CoopCampaignReplicator.class, "Coop shared treasury: could not save the merge flag", ex);
+            }
+        }
+
+        @Override
+        public boolean partnerMerged() {
+            try {
+                SectorAPI sector = Global.getSector();
+                if (sector == null) {
+                    return true;
+                }
+                Object flag = sector.getPersistentData().get(TREASURY_PARTNER_MERGED_KEY);
+                if (flag instanceof Boolean) {
+                    return (Boolean) flag;
+                }
+                // No key: either a campaign never seeded, or one seeded before this flag existed,
+                // when both sides merged symmetrically and the guest's money is already in.
+                return seeded();
+            } catch (RuntimeException | LinkageError ex) {
+                return true; // unreadable: never risk taking the guest's balance twice
+            }
+        }
+
+        @Override
+        public void markPartnerMerged() {
+            try {
+                SectorAPI sector = Global.getSector();
+                if (sector != null) {
+                    sector.getPersistentData().put(TREASURY_PARTNER_MERGED_KEY, Boolean.TRUE);
+                }
+            } catch (RuntimeException | LinkageError ex) {
+                CoopLog.warn(CoopCampaignReplicator.class, "Coop shared treasury: could not save the partner merge flag", ex);
             }
         }
     }
@@ -7697,10 +7780,19 @@ public final class CoopCampaignReplicator
         }
         try {
             sharedXp.tick();
+            // Both sides: whoever is ahead raises the other. Heals a player who reloaded an older
+            // save (a crash, a missed checkpoint), which the once-per-campaign catch-up never sees.
+            long nowMillis = System.currentTimeMillis();
+            if (nowMillis - lastXpRaiseMillis >= TREASURY_SYNC_INTERVAL_MILLIS && sharedXp.sendRaise()) {
+                lastXpRaiseMillis = nowMillis;
+            }
         } catch (RuntimeException | LinkageError ex) {
             CoopLog.warn(CoopCampaignReplicator.class, "Coop shared XP tick failed", ex);
         }
     }
+
+    private long lastXpRaiseMillis;
+    private long lastStoryPointSyncMillis;
 
     /** Set each frame by {@link #tickSharedStoryPoints}; read by {@link XpEngine}. */
     private static volatile boolean storyPointsShared;
@@ -7994,6 +8086,12 @@ public final class CoopCampaignReplicator
         }
         try {
             sharedStoryPoints.tick();
+            // One pool, so the host's count is the pool's, written to the guest like the treasury.
+            long nowMillis = System.currentTimeMillis();
+            if (isHost() && nowMillis - lastStoryPointSyncMillis >= TREASURY_SYNC_INTERVAL_MILLIS
+                    && sharedStoryPoints.sendSync()) {
+                lastStoryPointSyncMillis = nowMillis;
+            }
         } catch (RuntimeException | LinkageError ex) {
             CoopLog.warn(CoopCampaignReplicator.class, "Coop shared story points tick failed", ex);
         }

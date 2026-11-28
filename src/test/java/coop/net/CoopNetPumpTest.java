@@ -8222,6 +8222,73 @@ class CoopNetPumpTest {
         assertEquals(1, pump.reliableDuplicatesDropped());
     }
 
+    /** A treasury wallet for the transport tests: seeded, with an optional refusal. */
+    private static final class TreasuryWallet implements coop.campaign.CoopSharedTreasury.Engine {
+        long credits;
+        int refuse;
+
+        TreasuryWallet(long credits) { this.credits = credits; }
+
+        @Override public long credits() { return credits; }
+
+        @Override public boolean addCredits(long delta) {
+            if (refuse > 0) {
+                refuse--;
+                return false;
+            }
+            credits += delta;
+            return true;
+        }
+
+        @Override public boolean seeded() { return true; }
+
+        @Override public void markSeeded() { }
+    }
+
+    @Test
+    void archonCounterGrantsAreAcknowledgedOnceSettled() {
+        // Archon track: the treasury, experience, story point and officer-XP grants keep their own
+        // ledgers. Asking the gift ledger left every one unacknowledged, so the sender re-sent them
+        // for ever and replayed them into a freshly loaded partner after a session end.
+        RecordingNetService service = new RecordingNetService(CoopConnectionRole.GUEST);
+        CoopNetPump pump = livePump(service, activeGuestSession(), () -> 1000L);
+        TreasuryWallet wallet = new TreasuryWallet(1000L);
+        coop.campaign.CoopCreditTransferTestSupport.installTreasuryEngine(
+                pump.campaignReplicatorForBridge(), wallet);
+        service.inbound.add(CoopMessages.creditsGrant("session-a", 99L, 1000L,
+                "s1-host-1", 500, "treasury:in:1500").withSenderId("host-player"));
+        service.inbound.add(CoopMessages.creditsGrant("session-a", 100L, 1000L,
+                "s1-host-2", 1, "treasury:sync:1500:1").withSenderId("host-player"));
+        service.inbound.add(CoopMessages.creditsGrant("session-a", 101L, 1000L,
+                "s1-host-3", 40, "oxp:member-7").withSenderId("host-player"));
+
+        pump.advance(0f);
+
+        assertEquals(1500L, wallet.credits);
+        assertEquals(List.of(99L, 100L, 101L), ackedSeqs(service));
+    }
+
+    @Test
+    void aRefusedTreasuryWriteIsNotAcknowledgedUntilItLands() {
+        RecordingNetService service = new RecordingNetService(CoopConnectionRole.GUEST);
+        CoopNetPump pump = livePump(service, activeGuestSession(), () -> 1000L);
+        TreasuryWallet wallet = new TreasuryWallet(1000L);
+        wallet.refuse = 1;
+        coop.campaign.CoopCreditTransferTestSupport.installTreasuryEngine(
+                pump.campaignReplicatorForBridge(), wallet);
+        CoopMessages.Message delta = CoopMessages.creditsGrant("session-a", 99L, 1000L,
+                "s1-host-1", 500, "treasury:out:500").withSenderId("host-player");
+        service.inbound.add(delta);
+        pump.advance(0f);
+        assertEquals(1000L, wallet.credits);
+        assertEquals(List.of(), ackedSeqs(service));
+
+        service.inbound.add(delta);
+        pump.advance(0f);
+        assertEquals(500L, wallet.credits);
+        assertEquals(List.of(99L), ackedSeqs(service));
+    }
+
     @Test
     void aPaidCreditLedgerIsAcknowledgedUnderANewEnvelopeSequence() {
         RecordingNetService service = new RecordingNetService(CoopConnectionRole.GUEST);
