@@ -52,7 +52,7 @@ public final class JointRosterReader {
         CombatTaskManagerAPI allyTasks = side0 == null ? null : side0.getTaskManager(true);
         ShipAPI playerShip = engine.getPlayerShip();
         for (ShipAPI ship : engine.getShips()) {
-            if (ship == null || ship.isFighter() || ship.isDrone() || ship.isShuttlePod()) {
+            if (!listed(ship)) {
                 continue;
             }
             int owner = ship.getOwner();
@@ -90,13 +90,27 @@ public final class JointRosterReader {
                 }
             }
             boolean alive = ship.isAlive() && !ship.isHulk();
-            entries.add(new JointRoster.Entry(key, who, ally, hullSize(ship), ship.isStation() || ship.isStationModule(),
+            if (ships.containsKey(key)) {
+                continue; // first one wins, as in JointRoster, so the key and the ship it orders agree
+            }
+            entries.add(new JointRoster.Entry(key, who, ally, hullSize(ship), ship.isStation(),
                     alive, ship.isRetreating(), ship == playerShip || flownByCoopCombat(ship),
                     ship.getLocation().x, ship.getLocation().y, ship.getFacing(), ship.getHullLevel(),
                     ship.getCurrentCR(), ship.getFluxLevel(), ship.getName(), assignment));
             ships.put(key, ship);
         }
         return new Snapshot(JointRoster.of(entries), ships);
+    }
+
+    /**
+     * Whether a combat ship gets a roster line. Fighters, drones and shuttle pods never do. Nor does a
+     * module of a multi-module ship or station: it is part of its parent, cannot be ordered on its own
+     * (orders go to the parent's {@code DeployedFleetMemberAPI}), and if it reports the parent's fleet
+     * member it would take the parent's key, so an order or a target could land on the module.
+     */
+    static boolean listed(ShipAPI ship) {
+        return ship != null && !ship.isFighter() && !ship.isDrone() && !ship.isShuttlePod()
+                && !ship.isStationModule();
     }
 
     static String idOf(ShipAPI ship, FleetMemberAPI member) {
