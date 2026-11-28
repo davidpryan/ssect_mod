@@ -58,7 +58,32 @@ public class PartnerShipsTest {
         assertEquals("coop.partnerShip", PartnerShips.PARTNER_SHIP_KEY);
         assertEquals("coop.partnerFlagship", PartnerShips.PARTNER_FLAGSHIP_KEY);
         assertEquals("coop.orderModifierKey", PartnerShips.ORDER_MODIFIER_KEY);
+        assertEquals("coop.orderModifierKeys", PartnerShips.ORDER_MODIFIER_KEYS);
         assertEquals("coop.ccKeys.p", PartnerShips.KEYS_PREFIX);
+        // starsector-coop keeps a copy of the Mac keys for its collision checks (JointKeyBindings).
+        assertEquals(Integer.valueOf(39), data.scripts.coopcombat.util.MacKeys.P2_MAC_KEYS.get("FIRE"));
+        assertEquals(Integer.valueOf(49), data.scripts.coopcombat.util.MacKeys.P2_MAC_KEYS.get("SELECT_SHIP"));
+        assertEquals(Integer.valueOf(23), data.scripts.coopcombat.util.MacKeys.P2_MAC_KEYS.get("ACCELERATE"));
+        assertEquals(Integer.valueOf(50), data.scripts.coopcombat.util.MacKeys.P2_MAC_KEYS.get("DECELERATE"));
+        assertEquals(Integer.valueOf(51), data.scripts.coopcombat.util.MacKeys.P2_MAC_KEYS.get("TOGGLE_SHIELD_OR_PHASE_CLOAK"));
+        assertEquals(Integer.valueOf(28), data.scripts.coopcombat.util.MacKeys.P2_MAC_KEYS.get("SELECT_GROUP"));
+    }
+
+    @Test
+    public void eitherPublishedModifierPausesKeys() {
+        PartnerShips.KeyState rightOptionDown = new PartnerShips.KeyState() {
+            @Override
+            public boolean isDown(int keyCode) {
+                return keyCode == 184;
+            }
+        };
+        assertTrue(PartnerShips.orderModifierHeld(Arrays.asList(157, 184), 157, rightOptionDown));
+        assertFalse("an older starsector-coop writes only Right Ctrl",
+                PartnerShips.orderModifierHeld(null, 157, rightOptionDown));
+        assertTrue(PartnerShips.orderModifierHeld(null, 184, rightOptionDown));
+        assertFalse(PartnerShips.orderModifierHeld(Arrays.asList("184", null), 157, rightOptionDown));
+        assertFalse("nothing published: shipped behaviour", PartnerShips.orderModifierHeld(null, null, rightOptionDown));
+        assertFalse(PartnerShips.orderModifierHeld(Arrays.asList(157, 184), 157, null));
     }
 
     @Test

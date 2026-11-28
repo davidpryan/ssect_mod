@@ -1,6 +1,7 @@
 package data.scripts.coopcombat.settings;
 
 import data.scripts.coopcombat.ConsoleCampaignListener;
+import data.scripts.coopcombat.util.MacKeys;
 import lunalib.lunaSettings.LunaSettings;
 import org.json.JSONObject;
 
@@ -46,6 +47,8 @@ public class PlayerConfig {
     public final boolean partnerShipsOnly;
     /** starsector-coop pairing: hand this player the partner's flagship at battle start. Off by default. */
     public final boolean autoPilotPartnerFlagship;
+    /** Whether keys left at their PC defaults moved to the Mac keys (pN_KEY_LAYOUT, see MacKeys). */
+    public final boolean macKeys;
 
     public PlayerConfig(int playerId) throws Exception {
         this.playerId = playerId;
@@ -54,12 +57,22 @@ public class PlayerConfig {
         playerColor = playerColors[(playerId - 2) % playerColors.length];
 
         // setup & validate keybinds
+        Map<String, Integer> codes = new HashMap<>();
         for(String key : ConfiguredActions){
             Integer keyIndex = getKeyCode(playerId, key);
             if(keyIndex == null){
                 throw new Exception("Could not locate keyboard key for action: '"+key+"' for PlayerId: " + playerId);
             }
-            actionToKey.put(key, new ActionKeyIndex(key, keyIndex));
+            codes.put(key, keyIndex);
+        }
+        // A Mac keyboard has no numpad or Insert: keys still at the PC defaults move to the Mac keys.
+        macKeys = MacKeys.useMacKeys(getString(playerId, "KEY_LAYOUT"), MacKeys.osName())
+                && !MacKeys.macKeysFor(playerId).isEmpty();
+        if (macKeys) {
+            codes = MacKeys.apply(codes, MacKeys.pcDefaultsFor(playerId), MacKeys.macKeysFor(playerId));
+        }
+        for (Map.Entry<String, Integer> e : codes.entrySet()) {
+            actionToKey.put(e.getKey(), new ActionKeyIndex(e.getKey(), e.getValue()));
         }
 
         partnerShipsOnly = getBool(playerId, "PARTNER_SHIPS_ONLY");
@@ -73,6 +86,15 @@ public class PlayerConfig {
             return value != null && value;
         } catch (Throwable t) {
             return false;
+        }
+    }
+
+    /** A missing or unreadable choice is null, which MacKeys reads as Automatic. */
+    private static String getString(int playerId, String setting) {
+        try {
+            return LunaSettings.getString("CoOpCombat", "p" + playerId + "_" + setting);
+        } catch (Throwable t) {
+            return null;
         }
     }
 
