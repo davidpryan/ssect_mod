@@ -72,12 +72,12 @@ Anyone can then run `sh coopbot.sh analyze --host <folder>/host --guest <folder>
 | treasury | 2, 3 | Wallets never differed by more than a credit (rounding) for longer than 20 s; each scripted purchase reached the other copy, the exact amount |
 | xp | 6, 7 | Levels match; each scripted XP gain reached the other side once (not twice) |
 | storypoints | 16 | Pools match; a point gained or spent counts once on both sides |
-| follow | 8 | With Follow Partner on, the guest stayed within 700 units of a moving host 90% of the time |
+| follow | 8 | Whichever copy has Follow Partner on (either one) stayed within 700 units of the other, while the other moved, 90% of the time |
 | exchange | 18 | Gifted supplies arrive; a gifted ship arrives with the same fit, D-mods and damage, without its officer |
 | loadout | 19 | The host's copy of the guest's ships has the guest's own hullmods; the scripted refit shows up |
 | battles | 7, 9, 14 | With the partner alongside and close, allied ships are on the field and both gain the same XP; with nobody near, no allies appear |
 | markets | 21-23 | Both copies list the same market owners and sizes, the player's base paired across ids |
-| reload | 4 | After a save, quit and reload, the wallet did not grow by half (no second first-session merge) |
+| reload | 4 | After a save, quit and reload, the wallet did not grow by half (no second first-session merge). A new campaign in the next run is not counted as a reload |
 | script | - | Every scripted step ran and both sides finished |
 | host log, guest log | - | No desync, refusal, link drop, coop exception or failed tick lines |
 
@@ -130,9 +130,10 @@ than passing.
 
 ## Tests
 
-`python3 -m unittest discover -s tests -t .` runs 43 tests: made-up healthy and broken sessions
+`python3 -m unittest discover -s tests -t .` runs 45 tests: made-up healthy and broken sessions
 (lost purchase, double XP, stuck rules, a guest that falls behind, no allies, stock fit, wrong market
 owner, lost supplies, failed step, early quit, story point counted twice), the checklist with scripted
 answers, the doctor on fake app bundles, the commands end to end, and cases from the first real Mac
 session (saves outside Contents, a copied host run inside the guest app, a one-credit rounding gap, a
-partner quitting mid-battle, Java 9 stack traces).
+partner quitting mid-battle, Java 9 stack traces) and the second (the host following the guest, a new
+campaign after an old one).
