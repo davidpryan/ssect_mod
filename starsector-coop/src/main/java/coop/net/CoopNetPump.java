@@ -4002,6 +4002,9 @@ public class CoopNetPump implements EveryFrameScript {
         lobbyHelloSent = false;
         handshakeManifestSent = false;
         seedLockRequestSent = false;
+        // The lobby holds the campaign paused, and vanilla stops a paused game whose window is not
+        // active: without this the window without focus never accepts, answers or reads anything.
+        coop.ui.CoopBackgroundRun.keepRunningInBackground("took the " + role + " role");
     }
 
     /**

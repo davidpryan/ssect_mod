@@ -411,6 +411,7 @@ joiner's log says why once. The contract gains `coop.ccPilotRequests`, `coop.pil
 | # | Check | Pass looks like |
 | --- | --- | --- |
 | 1 | Full `gradlew clean test build` on a machine with the game | green, including the two new test classes |
+| 1a | Two windows on one Mac: host opens its lobby, then click only in the guest window and press Continue there; do not touch the host window | the guest reaches the lobby within a few seconds; the host's roster shows the guest without being clicked; both logs have `Coop keeps this game running while its window is in the background` |
 | 2 | Treasury: host and guest each buy and sell, then compare wallets | identical after each trade; one `running` log line per side |
 | 3 | Treasury first merge, then save, quit and reload both | sum after the first session; no second merge after reload |
 | 3a | Treasury: the guest reloads a save from before its first merge, then connects | host log `refused a second first-session merge`; within 15 s the guest's wallet equals the host's, not the host's plus the guest's old balance |
