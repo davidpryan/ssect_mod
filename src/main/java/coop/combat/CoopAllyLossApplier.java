@@ -277,6 +277,8 @@ public final class CoopAllyLossApplier {
             }
             try {
                 CoopOwnFleetProbe.noteSanctionedWrite(member, "allyBattleResult.remove");
+                // Archon track: with coop.allyRecovery on, the ship is held for the recovery offer.
+                CoopPartnerRecovery.hold(member, null);
                 fleet.getFleetData().removeFleetMember(member);
                 members.remove(memberId);
                 return true;

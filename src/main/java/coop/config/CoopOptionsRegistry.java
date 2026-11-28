@@ -257,6 +257,8 @@ public final class CoopOptionsRegistry {
     public static final String SHARED_TREASURY = "coop.sharedTreasury";
     /** Archon track: both players' experience is mirrored, so they level up together. */
     public static final String SHARED_XP = "coop.sharedXp";
+    /** Archon track: offer to recover ships lost fighting alongside the partner. */
+    public static final String ALLY_RECOVERY = "coop.allyRecovery";
     /** Archon track, experimental: the fighting player commands the partner's ships in a joint battle. */
     public static final String JOINT_COMMAND = "coop.jointCommand";
 
@@ -386,7 +388,13 @@ public final class CoopOptionsRegistry {
                 "immediately", ApplyBoundary.IMMEDIATE,
                 "true mirrors every experience gain to the partner, so both players level up"
                         + " together. The first session brings the player behind up to the one ahead."
-                        + " Officers keep their own experience. false keeps separate levels."));
+                        + " Officers in the partner's battles get their vanilla share. false keeps"
+                        + " separate levels."));
+        options.add(boolOption(ALLY_RECOVERY, Tier.POLICY, "false", "Archon track",
+                "next battle result", ApplyBoundary.IMMEDIATE,
+                "true offers each player the ships they lost fighting alongside their partner, to"
+                        + " recover as after their own battle (damaged, possibly with D-mods). false"
+                        + " loses them outright, as Fight Alongside always has."));
         options.add(boolOption(JOINT_COMMAND, Tier.POLICY, "false", "Archon track",
                 "next battle", ApplyBoundary.IMMEDIATE,
                 "Experimental. true lets the player fighting a battle order the partner's allied ships"
