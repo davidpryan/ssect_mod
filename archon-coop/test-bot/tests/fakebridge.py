@@ -37,7 +37,8 @@ class World:
                  start_together=False, guest_moves_after=None, wallet_lag=0.0, no_view=False,
                  stream_only=False, old_build=False, shots_fail=False, no_bursts=False, burst_never_ends=False,
                  jerk_frame=40, real_clock_bursts=False, campaign_verbs=True, rules=None, xp_not_shared=False,
-                 fit_lost=False, rep_stuck=False, stock_not_synced=False, no_bounty=False, one_ship=False):
+                 fit_lost=False, rep_stuck=False, stock_not_synced=False, no_bounty=False, one_ship=False,
+                 partner_ui=False):
         self.lock = threading.RLock()
         self.t = 0.0
         self.host_idle = host_idle            # the host stops answering once the guest connects (the old bug)
@@ -77,6 +78,9 @@ class World:
         self.rep_stuck = rep_stuck
         self.stock_not_synced = stock_not_synced
         self.no_bounty = no_bounty
+        # The partner line and arrow (the UI helpers branch): False for a build without them, True for
+        # a working one, "stale" for one whose line never says "beside you".
+        self.partner_ui = partner_ui
         self.pending = []                     # (at, fn): a change on its way to the other game
         self.wallet = {"host": 64000, "guest": 32000}
         self.merged = False
@@ -272,7 +276,21 @@ class World:
         return {"inForce": dict(self.rules), "credits": self.wallet[name], "supplies": self.supplies[name],
                 "stats": {"xp": self.xp[name], "storyPoints": self.story_points[name], "level": 10},
                 "relations": dict(self.relations[name]), "jointMode": "CO_ADMIRALS",
-                "abilities": {"coop_teleport": {"present": True, "usable": True}}}
+                "abilities": {"coop_teleport": {"present": True, "usable": True}},
+                **({"partnerUi": self._partner_ui(name)} if self.partner_ui else {})}
+
+    def _partner_ui(self, name):
+        me, them = (self.host_pos, self.guest_pos) if name == "host" else (self.guest_pos, self.host_pos)
+        where = them["locationId"].split(":")[-1].title()
+        same = me["locationId"] == them["locationId"]
+        distance = ((me["x"] - them["x"]) ** 2 + (me["y"] - them["y"]) ** 2) ** 0.5 if same else None
+        beside = same and distance < 1500 and self.partner_ui != "stale"
+        partner = "Guest" if name == "host" else "Host"
+        line = f"Partner {partner} · " + ("beside you" if beside else f"{where}, {distance / 1000:.1f}k su E"
+                                          if same else where)
+        return {"line": True, "arrow": True, "live": self.session, "located": True, "name": partner,
+                "location": where, "sameLocation": same, "distance": distance, "hudLine": line,
+                "arrowLabel": "" if beside else f"{partner} {where}"}
 
     # ---- shared campaign verbs (CoopTestHarness, CoopAgentCommands, CoopTestCampaign) ----------------
     @staticmethod

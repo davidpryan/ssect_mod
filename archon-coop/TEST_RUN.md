@@ -90,9 +90,12 @@ Then follow the runner:
    the host's person bounties on the guest's intel screen. With a rule off in Coop Options, it checks
    the other game did NOT follow. The report has one row per check under "Campaign checks".
 4. **Teleport:** a new game starts both fleets on the same spot, where a jump proves nothing, so the
-   guest game first moves its own fleet 3000 units away from the host's. Then the runner presses
-   Teleport to Partner on the guest and checks it lands beside the host. (A build from before this one
-   asks you to click the map away from the host instead.)
+   guest game first moves its own fleet 7000 units away from the host's, far enough that the partner
+   is off screen. Then the runner presses Teleport to Partner on the guest and checks it lands beside
+   the host. (A build from before this one asks you to click the map away from the host instead.) With
+   a build that has the partner line under the coop HUD, it also checks that line in both games: apart,
+   it names the partner's system (the `teleport-before` shot shows the edge arrow); together, it says
+   "beside you" and the arrow is gone.
 5. **Motion:** three motion bursts, with nothing for you to do; do not click the map while it runs.
    The guest fleet flies off in a straight line while the host watches (Follow Partner off), then the
    host turns Follow Partner on and follows it, then the host flies off while the guest watches. Each

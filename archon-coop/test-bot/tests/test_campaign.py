@@ -184,6 +184,34 @@ class CampaignStepsTest(unittest.TestCase):
         self.assertEqual(campaign.FAIL, self.check(run, "guest paired save")["status"])
         self.assertEqual(drive.WARN, self.status(run, "logs"))
 
+    def test_the_partner_line_names_the_partners_system_apart_and_says_beside_you_after_the_teleport(self):
+        world, run, text = self.run_steps(["teleport"], together=False, partner_ui=True)
+        self.assertEqual(drive.PASS, self.status(run, "teleport"), text)
+        apart = self.check(run, "partner line (apart)")
+        self.assertEqual(campaign.PASS, apart["status"], apart["detail"])
+        self.assertIn("host: 'Partner Guest · Askonia'", apart["detail"])
+        together = self.check(run, "partner line (together)")
+        self.assertEqual(campaign.PASS, together["status"], together["detail"])
+        self.assertIn("beside you", together["detail"])
+
+    def test_fleets_on_one_spot_are_moved_far_enough_apart_for_the_arrow(self):
+        world, run, text = self.run_steps(["teleport"], partner_ui=True)
+        moved = [args for game, cmd, args in world.calls if game == "guest" and cmd == "moveaway"]
+        self.assertEqual(drive.MOVEAWAY_DISTANCE, moved[0]["distance"])
+        apart = self.check(run, "partner line (apart)")
+        self.assertIn("Corvus, 7.", apart["detail"])
+        self.assertIn("arrow 'Host Corvus'", apart["detail"])
+
+    def test_a_line_that_never_says_beside_you_turns_the_teleport_into_a_warning(self):
+        _, run, _ = self.run_steps(["teleport"], partner_ui="stale")
+        self.assertEqual(campaign.FAIL, self.check(run, "partner line (together)")["status"])
+        self.assertEqual(drive.WARN, self.status(run, "teleport"))
+
+    def test_a_build_without_the_partner_line_adds_no_row(self):
+        _, run, _ = self.run_steps(["teleport"])
+        self.assertFalse([c for c in run.checks if c["check"].startswith("partner line")])
+        self.assertEqual(drive.PASS, self.status(run, "teleport"))
+
 
 if __name__ == "__main__":
     unittest.main()

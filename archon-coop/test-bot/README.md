@@ -141,7 +141,7 @@ than passing.
 
 ## Tests
 
-`python3 -m unittest discover -s tests -t .` runs 111 tests: made-up healthy and broken sessions
+`python3 -m unittest discover -s tests -t .` runs 115 tests: made-up healthy and broken sessions
 (lost purchase, double XP, stuck rules, a guest that falls behind, no allies, stock fit, wrong market
 owner, lost supplies, failed step, early quit, story point counted twice), the checklist with scripted
 answers, the doctor on fake app bundles, the commands end to end, and cases from the first real Mac
@@ -158,7 +158,8 @@ moving no fleet, a window that stops drawing mid-burst) and the hand-run `burst`
 planted at a time: experience that never reaches the other game, a rule turned off (the other wallet
 must stay put), a ship gift that loses its D-mods, standings that never reach the guest, a guest trade
 the host's shop never sees, a market in another system (reached by a jump), a bridge on the plain test
-list, and a host save the guest's log never pairs.
+list, a host save the guest's log never pairs, and the partner line under the coop HUD before and
+after the teleport.
 `tests/test_burst.py` checks the jerk measurements on made-up frames: steady motion, one frame off its
 path, a slow frame at steady speed, a camera that follows, the frame after a picture, clamped frames
 and the timeline's cursor rate.

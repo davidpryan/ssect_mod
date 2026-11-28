@@ -255,7 +255,7 @@ class DriveTest(unittest.TestCase):
     def test_fleets_on_one_spot_are_moved_apart_by_the_guest_game_before_the_teleport(self):
         world, games = self.start(start_together=True)
         code, run, text = _run(world, games, self.out, steps=["games", "connect", "teleport"])
-        self.assertIn("moved the guest fleet 3000 units away from the host", text)
+        self.assertIn("moved the guest fleet 7000 units away from the host", text)
         self.assertNotIn("YOUR TURN in the GUEST window", text)
         self.assertEqual(drive.PASS, _statuses(run)["teleport"], text)
         moved = next(a for g, cmd, a in world.calls if cmd == "moveaway")

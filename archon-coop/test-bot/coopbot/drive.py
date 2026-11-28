@@ -53,8 +53,9 @@ STEP_TITLES = {"preflight": "checking the setup", "games": "waiting for both cam
                "join": "the guest joins the battle", "fly": "flying in the battle",
                "after": "checks after the battle", "logs": "collecting the logs"}
 
-# How far the runner moves the guest fleet from the host's before the teleport check.
-MOVEAWAY_DISTANCE = 3000
+# How far the runner moves the guest fleet from the host's before the teleport check: far enough that
+# the partner is off screen at the usual zoom, so the teleport-before shot shows the partner arrow.
+MOVEAWAY_DISTANCE = 7000
 # Screenshots: the folder inside the report, how long a game gets to hand one over, and the default
 # seconds between two battle shots.
 SHOT_DIR = "shots"
@@ -840,6 +841,7 @@ class Run(CampaignSteps):
                                    "the fleets stayed together, so Teleport to Partner was not tested", before)
             before = apart
         self.shot("teleport-before")
+        ui_apart = self._partner_line("apart", before)
         ga, _ = self.guest.poll("archon")
         button = ((ga or {}).get("abilities") or {}).get("coop_teleport") or {}
         if ga and not button.get("present"):
@@ -855,9 +857,15 @@ class Run(CampaignSteps):
         final = after or self._positions() or {}
         evidence = {"before": before, "after": final, "press": data}
         self.shot("teleport-after")
+        ui_together = self._partner_line("together", final) if final.get("together") else None
         if final.get("together"):
-            return self.record("teleport", PASS, f"the guest fleet is beside the host in {final.get('host', {}).get('locationId')} "
-                               f"({final.get('distance'):.0f} units apart)", evidence)
+            detail = (f"the guest fleet is beside the host in {final.get('host', {}).get('locationId')} "
+                      f"({final.get('distance'):.0f} units apart)")
+            ui_failed = [row for row in (ui_apart, ui_together) if row and row[1] == FAIL]
+            if ui_failed:
+                return self.record("teleport", WARN, detail + "; but " + "; ".join(f"{n}: {d}" for n, _, d in ui_failed),
+                                   evidence)
+            return self.record("teleport", PASS, detail, evidence)
         return self.record("teleport", FAIL if how == "timeout" else SKIP,
                            f"the guest fleet did not land beside the host (distance {final.get('distance')}); "
                            "look for 'Coop teleport' lines in both logs", evidence)

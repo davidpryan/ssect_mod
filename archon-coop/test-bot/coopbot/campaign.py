@@ -377,6 +377,45 @@ class CampaignSteps:
         return self._check(name, PASS, f"all {len(titles)} of the host's person bounties are on the guest's intel "
                                        f"screen ({titles[0]}, ...)")
 
+    # ---- the partner line and arrow (teleport step) -----------------------------------------------
+
+    def _partner_line(self, moment, positions):
+        """With the fleets apart ("apart") or side by side ("together"): both games' partner line under
+        the link HUD (archon's partnerUi). Apart, it names the partner's location and does not say
+        beside you; together, it says beside you. None, and no row, on a build without the line."""
+        h, _ = self.host.poll("archon")
+        g, _ = self.guest.poll("archon")
+        rows = {"host": (h or {}).get("partnerUi"), "guest": (g or {}).get("partnerUi")}
+        if not any(rows.values()):
+            return None
+        problems, seen = [], []
+        distance = (positions or {}).get("distance")
+        for name, ui in rows.items():
+            if not ui:
+                problems.append(f"the {name} reports no partner line")
+                continue
+            line = str(ui.get("hudLine") or "")
+            arrow = str(ui.get("arrowLabel") or "")
+            seen.append(f"{name}: '{line}'" + (f", arrow '{arrow}'" if arrow else ", no arrow"))
+            if not ui.get("live") or not ui.get("located"):
+                problems.append(f"the {name}'s partner line is not live and located (live={ui.get('live')}, "
+                                f"located={ui.get('located')})")
+            elif moment == "apart":
+                where = str(ui.get("location") or "")
+                if where and where not in line:
+                    problems.append(f"the {name}'s line does not name {where}: '{line}'")
+                if "beside you" in line:
+                    problems.append(f"the {name}'s line says beside you with the fleets "
+                                    f"{distance if distance is None else round(distance)} units apart")
+            elif "beside you" not in line:
+                problems.append(f"the {name}'s line does not say beside you: '{line}'")
+            if moment == "together" and arrow:
+                problems.append(f"the {name} still shows the partner arrow ('{arrow}') with the fleets side by side")
+        label = f"partner line ({moment})"
+        if problems:
+            return self._check(label, FAIL, "; ".join(problems))
+        return self._check(label, PASS, "; ".join(seen) + (" (the shot just before shows it)"))
+
     # ---- step: trade ------------------------------------------------------------------------------
 
     def step_trade(self):
