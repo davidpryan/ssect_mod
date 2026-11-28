@@ -7505,8 +7505,8 @@ public final class CoopCampaignReplicator
             }
             fleet.getFleetData().addFleetMember(member);
             fleet.getFleetData().setSyncNeeded();
-            notifyPlayer("Your partner gave you the " + member.getShipName() + " ("
-                    + member.getHullSpec().getHullNameWithDashClass() + ")");
+            notifyPlayer(CoopExchangeText.shipReceived(member.getShipName(),
+                    member.getHullSpec().getHullNameWithDashClass(), CoopExchangeAbility.partnerName()));
             return true;
         }
 
@@ -7517,6 +7517,7 @@ public final class CoopCampaignReplicator
                 return false;
             }
             int added = 0;
+            List<CoopExchangeText.Item> items = new ArrayList<>();
             for (CoopGift.Stack stack : stacks) {
                 try {
                     com.fs.starfarer.api.campaign.CargoAPI.CargoItemType type =
@@ -7527,13 +7528,13 @@ public final class CoopCampaignReplicator
                             : stack.id();
                     fleet.getCargo().addItems(type, data, stack.quantity());
                     added++;
+                    items.add(new CoopExchangeText.Item(giftCargoName(type, data, stack.id()), stack.quantity()));
                 } catch (RuntimeException | LinkageError ex) {
                     CoopLog.warn(CoopCampaignReplicator.class, "Coop gift: skipped cargo " + stack.id(), ex);
                 }
             }
             if (added > 0) {
-                notifyPlayer("Your partner sent you cargo (" + added + " stack"
-                        + (added == 1 ? "" : "s") + ")");
+                notifyPlayer(CoopExchangeText.cargoReceived(items, CoopExchangeAbility.partnerName()));
             }
             return added > 0;
         }
@@ -7541,6 +7542,28 @@ public final class CoopCampaignReplicator
         @Override
         public void notifyPlayer(String text) {
             campaignMessage(text);
+        }
+
+        /**
+         * What the cargo screen calls one item, read off a scratch cargo holding one of it, so a
+         * commodity, weapon, wing and special item all get their own vanilla name; the id when the
+         * engine has none.
+         */
+        private static String giftCargoName(com.fs.starfarer.api.campaign.CargoAPI.CargoItemType type,
+                                            Object data, String fallback) {
+            try {
+                com.fs.starfarer.api.campaign.CargoAPI probe = Global.getFactory().createCargo(true);
+                probe.addItems(type, data, 1f);
+                for (com.fs.starfarer.api.campaign.CargoStackAPI one : probe.getStacksCopy()) {
+                    String name = one.getDisplayName();
+                    if (name != null && !name.trim().isEmpty()) {
+                        return name;
+                    }
+                }
+            } catch (RuntimeException | LinkageError ex) {
+                // fall through to the id
+            }
+            return fallback;
         }
     }
 

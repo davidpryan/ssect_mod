@@ -1,6 +1,6 @@
 # Codebase Map
 
-Orientation map for the Starsector co-op mod. Last checked against the tree on 2026-11-28 (0.2.2 RC9 port plus the Archon-track branch, Follow Partner smoothing).
+Orientation map for the Starsector co-op mod. Last checked against the tree on 2026-11-28 (0.2.2 RC9 port plus the Archon-track branch, Follow Partner smoothing, usability pass).
 
 P26 remains PARTIAL. M1/M2, shared wrecks and M3 are accepted within their recorded scope. M4/M5 have bounded MCP execution, lifecycle and travel evidence; native visual acceptance remains open. Guest-proximity encounter triggering remains unbuilt. Decisions and deferred gates live in [the plan](COOP_MP_IMPLEMENTATION_PLAN_V1.md#phase-26-hyperspace-ambient-world-replication-post-v1--slipstreams--abyssal-encounters); dated M3, M4 and M4/M5 acceptance reports retain the run history.
 
@@ -303,7 +303,7 @@ Owns: every wire type, since the enum lives here.
   sending, and refund discarded gifts there. `CoopNetPump` acknowledges a grant only after the
   wallet applies it; a refused write remains eligible for reliable replay after reconnect.
 
-### `coop.ui` (29 classes) - dialogs, HUD, intel pages
+### `coop.ui` (31 classes) - dialogs, HUD, intel pages
 
 - `CoopDialogArbiter` / `CoopDialogController` / `CoopDismissableDialog` - `showInteractionDialog`
   is exclusive, so one arbiter decides which coop dialog may ask for the slot and the controller
@@ -344,7 +344,10 @@ Owns: every wire type, since the enum lives here.
   paused.
 - **Archon track, outside `coop.joint`.** `coop.config.CoopArchonMode` (the one switch);
   `coop.campaign.CoopSharedTreasury` (wallet, `xp:` and `sp:` counters), `CoopFreeRespec`, `CoopGift`
-  and `CoopExchangeAbility` (`COOP_GIFT`), `CoopFollowPartnerAbility`; `coop.fleet.CoopMirrorRefits`
+  and `CoopExchangeAbility` (`COOP_GIFT`; every sentence it and the receiver's feed show is in
+  the engine-free `CoopExchangeText`), `CoopFollowPartnerAbility`; `coop.ui.CoopSessionTips`
+  (transient script: once per load, a few feed lines when the session first goes live, naming
+  the `coop_` abilities and where the shared rules are); `coop.fleet.CoopMirrorRefits`
   (`FLEET_REFIT`, the partner's real loadouts on their mirror); `coop.combat.CoopPartnerRecovery`,
   `CoopPartnerOfficerXp`; `coop.handshake.CoopContentFingerprint` (loaded-content hash in the
   manifest). Design and live checks in `docs/ARCHON_TRACK.md`.
