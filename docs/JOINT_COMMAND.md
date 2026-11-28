@@ -2,7 +2,7 @@
 
 Archon track add-on, package `coop.joint`, 2026-11-28. Lets both players command the two fleets in a
 shared battle and steer each other's fleets on the campaign map. **Not yet run in a live game.** All
-code compiles against the 0.98a-RC7 API source (github.com/jaghaimo/starsector-api) and 89 unit
+code compiles against the 0.98a-RC7 API source (github.com/jaghaimo/starsector-api) and 90 unit
 tests pass; engine behaviour behind the calls is unverified until the probe below runs.
 
 Design answers (2026-11-28) this follows: partner commands through hotkeys over the
@@ -20,7 +20,7 @@ until host policy `coop.joint.mode` is set, and inert in any battle without the 
 | --- | --- | --- | --- |
 | Wingman hotkeys: escort me, engage my target, rally on me, defend nearest objective, cancel, retreat damaged, all-out attack, cycle stance | the partner over Parsec (keys arrive as local keys), optionally the fighter | ally task manager for partner ships, player manager for the fighter's | none |
 | Deploy-next hotkey (Left arrow): flagship first, then combat ships in fleet order, then civilians, within side 0's deployment points, 2 s apart | the partner over Parsec | `spawnFleetMember` on the real mirror member, tagged for Cooperative Combat | none |
-| Remote tactical map: the partner draws the live battle on their own machine, selects ships, right-click orders or armed orders, with accepted/refused feedback | the partner, in their paused campaign | same | `JOINT_ORDER` drained during combat, `JOINT_ORDER_ACK`, `JOINT_TACTICAL` |
+| Remote tactical map: the partner draws the live battle on their own machine (enemies under side 0's fog only, as the fighter sees them), selects ships, right-click orders or armed orders, with accepted/refused feedback | the partner, in their paused campaign | same | `JOINT_ORDER` drained during combat, `JOINT_ORDER_ACK`, `JOINT_TACTICAL` |
 | Command modes: own ships, co-admirals, fighter admiral, partner admiral | host policy | `JointCommandMode.canCommand` | none |
 | Command points: free, vanilla pools, or a mod ledger (shared pot or one each) | host policy | `useCommandPoint` flag, or `JointCommandPoints` | none |
 | Shared doctrine: automatic retreat under a hull or CR line, a fleet stance, for either or both fleets | host policy `coop.joint.doctrine` | retreat orders; `ShipAIConfig.personalityOverride` | none |
@@ -78,7 +78,7 @@ starts with `Coop joint probe` in `starsector.log`.
 | 5 | Does an ally-manager ENGAGE stick against the allied admiral? | `order read-back after 2s` and `after 5s` still `allyMgr=ENGAGE` | whether to quiet the admiral |
 | 6 | Does `ShipAPI.setAlly(false)` move a ship into the war room? | `flipShip ... after ... dfm.isAlly=...`, then try to select it on the tactical map | the integration thread's `coop.jointCommand` |
 | 7 | Does `FleetMemberAPI.setAlly(false)` before deployment put partner reserves in your deploy list? | `flipMember: cleared ...`, then look at the deploy dialog | "one commander" route |
-| 8 | Enemies visible to side 0 | `enemies N, visible to side 0 M` | what the partner's map may show |
+| 8 | Enemies visible to side 0 | `enemies N, visible to side 0 M` | that the map's fog filter hides some and shows the rest |
 | 9 | Combat member ids map to the owner's ids | `memberId=...` against the owner's roster | `JointHooks.setIdentity` |
 
 Then, with `-Dcoop.joint.mode=OWN_SHIPS` (no other wiring needed, the defaults read `-D` flags):

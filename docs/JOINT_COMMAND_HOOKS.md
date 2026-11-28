@@ -27,7 +27,7 @@ Host policy, `Tier.POLICY`, read through `effective()` so the guest follows the 
 
 | Key | Values | Default |
 | --- | --- | --- |
-| `coop.joint.mode` | `OFF`, `OWN_SHIPS`, `CO_ADMIRALS`, `FIGHTER_ADMIRAL`, `PARTNER_ADMIRAL` | `OFF` |
+| `coop.joint.mode` | `OFF`, `OWN_SHIPS`, `CO_ADMIRALS`, `FIGHTER_ADMIRAL`, `PARTNER_ADMIRAL` (`on` = `CO_ADMIRALS`) | `OFF` |
 | `coop.joint.cp` | `FREE`, `VANILLA_POOLS`, `MOD_LEDGER` | `FREE` |
 | `coop.joint.ledgerMax` / `coop.joint.ledgerSecondsPerPoint` / `coop.joint.ledgerShared` | int / float / bool | 6 / 20 / true |
 | `coop.joint.maxOrdersPerSecond` | 1 to 60 | 4 |

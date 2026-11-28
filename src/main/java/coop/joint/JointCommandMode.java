@@ -12,9 +12,9 @@ import java.util.Locale;
 public enum JointCommandMode {
     /** No joint orders at all; the allied admiral runs the partner's ships, as shipped. */
     OFF,
-    /** Each player orders only their own fleet. The default once joint command is on. */
+    /** Each player orders only their own fleet. */
     OWN_SHIPS,
-    /** Both players may order every ship of both fleets. */
+    /** Both players may order every ship of both fleets; latest order wins. What "on" means. */
     CO_ADMIRALS,
     /** The fighting player commands both fleets; the partner only flies. */
     FIGHTER_ADMIRAL,
@@ -45,7 +45,7 @@ public enum JointCommandMode {
         }
         String normal = text.trim().toUpperCase(Locale.ROOT).replace('-', '_').replace(' ', '_');
         if (normal.equals("TRUE") || normal.equals("ON")) {
-            return OWN_SHIPS;
+            return CO_ADMIRALS;
         }
         if (normal.equals("FALSE")) {
             return OFF;

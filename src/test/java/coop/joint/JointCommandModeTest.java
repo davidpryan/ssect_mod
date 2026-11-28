@@ -68,7 +68,7 @@ class JointCommandModeTest {
     @Test
     void parseIsLenient() {
         assertEquals(JointCommandMode.CO_ADMIRALS, JointCommandMode.parse("co-admirals", JointCommandMode.OFF));
-        assertEquals(JointCommandMode.OWN_SHIPS, JointCommandMode.parse("true", JointCommandMode.OFF));
+        assertEquals(JointCommandMode.CO_ADMIRALS, JointCommandMode.parse("true", JointCommandMode.OFF));
         assertEquals(JointCommandMode.OFF, JointCommandMode.parse("false", JointCommandMode.OWN_SHIPS));
         assertEquals(JointCommandMode.OFF, JointCommandMode.parse("nonsense", JointCommandMode.OFF));
         assertEquals(JointCommandMode.OFF, JointCommandMode.parse(null, JointCommandMode.OFF));

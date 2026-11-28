@@ -6,6 +6,7 @@ import java.util.ArrayList;
 import java.util.Collections;
 import java.util.Comparator;
 import java.util.List;
+import java.util.function.Predicate;
 
 /**
  * What the partner's own machine needs to draw a live tactical map: every ship's position and
@@ -48,6 +49,27 @@ public record JointTacticalSnapshot(String battleId, long seq, long elapsedMilli
 
     public JointRoster roster() {
         return JointRoster.of(ships);
+    }
+
+    /**
+     * The partner's map shows what the fighting player's side sees: every side-0 ship, and only the
+     * enemies {@code enemyVisible} accepts (side 0's fog of war in game).
+     */
+    public static List<JointRoster.Entry> fogged(List<JointRoster.Entry> entries,
+                                                 Predicate<JointRoster.Entry> enemyVisible) {
+        List<JointRoster.Entry> out = new ArrayList<>();
+        if (entries == null) {
+            return out;
+        }
+        for (JointRoster.Entry entry : entries) {
+            if (entry == null) {
+                continue;
+            }
+            if (entry.owner() != JointShipOwner.ENEMY || enemyVisible == null || enemyVisible.test(entry)) {
+                out.add(entry);
+            }
+        }
+        return out;
     }
 
     /** Latest wins: another battle always supersedes, otherwise a strictly higher seq. */
