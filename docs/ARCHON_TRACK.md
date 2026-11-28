@@ -46,17 +46,27 @@ wallets that start equal and apply the same changes stay equal.
 
 - **Transport.** The existing reliable `CREDITS_GRANT`, with reason `treasury:in:<balance>` or
   `treasury:out:<balance>`. No new message type, so no policy-table changes. Acks, resend across a
-  reconnect, the grace hold and ledger dedup all come for free.
+  reconnect, the grace hold and ledger dedup all come for free. The pump acknowledges a grant once
+  `CoopCampaignReplicator.creditGrantSettled` says it is final, which asks the ledger of whichever
+  counter owns the reason (`oxp:`, `sp:`, `xp:`, `treasury:`, else the gift transfer).
 - **Discards.** A discarded treasury grant is re-sent under the same ledger id, never refunded.
   `CoopCreditTransfer.refund` already skips it because the id is not in its sent set.
-- **First session.** Each side sends its whole balance once, so both end at the sum. The
-  persistent key `coop.sharedTreasury.seeded` stops a second merge.
+- **First session.** Both balances end in the pot once. The host sends its balance as an ordinary
+  change and is seeded at once. The guest sends one `treasury:merge:<balance>`; the host takes the
+  first per campaign and refuses the rest, recorded in its save as `coop.sharedTreasury.partnerMerged`
+  (written `false` when the host seeds, `true` when the merge lands; a save seeded before the flag
+  existed counts as merged). The guest keeps only its own balance, applying none of the host's
+  changes, until a host sync ends in `:1`; then it marks `coop.sharedTreasury.seeded` and takes the
+  host's balance. So a guest save from before its merge can never add the same money twice.
 - **Colony income.** Unchanged and still correct: each engine banks the full net and deducts half
   (+50% each); mirrored, each wallet gains the full net.
 - **Gift row.** Refuses with "you share one treasury" while the treasury runs.
-- **One whole-number balance.** Every 15 s the host sends its whole balance (`treasury:sync:<n>`)
-  and the guest writes it exactly, as its own never-echoed write. Float rounding above 16,777,216
-  credits, a month-end clamp, or any write the mirror missed is healed there.
+- **One whole-number balance.** Every 15 s the host sends its whole balance (`treasury:sync:<n>:<1|0>`,
+  the last field saying whether the guest's merge is in) and the guest writes it exactly, as its own
+  never-echoed write. Float rounding above 16,777,216 credits, a month-end clamp, or any write the
+  mirror missed is healed there. Neither side sends a sync with a change of its own unsent, and the
+  guest skips one that lands within 3 s of its own last send (`SYNC_QUIET_MILLIS`), because that
+  number was taken before its change reached the host.
 - **Storage fee once.** Storage is shared, so only the host pays it: once per settled month the guest
   refunds its own storage line (the refund mirrors, so the host nets zero from it).
 - **Month-end debt on the host.** When vanilla clamps the guest's wallet at zero, the clamped-away
@@ -76,37 +86,51 @@ theirs), level-ups on. The first session does not sum: each side sends `xp:seed:
 player behind adds the gap between the two seeds, so gains made while the seeds cross are not
 counted twice. The receiver counts what its write actually moved, so a scaled or rounded write is
 never echoed. `xp:` is routed before the gift path, which would otherwise pay it out as credits.
-Persistent flag `coop.sharedXp.seeded`. Officers keep their own experience.
+Persistent flag `coop.sharedXp.seeded`. Officers keep their own experience. Every 15 s each side
+also sends `xp:raise:<total>` and the one behind adds the gap (never lowering anyone), under the same
+3 s quiet rule, so a player who reloads an older save catches up; this assumes XP only ever rises,
+which still needs a live check at max level.
 
 Story points use the same counter under `sp:` reasons. With the pool on, the XP receiver puts back
 any story point its own level-up granted, so a shared level-up adds one point to the pool, not two.
 The free respec watches for the one change only a respec makes (skill levels down, skill points up,
 one story point spent) and adds the point back before the story point tick, so the pair usually
-nets to no message. Persistent flag `coop.sharedStoryPoints.seeded`.
+nets to no message. Persistent flag `coop.sharedStoryPoints.seeded`. As with credits, the host writes
+its exact pool to the guest every 15 s (`sp:sync:<n>`), so the two pools cannot drift apart for good.
 
 ## Officer XP and recovery
 
 Vanilla's `FleetEncounterContext.gainOfficerXP` computes a share for every officer on the player's
-side and skips those whose source fleet is not the player's. On the fighting machine,
-`tickPartnerOfficerXp` keeps the battle dialog's encounter context, and when the dialog closes it
-gives each partner officer that same share (`f * battleXp / officerCount`, with battle XP measured as
-the player's gain minus what the bonus pool paid) as one `oxp:<owner member id>` grant. The owner adds
+side and skips those whose source fleet is not the player's. A mirror only sets captains, never
+registers officers, so vanilla's `tallyOfficerTime` files the partner's officers under
+`getFleetMemberDeploymentData` with `person` null, not under `getOfficerData`; `partnerOfficersIn`
+reads them from there. On the fighting machine, `tickPartnerOfficerXp` keeps the battle dialog's
+encounter context, and when the dialog closes it gives each partner officer the share vanilla would
+have given it as one of the player's own (`f * battleXp / officerCount`, counting the side's officers
+plus the partner's, with battle XP measured as the player's gain minus what the bonus pool paid) as
+one `oxp:<owner member id>` grant. The owner adds
 it to the officer on that ship. Mirror ids map to owner ids through `CoopFleetMirror.ownerMemberIdFor`.
 
 With `coop.allyRecovery` on, `CoopAllyLossApplier` hands each lost ship to `CoopPartnerRecovery`
 before removing it. The next free campaign frame shows a dialog: Recover one, Recover all, or Leave
 them. Recovery follows vanilla's `recoverShips`: D-mods via `DModManager`, hull and CR from the
-fleet's recovered ranges, and the officer comes back if still free. Each lost ship gets vanilla's
-own check first (`Misc.isShipRecoverable`, never for an unboardable hull), so the owner is offered
-what they would have been offered after their own battle. The offer is transient: a reload before
-answering loses it.
+fleet's recovered ranges, and the officer comes back if still free; an AI core stays aboard unless
+it now commands another ship. Each lost ship gets vanilla's own check first
+(`Misc.isShipRecoverable`, never for an unboardable hull), so the owner is offered what they would
+have been offered after their own battle. The offer is transient: a game load or a new game drops it
+(`CoopModPlugin.clearPreviousGameStatics`), so it can never appear in another save.
 
 ## Partner Exchange and real loadouts
 
 `coop_exchange` opens a dialog: Give a ship (any but the flagship, never the last ship) or Send cargo.
 A ship travels as a `CoopShipDetail` line, the same record shared storage uses, so the refit,
-D-mods, S-mods, hull, CR, name and modules arrive intact. The officer stays with the giver. The giver
-removes the gift only after the send; the receiver adds it once per ledger id.
+D-mods, S-mods, hull, CR, name and modules arrive intact. The officer stays with the giver, and an AI
+core goes back into the giver's cargo. The giver removes the gift only after the send (for cargo,
+only the stacks that went on the wire); the receiver adds it once per ledger id. The transport
+acknowledges a gift on arrival, so a receiver that cannot add it retries each frame for about 5 s
+and then sends it back under `return-<ledger id>`, which is never bounced again. A gift the transport
+discards undelivered goes back into the giver's fleet; the refund and a send-back share that
+`return-` id, so only one of them lands.
 
 While a player's Fight Alongside is on, their pump sends `FLEET_REFIT` every time their loadouts
 or flagship change and once a minute: a first `@flagship|<member id>` line naming their flagship,
@@ -211,6 +235,8 @@ Known gaps, by design for this pass:
 | 1 | Full `gradlew clean test build` on a machine with the game | green, including the two new test classes |
 | 2 | Treasury: host and guest each buy and sell, then compare wallets | identical after each trade; one `running` log line per side |
 | 3 | Treasury first merge, then save, quit and reload both | sum after the first session; no second merge after reload |
+| 3a | Treasury: the guest reloads a save from before its first merge, then connects | host log `refused a second first-session merge`; within 15 s the guest's wallet equals the host's, not the host's plus the guest's old balance |
+| 3b | Shared XP: one player reloads a save one battle behind, then connects | within 15 s `caught up by` in that player's log; both XP totals equal; at max level the total still only rises |
 | 4 | Joint battle with `coop_ally` on | partner ships carry `coop.partnerShip`; the banner shows once |
 | 5 | Flagship held in reserve by the allied admiral; the partner flies a ship that is not their largest | log line `Coop deployed the partner's flagship` names the partner's own flagship and it enters from the player edge; a mothballed flagship logs `left the partner's flagship ... in reserve` |
 | 6 | Over Parsec, player 2 auto-pilots the flagship and Pilot Next Ship cycles only partner ships | as described; with the options off, the old cycle |
@@ -223,7 +249,9 @@ Known gaps, by design for this pass:
 | 13 | Host turns on `coop.archonMode` only | every rule in the table reads on; `coop.joint.mode` reads `CO_ADMIRALS` |
 | 14 | Shared story points: either player spends one, then both level up together | both pools drop by one, then rise by one (not two) |
 | 15 | Free respec: Character screen, respec | `Coop free respec: gave back the story point` in the log, story points unchanged afterwards. If vanilla's respec does not lower skill levels in the same frame window, nothing is refunded: report it |
-| 16 | Partner Exchange: give a refitted ship, then send 100 supplies | it arrives with the same weapons, hullmods, D-mods and hull damage; the giver's officer is unassigned, not gone |
+| 16 | Partner Exchange: give a refitted ship, then send 100 supplies | it arrives with the same weapons, hullmods, D-mods and hull damage; the giver's officer is unassigned, not gone; a ship with an AI core leaves the core in the giver's cargo |
+| 16a | Partner officer XP: Fight Alongside, the partner's officered ship fights in your battle | after the dialog closes, `sent shares for N partner officer(s)` on your side and `gained ... XP in the partner's battle` on the partner's |
+| 16b | Recovery offer: lose a ship in the partner's battle, leave the offer unanswered, load another save | no recovery dialog in the other save; log `dropped 1 unanswered ship(s) from the previous game` |
 | 17 | Fight Alongside on, refit a ship, wait 10 s, then fight a joint battle | the partner's screen shows your fit on that ship, not the stock variant |
 | 18 | One player edits a hull's OP in a mod CSV, then connects | refused at handshake with a `content hulls:` line |
 | 19 | Nexerelin on both, `coop.nexerelinCompat` on: guest log after connect | `Coop guest Nexerelin pass removed N more script(s) and M listener registration(s)`; the suppression coverage (with `coop.debug.diagnostics`) shows `SectorManager`, `DiplomacyManager`, `Nex_PirateBaseManager` suppressed |
