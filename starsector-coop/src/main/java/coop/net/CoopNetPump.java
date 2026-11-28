@@ -92,6 +92,16 @@ public class CoopNetPump implements EveryFrameScript {
      * target; a step below this is estimator noise, not a link that changed.
      */
     private static final long INTERP_DELAY_STEP_MILLIS = 25L;
+    /**
+     * A narrower delay is adopted only once the estimator has asked for nothing as wide as the current
+     * one for this long. Widening still takes one hold. Archon follow pass (2026-11-28): two games on
+     * one Mac hitch in bursts, and the old symmetric rule walked the delay 210 -> 270 -> 210 ms every
+     * five seconds (guest and host logs), so each burst met a buffer that had just been given back
+     * and the partner's fleet ran dry, coasted and caught up. Fast to widen, slow to narrow is the
+     * usual jitter-buffer shape; the cost is up to a tenth of a second more lag on a link that was
+     * jittery in the last half minute.
+     */
+    static final long INTERP_DELAY_NARROW_CALM_MILLIS = 30_000L;
     /** How often each side reports what it is receiving. */
     private static final long LINK_STATUS_INTERVAL_MILLIS = 5_000L;
     /** How often the fallback/degraded rules are evaluated. Cheap; the rules are all time thresholds. */
@@ -401,6 +411,8 @@ public class CoopNetPump implements EveryFrameScript {
             Math.round(coop.fleet.CoopMotionTimeline.DELAY_SECONDS * 1000.0);
     /** Wall clock of the last delay change; the hold half of the delay hysteresis. */
     private long interpolationDelayChangedAtMillis;
+    /** Wall clock the estimator last asked for at least the applied delay (less one step). */
+    private long interpolationDelayWantedAtMillis;
     private long nextLinkStatusAtMillis;
     private long nextLinkEvalAtMillis;
     /** The peer's latest {@code LINK_STATUS}; the other half of the UDP-blocked evidence. */
@@ -10376,6 +10388,7 @@ public class CoopNetPump implements EveryFrameScript {
         applyCadenceTier(CoopCadenceTier.DEFAULT, "session edge", false, now);
         interpolationDelayMillis = Math.round(coop.fleet.CoopMotionTimeline.DELAY_SECONDS * 1000.0);
         interpolationDelayChangedAtMillis = 0L;
+        interpolationDelayWantedAtMillis = 0L;
         motionTimeline.setDelaySeconds(coop.fleet.CoopMotionTimeline.DELAY_SECONDS);
     }
 
@@ -10488,10 +10501,12 @@ public class CoopNetPump implements EveryFrameScript {
      * session went 200 -> 300 ms within a second of starting, on both sides. Jitter is paid for in
      * milliseconds now, not in intervals.
      *
-     * <p>Two hysteresis rules keep the cursor from chasing the target it is measured against: a new
-     * value has to differ from the applied one by at least {@link #INTERP_DELAY_STEP_MILLIS}, and any
-     * value is held {@link #INTERP_DELAY_HOLD_MILLIS}. The first value of a session is exempt from
-     * both, so a session settles on its measured buffer immediately instead of sitting on the initial
+     * <p>Three hysteresis rules keep the cursor from chasing the target it is measured against: a new
+     * value has to differ from the applied one by at least {@link #INTERP_DELAY_STEP_MILLIS}, any
+     * value is held {@link #INTERP_DELAY_HOLD_MILLIS}, and a narrower value also waits until nothing
+     * as wide has been asked for in {@link #INTERP_DELAY_NARROW_CALM_MILLIS}, so bursty jitter keeps
+     * the buffer it needs instead of giving it back between bursts. The first value of a session is
+     * exempt from all three, so a session settles on its measured buffer immediately instead of sitting on the initial
      * constant until something moves a full step. With no ceiling there is no clamp-bound exception
      * either: the targets are continuous in sigma, so a delay parked on the floor tier's 400 ms is
      * one 25 ms step from moving, where whole-interval targets left it 100 ms — half an interval —
@@ -10525,6 +10540,9 @@ public class CoopNetPump implements EveryFrameScript {
      * private so the hysteresis can be driven with exact targets in tests.
      */
     void applyInterpolationDelayTarget(long now, long target) {
+        if (target > interpolationDelayMillis - INTERP_DELAY_STEP_MILLIS) {
+            interpolationDelayWantedAtMillis = now; // still wants about this much buffer, or more
+        }
         if (target == interpolationDelayMillis) {
             return;
         }
@@ -10536,9 +10554,14 @@ public class CoopNetPump implements EveryFrameScript {
             if (now - interpolationDelayChangedAtMillis < INTERP_DELAY_HOLD_MILLIS) {
                 return;
             }
+            if (target < interpolationDelayMillis
+                    && now - interpolationDelayWantedAtMillis < INTERP_DELAY_NARROW_CALM_MILLIS) {
+                return;
+            }
         }
         interpolationDelayMillis = target;
         interpolationDelayChangedAtMillis = now;
+        interpolationDelayWantedAtMillis = now;
         motionTimeline.setDelaySeconds(target / 1000.0);
         CoopLog.info(CoopNetPump.class, "Coop interpolation delay -> " + target
                 + " ms (peer " + peerCadenceTier.hz() + " Hz, jitter sigma "

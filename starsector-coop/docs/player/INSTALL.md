@@ -446,9 +446,11 @@ on the Coop Options page, and the guest sees the host's value there.
   the partner's ships from the tactical map. It may not take effect in every battle yet. Leave it off
   if orders to the partner's ships are ignored.
 - **Follow Partner**, an ability bar toggle next to **Fight Alongside**. While it is on, your fleet
-  stays within close range of your partner's fleet in the same system or in hyperspace, so their
-  fights can pull you in. It does not follow through jump points. How close it keeps you is the
-  **Follow distance** setting (100 to 2000, default 250), which each player sets for themselves.
+  keeps pace behind your partner's fleet in the same system or in hyperspace, so their fights can
+  pull you in, and parks beside them when they stop. Click anywhere to steer yourself: following
+  waits while you stay within range and picks up again once you leave it. It does not follow through
+  jump points. The range is the **Follow distance** setting (100 to 2000, default 250), which each
+  player sets for themselves; behind a moving partner your fleet keeps about half that distance.
 - While **Fight Alongside** is on, your ships fight in your partner's battles with your own
   weapons and hullmods, not the stock versions.
 - When you connect, the game also checks that both PCs loaded the same ships, weapons, hullmods and
