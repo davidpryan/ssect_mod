@@ -664,11 +664,6 @@ public class JointCommandCombatPlugin extends BaseEveryFrameCombatPlugin {
     // ---- remote pilot ----------------------------------------------------------------------------
 
     /**
-     * Hands the partner's latest piloting input to Cooperative Combat ({@link JointRemotePilot}'s
-     * custom-data contract), or takes it away once it goes stale. A screen aim (from a video of this
-     * screen) is placed with this machine's own view.
-     */
-    /**
      * No partner fleet in this battle, so no joint command, but join any battle may still have handed
      * the partner a ship here as Cooperative Combat player 2: their keys and mouse still count. Every
      * other line (an order, a map line) needs joint command and is dropped, as it was before.
@@ -685,6 +680,11 @@ public class JointCommandCombatPlugin extends BaseEveryFrameCombatPlugin {
         publishRemotePilot(nowMillis);
     }
 
+    /**
+     * Hands the partner's latest piloting input to Cooperative Combat ({@link JointRemotePilot}'s
+     * custom-data contract), or takes it away once it goes stale. A screen aim (from a video of this
+     * screen) is placed with this machine's own view.
+     */
     private void publishRemotePilot(long nowMillis) {
         String key = JointRemotePilot.key(pilotPlayer);
         Map<String, Object> value = remotePilot.publishable(nowMillis, (fx, fy) -> {

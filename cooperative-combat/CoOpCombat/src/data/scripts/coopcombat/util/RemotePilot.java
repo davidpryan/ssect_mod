@@ -22,14 +22,13 @@ import java.util.Map;
  * </pre>
  *
  * Anything older than {@link #STALE_MILLIS}, or of the wrong shape, counts as nothing held. Only
- * plain JDK types cross between the two mods. This mod writes {@link #PILOT_PREFIX} back: the id of
- * the ship each player flies, so starsector-coop can centre the partner's view on it.
+ * plain JDK types cross between the two mods. Which ship each player flies goes back to
+ * starsector-coop as {@code coop.pilotedShip.p<N>} ({@link PartnerShips#PILOTED_SHIP_PREFIX}), so it can
+ * centre the partner's view on it.
  */
 public final class RemotePilot {
 
     public static final String KEY_PREFIX = "coop.remotePilot.p";
-    /** Written by this mod each frame: the combat ship id player N flies, absent if none. */
-    public static final String PILOT_PREFIX = "coop.ccPilot.p";
     /** A little longer than starsector-coop's own 300 ms, so the two limits never fight. */
     public static final long STALE_MILLIS = 400L;
 
