@@ -13,7 +13,7 @@ going further.
    ```sh
    cd ~ && git clone https://github.com/whryan/ssect_mod.git && cd ssect_mod
    ```
-   Use the `main` branch.
+   Until pull request #1 (the RC9 move) is merged, run `git checkout rc9` after cloning.
 3. Start Starsector once and quit, so its `mods` folder exists.
 4. Download **LunaLib** (from its forum thread or the Lukas04/StarsectorLunaLib releases on GitHub)
    and unzip it into the game's `mods` folder. Step 1 below prints where that folder is.
