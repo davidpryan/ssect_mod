@@ -1,6 +1,6 @@
 # Codebase Map
 
-Orientation map for the Starsector co-op mod. Last checked against the tree on 2026-11-28 (0.2.2 RC9 port plus the Archon-track branch, through `archon/shared-bounties`, Follow Partner smoothing, the usability pass, Teleport to Partner, remote pilot, the battle view, the battle stream, the view-lag pass, the background-run fix, the test bridge's token, allow-list and drive verbs, the test run's notices, moveaway, one-time unpause and in-game screenshots, its motion bursts, and its campaign checks' dock and trade verbs).
+Orientation map for the Starsector co-op mod. Last checked against the tree on 2026-11-28 (0.2.2 RC9 port plus the Archon-track branch, through `archon/shared-bounties`, Follow Partner smoothing, the usability pass, Teleport to Partner, remote pilot, the battle view, the battle stream, the view-lag pass, the background-run fix, the test bridge's token, allow-list and drive verbs, the test run's notices, moveaway, one-time unpause and in-game screenshots, its motion bursts, its campaign checks' dock and trade verbs, and the shared faction: blueprints, saved designs, custom production and administrators).
 
 P26 remains PARTIAL. M1/M2, shared wrecks and M3 are accepted within their recorded scope. M4/M5 have bounded MCP execution, lifecycle and travel evidence; native visual acceptance remains open. Guest-proximity encounter triggering remains unbuilt. Decisions and deferred gates live in [the plan](COOP_MP_IMPLEMENTATION_PLAN_V1.md#phase-26-hyperspace-ambient-world-replication-post-v1--slipstreams--abyssal-encounters); dated M3, M4 and M4/M5 acceptance reports retain the run history.
 
@@ -202,11 +202,15 @@ Owns: every wire type, since the enum lives here.
   `CoopMotionSpeedProbe`. Owns `FLEET_SNAPSHOT`, `FLEET_ROSTER`,
   `FLEET_ROSTER_REQUEST`, `NPC_FLEET_SET`, `NPC_FLEET_MOTION`, `RESPAWN_PLAYER`.
 
-### `coop.campaign` (74 classes) - shared world state
+### `coop.campaign` (75 classes) - shared world state
 
 - `CoopCampaignReplicator` - the hub; the pump calls its `tickWorldDeltas`, `tickOrbitSync`,
-  `tickPlayerRepSync`, `tickBarAcceptance`, `tickBarPool`, `tickColony*`, `tickExpeditionWarnings`,
-  `tickSharedBounties`, `tickMarketSyncGate`.
+  `tickPlayerRepSync`, `tickBarAcceptance`, `tickBarPool`, `tickColony*`, `tickFactionShare`,
+  `tickExpeditionWarnings`, `tickSharedBounties`, `tickMarketSyncGate`.
+- `CoopFactionShareLive` - the engine side of the shared faction (`coop.colony.CoopFactionShare`'s
+  sources): faction blueprints and priorities, the refit screen's saved designs (RC9's
+  `SavedVariantData`, through method handles), the custom production book and its month-end hold,
+  the administrator roster and governors, and the construction-abort refund.
 - `CoopBountyAuthority` / `CoopHostBounty` / `CoopBountySync` / `CoopPersonBountyIntel` /
   `CoopPartnerKillBattle` - Archon track, host policy `coop.guestQuests`: the host's person bounties
   on the guest (`BOUNTY_SET`, a full set sent when its hash changes, reconciled into coop intel), and
@@ -435,10 +439,18 @@ Owns: every wire type, since the enum lives here.
   `CoopAllyLossApplier` is the one place allowed to remove ships from, or write hull and CR on, the
   local player's real fleet. Owns `BATTLE_BEGIN`, `BATTLE_STATUS`, `BATTLE_END`, `BATTLE_RESULT`,
   `ENGAGE_GUEST`, `DIALOG_BEGIN`, `ALLY_BATTLE_JOIN`, `ALLY_BATTLE_RESULT`.
-- **`coop.colony`** (7) - shared player faction. `CoopColonySync` (found/abandon),
+- **`coop.colony`** (14) - shared player faction. `CoopColonySync` (found/abandon),
   `CoopColonyManagement` (industries, construction queue, toggles), `CoopColonyIncome`,
-  `CoopRaidOutcomeSync`, `CoopExpeditionWarning` + `Sync` + `Intel`. Owns `COLONY_FOUNDED`,
-  `COLONY_ABANDONED`, `COLONY_MGMT`, `COLONY_INCOME`, `EXPEDITION_WARNING`, `RAID_RESULT`.
+  `CoopRaidOutcomeSync`, `CoopExpeditionWarning` + `Sync` + `Intel`. Archon track, the faction's
+  state outside the colony screen: `CoopFactionShare` (pure: polls each source's sections, sends the
+  changed ones whole, host baseline then guest sections, a host echo for crossing edits) with its
+  sources `CoopBlueprintShare` (`coop.sharedBlueprints`), `CoopDesignShare` (`coop.sharedDesigns`),
+  `CoopProductionShare` + `CoopProductionHold` (`coop.sharedProduction`; the guest hides its gathering
+  point for the month end so only the host produces) and `CoopAdminShare` (`coop.sharedAdmins`);
+  `CoopConstructionRefunds` (an engine-aborted construction refund kept once between both games).
+  The faction share rides `COLONY_MGMT` under a `share` field, routed before the colony decoder. Owns
+  `COLONY_FOUNDED`, `COLONY_ABANDONED`, `COLONY_MGMT`, `COLONY_INCOME`, `EXPEDITION_WARNING`,
+  `RAID_RESULT`.
 - **`coop.save`** (7) - `CoopSaveCheckpoint` (host saves -> guest autosaves), `CoopGuestSnapshot` /
   `Factory` / `Store`, `CoopSaveIndex` + `CoopSaveIndexSchema`, `CoopCampaignGuard` (the only reader
   of `coop.expectedCampaignId`; a loaded save whose campaign id differs from the invite's, or that
@@ -471,14 +483,16 @@ Owns: every wire type, since the enum lives here.
   the campaign day count (cycle times 360 plus the day into the cycle). Owns `MARK`.
 - **`coop.newgame`** (3) - `CoopNewGameDialogPlugin` (guest-aware New Game dialog),
   `CoopNewGameChoices`, `CoopWorldSettings` (the two settings a sector cannot be asked for later).
-- **`coop.debug`** (21) - `CoopAgentBridge` (dormant localhost TCP listener), `CoopAgentCommands`
+- **`coop.debug`** (22) - `CoopAgentBridge` (dormant localhost TCP listener), `CoopAgentCommands`
   (verb -> handler registry + JSON codec), `CoopBridgeAccess` (launch-line token and verb
   allow-list), `CoopOwnFleetProbe`, `CoopDebugClockAlignment`
   (paused, forward-only clock alignment for paired QA samples), `CoopTestHarness` (Archon test
   verbs), `CoopTestDrive` (the semi-automated run's `hello`/`connect`/`press`/`combat`/`notice`/
   `moveaway`/`screenshot`/`screenshotget`/`burst`/`burstget`), `CoopTestCampaign` (the run's trade check:
   `dock` beside a market and open its dialog, jumping there first if asked, and `trade`, a scripted buy
-  or sale at the docked market reported through `SectorAPI.reportPlayerMarketTransaction`), `CoopTestBurst` + `CoopTestBurstFrame`
+  or sale at the docked market reported through `SectorAPI.reportPlayerMarketTransaction`),
+  `CoopTestFactionShare` (the run's shared-faction check: `factionshare` digests and contents,
+  `blueprint`, `savedesign`, `production`), `CoopTestBurst` + `CoopTestBurstFrame`
   (a few seconds of one trace row per drawn frame plus a small picture every few frames; rows close in
   the same render hooks as the screenshot, and `CoopTestBurst.note`/`event` are one field read when no
   burst runs), `CoopTraceRead` (a number off an object by getter or field name, through method
@@ -806,6 +820,7 @@ Most important first.
 | The host's bounties on the guest | `coop/campaign/CoopBountyAuthority.java` (capture, kill credit); `coop/campaign/CoopBountySync.java` (kill rule, reconcile, guest styling); `coop/campaign/CoopPersonBountyIntel.java`; `coop/net/CoopNetPump.java` (`handleBattleResult`, the pre-reconcile hook); `coop/combat/CoopBattleResultReconciler.java` (`survivorCaptainsFirst`); `docs/ARCHON_TRACK.md` "Shared host bounties design" |
 | Content mods, Nexerelin | `coop/compat/nex/CoopMarketOwnershipSync.java`; `coop/compat/nex/CoopNexGuestScripts.java`; `coop/fleet/CoopNpcFleetSuppressor.java`; `coop/seed/CoopSectorFingerprint.java` (what a reconnect checks); `docs/ARCHON_TRACK.md` "Nexerelin support design" |
 | Colony sync | `coop/colony/CoopColonySync.java`; `coop/colony/CoopColonyManagement.java`; `coop/colony/CoopColonyIncome.java`; `coop/rewards/CoopRewardSplitter.java`; `coop/colony/CoopExpeditionWarningSync.java`; `CoopCampaignReplicator.tickColony*` |
+| Shared faction (blueprints, designs, production, admins) | `coop/colony/CoopFactionShare.java` and its four sources; `coop/campaign/CoopFactionShareLive.java`; `CoopCampaignReplicator.tickFactionShare` and `handleColonyMgmt`; `src/test/java/coop/colony/CoopFactionShareTest.java` |
 | Launcher setting | `coop/config/CoopOptionsRegistry.java` (add the key to the schema first); `src/launcher/java/coop/launcher/CoopLauncherConfig.java`; `src/launcher/java/coop/launcher/CoopLauncherApp.java`; `coop/CoopModPlugin.java` (`publishLauncherProperties`, `oneShotConsentKeys`); `docs/player/INSTALL.md` |
 | A new hotkey or HUD line | `coop/input/CoopMarkInputListener.java` (the pattern); `CoopTimeLock.syncMarkInputListener`; `coop/ui/CoopLinkHud.java`; `coop/ui/CoopHudState.java` + `CoopHudNotice.java`; `coop/ui/CoopBitmapFont.java` for anything drawn rather than written |
 | Handshake or connection refusal | `coop/handshake/CoopHandshakeManifest.java`; `coop/handshake/CoopHandshakeDiff.java`; `coop/net/CoopNetService.java` (lobby round, abuse limits, token filter); `coop/net/CoopConnectionDoctor.java` + `CoopPortMapper.java`; `coop/ui/CoopDesyncReason.java` + `CoopDesyncDialog.java` |

@@ -154,6 +154,17 @@ are shared; with it off they are yours alone, and the Coop Options page's Send c
 thing that moves money between you. The player who salvages keeps the loot; consuming a shared wreck
 removes it from the other map. Survey data stays with the player who performed the survey.
 
+**The faction you run together.** With Archon mode on, the rest of the player faction is one for
+both of you as well: the blueprints you know (and the priorities and auto-enable switches on the
+Doctrine and Blueprints screen), the ship designs you save on the refit screen, the custom production
+order book, and the colony administrators. Either of you can learn, save, order, hire, let go or
+assign, and the other's game follows within a few seconds. Each has its own switch under Archon mode
+on the Coop Options page. Custom production is made once, by the host's game, at the month's end, and
+paid once from the shared wallet (with separate wallets the host pays for the whole order); the
+production report appears only on the host's screen. Administrators' salaries are paid once between
+you. Sharing never takes a blueprint away: once either of you knows one, both do. The refit screen's
+recently-removed list and the autofit settings stay your own.
+
 **Neither, in this release.** Contacts and the missions contacts offer are local to each player.
 The guest's game posts no person bounties of its own; the script that generates them is one of the
 ones held back so it does not spawn a second copy of the host's world. With the option below on, the
@@ -258,6 +269,12 @@ industry finishes, at which point the lagging side is forced to completion; the 
 past the gap between the two starts. And a colony's commodity shortage markers can disagree, because
 each engine solves supply for the whole sector on its own schedule. The host's reading is the one to
 trust.
+
+An open refit or custom production screen may not show your partner's change until you close and
+reopen it. A blueprint or saved design from a mod only one of you runs stays on that player's game.
+When the game drops a queued construction it can no longer build, it refunds the cost; each game
+keeps half, so the shared wallet gets the refund back once (with separate wallets, each of you gets
+half).
 
 The guest has no hostile-activity meter. Its own copy predicted nothing real, because the fleets it
 would have spawned are suppressed, so the mod ends it. The co-op expedition warning, the one with a

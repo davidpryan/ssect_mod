@@ -164,6 +164,29 @@
 	# true|false | applies: next battle result | Archon track
 	"coop.allyRecovery":true,
 
+	# Archon track. true shares the refit screen's saved ship designs: one saved or removed by either
+	# player shows the same for both. false keeps each player's own. Needs coop.archonMode.
+	# true|false | applies: immediately | Archon track
+	"coop.sharedDesigns":true,
+
+	# Archon track. true gives both players one set of known blueprints (ships, weapons, fighters,
+	# industries, hull mods) and shares the Doctrine and Blueprints priority and auto-enable choices.
+	# false keeps each player's own. Needs coop.archonMode.
+	# true|false | applies: immediately | Archon track
+	"coop.sharedBlueprints":true,
+
+	# Archon track. true gives both players one custom production order book and delivery point; the
+	# host's game produces and charges the orders once a month. false keeps each player's own orders.
+	# Needs coop.archonMode.
+	# true|false | applies: immediately | Archon track
+	"coop.sharedProduction":true,
+
+	# Archon track. true gives both players one roster of colony administrators, lets either choose
+	# who governs each colony, and splits salaries like colony upkeep. false keeps each player's own.
+	# Needs coop.archonMode.
+	# true|false | applies: immediately | Archon track
+	"coop.sharedAdmins":true,
+
 	# Archon track. How the partner commands their own ships in a battle the other player fights.
 	# CO_ADMIRALS: both may order every ship. OWN_SHIPS: hotkeys over the stream. OFF leaves them
 	# to the allied admiral, as does Archon mode off.

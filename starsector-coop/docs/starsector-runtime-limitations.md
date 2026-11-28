@@ -476,6 +476,31 @@ The host is canonical. Worth revisiting only if a shortage sticks on one side lo
 
 The colony screen reached from the command tab (`CoreUITabId.OUTPOSTS`) docks nothing and fires no market callback, so `CoopInteractionGate`, which keys claims on the entity a dialog opened, had nothing to key on. No engine call reports which colony that tab shows and none closes the core UI, so the claim is taken for the synthetic entity id `coop:colony-management`: while either player has the tab open, the other sees "Remote player is interacting: colony management" and is bounced to the INTEL tab. The lockout is global (the second player cannot edit a different colony either) and the bounce is a tab switch, not a closed screen.
 
+### Faction state outside the colony screen lives on each engine
+
+Blueprints, saved ship designs, the custom production book and the administrator roster are each
+engine's own: `FactionAPI` known and priority sets, `SectorAPI.getAutofitVariants()` (RC9's
+`CampaignEngine.savedVariantData`: per base hull a `visible` array of four `VariantResolver` slots
+and a `recent` set, both private, reached with method handles), `FactionProductionAPI`, and
+`CharacterDataAPI.getAdmins()`. The Archon rules `coop.sharedBlueprints`, `coop.sharedDesigns`,
+`coop.sharedProduction` and `coop.sharedAdmins` copy them (`coop.colony.CoopFactionShare`). Engine
+facts those rules depend on, read from the RC9 jars:
+
+- `SavedVariantData.getVisible(hull)` creates a hull's entry on first look, seeded with the first
+  four of `getStockGoalVariants(hull)`; a saved design is a `HullVariantSpec` with an `svd_` id and
+  source `REFIT`, kept in `variantMap` by id. The refit screen saves and removes through
+  `addToVisible(int, HullVariantSpec)` and `removeFromVisible(int, HullVariantSpec)`.
+- `CoreScript.doCustomProduction` runs at the month end only, and returns at once when the
+  gathering point is null; the month's last economy step fires `EconomyTickListener.reportEconomyTick`
+  just before. Both engines would otherwise produce and charge the same orders.
+- `BaseIndustry.buildNextInQueue` refunds a queued item it cannot build to the local player, so both
+  engines pay the refund.
+- `Market.getAdmin()` creates a default person when none is set (and returns the player for a
+  player-governed colony); the governor is read from the private `admin` field instead.
+  `Market.setAdmin` clears the old administrator's `AdminData.market` but never sets the new one's.
+- Administrator salaries are in the monthly report's `ADMIN` node under `OUTPOSTS`
+  (`Misc.getAdminSalary`, from the person's `$ome_adminTier`).
+
 ## Story content gated off the guest
 
 `CoopStoryChainGate` publishes `$coopIsGuest` on sector memory from the `CoopModPlugin.beginGameSession()` prologue (set on a guest launch, unset on host or no-role). Nine vanilla `rules.csv` rows are replaced by id with `!$global.coopIsGuest` appended: `goToTheGABarEventOption`, `goToGA_barEvent`, `gaAddOptionMeetProvost`, `gaIntro2surveyOpen`, `gaDHOhookStart`, `gaDHOhookStartDev`, `gaDHOjustFoundArrayStart`, `hamatsu_PostShipRecoverySpecial`, `gaDevMenuOption`. Everything downstream of the Galatia Academy chain tests state only those roots can write. Tutorial-only entries are unreachable because the mod forces the tutorial skip. `CoopRulesFileTest` pins the gate on every root and the file's id uniqueness. The commission rows under Storage above use the same mechanism.

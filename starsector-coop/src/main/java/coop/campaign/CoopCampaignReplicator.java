@@ -61,7 +61,14 @@ import com.fs.starfarer.api.campaign.OptionPanelAPI;
 import com.fs.starfarer.api.campaign.TextPanelAPI;
 import com.fs.starfarer.api.campaign.comm.IntelInfoPlugin;
 import com.fs.starfarer.api.campaign.comm.IntelManagerAPI;
+import coop.colony.CoopAdminShare;
+import coop.colony.CoopBlueprintShare;
 import coop.colony.CoopColonyIncome;
+import coop.colony.CoopConstructionRefunds;
+import coop.colony.CoopDesignShare;
+import coop.colony.CoopFactionShare;
+import coop.colony.CoopProductionHold;
+import coop.colony.CoopProductionShare;
 import coop.compat.nex.CoopLiveMarketEngine;
 import coop.compat.nex.CoopMarketOwnershipSync;
 import coop.compat.nex.CoopNexCompat;
@@ -384,6 +391,35 @@ public final class CoopCampaignReplicator
     static final long COLONY_MGMT_POLL_INTERVAL_MILLIS = 2000L;
     private long lastColonyMgmtPollMillis;
 
+    // Archon track: the shared faction's own state outside the colony screen -- blueprints, saved
+    // ship designs, custom production and administrators -- one Archon rule each. Each report rides
+    // COLONY_MGMT under its own "share" field (CoopMessages.factionShare), so it is reliable with no
+    // new message type. See CoopFactionShare; the engine side is CoopFactionShareLive.
+    private final CoopFactionShareLive.Production productionEngine = new CoopFactionShareLive.Production();
+    private final CoopFactionShareLive.Designs designEngine = new CoopFactionShareLive.Designs();
+    /** Guest only: empties the gathering point for the one month-end call, so the host produces once. */
+    private final CoopProductionHold productionHold = new CoopProductionHold(productionEngine,
+            () -> isGuest() && factionRuleOn(coop.config.CoopOptionsRegistry.SHARED_PRODUCTION));
+    private final CoopAdminShare adminShare = new CoopAdminShare(new CoopFactionShareLive.Admins(),
+            () -> factionRuleOn(coop.config.CoopOptionsRegistry.SHARED_ADMINS));
+    private final CoopFactionShare factionShare = new CoopFactionShare(new FactionShareLink(), List.of(
+            new CoopBlueprintShare(new CoopFactionShareLive.Blueprints(),
+                    () -> factionRuleOn(coop.config.CoopOptionsRegistry.SHARED_BLUEPRINTS)),
+            new CoopDesignShare(designEngine,
+                    () -> factionRuleOn(coop.config.CoopOptionsRegistry.SHARED_DESIGNS)),
+            new CoopProductionShare(productionEngine,
+                    () -> factionRuleOn(coop.config.CoopOptionsRegistry.SHARED_PRODUCTION)),
+            adminShare));
+    private long lastFactionSharePollMillis;
+    private boolean productionHoldRegistered;
+    /** Splits an engine-aborted construction's refund, which both engines pay. */
+    private final CoopConstructionRefunds constructionRefunds =
+            new CoopConstructionRefunds(new CoopFactionShareLive.Refunds());
+
+    {
+        productionEngine.setHold(productionHold);
+    }
+
     // Phase 24 milestone 3: colony income. No money crosses the wire -- both engines pay their own
     // player the full local colony net at month end, and each deducts its own half. COLONY_INCOME
     // carries the host's figure for drift logging only. See CoopColonyIncome.
@@ -548,6 +584,22 @@ public final class CoopCampaignReplicator
             CoopLog.warn(CoopCampaignReplicator.class,
                     "Could not register coop economy month-end listener; colony income will not split", ex);
         }
+        // Archon track: the shared faction state starts over with every session (the host's copy
+        // wins on reconnect), and the guest's month-end production hold needs the same listener
+        // manager. The hold does nothing on the host, or with coop.sharedProduction off.
+        factionShare.start();
+        designEngine.clearCache();
+        lastFactionSharePollMillis = 0L;
+        constructionRefunds.reset();
+        try {
+            sector.getListenerManager().addListener(productionHold, true);
+            productionHoldRegistered = true;
+        } catch (RuntimeException | LinkageError ex) {
+            productionHoldRegistered = false;
+            CoopLog.warn(CoopCampaignReplicator.class,
+                    "Could not register the coop production hold; with shared production on, the guest's"
+                            + " game would produce the orders too", ex);
+        }
         // Phase 24 M3: a (re)start re-arms the host's warning rebroadcast so a fresh connection gets
         // the full set, and drops any management baseline left over from the last session. The
         // management poll re-arms too: a hash from the last session says nothing about what the peer
@@ -614,6 +666,19 @@ public final class CoopCampaignReplicator
             colonyIncomeCapture.reset();
         }
         colonyIncomeCapture = null;
+        productionHold.release();
+        if (sector != null && productionHoldRegistered) {
+            try {
+                sector.getListenerManager().removeListener(productionHold);
+            } catch (RuntimeException | LinkageError ex) {
+                CoopLog.warn(CoopCampaignReplicator.class, "Failed to remove the coop production hold", ex);
+            }
+        }
+        productionHoldRegistered = false;
+        factionShare.reset();
+        designEngine.clearCache();
+        lastFactionSharePollMillis = 0L;
+        constructionRefunds.reset();
         colonyMgmtDiff.reset();
         colonyMgmtPoll.reset();
         lastColonyMgmtPollMillis = 0L;
@@ -4034,6 +4099,117 @@ public final class CoopCampaignReplicator
     }
 
     /**
+     * Archon track, every frame: the shared faction state (blueprints, saved designs, custom
+     * production, administrators) on the colony-management cadence, plus two per-frame duties that
+     * must not wait for it: putting back a held gathering point, and splitting an engine-aborted
+     * construction refund. Timed with the colony-management section, its nearest neighbour.
+     */
+    public void tickFactionShare() {
+        productionHold.release();
+        if (!isActive()) {
+            return;
+        }
+        constructionRefunds.tick(colonyScreenOpenOrPaused());
+        long nowMillis = now();
+        if (nowMillis - lastFactionSharePollMillis < CoopFactionShare.POLL_INTERVAL_MILLIS) {
+            return;
+        }
+        lastFactionSharePollMillis = nowMillis;
+        try {
+            factionShare.tick();
+        } catch (RuntimeException | LinkageError ex) {
+            CoopLog.warn(CoopCampaignReplicator.class, "Coop faction share: poll failed", ex);
+        }
+    }
+
+    /**
+     * True while no engine construction can finish: the game is paused, or the local player has the
+     * colony screen open (where removing a queued item is refunded by vanilla to whoever removed it).
+     */
+    private static boolean colonyScreenOpenOrPaused() {
+        try {
+            SectorAPI sector = Global.getSector();
+            if (sector == null || sector.isPaused()) {
+                return true;
+            }
+            com.fs.starfarer.api.campaign.CampaignUIAPI ui = sector.getCampaignUI();
+            return ui != null && ui.getCurrentCoreTab() == com.fs.starfarer.api.campaign.CoreUITabId.OUTPOSTS;
+        } catch (RuntimeException | LinkageError ex) {
+            return true;
+        }
+    }
+
+    private static boolean factionRuleOn(String key) {
+        try {
+            return coop.config.CoopArchonMode.on(coop.config.CoopOptionsPolicy.active(), key);
+        } catch (RuntimeException | LinkageError ex) {
+            return false;
+        }
+    }
+
+    /** The shared-faction state's wire, on this replicator's session. */
+    private final class FactionShareLink implements CoopFactionShare.Link {
+        @Override
+        public boolean canSend() {
+            return isActive();
+        }
+
+        @Override
+        public boolean isHost() {
+            return CoopCampaignReplicator.this.isHost();
+        }
+
+        @Override
+        public String localPlayerId() {
+            return session.localPlayerId();
+        }
+
+        @Override
+        public void send(String encodedReport) {
+            CoopCampaignReplicator.this.send(CoopMessages.factionShare(session.sessionId(), service.nextSeq(),
+                    now(), encodedReport));
+        }
+
+        @Override
+        public long nowMillis() {
+            return now();
+        }
+    }
+
+    /** Bridge and tests: what each shared-faction source holds. */
+    public Map<String, CoopFactionShare.Summary> factionShareSummary() {
+        return factionShare.summary();
+    }
+
+    /** Bridge: every saved design that is not a stock variant, as "hull|slot|variantId". */
+    public List<String> savedDesignsForBridge() {
+        List<String> out = new ArrayList<>();
+        Map<String, List<CoopDesignShare.Slot>> designs = designEngine.designs();
+        if (designs == null) {
+            return out;
+        }
+        for (Map.Entry<String, List<CoopDesignShare.Slot>> hull : new java.util.TreeMap<>(designs).entrySet()) {
+            for (int i = 0; i < hull.getValue().size(); i++) {
+                CoopDesignShare.Slot slot = hull.getValue().get(i);
+                if (slot.kind() == CoopDesignShare.SlotKind.CUSTOM) {
+                    out.add(hull.getKey() + "|" + i + "|" + slot.variantId());
+                }
+            }
+        }
+        return out;
+    }
+
+    /** Bridge: saves a copy of a variant as a design, as the refit screen does; "hull|slot|id" or null. */
+    public String saveDesignForBridge(com.fs.starfarer.api.combat.ShipVariantAPI variant) throws Throwable {
+        return designEngine.saveDesign(variant);
+    }
+
+    /** Bridge: removes a saved design, as the refit screen does. */
+    public boolean removeDesignForBridge(String variantId) throws Throwable {
+        return designEngine.removeDesign(variantId);
+    }
+
+    /**
      * Re-drives the inbound reports whose apply failed. The case this pays for is a market caught
      * mid-teardown or mid-registration: a second or two later the same absolute state applies
      * cleanly. When the budget runs out the report is abandoned but the market stays suppressed --
@@ -4085,6 +4261,8 @@ public final class CoopCampaignReplicator
      * exactly the case the caller must not record as synced.
      */
     private boolean applyColonyMgmt(CoopColonyManagement.State state) {
+        // The partner's queue replaces ours: a queued item that leaves because of it is not an abort.
+        constructionRefunds.forget(state.marketId());
         replayGuard.begin();
         try {
             return colonyMgmtApply.test(state);
@@ -4117,6 +4295,18 @@ public final class CoopCampaignReplicator
     }
 
     private void handleColonyMgmt(CoopMessages.Message message) {
+        // Archon track: a shared-faction report rides this type under its own field and is not a
+        // colony edit at all. Routed first, so it never reaches the colony decoder.
+        String share = CoopMessages.optionalPayloadString(message, CoopMessages.FACTION_SHARE_FIELD, null);
+        if (share != null) {
+            replayGuard.begin();
+            try {
+                factionShare.receive(share);
+            } finally {
+                replayGuard.end();
+            }
+            return;
+        }
         CoopColonyManagement.State state = CoopColonyManagement.decode(
                 CoopMessages.requiredPayloadString(message, "mgmt"));
         boolean firstApply = colonyMgmtLedger.apply(state);
@@ -4152,6 +4342,12 @@ public final class CoopCampaignReplicator
     @Override
     public boolean shouldSplitColonyIncome() {
         return isActive() && !replayGuard.isReplaying();
+    }
+
+    /** Archon track: with one shared administrator roster, both games charge every salary. */
+    @Override
+    public boolean countAdminSalaries() {
+        return factionRuleOn(coop.config.CoopOptionsRegistry.SHARED_ADMINS);
     }
 
     /**
@@ -7084,7 +7280,7 @@ public final class CoopCampaignReplicator
                 + " people=" + applied.size());
     }
 
-    private PersonAPI buildPerson(CoopPersonDetail detail) {
+    static PersonAPI buildPerson(CoopPersonDetail detail) {
         try {
             PersonAPI person = Global.getFactory().createPerson();
             person.setId(detail.personId());

@@ -148,6 +148,10 @@ public record CoopOptionsView(List<Section> sections) {
         LABELS.put(CoopOptionsRegistry.FOLLOW_DISTANCE, "Follow Partner distance");
         LABELS.put(CoopOptionsRegistry.SHARED_XP, "Shared experience (level up together)");
         LABELS.put(CoopOptionsRegistry.ALLY_RECOVERY, "Recover ships lost in your partner's battles");
+        LABELS.put(CoopOptionsRegistry.SHARED_DESIGNS, "Shared saved ship designs");
+        LABELS.put(CoopOptionsRegistry.SHARED_BLUEPRINTS, "Shared blueprints and doctrine priorities");
+        LABELS.put(CoopOptionsRegistry.SHARED_PRODUCTION, "Shared custom production orders");
+        LABELS.put(CoopOptionsRegistry.SHARED_ADMINS, "Shared colony administrators");
         LABELS.put(CoopOptionsRegistry.JOINT_MODE, "Partner commands own ships in battle");
         LABELS.put(CoopOptionsRegistry.JOINT_CP, "Command points for partner orders");
         LABELS.put(CoopOptionsRegistry.JOINT_COMMAND, "Joint command in battle (experimental)");
@@ -398,6 +402,10 @@ public record CoopOptionsView(List<Section> sections) {
             CoopOptionsRegistry.SHARED_STORY_POINTS,
             CoopOptionsRegistry.FREE_RESPEC,
             CoopOptionsRegistry.ALLY_RECOVERY,
+            CoopOptionsRegistry.SHARED_DESIGNS,
+            CoopOptionsRegistry.SHARED_BLUEPRINTS,
+            CoopOptionsRegistry.SHARED_PRODUCTION,
+            CoopOptionsRegistry.SHARED_ADMINS,
             CoopOptionsRegistry.JOINT_MODE,
             CoopOptionsRegistry.GUEST_QUESTS,
             CoopOptionsRegistry.GUEST_FACTION_ACTIONS,
