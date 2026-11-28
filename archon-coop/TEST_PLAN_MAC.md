@@ -167,7 +167,7 @@ Fill in the last column: pass, fail or not run.
 | 22 | Fast-forward on the host until a Nexerelin invasion takes an NPC market, then save, quit and reconnect | The guest's map shows the new owner within 5 s; the reconnect is accepted | Owners differ, or the reconnect is refused with a fingerprint mismatch | |
 | 23 | Guest invades a market for the player | The host gets the market too, and both show the same size | The host keeps the old owner, or the log says `refused guest market owner` | |
 | 24 | Guest attacks an NPC fleet with a second NPC fleet nearby | One enemy fleet in the battle; the guest's log says `put mirror ... back out` | Both fleets fight, then the second is back whole afterwards | |
-| 25 | Nexerelin on, *Nexerelin support* off | The host sees one warning line per session | No warning | |
+| 25 | Nexerelin on, *Archon mode* and *Nexerelin support* both off | The host sees one warning line per session | No warning | |
 | 26 | *Guest's own quests and bounties* on: the guest takes a contact mission with a target fleet, or a MagicLib bounty | Guest log `Coop guest quest fleet kept`; the target stays on the guest's map | The target vanishes within a second | |
 | 27 | Same moment, on the host | Host log `Coop guest quest fleets on the host: 1`; the fleet is on the host's map where the guest sees it, and clicking it starts no battle | Not there, or the host can attack it | |
 | 28 | Guest kills the target, host with *Fight Alongside* on | The quest completes and pays the guest; the host's copy disappears within a second | The quest stays open, or the host's copy stays | |

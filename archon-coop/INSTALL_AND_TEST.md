@@ -20,7 +20,7 @@ by default in a new campaign; the host turns it off under Session rules on the C
 | Feature | How to get it |
 | --- | --- |
 | Shared planets, colonies, storage (also how you swap ships), reputation, markets and clock | Already in starsector-coop |
-| **Everything at once.** Wallet, experience, story points, free respec and ship recovery, plus joint command with both players able to order every ship | *Archon mode*, on by default |
+| **Everything at once.** Wallet, experience, story points, free respec and ship recovery, the guest's quests and the host's bounties, the guest's diplomacy, and Nexerelin support, plus joint command with both players able to order every ship. Only the experimental tactical-map command stays off | *Archon mode*, on by default |
 | **One wallet.** The first session adds both balances together. The host's balance is written to both games every 15 seconds, so they never drift. Storage fees are charged once, month-end debt is carried by the host only, and a fleet wipe's 20% loss comes out of the wallet once | Turn on *Shared treasury (one wallet)* |
 | **Level up together.** Every experience gain is shared. The first session brings whoever is behind up to the one ahead. Your officers get their share from your partner's battles | Turn on *Shared experience (level up together)* |
 | **One story point pool.** Gained or spent on either side, it counts for both. The first session keeps the higher pool | Turn on *Shared story points* |
@@ -35,7 +35,7 @@ by default in a new campaign; the host turns it off under Session rules on the C
 | A full retreat ordered by the fighting player pulls back both fleets | On with joint command (`coop.joint.sharedFullRetreat`) |
 | Both PCs must load the same content. A changed ship, weapon or faction file is refused at connect with a line naming what differs | Always on |
 | **Nexerelin.** Both players run Nexerelin; the host runs the war and the guest sees who owns each market, its size and new NPC colonies within seconds. A market the guest invades for the player is kept. Needs the same Nexerelin version and settings on both | Turn on *Nexerelin support (share market owners)* before the first session. Use Nexerelin 0.12.3 (the build for Starsector 0.98.5a) |
-| **Quests and bounties on both games.** The guest can take its own contact missions and MagicLib bounties and finish them, sees the host's person bounties, and either player's kill of a host bounty pays once | Turn on *Guest's own quests and bounties* (off by default, not part of Archon mode) |
+| **Quests and bounties on both games.** The guest can take its own contact missions and MagicLib bounties and finish them, sees the host's person bounties, and either player's kill of a host bounty pays once | On with *Archon mode*; also its own switch, *Guest's own quests and bounties* |
 | Experimental: the fighting player orders your ships from the tactical map | *Joint command in battle (experimental)*. Leave it off unless the probe shows it works |
 
 Whoever fought gets the loot screen. With the shared treasury on, credits go into the one wallet.
@@ -71,7 +71,8 @@ On a Mac, follow `MAC_QUICKSTART.md` instead; its script does all four steps.
    and LazyLib (LunaLib needs it; without it the game stops at load with
    `kotlin/jvm/internal/Intrinsics`). With Nexerelin, add MagicLib. Both mod lists must match, or the
    connect is refused. For Nexerelin, both also install Nexerelin 0.12.3 from the same archive, with the same
-   settings, and the host turns on *Nexerelin support* before the first session.
+   settings. *Nexerelin support* is on through *Archon mode*; if the host turned Archon mode off, turn
+   *Nexerelin support* on before the first session.
 
 ## Test plan (one or two evenings, two players)
 
@@ -101,7 +102,7 @@ On a Mac, follow `MAC_QUICKSTART.md` instead; its script does all four steps.
 | 22 | Wait for (or console-trigger) a Nexerelin invasion that takes an NPC market, then save, quit and reconnect | The guest's map shows the new owner within 5 s; the reconnect is accepted | Owners differ, or the reconnect is refused with a fingerprint mismatch |
 | 23 | Guest invades a market for the player | Host gets the market too, and both show the same size | Host keeps the old owner, or the log says `refused guest market owner` |
 | 24 | Guest attacks an NPC fleet with a second NPC fleet nearby | One enemy fleet in the battle; guest log `put mirror ... back out` | Both fleets fight, then the second is back whole afterwards |
-| 25 | Nexerelin on, *Nexerelin support* off | Host sees one warning line per session | No warning |
+| 25 | Nexerelin on, *Archon mode* and *Nexerelin support* both off | Host sees one warning line per session | No warning |
 | 26 | Guest reloads a save from before its first wallet merge, then connects | Host log `refused a second first-session merge`; within 15 s the guest's wallet equals the host's | Money doubles |
 | 27 | One player reloads a save a battle behind, then connects | `caught up by` in that player's log; XP totals equal | Totals stay apart |
 | 28 | Give a ship with an AI core aboard | The core is in the giver's cargo | The core is gone |
