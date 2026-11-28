@@ -7215,6 +7215,109 @@ public final class CoopCampaignReplicator
         CoopCreditTransfer.install(creditTransfer);
     }
 
+    // ---- Archon track: give ship / send cargo -----------------------------------------------------
+
+    private final CoopGift gift = new CoopGift(new GiftEngine(), new CoopGift.Link() {
+        @Override
+        public boolean canSend() {
+            return new GrantLink().canSend();
+        }
+
+        @Override
+        public String mintLedgerId() {
+            return "gift-" + new GrantLink().mintLedgerId();
+        }
+
+        @Override
+        public void send(String body) {
+            CoopCampaignReplicator.this.send(CoopMessages.bodyMessage(CoopMessages.Type.COOP_GIFT,
+                    session.sessionId(), service.nextSeq(), now(), body));
+        }
+    });
+
+    {
+        CoopGift.install(gift);
+    }
+
+    /** Inbound {@code COOP_GIFT}; the pump gates it on a live session. */
+    public void handleGift(CoopMessages.Message message) {
+        try {
+            if (gift.receive(CoopMessages.parseBody(message))) {
+                CoopLog.info(CoopCampaignReplicator.class, "Coop gift received seq=" + message.seq());
+            }
+        } catch (RuntimeException | LinkageError ex) {
+            CoopLog.warn(CoopCampaignReplicator.class, "Coop could not apply a gift", ex);
+        }
+    }
+
+    /** Captures one of the player's ships for {@link CoopGift#giveShip}; null when it cannot be. */
+    public static String encodeShipForGift(FleetMemberAPI member) {
+        CoopShipDetail detail = captureShipDetail(member);
+        return detail == null ? null : detail.encode();
+    }
+
+    /** This engine's player fleet, as {@link CoopGift} sees it. */
+    private static final class GiftEngine implements CoopGift.Engine {
+
+        @Override
+        public boolean addShip(String encodedDetail) {
+            CampaignFleetAPI fleet = Global.getSector() == null ? null : Global.getSector().getPlayerFleet();
+            if (fleet == null) {
+                return false;
+            }
+            CoopShipDetail detail = CoopShipDetail.decode(encodedDetail);
+            FleetMemberAPI member = createBaseMember(detail);
+            if (member == null) {
+                notifyPlayer("A ship from your partner could not be built on this install");
+                return false;
+            }
+            // Built off the fleet, as the storage locker builds it, then made active and added.
+            applyShipDetail(member, detail);
+            if (member.getRepairTracker() != null) {
+                member.getRepairTracker().setMothballed(false);
+                member.getRepairTracker().setCR(detail.baseCR());
+            }
+            fleet.getFleetData().addFleetMember(member);
+            fleet.getFleetData().setSyncNeeded();
+            notifyPlayer("Your partner gave you the " + member.getShipName() + " ("
+                    + member.getHullSpec().getHullNameWithDashClass() + ")");
+            return true;
+        }
+
+        @Override
+        public boolean addCargo(List<CoopGift.Stack> stacks) {
+            CampaignFleetAPI fleet = Global.getSector() == null ? null : Global.getSector().getPlayerFleet();
+            if (fleet == null || fleet.getCargo() == null) {
+                return false;
+            }
+            int added = 0;
+            for (CoopGift.Stack stack : stacks) {
+                try {
+                    com.fs.starfarer.api.campaign.CargoAPI.CargoItemType type =
+                            com.fs.starfarer.api.campaign.CargoAPI.CargoItemType.valueOf(stack.type());
+                    Object data = type == com.fs.starfarer.api.campaign.CargoAPI.CargoItemType.SPECIAL
+                            ? new com.fs.starfarer.api.campaign.SpecialItemData(stack.id(),
+                                    stack.data().isEmpty() ? null : stack.data())
+                            : stack.id();
+                    fleet.getCargo().addItems(type, data, stack.quantity());
+                    added++;
+                } catch (RuntimeException | LinkageError ex) {
+                    CoopLog.warn(CoopCampaignReplicator.class, "Coop gift: skipped cargo " + stack.id(), ex);
+                }
+            }
+            if (added > 0) {
+                notifyPlayer("Your partner sent you cargo (" + added + " stack"
+                        + (added == 1 ? "" : "s") + ")");
+            }
+            return added > 0;
+        }
+
+        @Override
+        public void notifyPlayer(String text) {
+            campaignMessage(text);
+        }
+    }
+
     /** The wire half of {@link CoopCreditTransfer}, bound to this replicator's session and service. */
     private final class GrantLink implements CoopCreditTransfer.Link, CoopSharedTreasury.Link {
 
@@ -7276,6 +7379,10 @@ public final class CoopCampaignReplicator
                 applyPartnerOfficerXp(grant.ledgerId(), grant.amount(), grant.reason());
                 return;
             }
+            if (sharedStoryPoints.owns(grant.reason())) {
+                sharedStoryPoints.receive(grant.ledgerId(), grant.amount(), grant.reason());
+                return;
+            }
             if (sharedXp.owns(grant.reason())) {
                 // Shared experience, never money. Checked before the gift path, which would
                 // otherwise pay an xp: grant out as credits.
@@ -7314,8 +7421,7 @@ public final class CoopCampaignReplicator
         boolean want = false;
         try {
             coop.config.CoopOptionsPolicy policy = coop.config.CoopOptionsPolicy.active();
-            want = policy != null
-                    && policy.effectiveBool(coop.config.CoopOptionsRegistry.SHARED_TREASURY);
+            want = coop.config.CoopArchonMode.on(policy, coop.config.CoopOptionsRegistry.SHARED_TREASURY);
         } catch (RuntimeException | LinkageError ex) {
             CoopLog.warn(CoopCampaignReplicator.class, "Coop shared treasury: could not read policy", ex);
         }
@@ -7415,6 +7521,8 @@ public final class CoopCampaignReplicator
                 sharedTreasury.onDiscarded(grant.ledgerId(), cause);
             } else if (sharedXp.owns(grant.reason())) {
                 sharedXp.onDiscarded(grant.ledgerId(), cause);
+            } else if (sharedStoryPoints.owns(grant.reason())) {
+                sharedStoryPoints.onDiscarded(grant.ledgerId(), cause);
             }
         } catch (RuntimeException | LinkageError ex) {
             CoopLog.warn(CoopCampaignReplicator.class, "Coop could not read a discarded treasury grant", ex);
@@ -7509,7 +7617,7 @@ public final class CoopCampaignReplicator
         boolean want = false;
         try {
             coop.config.CoopOptionsPolicy policy = coop.config.CoopOptionsPolicy.active();
-            want = policy != null && policy.effectiveBool(coop.config.CoopOptionsRegistry.SHARED_XP);
+            want = coop.config.CoopArchonMode.on(policy, coop.config.CoopOptionsRegistry.SHARED_XP);
         } catch (RuntimeException | LinkageError ex) {
             CoopLog.warn(CoopCampaignReplicator.class, "Coop shared XP: could not read policy", ex);
         }
@@ -7534,6 +7642,9 @@ public final class CoopCampaignReplicator
             CoopLog.warn(CoopCampaignReplicator.class, "Coop shared XP tick failed", ex);
         }
     }
+
+    /** Set each frame by {@link #tickSharedStoryPoints}; read by {@link XpEngine}. */
+    private static volatile boolean storyPointsShared;
 
     /** The player character's experience, plus the persistent catch-up flag. */
     private static final class XpEngine implements CoopSharedTreasury.Engine {
@@ -7562,7 +7673,13 @@ public final class CoopCampaignReplicator
                 if (delta > 0L) {
                     // No message, no bonus XP (the partner's gain already includes theirs), and
                     // level-ups on, so a mirrored gain levels this player up exactly as it did them.
+                    int storyPointsBefore = stats.getStoryPoints();
                     stats.addXP(delta, null, false, false, true);
+                    if (storyPointsShared && stats.getStoryPoints() > storyPointsBefore) {
+                        // The partner's own gain already earned those story points, and the shared
+                        // pool is bringing them here; keeping these too would count them twice.
+                        stats.setStoryPoints(storyPointsBefore);
+                    }
                 } else if (delta < 0L) {
                     stats.setXP(Math.max(0L, stats.getXP() + delta));
                 }
@@ -7615,7 +7732,7 @@ public final class CoopCampaignReplicator
     public void tickPartnerOfficerXp(java.util.function.Function<String, String> ownerIdForEngineId) {
         try {
             coop.config.CoopOptionsPolicy policy = coop.config.CoopOptionsPolicy.active();
-            if (policy == null || !policy.effectiveBool(coop.config.CoopOptionsRegistry.SHARED_XP)
+            if (!coop.config.CoopArchonMode.on(policy, coop.config.CoopOptionsRegistry.SHARED_XP)
                     || !isActive()) {
                 officerXpContext = null;
                 officerXpBefore = Long.MIN_VALUE;
@@ -7728,5 +7845,153 @@ public final class CoopCampaignReplicator
         }
         CoopLog.info(CoopCampaignReplicator.class, "Coop partner officer XP: no ship " + memberId
                 + " in this fleet (lost in the battle?); " + amount + " XP not applied");
+    }
+
+    // ---- Archon track: one story point pool ---------------------------------------------------------
+
+    static final String SP_SEEDED_KEY = "coop.sharedStoryPoints.seeded";
+
+    /** One story point pool while {@code coop.sharedStoryPoints} is on; the higher pool wins once. */
+    private final CoopSharedTreasury sharedStoryPoints = new CoopSharedTreasury(new StoryPointEngine(),
+            new GrantLink(), "sp:", CoopSharedTreasury.FirstSession.MAX, "shared story points");
+
+    private boolean spRunning;
+
+    /** Per-frame, beside the treasury. Off (the default), does nothing at all. */
+    private final CoopFreeRespec freeRespec = new CoopFreeRespec();
+
+    /** One best-effort line in the campaign message feed. */
+    private static void campaignMessage(String text) {
+        try {
+            SectorAPI sector = Global.getSector();
+            CampaignUIAPI ui = sector == null ? null : sector.getCampaignUI();
+            if (ui != null) {
+                ui.addMessage(text);
+            }
+        } catch (RuntimeException | LinkageError ignored) {
+            // a message line is never worth failing the caller over
+        }
+    }
+
+    /**
+     * Archon track, answer 4a: gives back the story point a vanilla skill respec costs. Runs before
+     * {@link #tickSharedStoryPoints()} so a respec and its refund usually net to no message at all.
+     */
+    public void tickFreeRespec() {
+        try {
+            if (!isActive() || !coop.config.CoopArchonMode.on(coop.config.CoopOptionsPolicy.active(),
+                    coop.config.CoopOptionsRegistry.FREE_RESPEC)) {
+                freeRespec.reset();
+                return;
+            }
+            SectorAPI sector = Global.getSector();
+            com.fs.starfarer.api.characters.MutableCharacterStatsAPI stats =
+                    sector == null ? null : sector.getPlayerStats();
+            if (stats == null) {
+                freeRespec.reset();
+                return;
+            }
+            float levels = 0f;
+            for (com.fs.starfarer.api.characters.MutableCharacterStatsAPI.SkillLevelAPI skill
+                    : stats.getSkillsCopy()) {
+                if (skill != null && skill.getSkill() != null && !skill.getSkill().isAptitudeEffect()) {
+                    levels += skill.getLevel();
+                }
+            }
+            if (freeRespec.observe(stats.getStoryPoints(), levels, stats.getPoints()) > 0) {
+                stats.addStoryPoints(1);
+                CoopLog.info(CoopCampaignReplicator.class,
+                        "Coop free respec: gave back the story point the skill respec cost");
+                campaignMessage("Skill respec was free: your story point is back");
+            }
+        } catch (RuntimeException | LinkageError ex) {
+            CoopLog.warn(CoopCampaignReplicator.class, "Coop free respec check failed", ex);
+        }
+    }
+
+    public void tickSharedStoryPoints() {
+        boolean want = false;
+        try {
+            want = coop.config.CoopArchonMode.on(coop.config.CoopOptionsPolicy.active(),
+                    coop.config.CoopOptionsRegistry.SHARED_STORY_POINTS);
+        } catch (RuntimeException | LinkageError ex) {
+            CoopLog.warn(CoopCampaignReplicator.class, "Coop shared story points: could not read policy", ex);
+        }
+        storyPointsShared = want;
+        if (!want) {
+            if (spRunning) {
+                sharedStoryPoints.reset();
+                spRunning = false;
+                CoopLog.info(CoopCampaignReplicator.class, "Coop shared story points stopped");
+            }
+            return;
+        }
+        if (!spRunning) {
+            spRunning = true;
+            CoopLog.info(CoopCampaignReplicator.class, "Coop shared story points running");
+        }
+        if (!isActive()) {
+            return;
+        }
+        try {
+            sharedStoryPoints.tick();
+        } catch (RuntimeException | LinkageError ex) {
+            CoopLog.warn(CoopCampaignReplicator.class, "Coop shared story points tick failed", ex);
+        }
+    }
+
+    /** The player's unspent story points, plus the persistent catch-up flag. */
+    private static final class StoryPointEngine implements CoopSharedTreasury.Engine {
+
+        @Override
+        public long credits() {
+            try {
+                SectorAPI sector = Global.getSector();
+                return sector == null || sector.getPlayerStats() == null
+                        ? CoopSharedTreasury.NO_WALLET : sector.getPlayerStats().getStoryPoints();
+            } catch (RuntimeException | LinkageError ex) {
+                return CoopSharedTreasury.NO_WALLET;
+            }
+        }
+
+        @Override
+        public boolean addCredits(long delta) {
+            try {
+                SectorAPI sector = Global.getSector();
+                if (sector == null || sector.getPlayerStats() == null) {
+                    return false;
+                }
+                // setStoryPoints, never addStoryPoints/spendStoryPoints: those grant bonus XP or post
+                // messages, and the partner's own spend already earned whatever bonus it gives.
+                long next = Math.max(0L, sector.getPlayerStats().getStoryPoints() + delta);
+                sector.getPlayerStats().setStoryPoints((int) Math.min(Integer.MAX_VALUE, next));
+                return true;
+            } catch (RuntimeException | LinkageError ex) {
+                CoopLog.warn(CoopCampaignReplicator.class, "Coop shared story points: could not add " + delta, ex);
+                return false;
+            }
+        }
+
+        @Override
+        public boolean seeded() {
+            try {
+                SectorAPI sector = Global.getSector();
+                return sector != null && Boolean.TRUE.equals(sector.getPersistentData().get(SP_SEEDED_KEY));
+            } catch (RuntimeException | LinkageError ex) {
+                return true;
+            }
+        }
+
+        @Override
+        public void markSeeded() {
+            try {
+                SectorAPI sector = Global.getSector();
+                if (sector != null) {
+                    sector.getPersistentData().put(SP_SEEDED_KEY, Boolean.TRUE);
+                }
+            } catch (RuntimeException | LinkageError ex) {
+                CoopLog.warn(CoopCampaignReplicator.class, "Coop shared story points: could not save the flag", ex);
+            }
+        }
     }
 }

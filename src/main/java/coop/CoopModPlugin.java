@@ -359,6 +359,8 @@ public class CoopModPlugin extends BaseModPlugin {
         ensureAllyAbility(Global.getSector());
         ensureCoopAbility(Global.getSector(), coop.campaign.CoopFollowPartnerAbility.ABILITY_ID,
                 "Follow Partner");
+        ensureCoopAbility(Global.getSector(), coop.campaign.CoopExchangeAbility.ABILITY_ID,
+                "Partner Exchange");
         netService = new CoopNetService();
         // Before the pump installs: no session can be active yet, so this only ever sees mirrors
         // orphaned by a previous session's save (see CoopMirrorOrphanSweeper).

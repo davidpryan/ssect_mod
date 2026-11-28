@@ -255,6 +255,14 @@ public final class CoopOptionsRegistry {
     public static final String GUEST_COLONIZATION_CONSENT = "coop.guestColonizationConsent";
     /** Archon track: one wallet for both players. Read by {@code CoopSharedTreasury}. */
     public static final String SHARED_TREASURY = "coop.sharedTreasury";
+    /** Archon track: one switch for every shared-faction rule (see {@link CoopArchonMode}). */
+    public static final String ARCHON_MODE = "coop.archonMode";
+    /** Archon track: one story point pool for both players. */
+    public static final String SHARED_STORY_POINTS = "coop.sharedStoryPoints";
+    /** Archon track: the vanilla skill respec gives back the story point it costs. */
+    public static final String FREE_RESPEC = "coop.freeRespec";
+    /** Archon track: how close Follow Partner keeps the fleet, in campaign units. */
+    public static final String FOLLOW_DISTANCE = "coop.followDistance";
     /** Archon track: both players' experience is mirrored, so they level up together. */
     public static final String SHARED_XP = "coop.sharedXp";
     /** Archon track: offer to recover ships lost fighting alongside the partner. */
@@ -383,6 +391,13 @@ public final class CoopOptionsRegistry {
         // Archon track: opt-in, so a campaign that never sets it keeps per-player wallets exactly as
         // shipped. Read through effective() on both sides, so the guest follows the host's value as
         // soon as the options snapshot lands.
+        options.add(boolOption(ARCHON_MODE, Tier.POLICY, "false", "Archon track",
+                "immediately", ApplyBoundary.IMMEDIATE,
+                "true turns on every shared-faction rule at once: shared treasury, shared experience,"
+                        + " shared story points, recovery of ships lost alongside the partner, and"
+                        + " partner hotkey command (coop.joint.mode OWN_SHIPS unless set otherwise)."
+                        + " Each rule's own switch still works on its own. Experimental joint command"
+                        + " is not included."));
         options.add(boolOption(SHARED_TREASURY, Tier.POLICY, "false", "Archon track",
                 "immediately", ApplyBoundary.IMMEDIATE,
                 "true gives both players one shared wallet: every credit change on either side is"
@@ -394,6 +409,16 @@ public final class CoopOptionsRegistry {
                         + " together. The first session brings the player behind up to the one ahead."
                         + " Officers in the partner's battles get their vanilla share. false keeps"
                         + " separate levels."));
+        options.add(boolOption(SHARED_STORY_POINTS, Tier.POLICY, "false", "Archon track",
+                "immediately", ApplyBoundary.IMMEDIATE,
+                "true gives both players one story point pool: a point gained or spent on either side"
+                        + " is gained or spent on both. The first session keeps the higher of the two."
+                        + " false keeps separate pools."));
+        options.add(boolOption(FREE_RESPEC, Tier.POLICY, "false", "Archon track",
+                "immediately", ApplyBoundary.IMMEDIATE,
+                "true makes the vanilla skill respec on the Character screen free: the story point it"
+                        + " costs is given back a moment later. Each player still picks their own"
+                        + " skills. false keeps the vanilla cost of one story point."));
         options.add(boolOption(ALLY_RECOVERY, Tier.POLICY, "false", "Archon track",
                 "next battle result", ApplyBoundary.IMMEDIATE,
                 "true offers each player the ships they lost fighting alongside their partner, to"
@@ -423,6 +448,11 @@ public final class CoopOptionsRegistry {
                 "true hides the one-line link HUD. Purely local, and live since Phase 28 milestone"
                         + " 3: the HUD re-reads this on its own refresh tick, so a change from the"
                         + " options page shows up without a relaunch."));
+        options.add(intOption(FOLLOW_DISTANCE, Tier.CLIENT, "250", false, 100, 2000, "Archon track",
+                "immediately", ApplyBoundary.IMMEDIATE,
+                "How close Follow Partner keeps your fleet to your partner's, in campaign units."
+                        + " Inside this ring you steer freely. 250 stays well inside the range at which"
+                        + " a partner's battle pulls you in."));
         options.add(enumOption(HUD_CORNER, Tier.CLIENT, "TR", List.of("TR", "TL", "BR", "BL"),
                 "Phase 20.6 / 21", "immediately", ApplyBoundary.IMMEDIATE,
                 "Which screen corner the link HUD anchors to. Purely local, and live: re-read on"

@@ -19,6 +19,22 @@ public final class CoopFollowPartner {
     /** Beyond this distance (campaign units) the follower steers toward the partner. */
     public static final float CLOSE_ENOUGH = 250f;
 
+    /** The smallest follow distance the setting accepts. */
+    public static final float MIN_DISTANCE = 100f;
+
+    /** Parses the {@code coop.followDistance} setting; the default for anything unusable. */
+    public static float parseDistance(String raw) {
+        if (raw == null || raw.isBlank()) {
+            return CLOSE_ENOUGH;
+        }
+        try {
+            float v = Float.parseFloat(raw.trim());
+            return Float.isNaN(v) || v < MIN_DISTANCE ? CLOSE_ENOUGH : Math.min(v, 2000f);
+        } catch (NumberFormatException ex) {
+            return CLOSE_ENOUGH;
+        }
+    }
+
     /** How far short of the partner the follower aims. */
     public static final float STAND_OFF = 120f;
 
@@ -38,16 +54,24 @@ public final class CoopFollowPartner {
      * are unusable).
      */
     public static float[] steerTarget(float selfX, float selfY, float partnerX, float partnerY) {
+        return steerTarget(selfX, selfY, partnerX, partnerY, CLOSE_ENOUGH);
+    }
+
+    /** As above, with the player's own follow distance (the {@code coop.followDistance} setting). */
+    public static float[] steerTarget(float selfX, float selfY, float partnerX, float partnerY,
+                                      float closeEnough) {
         if (!finite(selfX) || !finite(selfY) || !finite(partnerX) || !finite(partnerY)) {
             return null;
         }
         float dx = partnerX - selfX;
         float dy = partnerY - selfY;
         float dist = (float) Math.sqrt(dx * dx + dy * dy);
-        if (dist <= CLOSE_ENOUGH) {
+        float ring = Float.isNaN(closeEnough) || closeEnough < MIN_DISTANCE ? CLOSE_ENOUGH : closeEnough;
+        if (dist <= ring) {
             return null;
         }
-        float keep = (dist - STAND_OFF) / dist;
+        float standOff = Math.min(STAND_OFF, ring * 0.5f);
+        float keep = (dist - standOff) / dist;
         return new float[] {selfX + dx * keep, selfY + dy * keep};
     }
 
