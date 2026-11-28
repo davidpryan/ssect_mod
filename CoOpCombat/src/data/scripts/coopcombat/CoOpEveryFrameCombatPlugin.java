@@ -9,6 +9,7 @@ import data.scripts.coopcombat.settings.ActionKeyIndex;
 import data.scripts.coopcombat.settings.CoOpConfig;
 import data.scripts.coopcombat.settings.PlayerConfig;
 import data.scripts.coopcombat.util.Helpers;
+import data.scripts.coopcombat.util.PartnerShips;
 import data.scripts.coopcombat.util.KeyToCommand;
 import org.apache.log4j.Logger;
 import org.lwjgl.util.vector.Vector2f;
@@ -133,7 +134,7 @@ public final class CoOpEveryFrameCombatPlugin extends BaseEveryFrameCombatPlugin
         // if key is pressed, select the next ship that doesn't have an AI
         if(aiData.selectShipCommand.shouldGiveCommand()) {
             ShipAPI currentShip = aiData.currentShip;
-            ShipAPI newShip = getNextShip(getCoOpCapableShips(engine), currentShip);
+            ShipAPI newShip = getNextShip(selectableFor(aiData, getCoOpCapableShips(engine)), currentShip);
             aiData.currentShip = newShip;
 
             // we don't restore the ship auto fire settings, the AI can set them to whatever it thinks make sense
@@ -147,6 +148,18 @@ public final class CoOpEveryFrameCombatPlugin extends BaseEveryFrameCombatPlugin
             }
 
             Global.getSoundPlayer().playUISound("ui_button_pressed",1f, 0.5f);
+        }
+
+        // starsector-coop pairing: hand a ship-less player the partner's flagship once it is deployed
+        else if(PartnerShips.inAutoPilotWindow(engine.getTotalElapsedTime(false),
+                aiData.playerConfig.autoPilotPartnerFlagship, aiData.autoPilotDone, aiData.currentShip != null)
+                && findFreePartnerFlagship(engine) != null){
+            ShipAPI s = findFreePartnerFlagship(engine);
+            aiData.currentShip = s;
+            aiData.autoPilotDone = true;
+            s.setShipAI(new CoOpShipAI(s, aiData.playerConfig, getDefaultAutoFireForShip(s)));
+            Global.getSoundPlayer().playUISound("ui_button_pressed",1f, 0.5f);
+            log.info("Player " + aiData.playerConfig.playerId + " auto-piloting partner flagship " + s.getName());
         }
 
         // if the player doesn't have a ship, and it's near the beginning of battle, try to give them the last ship they had
@@ -179,6 +192,28 @@ public final class CoOpEveryFrameCombatPlugin extends BaseEveryFrameCombatPlugin
         }
 
         return ret;
+    }
+
+    /** starsector-coop pairing: the partner's flagship if it is deployed and nobody is flying it. */
+    private ShipAPI findFreePartnerFlagship(CombatEngineAPI engine){
+        for (ShipAPI s : getCoOpCapableShips(engine)) {
+            if (s.getCustomData() != null && Boolean.TRUE.equals(s.getCustomData().get(PartnerShips.PARTNER_FLAGSHIP_KEY))
+                    && getCoOpAi(s) == null){
+                return s;
+            }
+        }
+        return null;
+    }
+
+    /** starsector-coop pairing: narrows the cycle to the partner's ships when the player asked for it. */
+    private static List<ShipAPI> selectableFor(PlayerAiData aiData, List<ShipAPI> ships){
+        return PartnerShips.selectable(ships, new PartnerShips.Tagged<ShipAPI>() {
+            @Override
+            public boolean isPartner(ShipAPI ship) {
+                return ship.getCustomData() != null
+                        && Boolean.TRUE.equals(ship.getCustomData().get(PartnerShips.PARTNER_SHIP_KEY));
+            }
+        }, aiData.playerConfig.partnerShipsOnly);
     }
 
     private List<ShipAPI> getCoOpCapableShips(CombatEngineAPI engine){
@@ -367,6 +402,8 @@ public final class CoOpEveryFrameCombatPlugin extends BaseEveryFrameCombatPlugin
         public final KeyToCommand prevTargetCommand;
         public final String lastUsedShipName;
         public ShipAPI currentShip;
+        /** starsector-coop pairing: the flagship hand-off happens at most once per battle. */
+        public boolean autoPilotDone;
 
         public PlayerAiData(PlayerConfig playerConfig, KeyToCommand selectShipCommand, KeyToCommand nextTargetCommand, KeyToCommand prevTargetCommand, String lastUsedShipName){
             this.playerConfig = playerConfig;

@@ -42,6 +42,11 @@ public class PlayerConfig {
     public final Color playerColor;
     public final Map<String, ActionKeyIndex> actionToKey = new HashMap<>();
 
+    /** starsector-coop pairing: offer this player only the partner's ships. Off by default. */
+    public final boolean partnerShipsOnly;
+    /** starsector-coop pairing: hand this player the partner's flagship at battle start. Off by default. */
+    public final boolean autoPilotPartnerFlagship;
+
     public PlayerConfig(int playerId) throws Exception {
         this.playerId = playerId;
 
@@ -55,6 +60,19 @@ public class PlayerConfig {
                 throw new Exception("Could not locate keyboard key for action: '"+key+"' for PlayerId: " + playerId);
             }
             actionToKey.put(key, new ActionKeyIndex(key, keyIndex));
+        }
+
+        partnerShipsOnly = getBool(playerId, "PARTNER_SHIPS_ONLY");
+        autoPilotPartnerFlagship = getBool(playerId, "AUTO_PILOT_PARTNER_FLAGSHIP");
+    }
+
+    /** A missing or unreadable setting is false, which is the shipped behaviour. */
+    private static boolean getBool(int playerId, String setting) {
+        try {
+            Boolean value = LunaSettings.getBoolean("CoOpCombat", "p" + playerId + "_" + setting);
+            return value != null && value;
+        } catch (Throwable t) {
+            return false;
         }
     }
 
