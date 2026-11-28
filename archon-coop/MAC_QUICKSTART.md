@@ -160,7 +160,13 @@ The Windows PC does not build anything. This Mac sends it the mods it runs, in o
 ./archon-coop/mac/coop-mac.sh pack       # coop-pack-<build>-<time>.zip on the Desktop
 ./archon-coop/mac/coop-mac.sh address    # the address your partner types (Tailscale first)
 ./archon-coop/mac/coop-mac.sh password /Applications/Starsector.app pick-one Host   # optional
+./archon-coop/mac/coop-mac.sh testoff    # after a test run: the test bridge and self-test off again
 ```
+
+The copy you test with is the copy you play with, and a test flag stays on its launch line until it
+is taken off. `coop-mac.sh check` lists any under `Test tools:`, `launch` warns about them, and a co-op
+session that still has one says `Test tools are on in this game` in orange in the message feed.
+`testoff` takes them all off and keeps the role, the seed and the stream quality.
 
 The partner unzips it and double-clicks `coop-win.bat`, which installs the same mods, ticks the same
 list and joins this Mac. Make a new pack after every `install`. The whole walk-through, with

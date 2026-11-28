@@ -301,6 +301,19 @@ public final class CoopSelfTest implements EveryFrameScript {
         if (secondsLive < 0f) {
             secondsLive = 0f;
             String role = sample.optString("role", "");
+            java.net.InetAddress partner = partnerAddress();
+            if (!CoopTestTools.sameComputer(partner)) {
+                // The script changes credits, XP, story points, supplies and a ship's fit, and a flag
+                // left on the launch line after a test would otherwise run it on a real campaign. A
+                // test run is two copies on one computer; real play is two computers.
+                sideSteps = List.of();
+                String why = "the partner is on another computer (" + (partner == null ? "unknown"
+                        : partner.getHostAddress()) + "); the script only runs with both games on this"
+                        + " computer, so it changes nothing here. Recording goes on.";
+                mark("script-refused", false, why);
+                CoopLog.warn(CoopSelfTest.class, "Coop selftest script refused: " + why);
+                return;
+            }
             sideSteps = CoopSelfTestPlan.script("HOST".equals(role) ? CoopSelfTestPlan.Side.HOST
                     : CoopSelfTestPlan.Side.GUEST);
             mark("script-start", true, "role=" + role + " steps=" + sideSteps.size());
@@ -311,6 +324,17 @@ public final class CoopSelfTest implements EveryFrameScript {
         nextStep = CoopSelfTestPlan.due(sideSteps, nextStep, secondsLive, due);
         for (CoopSelfTestPlan.Step step : due) {
             run(step, sample);
+        }
+    }
+
+    /** The address the session's partner is connected from, or null when none can be read. */
+    private java.net.InetAddress partnerAddress() {
+        try {
+            CoopNetPump pump = context.pump();
+            coop.net.CoopNetService service = pump == null ? null : pump.netServiceForBridge();
+            return service == null ? null : service.activePeerAddress();
+        } catch (RuntimeException | LinkageError ex) {
+            return null;
         }
     }
 
