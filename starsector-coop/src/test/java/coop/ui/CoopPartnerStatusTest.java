@@ -74,6 +74,9 @@ class CoopPartnerStatusTest {
         assertTrue(close.beside());
         assertEquals("Partner Alice · beside you · 14 ships", close.hudLine(DOT));
         assertEquals("Beside you in Corvus.", close.whereSentence());
+        assertEquals("", close.arrowLabel(DOT), "no arrow beside you, so no label");
+        assertTrue(sameSystem(CoopPartnerStatus.BESIDE_DISTANCE, 0f).beside());
+        assertEquals("Partner Alice · Corvus, 650 su E · 14 ships", sameSystem(650f, 0f).hudLine(DOT));
     }
 
     @Test

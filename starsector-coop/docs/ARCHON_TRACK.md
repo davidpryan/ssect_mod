@@ -523,7 +523,7 @@ campaign viewport's visible rectangle onto the UI's screen size), which check 68
 
 | # | Check | Pass looks like |
 | --- | --- | --- |
-| 67 | Partner line: both in one system, a few thousand su apart, then one jumps to hyperspace | under the link line, `Partner <name> · <system>, 3.1k su NE · N ships`; after the jump it reads `hyperspace, 0.4 ly ...`; the numbers change smoothly, no flicker |
+| 67 | Partner line: both in one system, a few thousand su apart, then Teleport to Partner, then one jumps to hyperspace | under the link line, `Partner <name> · <system>, 3.1k su NE · N ships`; after the teleport it reads `beside you` (within 600 su) with no arrow; after the jump it reads `hyperspace, 0.4 ly ...`; the numbers change smoothly, no flicker |
 | 68 | Off-screen arrow: same system, partner far off screen; then partner in another system | a blue chevron on the screen edge pointing at them, labelled `<name> 6.2k su`; in another system it points the hyperspace way, labelled `<name> · <system> 8.1 ly`; it hides while a market, the map or the fleet screen is open, and when the partner is beside you |
 | 69 | Partner starts a battle, then opens a market | the partner line turns orange and reads `fighting <enemy> (5/6 vs 3/8)`, the arrow turns orange; at the market the line reads `at <market>` |
 | 70 | Intel (E), Coop, **Coop Partner** | the entry reads `Partner: <name>`; selecting it shows the map at their fleet with an arrow from yours, the Where / Doing / Fleet lines and a dated Recent list (jumps, battles, visits) |

@@ -50,8 +50,12 @@ public record CoopPartnerStatus(String name,
         IN_MENU
     }
 
-    /** Same location and closer than this (campaign units): "beside you", with no direction. */
-    public static final float BESIDE_DISTANCE = 400f;
+    /**
+     * Same location and closer than this, centre to centre (campaign units): "beside you", with no
+     * direction and no arrow. Teleport to Partner lands two fleet radii plus 100 su away, so this
+     * covers a landing for fleets up to 250 su in radius each.
+     */
+    public static final float BESIDE_DISTANCE = 600f;
 
     /** Longest enemy or place name the HUD line carries before it is cut with "..". */
     static final int DETAIL_MAX = 26;
@@ -199,9 +203,13 @@ public record CoopPartnerStatus(String name,
 
     /**
      * The arrow's label: {@code Alice 3.1k su}, {@code Alice · Askonia 12 ly}, with
-     * {@code · in battle} added while the partner fights.
+     * {@code · in battle} added while the partner fights. Empty when the partner is beside you,
+     * since no arrow is drawn then.
      */
     public String arrowLabel(String separator) {
+        if (beside()) {
+            return "";
+        }
         String sep = separator == null || separator.isEmpty() ? CoopHudState.SEPARATOR_PIPE : separator;
         StringBuilder label = new StringBuilder(name);
         if (located) {
