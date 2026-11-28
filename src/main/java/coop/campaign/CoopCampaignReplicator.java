@@ -170,6 +170,8 @@ public final class CoopCampaignReplicator
 
     private final Map<String, Float> repTable = new HashMap<>();
     private final CoopFactionRelations factionRelations = new CoopFactionRelations();
+    /** Archon track ({@code coop.guestFactionActions}): relation moves the guest's own game made. */
+    private final CoopGuestRelationWatcher guestRelations = new CoopGuestRelationWatcher();
     private final CoopMissionBoardSync missionBoard = new CoopMissionBoardSync();
     private final CoopMarketSync marketSync = new CoopMarketSync();
     private final CoopWorldDelta.Ledger worldLedger = new CoopWorldDelta.Ledger();
@@ -651,6 +653,7 @@ public final class CoopCampaignReplicator
         npcMarketSync.clear();
         repTable.clear();
         factionRelations.clear();
+        guestRelations.reset();
         missionBoard.clear();
         marketSync.clear();
         appliedHireables.clear();
@@ -781,6 +784,10 @@ public final class CoopCampaignReplicator
                 payload.requiredString("targetType"));
         String targetId = payload.requiredString("targetId");
         float resulting = payload.requiredFloat("resultingValue");
+        if (type == CoopRepDelta.TargetType.FACTION_PAIR) {
+            // The host answers a pair move with FACTION_REL_DELTA, never with this; nothing to set.
+            return;
+        }
         repTable.put(CoopRepDelta.relationshipKey(type, targetId), resulting);
         boolean appliedToEngine = false;
         replayGuard.begin();
@@ -826,7 +833,9 @@ public final class CoopCampaignReplicator
                 payload.requiredString("targetType"));
         String targetId = payload.requiredString("targetId");
         float delta = payload.requiredFloat("delta");
-        if (type == CoopRepDelta.TargetType.FACTION) {
+        if (type == CoopRepDelta.TargetType.FACTION_PAIR) {
+            handleGuestFactionPairDelta(targetId, delta);
+        } else if (type == CoopRepDelta.TargetType.FACTION) {
             handleGuestFactionRepDelta(targetId, delta);
         } else {
             handleGuestPersonRepDelta(targetId, delta);
@@ -854,6 +863,131 @@ public final class CoopCampaignReplicator
                 CoopRepDelta.TargetType.FACTION.name(), factionId, delta, resulting));
         CoopLog.info(CoopCampaignReplicator.class, "Coop applied GUEST_REP_DELTA faction=" + factionId
                 + " delta=" + delta + " -> " + resulting);
+    }
+
+    /**
+     * Archon track ({@code coop.guestFactionActions}), host: a move the guest's own game made to two
+     * NPC factions' relation (a Nexerelin agent or peace, a mod quest's outcome). Folded in like a
+     * guest's player reputation: current plus the move, clamped, then the result goes to the guest as
+     * an ordinary {@code FACTION_REL_DELTA}. Refused when the policy is off, when either faction is
+     * unknown here or is the player's, and when the move is not a real relation change.
+     */
+    private void handleGuestFactionPairDelta(String targetId, float delta) {
+        if (!guestFactionActionsEnabled()) {
+            CoopLog.info(CoopCampaignReplicator.class, "Coop ignored the guest's faction relation move "
+                    + targetId + " (" + CoopGuestRelationWatcher.KEY + " is off)");
+            return;
+        }
+        String[] pair = CoopGuestRelationWatcher.parsePair(targetId);
+        SectorAPI sector = Global.getSector();
+        if (pair == null || sector == null) {
+            CoopLog.warn(CoopCampaignReplicator.class, "Coop GUEST_REP_DELTA faction pair unreadable: "
+                    + targetId);
+            return;
+        }
+        FactionAPI a = sector.getFaction(pair[0]);
+        FactionAPI b = sector.getFaction(pair[1]);
+        FactionAPI player = sector.getPlayerFaction();
+        if (!CoopGuestRelationWatcher.acceptable(pair[0], pair[1], a != null && b != null,
+                player == null ? null : player.getId(), delta)) {
+            CoopLog.warn(CoopCampaignReplicator.class, "Coop refused the guest's faction relation move "
+                    + targetId + " delta=" + delta);
+            return;
+        }
+        float resulting = clampRelationship(a.getRelationship(b.getId()) + delta);
+        replayGuard.begin();
+        try {
+            a.setRelationship(b.getId(), resulting);
+        } catch (RuntimeException | LinkageError ex) {
+            CoopLog.warn(CoopCampaignReplicator.class, "Failed to apply the guest's faction relation move", ex);
+            return;
+        } finally {
+            replayGuard.end();
+        }
+        // Recorded first, so the host's own economy-tick diff does not send the same value again.
+        factionRelations.applyResult(a.getId(), b.getId(), resulting);
+        send(CoopMessages.factionRelDelta(session.sessionId(), service.nextSeq(), now(),
+                a.getId(), b.getId(), resulting));
+        CoopLog.info(CoopCampaignReplicator.class, "Coop applied the guest's faction relation move "
+                + a.getId() + "/" + b.getId() + " delta=" + delta + " -> " + resulting);
+    }
+
+    /**
+     * Archon track ({@code coop.guestFactionActions}), guest, every frame: every couple of seconds,
+     * sends the moves the guest's own game made to NPC faction relations. Not while Nexerelin runs
+     * here without {@code coop.nexerelinCompat}: the guest's own Nexerelin diplomacy is then a second
+     * war, and its moves must not reach the host.
+     */
+    public void tickGuestRelations() {
+        if (!isGuest() || replayGuard.isReplaying() || !isActive()) {
+            return;
+        }
+        if (!guestFactionActionsReportable()) {
+            if (guestRelations.seeded()) {
+                // Re-enabling later must start from a fresh baseline, not report what moved meanwhile.
+                guestRelations.reset();
+            }
+            return;
+        }
+        long nowMillis = now();
+        if (!guestRelations.shouldScan(nowMillis)) {
+            return;
+        }
+        try {
+            for (CoopGuestRelationWatcher.Change change : guestRelations.scan(liveRelations(), nowMillis)) {
+                sendGuestPairMove(change);
+            }
+        } catch (RuntimeException | LinkageError ex) {
+            CoopLog.warn(CoopCampaignReplicator.class, "Failed to scan the guest's faction relations", ex);
+        }
+    }
+
+    private void sendGuestPairMove(CoopGuestRelationWatcher.Change change) {
+        send(CoopMessages.guestRepDelta(session.sessionId(), service.nextSeq(), now(),
+                CoopRepDelta.TargetType.FACTION_PAIR.name(), change.targetId(), change.delta()));
+        CoopLog.info(CoopCampaignReplicator.class, "Coop GUEST_REP_DELTA faction pair="
+                + change.targetId() + " delta=" + change.delta());
+    }
+
+    private static boolean guestFactionActionsEnabled() {
+        try {
+            return coop.config.CoopOptionsPolicy.active().effectiveBool(CoopGuestRelationWatcher.KEY);
+        } catch (RuntimeException ex) {
+            return false;
+        }
+    }
+
+    private static boolean guestFactionActionsReportable() {
+        return guestFactionActionsEnabled()
+                && (!coop.compat.nex.CoopNexBridge.nexEnabled() || CoopNexCompat.enabled());
+    }
+
+    private static CoopGuestRelationWatcher.Relations liveRelations() {
+        return new CoopGuestRelationWatcher.Relations() {
+            @Override
+            public List<String> npcFactionIds() {
+                SectorAPI sector = Global.getSector();
+                List<String> ids = new ArrayList<>();
+                if (sector == null || sector.getAllFactions() == null) {
+                    return ids;
+                }
+                FactionAPI player = sector.getPlayerFaction();
+                String playerId = player == null ? null : player.getId();
+                for (FactionAPI faction : sector.getAllFactions()) {
+                    if (faction != null && faction.getId() != null && !faction.getId().equals(playerId)) {
+                        ids.add(faction.getId());
+                    }
+                }
+                return ids;
+            }
+
+            @Override
+            public float relationship(String factionA, String factionB) {
+                SectorAPI sector = Global.getSector();
+                FactionAPI a = sector == null ? null : sector.getFaction(factionA);
+                return a == null ? Float.NaN : a.getRelationship(factionB);
+            }
+        };
     }
 
     private void handleGuestPersonRepDelta(String personId, float delta) {
@@ -1085,6 +1219,13 @@ public final class CoopCampaignReplicator
             if (sector != null) {
                 FactionAPI a = sector.getFaction(factionA);
                 if (a != null) {
+                    // Archon track: a move the guest's game made since the last scan goes first, so the
+                    // host's value does not erase it. Recorded either way, so it is never echoed.
+                    CoopGuestRelationWatcher.Change pending = guestRelations.noteHost(factionA, factionB,
+                            resulting, a.getRelationship(factionB));
+                    if (pending != null && guestFactionActionsReportable()) {
+                        sendGuestPairMove(pending);
+                    }
                     a.setRelationship(factionB, resulting);
                 }
             }

@@ -14,7 +14,9 @@ solo play and the preview features that still need in-game checking.
 - **Sensor ghosts stay local.** The guest runs a restricted cosmetic subset; the host's ghosts are
   not mirrored. Star-corona and pulsar flares also remain local.
 - **The Galatia Academy chain is the host's.** The mod removes the guest's entry points.
-  Contacts, person bounties and system bounties are local to each player.
+  Contacts, person bounties and system bounties are local to each player. With the host's
+  **Guest's own quests and bounties** option, the guest's quest and bounty fleets survive and the
+  host sees them.
 - **No trade screen between the two of you.** Cargo goes by jettisoned pod, ships through shared
   storage, credits through a row on the Coop Options page.
 - **The host's save is the campaign.** The guest's save is co-op material and needs the mod and a
@@ -97,6 +99,14 @@ rebellions, colony expeditions and market growth happen on the host, and the gue
 market the guest invades for the player's faction is kept. Without the option, the first market
 Nexerelin moves ends the campaign for the guest: the next reconnect is refused.
 
+**The guest's own diplomacy** needs the host's **Guest's faction relation changes count** option as
+well (`coop.guestFactionActions`). With it on, a relation change the guest's game makes between two
+NPC factions (a Nexerelin agent raising or lowering relations, a peace or ceasefire the guest
+brokered, a mod quest's outcome) goes to the host, which applies it and sends the result to both of
+you, within a couple of seconds. Changes to your own faction's standing already travel this way
+without the option. An agent's effect on a market (unrest, sabotage, a rebellion) still happens on the
+guest's copy only.
+
 Things that stay the host's alone: Nexerelin's intel entries, alliances, NPC agent actions and
 industries an NPC builds after founding a colony. Respawn bases and the player outpost are not copied.
 Use Nexerelin 0.12.3, the release for Starsector 0.98.5a, and start a Normal campaign (co-op refuses
@@ -147,6 +157,19 @@ each player. The guest gets no person bounties at all; the script that generates
 ones held back so it does not spawn a second copy of the host's world. System bounties are posted by
 each game separately, so the guest sees bounties the host does not and is paid by its own game for
 kills in them.
+
+**The guest's own quests and bounties** need the host's option of that name (`coop.guestQuests`,
+Archon track). Without it the guest's game removes every NPC fleet the host did not send it, a
+quarter of a second after it appears, and that includes the target of a contact mission or a mod's
+bounty, so those quests cannot be finished on the guest. With it on, a fleet the guest's own mission
+spawns is kept: one marked mission-important (vanilla missions, MagicLib bounties and most mod quests
+do this), one a bounty or quest intel is watching, or one a mod opted in. The guest flies to it and
+fights it on its own game, and the quest pays the guest as it would solo. The host sees that fleet on
+its map, labelled as the partner's quest, but cannot engage it; to help, turn on Fight Alongside and
+join the guest's battle. Ordinary traffic, patrols and raiders the guest's game makes are still
+removed. What this does not cover: the host's own bounties (a host-posted bounty the guest kills pays
+nobody), vanilla person bounties for the guest (its bounty board stays off), and a quest fleet that
+carries none of those marks.
 
 **The Galatia Academy chain is the host's.** The chain and the missions it unlocks run on one
 engine only, the host's, and their rewards go to the host. The mod enforces this on the guest: the
