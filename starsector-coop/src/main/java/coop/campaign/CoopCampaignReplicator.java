@@ -7681,6 +7681,89 @@ public final class CoopCampaignReplicator
         }
     }
 
+    // ---- Archon track: teleport to partner ------------------------------------------------------
+
+    private final CoopTeleportLive teleportEngine = new CoopTeleportLive(this::isHost);
+
+    private final CoopTeleport.Link teleportLink = new CoopTeleport.Link() {
+        @Override
+        public boolean canSend() {
+            return new GrantLink().canSend();
+        }
+
+        @Override
+        public boolean isHost() {
+            return CoopCampaignReplicator.this.isHost();
+        }
+
+        @Override
+        public long nowMillis() {
+            return now();
+        }
+
+        @Override
+        public String mintId() {
+            return "tp-" + new GrantLink().mintLedgerId();
+        }
+
+        @Override
+        public void sendRequest(String body) {
+            send(CoopMessages.bodyMessage(CoopMessages.Type.TELEPORT_REQUEST, session.sessionId(),
+                    service.nextSeq(), now(), body));
+        }
+
+        @Override
+        public void sendResult(String to, String body) {
+            sendTo(to, CoopMessages.bodyMessage(CoopMessages.Type.TELEPORT_RESULT, session.sessionId(),
+                    service.nextSeq(), now(), body));
+        }
+    };
+
+    private CoopTeleport teleport = new CoopTeleport(teleportEngine, teleportLink);
+
+    {
+        CoopTeleport.install(teleport);
+    }
+
+    /**
+     * Wired by the pump, which owns both answers: whether the partner's machine is in a battle, and
+     * (host only) whether the guest has a dialog or menu open.
+     */
+    public void setTeleportPartnerState(java.util.function.BooleanSupplier inBattle,
+                                        java.util.function.BooleanSupplier busy) {
+        teleportEngine.setPartnerState(inBattle, busy);
+    }
+
+    /** Per campaign frame in a live session: gives up on a teleport answer that is not coming. */
+    public void tickTeleport() {
+        try {
+            teleport.tick();
+        } catch (RuntimeException | LinkageError ex) {
+            CoopLog.warn(CoopCampaignReplicator.class, "Coop teleport timeout check failed", ex);
+        }
+    }
+
+    /** Inbound {@code TELEPORT_REQUEST} (host) or {@code TELEPORT_RESULT} (guest); the pump gates the session. */
+    public void handleTeleport(CoopMessages.Message message) {
+        try {
+            String body = CoopMessages.parseBody(message);
+            if (message.type() == CoopMessages.Type.TELEPORT_REQUEST) {
+                teleport.onRequest(body, message.senderId());
+            } else if (message.type() == CoopMessages.Type.TELEPORT_RESULT) {
+                teleport.onResult(body);
+            }
+        } catch (RuntimeException | LinkageError ex) {
+            CoopLog.warn(CoopCampaignReplicator.class, "Coop could not handle " + message.type(), ex);
+        }
+    }
+
+    /** Test seam: the teleport over a fake fleet, with this replicator's real wire. */
+    CoopTeleport replaceTeleportEngineForTest(CoopTeleport.Engine engine) {
+        teleport = new CoopTeleport(engine, teleportLink);
+        CoopTeleport.install(teleport);
+        return teleport;
+    }
+
     /** Captures one of the player's ships for {@link CoopGift#giveShip}; null when it cannot be. */
     public static String encodeShipForGift(FleetMemberAPI member) {
         CoopShipDetail detail = captureShipDetail(member);

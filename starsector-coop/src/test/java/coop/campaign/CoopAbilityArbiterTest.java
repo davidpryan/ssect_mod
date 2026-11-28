@@ -48,7 +48,10 @@ class CoopAbilityArbiterTest {
                         // Archon track: steers only the activating player's own fleet.
                         "coop_follow",
                         // Archon track: a local dialog.
-                        "coop_exchange"),
+                        "coop_exchange",
+                        // Archon track: moves only the pressing player's fleet; the host's say
+                        // rides its own request and answer.
+                        "coop_teleport"),
                 CoopAbilityArbiter.LOCAL_ABILITIES);
     }
 
