@@ -348,7 +348,9 @@ Owns: every wire type, since the enum lives here.
     `JointViewFrame` (`JOINT_VIEW`, about 20 Hz while `JointViewWatch` says the partner is looking;
     `JointViewDefSchedule` decides which sprite definitions ride along); on the partner's machine
     `JointViewSession` and `JointViewModel` play the frames back on the fighter's clock
-    (`JointViewClock`) and `JointBattleViewPanel` draws them with `JointViewSprites`.
+    (`JointViewClock`) and `JointBattleViewPanel` draws them with `JointViewSprites`, with the HUD
+    laid out by `JointBattleHud` (ship panel, every weapon group from the pilot's `K L W` records,
+    minimap, the M battle map).
     `JointBattleViewWindow` opens it over `JointMapDialog` or over `JoinBattleDialog`'s flying page;
     with no partner fleet in the battle, `JointCommandCombatPlugin`'s idle branch still streams it.
   - the battle stream ("Watch and fly", beta): `JointStreamCombatPlugin` on the fighting machine

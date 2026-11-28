@@ -8,6 +8,10 @@ replacements being beta-tested; the other is the built-in video stream, "Watch a
 **Status: compiled against the real 0.98.5a-RC9 jars and unit-tested (see Checks). It has not run in
 a live game yet.** The steps below are the first live test.
 
+The full HUD below (ship panel, weapons panel, minimap, M battle map, range arcs) comes from branch
+`claude/project-thread-ovi0uk`, pull request #24 (on top of #21, which is merged). Without it the HUD is
+the short version: hull and flux bars, CR, the system, the selected group and the target.
+
 ## What it does
 
 When your partner fights, the battle runs on their machine only. Until now you flew in it over
@@ -33,8 +37,26 @@ Either way:
   machine. **The mouse aims** (new in this fork: player 2's guns used to point straight ahead):
   your mouse becomes the ship's cursor, so the game turns your selected weapon group toward it, Fire
   shoots at it, and an omni shield faces it.
-- A HUD shows hull, flux (hard flux brighter), CR, speed, the ship system and its cooldown or
-  charges, the selected weapon group with each weapon's ammo, and your target's hull and flux.
+- A HUD shows your ship and the battle around it:
+  - **Ship panel** (bottom left): hull and flux in points and as bars (hard flux brighter), armor
+    left over the whole hull, shield or phase cloak and whether it is up, overload or vent time
+    left, the ship system with its cooldown or charges, speed against top speed and zero-flux
+    boost, CR and the peak time left (or "past peak: CR falling"), and for carriers each fighter
+    wing (alive out of its size, how many are rearming) with the engage or regroup order.
+  - **Weapons panel** (bottom right): every weapon group, autofire marked, the selected group
+    highlighted; each weapon by its name with a colour mark for ballistic, energy or missile, ammo
+    left, a small bar while it reloads, and DISABLED when it is knocked out. The same weapons in one
+    group share a row ("2x Heavy Mauler 37/80"). With little room the other groups fold to one line.
+  - **Minimap** (top right): the whole battle area with every ship you can see (you in blue, the
+    other player and allies in green, enemies in red), objectives, and a white box for what your
+    view shows.
+  - **Target** (under the minimap): your target's name, hull and flux, its distance, and whether
+    your selected group reaches it ("IN RANGE" or "out of range").
+  - **Range arcs**: faint arcs in the battle for each working weapon of the selected group, from its
+    own mount, so you can see what you can hit.
+  - **Battle map** (M): a large map over the view with a grid, ship markers by size, objective names
+    and labels for you, the other player and your target. You keep flying while it is open, and
+    the mouse aims at the spot it points to on the map. M or Esc closes it.
 
 The visuals are simpler than the real game: no particles, hit flashes, damage decals, weapon
 recoil, glows or missile trails, and explosions are plain expanding circles.
@@ -59,8 +81,9 @@ recoil, glows or missile trails, and explosions are plain expanding circles.
 | R, T | next, previous target |
 | N | take the next ship (Cooperative Combat's Pilot Next Ship) |
 | Mouse wheel | zoom |
+| M | battle map on or off (not if you gave M to a flying key) |
 | Tab | switch to the tactical map, Tab there comes back (map dialog route only) |
-| Esc | close the view. Your keys let go at once, but the ship stays yours and drifts until you reopen the view; on the join prompt, *Stop flying* gives it back to the AI |
+| Esc | with the battle map open, close the map; otherwise close the view. Your keys let go at once, but the ship stays yours and drifts until you reopen the view; on the join prompt, *Stop flying* gives it back to the AI |
 
 To change them, add `-Dcoop.joint.pilotKeys=ACTION=KEY,...` to your own game's launch line, for
 example `-Dcoop.joint.pilotKeys=FIRE=SPACE,USE_SYSTEM=LSHIFT`. Keys are LWJGL names (`SPACE`,
@@ -137,6 +160,17 @@ guest window while the host window runs the battle.
 | 12 | The map route | Next battle, choose *Not this battle* on the prompt. The joint tactical map dialog comes up: *Fly your ship (battle view)* opens the same view; within 20 s you get your flagship (the auto-pilot hand-off) or press N; Tab switches to the map and back | No map dialog after closing the prompt |
 | 13 | Without your fleet | Turn off *Fight Alongside* and move the guest fleet away. Host fights again: the prompt still lists the host's ships; pick one and open the view; flying works the same | The view stays on "Waiting for the battle picture" |
 
+### HUD and maps (same battle as Test 1)
+
+| # | Check | Pass | Fail |
+| --- | --- | --- | --- |
+| 16 | Ship panel | Bottom left shows hull and flux in points, armor %, the shield line, the system and CR with peak time; take some hits and the numbers drop like the host window's | A panel with only bars (the host runs an older build: update both) |
+| 17 | Weapons panel | Bottom right lists every group with the right weapon names; G moves the highlight; C marks autofire; missile ammo counts down as you fire | Names show as ids like `heavymauler` (send the partner's log) |
+| 18 | Minimap | Top right shows the whole map; ships move on it; your view's white box follows you | Empty or ships in the wrong place |
+| 19 | Target and range | Press R: the target shows under the minimap with its distance; fly toward it and the line turns to IN RANGE about when your guns can reach | Always out of range, or no line |
+| 20 | Range arcs | Faint arcs come out of your selected group's guns and change with G | |
+| 21 | Battle map | M opens the big map; you can still fly and fire; pointing at a spot on the map aims there; M or Esc closes it, and the next Esc closes the view | Esc closes the whole view while the map is open |
+
 ## Test 2: two computers
 
 The same steps, with `role <app> host` on the fighter's computer and `role <app> guest <host's
@@ -186,20 +220,25 @@ Partner's log:
 
 | Piece | Where | What it does |
 | --- | --- | --- |
-| `JointViewFrame` | starsector-coop `coop.joint` | the picture: a line-based text codec with a 48 KB budget (far shots dropped first) |
+| `JointViewFrame` | starsector-coop `coop.joint` | the picture: a line-based text codec with a 48 KB budget (far shots dropped first). The pilot's own ship adds `K` (hull, armor, flux, shield, timers, peak time), one `L` per weapon in every group and one `W` per fighter wing, sent before the ships; an older partner skips them |
 | `JointViewCapture` | fighter | reads the engine into a frame; numbers ships and shot kinds for the battle; fog of war applied |
 | `JointViewDefSchedule` | fighter | sends each sprite definition once when it appears, then repeats it every 3 s |
 | `JointViewWatch` | both | `JW1|open` every 2 s while the view is open, `JW1|closed` when it closes, inside `JOINT_ORDER`; the stream stops 6 s after the last `open` |
 | `JointCommandCombatPlugin` | fighter | streams `JOINT_VIEW` at the set rate while the view is open, also from the paused render pass and also when no partner fleet is in the battle (join any battle) |
 | `JointBattleViewWindow` | partner | the view as a large custom visual dialog over `JoinBattleDialog` (flying page) or `JointMapDialog`; every close lets go of the keys and stops the stream |
 | `JointViewSession`, `JointViewModel`, `JointViewClock` | partner | play frames back on the fighter's clock about two frames behind, ships interpolated, shots moved on their velocity, coasting at most 250 ms when frames stop |
+| `JointBattleHud` | partner | the HUD's text and layout without drawing: the minimap and battle map fit (`MapFit`), the weapon rows, the ship and wing lines, the target's range; unit-tested |
 | `JointBattleViewPanel`, `JointViewSprites` | partner | draws with `SpriteAPI` and GL11 in world units under one matrix; sends the keys and mouse as `JK1` lines (`JointPilotSender`) |
 | `RemotePilot`, `KeyToCommand`, `CoOpShipAI` | Cooperative Combat fork | read `coop.remotePilot.p2` as player 2's keys and aim; write `coop.pilotedShip.p2` (the ship player 2 flies, which join any battle reads too) |
 
 ## Checks run
 
 - Both mods compiled against the real 0.98.5a-RC9 jars (the jars stay out of the repository).
-- starsector-coop: the joint package's tests, including 21 battle view tests. `JointBattleViewTest`
+- starsector-coop: the joint package's tests, including 37 battle view tests. `JointBattleHudTest`
+  covers the loadout records (round trip, an older fighter or partner, the budget keeping them), the
+  armor sum, the weapon rows and folding, the target range, the ship and wing lines, and both maps'
+  fit and placement; `JointBattleViewDialogsTest` also checks that M opens the battle map and Esc
+  closes it before the view. `JointBattleViewTest`
   covers the codec round trip, budget, bad input, the watch and its tag, the definition schedule,
   the playback clock, interpolation the short way round, coasting and pause, definitions per battle,
   explosions, the partner session end to end, the hooks queue and geometry.
