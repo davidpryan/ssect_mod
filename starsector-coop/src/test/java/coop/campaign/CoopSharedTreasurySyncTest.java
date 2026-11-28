@@ -1,6 +1,7 @@
 package coop.campaign;
 
 import com.fs.starfarer.api.campaign.econ.MonthlyReport;
+import coop.campaign.CoopSharedTreasuryTest.Grant;
 import coop.campaign.CoopSharedTreasuryTest.Pair;
 import coop.campaign.CoopSharedTreasuryTest.Wallet;
 import org.junit.jupiter.api.Test;
@@ -19,6 +20,7 @@ class CoopSharedTreasurySyncTest {
         pair.guestWallet.credits -= 3; // a rounding loss the treasury could not see as a change
         pair.guest.reset();            // ...so pretend it slipped past the baseline
         pair.settle();
+        pair.passTime();
         assertTrue(pair.host.sendSync());
         pair.deliver();
         pair.settle();
@@ -30,16 +32,46 @@ class CoopSharedTreasurySyncTest {
     void aSyncThatCrossesAnInFlightSpendStillConverges() {
         Pair pair = new Pair(10_000, 10_000, true);
         pair.settle();
+        pair.passTime();
         assertTrue(pair.host.sendSync());     // host says 10,000 ...
         pair.guestWallet.credits -= 500;      // ... while the guest spends 500
         pair.guest.tick();                    // and sends it
         pair.deliver();                       // both cross
         pair.settle();
+        assertEquals(9_500, pair.guestWallet.credits,
+                "the crossing sync must not undo a spend the host had not seen");
+        pair.passTime();
         assertTrue(pair.host.sendSync());
         pair.deliver();
         pair.settle();
         assertEquals(9_500, pair.hostWallet.credits);
         assertEquals(9_500, pair.guestWallet.credits);
+    }
+
+    @Test
+    void aSyncThatArrivesAfterTheSpendWasSentButBeforeTheHostSawItIsSkipped() {
+        // The guest's spend left, the frame went quiet, and the host's older number lands within
+        // the quiet window: writing it would show the 500 back on screen for 15 s.
+        Pair pair = new Pair(10_000, 10_000, true);
+        pair.settle();
+        pair.passTime();
+        assertTrue(pair.host.sendSync());     // 10,000, sent before the spend arrived
+        pair.guestWallet.credits -= 500;
+        pair.guest.tick();                    // spend sent; guest is quiet from here on
+        Grant sync = pair.hostWire.queue.remove(0);
+        assertFalse(pair.guest.receive(sync.ledgerId(), sync.amount(), sync.reason()));
+        assertEquals(9_500, pair.guestWallet.credits);
+        assertTrue(pair.guest.hasSettled(sync.ledgerId()), "skipped, but final: acknowledged");
+        pair.settle();
+        assertEquals(9_500, pair.hostWallet.credits);
+    }
+
+    @Test
+    void theHostDoesNotSyncWhileItsOwnChangeIsUnsent() {
+        Pair pair = new Pair(1_000, 1_000, true);
+        pair.settle();
+        pair.hostWallet.credits += 5; // not ticked yet
+        assertFalse(pair.host.sendSync());
     }
 
     @Test
@@ -50,9 +82,7 @@ class CoopSharedTreasurySyncTest {
         pair.settle();
         assertEquals(600, pair.hostWallet.credits);
         assertEquals(1_000, pair.guestWallet.credits, "until the next sync");
-        pair.host.sendSync();
-        pair.deliver();
-        pair.settle();
+        pair.hostSync();
         assertEquals(600, pair.guestWallet.credits);
     }
 

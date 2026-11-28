@@ -16,8 +16,9 @@ import java.util.List;
  *
  * <p>Controls: left click or drag selects your ships, shift adds; right click gives the obvious
  * order; keys arm an order then left click its target: E engage, S escort, D defend, C capture,
- * G rally, R retreat, X cancel, A full assault, F full retreat; Ctrl+A selects all; Esc disarms,
- * then closes the map; mouse wheel zooms; middle drag pans; Home fits the map.
+ * G rally, R retreat, X cancel, A full assault, F full retreat; Ctrl+A (Cmd+A on a Mac) selects
+ * all; Esc disarms, then closes the map; mouse wheel zooms; middle drag pans; Home (fn + Left on a
+ * Mac keyboard) fits the map.
  *
  * <p>Drawing is plain GL11 like {@code CoopBitmapFont}: untested in game, so the first live check
  * is just "does it draw" (see the probe checklist in HOOKS.md).
@@ -236,7 +237,7 @@ public class JointTacticalMapPanel implements CustomUIPanelPlugin {
 
     private boolean handleKey(InputEventAPI e, JointTacticalMapModel m, float now) {
         int key = e.getEventValue();
-        if (key == Keyboard.KEY_A && e.isCtrlDown()) {
+        if (key == Keyboard.KEY_A && (e.isCtrlDown() || commandHeld())) {
             m.selectAll();
             return true;
         }
@@ -279,6 +280,15 @@ public class JointTacticalMapPanel implements CustomUIPanelPlugin {
     @Override
     public void buttonPressed(Object buttonId) {
         // no vanilla buttons: the row is keyboard-driven
+    }
+
+    /** Either Command key, for the Mac's select-all; the event carries no flag for it. */
+    private static boolean commandHeld() {
+        try {
+            return Keyboard.isKeyDown(Keyboard.KEY_LMETA) || Keyboard.isKeyDown(Keyboard.KEY_RMETA);
+        } catch (RuntimeException | LinkageError ex) {
+            return false;
+        }
     }
 
     // ---- GL helpers ------------------------------------------------------------------------------

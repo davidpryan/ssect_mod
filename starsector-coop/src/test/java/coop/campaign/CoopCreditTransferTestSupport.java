@@ -9,4 +9,10 @@ public final class CoopCreditTransferTestSupport {
                                                    CoopCreditTransfer.Engine engine) {
         return replicator.replaceCreditTransferEngineForTest(engine);
     }
+
+    /** The shared treasury over a fake wallet, with the replicator's real wire. */
+    public static CoopSharedTreasury installTreasuryEngine(CoopCampaignReplicator replicator,
+                                                           CoopSharedTreasury.Engine engine) {
+        return replicator.replaceTreasuryEngineForTest(engine);
+    }
 }

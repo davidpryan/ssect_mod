@@ -33,7 +33,21 @@ class CoopPartnerPilotTest {
         assertEquals("coop.partnerFlagship", CoopPartnerPilot.PARTNER_FLAGSHIP_KEY);
         assertEquals("CoOpCombat", CoopPartnerPilot.COOP_COMBAT_MOD_ID);
         assertEquals("coop.orderModifierKey", CoopPartnerPilot.ORDER_MODIFIER_KEY);
+        assertEquals("coop.orderModifierKeys", CoopPartnerPilot.ORDER_MODIFIER_KEYS);
         assertEquals("coop.ccKeys.p", CoopPartnerPilot.COOP_COMBAT_KEYS_PREFIX);
+    }
+
+    @Test
+    void macLayoutMatchesTheCooperativeCombatFork() {
+        // The fork's MacKeys.P2_MAC_KEYS; only the collision checks here rely on this copy.
+        java.util.Map<String, Integer> mac = coop.joint.JointKeyBindings.COOP_COMBAT_P2_MAC_KEYS;
+        assertEquals(18, mac.size());
+        assertEquals(39, mac.get("FIRE"));
+        assertEquals(49, mac.get("SELECT_SHIP"));
+        assertEquals(23, mac.get("ACCELERATE"));
+        assertEquals(50, mac.get("DECELERATE"));
+        assertEquals(51, mac.get("TOGGLE_SHIELD_OR_PHASE_CLOAK"));
+        assertEquals(28, mac.get("SELECT_GROUP"));
     }
 
     @Test

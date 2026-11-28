@@ -41,6 +41,39 @@ public final class CoopPartnerRecovery {
 
     private static final CoopRecoveryPen<FleetMemberAPI> PEN = new CoopRecoveryPen<>();
 
+    /**
+     * A game load or a new game: the held ships belong to the campaign that just ended. The pen is
+     * a JVM static, so without this the offer showed up in the next save loaded, and recovering
+     * there added the old campaign's ships to it (or, after reloading the autosave the battle
+     * wrote, ships the reloaded fleet still had: a duplicate).
+     */
+    public static void clearForGameLoad() {
+        List<FleetMemberAPI> dropped = PEN.releaseAll();
+        if (!dropped.isEmpty()) {
+            CoopLog.info(CoopPartnerRecovery.class, "Coop recovery: dropped " + dropped.size()
+                    + " unanswered ship(s) from the previous game");
+        }
+    }
+
+    /** Ships waiting for the offer. */
+    public static int heldCount() {
+        return PEN.heldCopy().size();
+    }
+
+    /** Test seam: holds a ship without the policy or vanilla's roll. */
+    static void holdForTest(FleetMemberAPI member, String partnerName) {
+        PEN.hold(member, partnerName);
+    }
+
+    /**
+     * Whether a recovered ship keeps its captain: an officer still on this fleet's books, or an AI
+     * core (never on the books; vanilla keeps the core in the ship), and in either case not now
+     * commanding another ship.
+     */
+    static boolean keepsCaptain(boolean aiCore, boolean registeredOfficer, boolean commandingAnother) {
+        return (aiCore || registeredOfficer) && !commandingAnother;
+    }
+
     /** Whether the host policy wants the offer. */
     public static boolean enabled() {
         try {
@@ -142,7 +175,7 @@ public final class CoopPartnerRecovery {
                     break;
                 }
             }
-            if (!stillOurs || busy) {
+            if (!keepsCaptain(captain.isAICore(), stillOurs, busy)) {
                 member.setCaptain(null);
             }
         }

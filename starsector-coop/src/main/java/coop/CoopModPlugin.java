@@ -589,6 +589,7 @@ public class CoopModPlugin extends BaseModPlugin {
         CoopStormBridge.clear();
         CoopGuestPresence.clearForGameLoad();
         CoopFullFidelitySystemDriver.reset();
+        coop.combat.CoopPartnerRecovery.clearForGameLoad();
     }
 
     /**

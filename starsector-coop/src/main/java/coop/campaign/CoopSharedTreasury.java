@@ -50,9 +50,8 @@ import java.util.Set;
  *       negative wallet as debt.</li>
  *   <li>A fleet wipe's vanilla respawn writes the wallet like any other change, so the 20% loss is
  *       shared.</li>
- *   <li>Drift is detected (each delta carries the sender's resulting balance) and logged, never
- *       corrected: a correction would need a canonical absolute balance and a quiet moment, which is
- *       a follow-up.</li>
+ *   <li>Drift is detected (each delta carries the sender's resulting balance) and logged; the
+ *       host's periodic whole-balance sync ({@link #sendSync}) corrects it at a quiet moment.</li>
  * </ul>
  *
  * <p>Pure logic behind two small seams, so every rule above is unit-tested without the game.
@@ -106,6 +105,19 @@ public final class CoopSharedTreasury {
         void markSeeded();
 
         /**
+         * Host only: whether this campaign's pot already holds the partner's first-session merge.
+         * Kept in the host's save, so a guest that reloads a save from before its merge cannot add
+         * its old balance a second time.
+         */
+        default boolean partnerMerged() {
+            return false;
+        }
+
+        /** Host only: records that the partner's merge is in the pot. */
+        default void markPartnerMerged() {
+        }
+
+        /**
          * Writes an absolute value (the host's balance on a resync). The default goes through
          * {@link #addCredits}; the live wallet overrides it with an exact {@code set}.
          */
@@ -122,6 +134,20 @@ public final class CoopSharedTreasury {
         String mintLedgerId();
 
         void sendGrant(String ledgerId, int amount, String reason);
+
+        /**
+         * True on the host. The host decides whether a guest's first-session merge is the first one
+         * this campaign has seen (see {@link Engine#partnerMerged}); the default keeps the old
+         * symmetric behaviour for callers that never say.
+         */
+        default boolean isAuthority() {
+            return false;
+        }
+
+        /** Wall clock for the sync quiet window. */
+        default long nowMillis() {
+            return System.currentTimeMillis();
+        }
     }
 
     /** Set by the replicator while the policy is on; read by the options page. */
@@ -147,6 +173,14 @@ public final class CoopSharedTreasury {
     /** MAX mode: the ledger id the seed went out under, so a discard re-sends it. */
     private String seedLedgerId;
     private boolean seedApplied;
+    /** SUM mode, guest: the first-session merge is still to be sent. */
+    private boolean mergeToSend;
+    /** SUM mode, guest: the signed balance this side brings to the pot. */
+    private long mergeAmount;
+    /** The ledger id the merge went out under, so a discard re-sends it. */
+    private String mergeLedgerId;
+    /** {@link Link#nowMillis} of the last change this side sent; Long.MIN_VALUE before any. */
+    private long lastLocalSendMillis = Long.MIN_VALUE;
 
     /** The wallet value this class last saw or wrote; {@code Long.MIN_VALUE} until the first read. */
     private long lastObserved = Long.MIN_VALUE;
@@ -215,8 +249,20 @@ public final class CoopSharedTreasury {
             } else if (!engine.seeded()) {
                 // First run in this campaign: the whole balance is the change, so both sides merge.
                 // Anything the partner already added is theirs, not ours to send back.
-                lastObserved = appliedBeforeBaseline;
-                engine.markSeeded();
+                if (link.isAuthority()) {
+                    // The host's pot is the canonical one: its balance goes out as an ordinary
+                    // change, and it is seeded from this moment.
+                    lastObserved = appliedBeforeBaseline;
+                    engine.markSeeded();
+                } else {
+                    // The guest's balance goes as one merge message the host may refuse: the host
+                    // keeps the only record of whether this campaign already has the guest's
+                    // money, so a guest save from before its merge cannot add it twice. The guest
+                    // marks itself seeded only when a host sync says the merge is in.
+                    lastObserved = now;
+                    mergeAmount = now - appliedBeforeBaseline;
+                    mergeToSend = true;
+                }
                 CoopLog.info(CoopSharedTreasury.class, "Coop shared treasury: first session, merging"
                         + " local balance " + now + " into the shared pot");
             } else {
@@ -248,8 +294,27 @@ public final class CoopSharedTreasury {
             try {
                 link.sendGrant(seedLedgerId, 1, prefix + "seed:" + mySeedValue);
                 seedToSend = false;
+                noteLocalSend();
             } catch (RuntimeException | LinkageError ex) {
                 CoopLog.warn(CoopSharedTreasury.class, "Coop " + label + " seed send failed; will retry", ex);
+                return;
+            }
+        }
+        if (mergeToSend) {
+            if (mergeLedgerId == null) {
+                try {
+                    mergeLedgerId = coop.util.CoopText.requireText(link.mintLedgerId(), "ledgerId");
+                } catch (RuntimeException ex) {
+                    CoopLog.warn(CoopSharedTreasury.class, "Coop " + label + ": no ledger id; will retry", ex);
+                    return;
+                }
+            }
+            try {
+                link.sendGrant(mergeLedgerId, 1, prefix + "merge:" + mergeAmount);
+                mergeToSend = false;
+                noteLocalSend();
+            } catch (RuntimeException | LinkageError ex) {
+                CoopLog.warn(CoopSharedTreasury.class, "Coop " + label + " merge send failed; will retry", ex);
                 return;
             }
         }
@@ -283,6 +348,7 @@ public final class CoopSharedTreasury {
         String reason = prefix + (signed > 0 ? "in" : "out") + ":" + balance;
         try {
             link.sendGrant(id, (int) Math.abs(signed), reason);
+            noteLocalSend();
         } catch (RuntimeException | LinkageError ex) {
             CoopLog.warn(CoopSharedTreasury.class, "Coop " + label + " send failed ledger=" + id
                     + "; queued to retry", ex);
@@ -316,8 +382,22 @@ public final class CoopSharedTreasury {
         if (body.startsWith("sync:")) {
             return receiveSync(id, body.substring("sync:".length()));
         }
+        if (body.startsWith("raise:")) {
+            return receiveRaise(id, body.substring("raise:".length()));
+        }
+        if (body.startsWith("merge:")) {
+            return receiveMerge(id, body.substring("merge:".length()));
+        }
         boolean out = body.startsWith("out");
         long signed = out ? -(long) amount : amount;
+        if (awaitingMergeConfirmation()) {
+            // Until the host says our merge is in, this wallet holds our own balance only, which is
+            // what a reload of this save would merge again. The host's changes reach us whole in
+            // the sync that confirms the merge, so this one is settled without a write.
+            applied.add(id);
+            evictOldest(applied);
+            return false;
+        }
         long before = engine.credits();
         if (!engine.addCredits(signed)) {
             CoopLog.warn(CoopSharedTreasury.class, "Coop " + label + " delta NOT applied ledger=" + id
@@ -348,47 +428,97 @@ public final class CoopSharedTreasury {
     }
 
     /**
+     * How long after this side last sent a change it ignores a sync or raise. The partner's number
+     * was taken before our change reached it, so writing it now would undo our change on screen
+     * until the next sync. A round trip is far shorter; the next sync, 15 s later, heals anything
+     * skipped.
+     */
+    static final long SYNC_QUIET_MILLIS = 3_000L;
+
+    /**
      * Host only, at a quiet moment: sends the host's whole balance so the guest's wallet is written
      * to exactly the same number. This is what keeps one whole-number balance across both machines:
      * float rounding above 16,777,216 credits, a month-end clamp, or any write this class could not
-     * see is healed at the next sync instead of drifting for ever.
+     * see is healed at the next sync instead of drifting for ever. The reason also says whether the
+     * guest's first-session merge is in the host's pot ({@code :1}), which is what lets the guest
+     * mark itself seeded.
      *
      * @return true when a sync was handed to the transport
      */
     public boolean sendSync() {
+        return sendWhole("sync:", link.isAuthority() && engine.partnerMerged() ? ":1" : ":0");
+    }
+
+    /**
+     * MAX mode (experience): sends this side's value so a partner that fell behind (a crash, a
+     * reload of an older save) is raised to it. Never lowers anyone, so either side may send it.
+     */
+    public boolean sendRaise() {
+        return sendWhole("raise:", "");
+    }
+
+    private boolean sendWhole(String kind, String suffix) {
         if (lastObserved == Long.MIN_VALUE || !link.canSend()) {
             return false;
         }
-        long now = engine.credits();
-        if (now == NO_WALLET) {
+        // Something of ours is still on its way: the partner would apply it on top of this number.
+        if (pending != 0L || !retry.isEmpty() || seedToSend || mergeToSend) {
             return false;
+        }
+        long now = engine.credits();
+        if (now == NO_WALLET || now != lastObserved) {
+            return false; // a change this class has not sent yet; the next interval carries it
         }
         try {
             String id = coop.util.CoopText.requireText(link.mintLedgerId(), "ledgerId");
-            link.sendGrant(id, 1, prefix + "sync:" + now);
+            link.sendGrant(id, 1, prefix + kind + now + suffix);
             return true;
         } catch (RuntimeException | LinkageError ex) {
-            CoopLog.warn(CoopSharedTreasury.class, "Coop " + label + " sync send failed; next interval retries", ex);
+            CoopLog.warn(CoopSharedTreasury.class, "Coop " + label + " " + kind + " send failed; next interval retries", ex);
             return false;
         }
+    }
+
+    /**
+     * Whether a whole-value write from the partner may land now: we have a baseline and nothing of
+     * ours is unsent, unseen or recently sent.
+     */
+    private boolean quietForWholeValue(long now) {
+        if (lastObserved == Long.MIN_VALUE || now == NO_WALLET) {
+            return false;
+        }
+        if (now != lastObserved || pending != 0L || !retry.isEmpty() || seedToSend || mergeToSend) {
+            return false;
+        }
+        return lastLocalSendMillis == Long.MIN_VALUE
+                || link.nowMillis() - lastLocalSendMillis >= SYNC_QUIET_MILLIS;
     }
 
     /** Guest side of {@link #sendSync}: adopt the host's balance, as our own (never echoed) write. */
     private boolean receiveSync(String id, String value) {
         applied.add(id);
         evictOldest(applied);
-        if (lastObserved == Long.MIN_VALUE) {
-            return false; // no baseline yet; the first-session merge is still running
-        }
+        String[] parts = value.trim().split(":");
         long target;
         try {
-            target = Long.parseLong(value.trim());
+            target = Long.parseLong(parts[0].trim());
         } catch (NumberFormatException ex) {
             CoopLog.warn(CoopSharedTreasury.class, "Coop " + label + ": unreadable sync '" + value + "'");
             return false;
         }
+        if (parts.length > 1 && "1".equals(parts[1].trim()) && !link.isAuthority() && !engine.seeded()) {
+            engine.markSeeded();
+            CoopLog.info(CoopSharedTreasury.class, "Coop " + label + ": the host has this side's"
+                    + " first-session merge; seeded");
+        }
+        if (awaitingMergeConfirmation()) {
+            return false; // the host does not have our merge yet: keep our own balance
+        }
         long now = engine.credits();
-        if (now == NO_WALLET || now == target) {
+        if (!quietForWholeValue(now)) {
+            return false; // no baseline yet, or a change of ours the host has not seen
+        }
+        if (now == target) {
             return false;
         }
         if (!engine.setValue(target)) {
@@ -401,6 +531,100 @@ public final class CoopSharedTreasury {
         CoopLog.info(CoopSharedTreasury.class, "Coop " + label + ": resynced to the host's balance "
                 + target + " (was " + now + ")");
         return true;
+    }
+
+    /** {@link #sendRaise}'s receiver: catch up to a partner that is ahead, never fall back. */
+    private boolean receiveRaise(String id, String value) {
+        applied.add(id);
+        evictOldest(applied);
+        long target;
+        try {
+            target = Long.parseLong(value.trim());
+        } catch (NumberFormatException ex) {
+            CoopLog.warn(CoopSharedTreasury.class, "Coop " + label + ": unreadable raise '" + value + "'");
+            return false;
+        }
+        long now = engine.credits();
+        if (firstSession != FirstSession.MAX || !quietForWholeValue(now) || target <= now) {
+            return false;
+        }
+        if (!engine.addCredits(target - now)) {
+            return false;
+        }
+        long after = engine.credits();
+        lastObserved += after != NO_WALLET ? after - now : target - now;
+        CoopLog.info(CoopSharedTreasury.class, "Coop " + label + ": caught up by " + (target - now)
+                + " to the partner's " + target);
+        return true;
+    }
+
+    /**
+     * SUM mode: the partner's first-session balance. The host takes one per campaign and refuses
+     * the rest, logged; the guest applies the host's (older peers that merged symmetrically).
+     */
+    private boolean receiveMerge(String id, String value) {
+        long signed;
+        try {
+            signed = Long.parseLong(value.trim());
+        } catch (NumberFormatException ex) {
+            CoopLog.warn(CoopSharedTreasury.class, "Coop " + label + ": unreadable merge '" + value + "'");
+            applied.add(id);
+            return false;
+        }
+        if (link.isAuthority() && engine.partnerMerged()) {
+            applied.add(id);
+            evictOldest(applied);
+            CoopLog.warn(CoopSharedTreasury.class, "Coop " + label + ": refused a second first-session"
+                    + " merge of " + signed + " ledger=" + id + "; this campaign's pot already has the"
+                    + " partner's balance (their save predates the merge). The next sync corrects their"
+                    + " wallet.");
+            return false;
+        }
+        long before = engine.credits();
+        if (signed != 0L && !engine.addCredits(signed)) {
+            CoopLog.warn(CoopSharedTreasury.class, "Coop " + label + " merge NOT applied ledger=" + id
+                    + ": the value could not be written");
+            return false; // left unapplied so the resume replay can still land it
+        }
+        applied.add(id);
+        evictOldest(applied);
+        if (link.isAuthority()) {
+            engine.markPartnerMerged();
+        }
+        long after = engine.credits();
+        long moved = before != NO_WALLET && after != NO_WALLET ? after - before : signed;
+        if (lastObserved != Long.MIN_VALUE) {
+            lastObserved += moved;
+        } else {
+            appliedBeforeBaseline += moved;
+        }
+        CoopLog.info(CoopSharedTreasury.class, "Coop " + label + ": took the partner's first-session"
+                + " balance of " + signed + " into the pot");
+        return true;
+    }
+
+    /**
+     * SUM mode, guest, before the host's sync has said our first-session merge is in its pot. The
+     * wallet then holds only this side's balance (and its own changes), so a crash and a reload of
+     * a save from this window merges the same amount the host may already have, and the host's
+     * merge flag refuses it. Writing the host's changes in here would make a reload merge the
+     * host's money back into the host's pot.
+     */
+    private boolean awaitingMergeConfirmation() {
+        return firstSession == FirstSession.SUM && !link.isAuthority() && !engine.seeded();
+    }
+
+    /** Whether a partner grant reached a final state here, so the transport may acknowledge it. */
+    public boolean hasSettled(String ledgerId) {
+        return ledgerId != null && applied.contains(ledgerId.trim());
+    }
+
+    private void noteLocalSend() {
+        try {
+            lastLocalSendMillis = link.nowMillis();
+        } catch (RuntimeException ex) {
+            lastLocalSendMillis = Long.MIN_VALUE;
+        }
     }
 
     /**
@@ -479,6 +703,10 @@ public final class CoopSharedTreasury {
             seedToSend = true; // same id again; the receiver's dedup makes a late duplicate safe
             return;
         }
+        if (ledgerId != null && ledgerId.equals(mergeLedgerId)) {
+            mergeToSend = true; // same id: the host's dedup and its merge flag make a repeat safe
+            return;
+        }
         if (ledgerId == null || !outstanding.containsKey(ledgerId)) {
             return;
         }
@@ -495,6 +723,7 @@ public final class CoopSharedTreasury {
         pending = 0L;
         appliedBeforeBaseline = 0L;
         seedToSend = false;
+        mergeToSend = false;
     }
 
     /**

@@ -20,6 +20,7 @@ class CoopSharedTreasuryTest {
     static class Wallet implements CoopSharedTreasury.Engine {
         long credits;
         boolean seeded;
+        boolean partnerMerged;
         boolean refuseWrites;
 
         Wallet(long credits, boolean seeded) {
@@ -40,6 +41,10 @@ class CoopSharedTreasuryTest {
         @Override public boolean seeded() { return seeded; }
 
         @Override public void markSeeded() { seeded = true; }
+
+        @Override public boolean partnerMerged() { return partnerMerged; }
+
+        @Override public void markPartnerMerged() { partnerMerged = true; }
     }
 
     /** A queued grant on the fake wire. */
@@ -50,11 +55,17 @@ class CoopSharedTreasuryTest {
         final String player;
         final List<Grant> queue = new ArrayList<>();
         boolean connected = true;
+        boolean authority;
+        long now = 1_000_000L;
         int seq;
 
         Wire(String player) { this.player = player; }
 
         @Override public boolean canSend() { return connected; }
+
+        @Override public boolean isAuthority() { return authority; }
+
+        @Override public long nowMillis() { return now; }
 
         @Override public String mintLedgerId() { return "s1-" + player + "-" + (++seq); }
 
@@ -74,6 +85,8 @@ class CoopSharedTreasuryTest {
         Pair(long hostCredits, long guestCredits, boolean seeded) {
             hostWallet = new Wallet(hostCredits, seeded);
             guestWallet = new Wallet(guestCredits, seeded);
+            hostWallet.partnerMerged = seeded;
+            hostWire.authority = true;
             host = new CoopSharedTreasury(hostWallet, hostWire);
             guest = new CoopSharedTreasury(guestWallet, guestWire);
         }
@@ -96,6 +109,21 @@ class CoopSharedTreasuryTest {
             }
         }
 
+        /** Moves both clocks past the sync quiet window. */
+        void passTime() {
+            hostWire.now += CoopSharedTreasury.SYNC_QUIET_MILLIS + 1;
+            guestWire.now += CoopSharedTreasury.SYNC_QUIET_MILLIS + 1;
+        }
+
+        /** A quiet moment, then the host's whole-balance sync, delivered and settled. */
+        void hostSync() {
+            settle();
+            passTime();
+            assertTrue(host.sendSync(), "the host was quiet and should have synced");
+            deliver();
+            settle();
+        }
+
         /** Ticks and delivers until both wires are quiet. */
         void settle() {
             for (int i = 0; i < 10; i++) {
@@ -114,9 +142,81 @@ class CoopSharedTreasuryTest {
         Pair pair = new Pair(10_000, 4_000, false);
         pair.settle();
         assertEquals(14_000, pair.hostWallet.credits);
-        assertEquals(14_000, pair.guestWallet.credits);
+        assertEquals(4_000, pair.guestWallet.credits, "the guest keeps its own until the host confirms");
         assertTrue(pair.hostWallet.seeded);
+        assertTrue(pair.hostWallet.partnerMerged);
+        assertFalse(pair.guestWallet.seeded, "seeded only by the host's word");
+        pair.hostSync();
+        assertEquals(14_000, pair.guestWallet.credits);
         assertTrue(pair.guestWallet.seeded);
+        assertEquals(14_000, pair.hostWallet.credits);
+    }
+
+    @Test
+    void aGuestSaveFromBeforeItsMergeCannotAddItsBalanceTwice() {
+        Pair pair = new Pair(10_000, 4_000, false);
+        pair.hostSync();
+        assertEquals(14_000, pair.hostWallet.credits);
+        // The guest reloads a save from before the merge: unseeded, its old 4,000 back.
+        Wallet reloaded = new Wallet(4_000, false);
+        Wire wire = new Wire("guest-next-session"); // a new session mints new ledger ids
+        CoopSharedTreasury guest = new CoopSharedTreasury(reloaded, wire);
+        guest.tick();
+        Grant merge = wire.queue.remove(0);
+        assertTrue(merge.reason().startsWith("treasury:merge:"));
+        assertFalse(pair.host.receive(merge.ledgerId(), merge.amount(), merge.reason()));
+        assertTrue(pair.host.hasSettled(merge.ledgerId()), "refused, but final: acknowledged");
+        assertEquals(14_000, pair.hostWallet.credits, "the pot already had the guest's 4,000");
+        pair.hostWire.now += CoopSharedTreasury.SYNC_QUIET_MILLIS + 1;
+        wire.now += CoopSharedTreasury.SYNC_QUIET_MILLIS + 1;
+        assertTrue(pair.host.sendSync());
+        Grant sync = pair.hostWire.queue.remove(0);
+        assertTrue(sync.reason().endsWith(":1"));
+        assertTrue(guest.receive(sync.ledgerId(), sync.amount(), sync.reason()));
+        assertEquals(14_000, reloaded.credits);
+        assertTrue(reloaded.seeded);
+    }
+
+    @Test
+    void anUnconfirmedGuestDoesNotTakeTheHostsMoneyIntoItsWallet() {
+        // While the host has not confirmed the merge, a reload would merge the wallet again, so
+        // the host's own changes must not be in it.
+        Pair pair = new Pair(10_000, 4_000, false);
+        pair.guestWire.connected = false; // the merge has not left yet
+        pair.settle();
+        assertEquals(4_000, pair.guestWallet.credits);
+        pair.hostWallet.credits += 2_000;
+        pair.settle();
+        assertEquals(4_000, pair.guestWallet.credits);
+        pair.guestWire.connected = true;
+        pair.hostSync();
+        assertEquals(16_000, pair.hostWallet.credits);
+        assertEquals(16_000, pair.guestWallet.credits);
+    }
+
+    @Test
+    void aSyncBeforeTheMergeLandsSaysNotYetAndWritesNothing() {
+        Pair pair = new Pair(10_000, 4_000, false);
+        pair.guestWire.connected = false;
+        pair.settle();
+        pair.passTime();
+        assertTrue(pair.host.sendSync());
+        assertTrue(pair.hostWire.queue.get(0).reason().endsWith(":0"));
+        pair.deliver();
+        assertEquals(4_000, pair.guestWallet.credits);
+        assertFalse(pair.guestWallet.seeded);
+    }
+
+    @Test
+    void aCampaignSeededBeforeTheMergeFlagRefusesAnotherMerge() {
+        // Host engine with the flag left at its default: the live adapter answers "seeded" for a
+        // save from before the flag; this pins the refusal path the answer drives.
+        Pair pair = new Pair(14_000, 4_000, true);
+        pair.guestWallet.seeded = false;
+        pair.hostWallet.partnerMerged = true;
+        pair.hostSync();
+        assertEquals(14_000, pair.hostWallet.credits);
+        assertEquals(14_000, pair.guestWallet.credits);
     }
 
     @Test
@@ -132,7 +232,7 @@ class CoopSharedTreasuryTest {
         Pair pair = new Pair(10_000, 4_000, false);
         pair.guest.tick();            // guest merges first
         pair.deliver();               // host applies +4000 before its own first tick
-        pair.settle();
+        pair.hostSync();
         assertEquals(14_000, pair.hostWallet.credits);
         assertEquals(14_000, pair.guestWallet.credits);
     }

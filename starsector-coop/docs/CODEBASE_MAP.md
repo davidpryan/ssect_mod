@@ -286,7 +286,8 @@ Owns: every wire type, since the enum lives here.
   Evidence and unresolved M3 edge cases are in [the native acceptance report](P26_M3_NATIVE_ACCEPTANCE_2026-10-20.md).
 - `CoopSharedTreasury` (Archon track: opt-in `coop.sharedTreasury` policy; mirrors every local
   wallet change to the partner as a `CREDITS_GRANT` with a `treasury:` reason, ticked from the pump
-  beside colony income). `CoopFollowPartnerAbility` / `CoopFollowPartner` (Archon track: the local
+  beside colony income; the pump acknowledges those grants through
+  `CoopCampaignReplicator.creditGrantSettled`, never the gift ledger alone). `CoopFollowPartnerAbility` / `CoopFollowPartner` (Archon track: the local
   `coop_follow` toggle that steers the player fleet to within 250 units of the partner's mirror). `CoopRepDelta` / `CoopFactionRelations` / `CoopCommissionSync` / `CoopCreditTransfer` /
   `CoopAbilityArbiter` / `CoopAbilityEffectApplier` / `CoopOrbitSync` / `CoopCampaignEventListener` /
   `CoopStoryChainGate` / `CoopDelimited` / `CoopAllyToggleAbility` (Phase 33: the `coop_ally` row in
@@ -323,7 +324,9 @@ Owns: every wire type, since the enum lives here.
   - the `JointHooks` seam, wired from `CoopNetPump.installJointHooks`;
   - `JointCommandCombatPlugin` and `JointCommandProbePlugin`;
   - the partner's tactical map: `JointMapController`, ticked by the pump and ranked last in
-    `CoopDialogArbiter`, plus `JointMapDialog` and `JointTacticalMapPanel`.
+    `CoopDialogArbiter`, plus `JointMapDialog` and `JointTacticalMapPanel`;
+  - the order keys: `JointKeyBindings` (Right Ctrl or Right Option plus the player's Cooperative
+    Combat keys), laid out for the computer the game runs on by `JointPlatform`.
 
   Host policies are `coop.joint.mode`, `coop.joint.cp` and `coop.joint.doctrine` (the shared
   doctrine, which either player edits on the Coop Options page; a guest's edit is `JOINT_DOCTRINE`).
@@ -709,6 +712,12 @@ Things that compile, pass the suite, and fail in-game.
   in its own dialog. (`CoopNetPump.syncGuestInputBlocker` comment; `CoopDialogController` javadoc.)
 - **The guest never calls `setPaused` to drive divergence.** It reports intent and waits for the
   host's `TIME_SNAPSHOT`. (`CoopSharedPauseCoordinator` javadoc, "Authority model".)
+- **A mirror's captains are not officers.** The mirror only calls `setCaptain`, so vanilla's battle
+  record files the partner's officers under `getFleetMemberDeploymentData` with `person` null, and
+  `getOfficerData` never holds them. (`CoopCampaignReplicator.partnerOfficersIn`.)
+- **A static outlives the save.** A JVM static filled in one campaign is still there after loading
+  another; clear it in `CoopModPlugin.clearPreviousGameStatics` (the recovery offer once leaked
+  across saves this way).
 - **Per-second writes make the vanilla text panel flash.** Anything that updates every second is a
   HUD line, not a feed line. (`README_DEV.md`, the netfault countdown note.)
 - **The seed must fit a signed 64-bit long.** `-Dcoop.newGameSeed` is `MN-` plus digits
