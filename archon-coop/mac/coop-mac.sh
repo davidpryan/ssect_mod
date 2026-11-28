@@ -1,0 +1,184 @@
+#!/bin/bash
+# Build and install the Archon co-op stack on a Mac, and set up a second copy of the game for a
+# two-window test on one machine. Run it from anywhere inside the ssect_mod checkout.
+#
+#   coop-mac.sh check   [APP]          show what the script finds in the app, change nothing
+#   coop-mac.sh install [APP]          build both mods, install them, patch the classpath, enable mods
+#   coop-mac.sh test    [APP]          run the starsector-coop unit tests against this game's jars
+#   coop-mac.sh guest-copy [APP] [COPY]  copy the app for a second window (default ~/Applications/Starsector-Guest.app)
+#   coop-mac.sh role    APP host|guest|off   host on 7777, join 127.0.0.1:7777, or neither (both get one fixed seed)
+#
+# APP defaults to /Applications/Starsector.app.
+set -euo pipefail
+
+REPO="$(cd "$(dirname "$0")/../.." && pwd)"
+COOP_SRC="$REPO/starsector-coop"
+CC_SRC="$REPO/cooperative-combat/CoOpCombat"
+FORKS_MARK="coop-forks.jar"
+SEED="MN-1234567890123456789"   # the same sector seed on both copies, so a New Game matches
+
+say()  { printf '%s\n' "$*"; }
+die()  { printf 'STOP: %s\n' "$*" >&2; exit 1; }
+
+resolve_app() {
+  local app="${1:-/Applications/Starsector.app}"
+  [ -d "$app" ] || die "no app at '$app'. Run: ls -d /Applications/*tar* ~/Applications/*tar* 2>/dev/null"
+  APP="$(cd "$app" && pwd)"
+  CORE="$(dirname "$(find "$APP" -name starfarer.api.jar -not -path '*/mods/*' 2>/dev/null | head -1 || true)")"
+  [ -f "$CORE/starfarer.api.jar" ] || die "starfarer.api.jar not found inside $APP"
+  if [ -d "$APP/mods" ]; then MODS="$APP/mods"
+  elif [ -d "$(dirname "$APP")/mods" ]; then MODS="$(dirname "$APP")/mods"
+  else die "no mods folder found in $APP or next to it. Start the game once, then try again"; fi
+  # The file that starts the JVM: a script in Contents/MacOS, else Info.plist, else a vmparams file.
+  LAUNCH=""
+  local f
+  for f in "$APP"/Contents/MacOS/* "$APP/Contents/Info.plist" "$CORE/vmparams" "$APP/vmparams"; do
+    [ -f "$f" ] || continue
+    case "$f" in *.jar|*.dylib|*.log) continue ;; esac
+    if LC_ALL=C grep -q 'starfarer.api.jar' "$f" 2>/dev/null; then LAUNCH="$f"; break; fi
+  done
+  JAVA_BIN="$(find "$APP" -path '*/bin/java' -type f 2>/dev/null | head -1 || true)"
+}
+
+show() {
+  say "App:          $APP"
+  say "Game jars:    $CORE"
+  say "Mods folder:  $MODS"
+  say "Launch file:  ${LAUNCH:-NOT FOUND}"
+  say "Game Java:    ${JAVA_BIN:-NOT FOUND}"
+  if [ -n "$JAVA_BIN" ]; then "$JAVA_BIN" -version 2>&1 | head -1 | sed 's/^/              /' || true; fi
+  say "LunaLib jar:  $(find "$MODS" -ipath '*luna*' -name '*.jar' 2>/dev/null | head -1 || true)"
+  if [ -n "$LAUNCH" ]; then
+    if grep -q "$FORKS_MARK" "$LAUNCH"; then say "Classpath:    coop-forks.jar is on it"
+    else say "Classpath:    coop-forks.jar is NOT on it yet"; fi
+    say "Role flags:   $(grep -o -- '-Dcoop\.[A-Za-z]*=[^ ]*' "$LAUNCH" | tr '\n' ' ' || true)"
+  fi
+  local m; for m in xstream-1.4.10.jar log4j-1.2.9.jar json.jar lwjgl.jar lwjgl_util.jar; do
+    [ -f "$CORE/$m" ] || say "Missing:      $CORE/$m (the build needs it)"
+  done
+}
+
+find_jdk17() {
+  if [ -x /usr/libexec/java_home ] && /usr/libexec/java_home -v 17 >/dev/null 2>&1; then
+    export JAVA_HOME="$(/usr/libexec/java_home -v 17)"
+  fi
+  [ -n "${JAVA_HOME:-}" ] && [ -x "$JAVA_HOME/bin/javac" ] \
+    || die "JDK 17 not found. Install it with: brew install --cask temurin@17"
+  say "Building with $("$JAVA_HOME/bin/javac" -version 2>&1)"
+}
+
+# The classpath entry, relative to the folder the game runs from when the mods folder is in the
+# bundle, so a copied app keeps working and no path with a space ends up on an unquoted line.
+forks_entry() {
+  case "$MODS" in
+    "$APP"/*) python3 -c 'import os,sys; print(os.path.relpath(sys.argv[1], sys.argv[2]))' \
+                "$MODS/coop/jars/coop-forks.jar" "$CORE" ;;
+    *) printf '%s' "$MODS/coop/jars/coop-forks.jar" ;;
+  esac
+}
+
+patch_classpath() {
+  [ -n "$LAUNCH" ] || die "could not find the file that starts the game. Send the output of: ls -R '$APP/Contents/MacOS'"
+  case "$LAUNCH" in *.plist) die "the classpath is in $LAUNCH, which this script does not edit. Send that file's ClassPath entry" ;; esac
+  [ -f "$LAUNCH.coop-backup" ] || cp "$LAUNCH" "$LAUNCH.coop-backup"
+  local entry; entry="$(forks_entry)"
+  python3 - "$LAUNCH" "$entry" <<'PY'
+import re, sys
+path, entry = sys.argv[1], sys.argv[2]
+s = open(path, encoding='utf-8', errors='surrogateescape').read()
+s = re.sub(r'[^\s:"\']*coop-forks\.jar:', '', s)          # drop an old entry, wherever it was
+new, n = re.subn(r'(-classpath|-cp)(\s+"?)', lambda m: m.group(1) + m.group(2) + entry + ':', s, count=1)
+if n != 1:
+    sys.exit('STOP: no -classpath or -cp found in ' + path)
+open(path, 'w', encoding='utf-8', errors='surrogateescape').write(new)
+PY
+  say "Classpath:    $entry is first (backup at $LAUNCH.coop-backup)"
+}
+
+set_role() {
+  local role="$1"
+  [ -n "$LAUNCH" ] || die "could not find the file that starts the game"
+  [ -f "$LAUNCH.coop-backup" ] || cp "$LAUNCH" "$LAUNCH.coop-backup"
+  local flags=""
+  case "$role" in
+    host)  flags="-Dcoop.hostPort=7777 -Dcoop.newGameSeed=$SEED" ;;
+    guest) flags="-Dcoop.connectHost=127.0.0.1 -Dcoop.connectPort=7777 -Dcoop.newGameSeed=$SEED" ;;
+    off)   flags="" ;;
+    *) die "role must be host, guest or off" ;;
+  esac
+  python3 - "$LAUNCH" "$flags" <<'PY'
+import re, sys
+path, flags = sys.argv[1], sys.argv[2]
+s = open(path, encoding='utf-8', errors='surrogateescape').read()
+s = re.sub(r' -Dcoop\.(hostPort|connectHost|connectPort|newGameSeed)=\S*', '', s)
+if flags:
+    s, n = re.subn(r'(\s)(-classpath|-cp)(\s)', lambda m: m.group(1) + flags + ' ' + m.group(2) + m.group(3), s, count=1)
+    if n != 1:
+        sys.exit('STOP: no -classpath or -cp found in ' + path)
+open(path, 'w', encoding='utf-8', errors='surrogateescape').write(s)
+PY
+  say "Role:         $role (${flags:-no role flags})"
+}
+
+enable_mods() {
+  python3 - "$MODS/enabled_mods.json" <<'PY'
+import json, os, sys
+path = sys.argv[1]
+data = {"enabledMods": []}
+if os.path.exists(path):
+    try: data = json.load(open(path))
+    except Exception: pass
+mods = data.setdefault("enabledMods", [])
+for m in ("lunalib", "CoOpCombat", "coop"):
+    if m not in mods: mods.append(m)
+json.dump(data, open(path, "w"), indent=2)
+print("Enabled:      " + ", ".join(mods))
+PY
+}
+
+build_coop() {
+  say "== Building starsector-coop"
+  (cd "$COOP_SRC" && ./gradlew clean build -x test -PstarsectorCore="$CORE") \
+    || die "starsector-coop did not build; send the errors above"
+  mkdir -p "$MODS/coop"
+  rsync -a --delete --exclude .git --exclude build --exclude .gradle --exclude tmp_ff_analysis \
+    "$COOP_SRC/" "$MODS/coop/"
+  say "Installed:    $MODS/coop"
+}
+
+build_cc() {
+  say "== Building Cooperative Combat (Archon fork)"
+  local luna; luna="$(find "$MODS" -ipath '*luna*' -name '*.jar' -not -ipath '*/coop*' | head -1 || true)"
+  [ -n "$luna" ] || die "LunaLib is not in $MODS. Download it, unzip it into that folder, then run install again"
+  local out; out="$(mktemp -d)"
+  # Every game jar, because the mod touches two engine classes (combat Ship, util Pair) outside the API.
+  local cp; cp="$(find "$CORE" -maxdepth 1 -name '*.jar' | tr '\n' ':')$luna"
+  "$JAVA_HOME/bin/javac" -nowarn --release 17 -encoding UTF-8 -cp "$cp" -d "$out" \
+    $(find "$CC_SRC/src" -name '*.java') || die "Cooperative Combat did not compile; send the errors above"
+  local dest="$MODS/CoOpCombat"
+  rm -rf "$dest"; mkdir -p "$dest/jars"
+  cp -R "$CC_SRC/data" "$CC_SRC/graphics" "$dest/"
+  cp "$CC_SRC"/text/* "$dest/"
+  "$JAVA_HOME/bin/jar" cf "$dest/jars/StarSectorCoOpCombat.jar" -C "$out" .
+  rm -rf "$out"
+  say "Installed:    $dest"
+}
+
+cmd="${1:-check}"; shift || true
+case "$cmd" in
+  check)   resolve_app "${1:-}"; show ;;
+  install) resolve_app "${1:-}"; show; find_jdk17; build_coop; build_cc; patch_classpath; enable_mods
+           say "Done. Start the game; the mod list should show Starsector Coop V1, Cooperative Combat and LunaLib ticked." ;;
+  guest-copy)
+           resolve_app "${1:-}"; src="$APP"; dst="${2:-$HOME/Applications/Starsector-Guest.app}"
+           case "$dst" in *" "*) die "pick a copy path without spaces" ;; esac
+           [ -e "$dst" ] && die "$dst already exists; delete it first or pick another name"
+           mkdir -p "$(dirname "$dst")"; cp -R "$src" "$dst"
+           xattr -dr com.apple.quarantine "$dst" 2>/dev/null || true
+           resolve_app "$dst"; patch_classpath; show
+           say "Copied to $dst. Its mods and saves are separate only if they live inside the app; check 'Mods folder' above." ;;
+  test)    resolve_app "${1:-}"; find_jdk17
+           (cd "$COOP_SRC" && ./gradlew test -PstarsectorCore="$CORE") ;;
+  role)    resolve_app "${1:-}"; set_role "${2:-}"; show ;;
+  *) die "unknown command '$cmd' (check, install, test, guest-copy, role)" ;;
+esac

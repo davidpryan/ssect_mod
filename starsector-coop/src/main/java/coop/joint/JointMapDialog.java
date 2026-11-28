@@ -15,6 +15,7 @@ import coop.ui.CoopDismissableDialog;
 import coop.util.CoopLog;
 
 import java.util.Map;
+import java.util.function.LongSupplier;
 
 /**
  * The partner's way into the live tactical map while their fleet fights in the other player's
@@ -48,6 +49,8 @@ public final class JointMapDialog implements InteractionDialogPlugin, CoopDismis
     private final String pilotName;
     private final Runnable onClosedByPlayer;
     private final JointTacticalMapPanel mapPanel;
+    private final LongSupplier clock;
+    private long watchSentAt;
 
     private InteractionDialogAPI dialog;
     private CustomVisualDialogDelegate.DialogCallbacks mapCallbacks;
@@ -61,6 +64,12 @@ public final class JointMapDialog implements InteractionDialogPlugin, CoopDismis
      * @param onClosedByPlayer called once when the player ends the dialog (not when the pump does)
      */
     public JointMapDialog(String pilotName, JointCommandMode mode, Runnable onClosedByPlayer) {
+        this(pilotName, mode, onClosedByPlayer, System::currentTimeMillis);
+    }
+
+    /** @param clock wall clock for the map-open heartbeat ({@link JointMapWatch}) */
+    public JointMapDialog(String pilotName, JointCommandMode mode, Runnable onClosedByPlayer, LongSupplier clock) {
+        this.clock = clock == null ? System::currentTimeMillis : clock;
         this.pilotName = pilotName == null || pilotName.isBlank() ? "your partner" : pilotName.trim();
         this.onClosedByPlayer = onClosedByPlayer == null ? () -> { } : onClosedByPlayer;
         this.mapPanel = new JointTacticalMapPanel(new JointRemoteMapSession(mode));
@@ -74,6 +83,21 @@ public final class JointMapDialog implements InteractionDialogPlugin, CoopDismis
 
     public boolean isMapOpen() {
         return mapOpen;
+    }
+
+    /**
+     * One campaign frame: while the map is open, repeat {@code open} to the fighting machine every
+     * few seconds, so it keeps the snapshot fast ({@link JointMapWatch}).
+     */
+    public void tickWatch() {
+        if (mapOpen && !closed && JointMapWatch.heartbeatDue(watchSentAt, clock.getAsLong())) {
+            sendWatch(true);
+        }
+    }
+
+    private void sendWatch(boolean open) {
+        watchSentAt = clock.getAsLong();
+        JointHooks.send(JointWire.JOINT_ORDER, JointMapWatch.encode(open));
     }
 
     @Override
@@ -182,6 +206,7 @@ public final class JointMapDialog implements InteractionDialogPlugin, CoopDismis
         try {
             dialog.showCustomVisualDialog(size[0], size[1], new MapDelegate());
             mapOpen = true;
+            sendWatch(true);
             CoopLog.info(JointMapDialog.class, "Coop joint map opened " + (int) size[0] + "x" + (int) size[1]);
         } catch (Throwable ex) {
             warnOnce("could not open the map", ex);
@@ -190,6 +215,12 @@ public final class JointMapDialog implements InteractionDialogPlugin, CoopDismis
     }
 
     private void closeMap() {
+        if (mapOpen) {
+            // Said here as well as in reportDismissed, in case the engine does not report a dismiss
+            // it was asked for.
+            sendWatch(false);
+            mapOpen = false;
+        }
         CustomVisualDialogDelegate.DialogCallbacks callbacks = mapCallbacks;
         mapCallbacks = null;
         if (callbacks == null) {
@@ -297,6 +328,9 @@ public final class JointMapDialog implements InteractionDialogPlugin, CoopDismis
 
         @Override
         public void reportDismissed(int option) {
+            if (mapOpen) {
+                sendWatch(false);
+            }
             mapOpen = false;
             mapCallbacks = null;
             if (!closed) {

@@ -4,7 +4,7 @@
 	"author":"Nick XR",
 	"version":"3.10.0",
 	"description":"Play with your friends",
-	"gameVersion":"0.98a-RC7",
+	"gameVersion":"0.98.5a-RC9",
 	"modPlugin":"data.scripts.coopcombat.CoOpCombatModPlugin",
 	"source": "https://bitbucket.org/NickWWest/starsectorcoopcombat/",
 	"jars":["jars/StarSectorCoOpCombat.jar"],

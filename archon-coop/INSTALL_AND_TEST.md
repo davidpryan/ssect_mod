@@ -1,12 +1,14 @@
 # Archon coop: install and test
 
 Two players run separate fleets in one shared faction. They share money, experience, planets and
-time, and they fight together whenever either one gets into a battle. Everything below is built and
-compiles against the Starsector 0.98a API source. **None of it has been run in a live game yet.**
+time, and they fight together whenever either one gets into a battle. Everything below targets
+**Starsector 0.98.5a-RC9**. It sits on a community RC9 port of starsector-coop (upstream pull request
+#7). **None of it has been run in a live game yet.**
 
-The starsector-coop test suite was run outside Gradle: 4,760 tests. All passed except 6, and those 6
-fail the same way on the untouched original in a Linux container (Windows path checks and two
-debug-bridge commands).
+The starsector-coop test suite was run outside Gradle: 4,818 tests. All passed except 7. Six of
+those fail the same way on the untouched original in a Linux container (Windows path checks and two
+debug-bridge commands). The seventh needs an RC9-only game class the container stands in for. The
+real compile against RC9's own jars happens on your machine (see the Mac quickstart).
 
 ## What you get
 
@@ -31,7 +33,7 @@ you turn them on. **Archon mode** turns on every shared rule at once.
 | **Command ships** in your partner's battle with hotkeys: hold Right Ctrl and press your own Cooperative Combat keys (Fire = engage, Decelerate = escort, Pilot Next Ship = deploy the next ship), or from your own tactical map, offered when the battle starts. Orders cost no command points | *Partner commands own ships in battle*: `OWN_SHIPS` (your ships only) or `CO_ADMIRALS` (every ship, the Archon mode default) |
 | A full retreat ordered by the fighting player pulls back both fleets | On with joint command (`coop.joint.sharedFullRetreat`) |
 | Both PCs must load the same content. A changed ship, weapon or faction file is refused at connect with a line naming what differs | Always on |
-| **Nexerelin.** Both players run Nexerelin; the host runs the war and the guest sees who owns each market, its size and new NPC colonies within seconds. A market the guest invades for the player is kept. Needs the same Nexerelin version and settings on both | Turn on *Nexerelin support (share market owners)* before the first session. Use Nexerelin 0.12.2d (0.12.3 needs Starsector 0.98.5a) |
+| **Nexerelin.** Both players run Nexerelin; the host runs the war and the guest sees who owns each market, its size and new NPC colonies within seconds. A market the guest invades for the player is kept. Needs the same Nexerelin version and settings on both | Turn on *Nexerelin support (share market owners)* before the first session. Use Nexerelin 0.12.3 (the build for Starsector 0.98.5a) |
 | Experimental: the fighting player orders your ships from the tactical map | *Joint command in battle (experimental)*. Leave it off unless the probe shows it works |
 
 Whoever fought gets the loot screen. With the shared treasury on, credits go into the one wallet.
@@ -41,26 +43,28 @@ Items can be handed over afterwards through shared storage.
 
 | File | What it is |
 | --- | --- |
-| `starsector-coop-archon.bundle` | Everything above as one git branch (`archon/shared-treasury-coopcombat`), on top of AyoKeito/starsector-coop `18d93b9` |
-| `starsector-coop-patch/*.patch` | The same changes as twenty-one patches |
+| `MAC_QUICKSTART.md` | Build, install and a two-window smoke test on a Mac, with one script |
+| `starsector-coop-archon.bundle` | Older copy for Starsector 0.98a-RC8 (branch `archon/shared-treasury-coopcombat` on AyoKeito/starsector-coop `18d93b9`). The current code is in github.com/whryan/ssect_mod |
+| `starsector-coop-patch/*.patch` | The same changes as 28 patches |
 | `coopcombat-partner-pilot.bundle`, `coopcombat-patch/` | The Cooperative Combat fork (branch `coop-partner-pilot`), on top of NickWWest/starsectorcoopcombat `734daac` |
 | `joint-command/` | The joint-command add-on's own docs, verifier and open questions. The code is already merged into the branch above |
 | `research/API_REFERENCE.md` | Every game call checked against the API source, with line links |
 | `research/NEXERELIN_COMPAT.md` | Nexerelin support design and limits. The code is merged into the main bundle |
 
-## Build (needs a Starsector 0.98a install)
+## Build (needs a Starsector 0.98.5a-RC9 install)
 
-1. Clone the mod and check out the branch:
-   `git clone https://github.com/AyoKeito/starsector-coop`, then
-   `git fetch <path>/starsector-coop-archon.bundle archon/shared-treasury-coopcombat:archon`, then
-   `git checkout archon`.
+On a Mac, follow `MAC_QUICKSTART.md` instead; its script does all four steps.
+
+1. Clone `https://github.com/whryan/ssect_mod`. The mod is in `starsector-coop/`; the RC9 branch on
+   its own is `archon/rc9` there.
 2. Build and test: `gradlew clean test build -PstarsectorCore=<your starsector-core folder>`. Expect
    all green. The 6 Linux-only failures should pass on Windows.
-3. Clone `https://bitbucket.org/NickWWest/starsectorcoopcombat`, then fetch
-   `coopcombat-partner-pilot.bundle` the same way. Compile with the `javac` line in its `CLAUDE.md`
-   and pack the output into `jars/StarSectorCoOpCombat.jar`.
+3. The Cooperative Combat fork is in `cooperative-combat/` of the same repo. Compile it with every
+   jar in `starsector-core` plus LunaLib's jar on the classpath (it uses two engine classes outside
+   the API). Pack the output into `jars/StarSectorCoOpCombat.jar`, and copy `text/*` to the mod
+   folder's root next to `data/`, `graphics/` and `jars/`.
 4. Both players install the same three mods: starsector-coop, the Cooperative Combat fork and
-   LunaLib. For Nexerelin, both also install Nexerelin 0.12.2d from the same archive, with the same
+   LunaLib. For Nexerelin, both also install Nexerelin 0.12.3 from the same archive, with the same
    settings, and the host turns on *Nexerelin support* before the first session.
 
 ## Test plan (one or two evenings, two players)
