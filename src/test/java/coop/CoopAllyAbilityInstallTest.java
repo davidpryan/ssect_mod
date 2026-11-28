@@ -47,16 +47,26 @@ class CoopAllyAbilityInstallTest {
     }
 
     @Test
-    void aSaveThatAlreadyHasItEverywhereIsLeftAlone() {
+    void aSaveWithItOnALaterBarHasItMovedToTheFirst() {
+        // Bar 2 is where a full first bar used to put it, out of sight; it is brought to bar 1.
         World world = new World(true, true);
         world.bars[2][4] = ID;
 
-        assertFalse(CoopModPlugin.ensureAllyAbility(world.sector()));
+        assertTrue(CoopModPlugin.ensureAllyAbility(world.sector()));
 
         assertTrue(world.characterAdded.isEmpty());
         assertTrue(world.fleetAdded.isEmpty(), "re-adding would reset the player's toggle");
-        assertEquals(ID, world.bars[2][4]);
-        assertNull(world.bars[0][0], "no second copy on another bar");
+        assertEquals(ID, world.bars[0][0]);
+        assertNull(world.bars[2][4], "no second copy on another bar");
+    }
+
+    @Test
+    void aSaveWithItOnTheFirstBarIsLeftAlone() {
+        World world = new World(true, true);
+        world.bars[0][3] = ID;
+
+        assertFalse(CoopModPlugin.ensureAllyAbility(world.sector()));
+        assertEquals(ID, world.bars[0][3]);
     }
 
     @Test
@@ -91,7 +101,7 @@ class CoopAllyAbilityInstallTest {
     }
 
     @Test
-    void theSlotScanPrefersAnEmptySlotOnALaterBarOverNothing() {
+    void aFullFirstBarMovesItsLastVanillaAbilityToALaterBar() {
         World world = new World(true, true);
         for (int i = 0; i < 10; i++) {
             world.bars[0][i] = "filler_" + i;
@@ -99,7 +109,8 @@ class CoopAllyAbilityInstallTest {
 
         assertTrue(CoopModPlugin.ensureAllyAbility(world.sector()));
 
-        assertEquals(ID, world.bars[1][0]);
+        assertEquals(ID, world.bars[0][9]);
+        assertEquals("filler_9", world.bars[1][0], "moved, not removed");
     }
 
     @Test

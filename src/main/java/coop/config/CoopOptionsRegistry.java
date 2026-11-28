@@ -400,10 +400,11 @@ public final class CoopOptionsRegistry {
                 "next colonization", ApplyBoundary.NEXT_COLONIZATION,
                 "Not consulted in this build: a guest founding a colony is never asked to wait for"
                         + " host consent, regardless of this value. Colonization is trusted."));
-        // Archon track: opt-in, so a campaign that never sets it keeps per-player wallets exactly as
-        // shipped. Read through effective() on both sides, so the guest follows the host's value as
+        // Archon track: on by default (the owner's call, 2026-11-28), so a new co-op campaign plays
+        // as one faction; the host turns it off on the Coop Options page. A campaign that already
+        // stored its own value keeps it. Read through effective() on both sides, so the guest follows the host's value as
         // soon as the options snapshot lands.
-        options.add(boolOption(ARCHON_MODE, Tier.POLICY, "false", "Archon track",
+        options.add(boolOption(ARCHON_MODE, Tier.POLICY, "true", "Archon track",
                 "immediately", ApplyBoundary.IMMEDIATE,
                 "true turns on every shared-faction rule at once: shared treasury, shared experience,"
                         + " shared story points, free skill respec, recovery of ships lost alongside"

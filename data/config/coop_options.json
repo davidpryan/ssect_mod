@@ -134,9 +134,9 @@
 
 	# Archon track. true turns on every shared-faction rule at once (treasury, experience, story
 	# points, free respec, recovery, joint command as CO_ADMIRALS). Each rule's own switch still
-	# works on its own.
+	# works on its own. On by default: the host turns it off on the Coop Options page.
 	# true|false | applies: immediately | Archon track
-	"coop.archonMode":false,
+	"coop.archonMode":true,
 
 	# Archon track. true makes the vanilla skill respec free: its story point is given back.
 	# true|false | applies: immediately | Archon track
