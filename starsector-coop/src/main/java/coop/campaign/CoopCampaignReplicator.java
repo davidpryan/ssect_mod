@@ -681,7 +681,11 @@ public final class CoopCampaignReplicator
         marketOpenRequestedFor = null;
         appliedMarketTxns.clear();
         // Same rule as tickMarketSyncGate: put the trade options back before forgetting the gate,
-        // or a teardown mid-dock leaves them greyed out with nothing left to re-enable them.
+        // or a teardown mid-dock leaves them greyed out with nothing left to re-enable them. A
+        // partner who was at this station's shop is gone with the session too.
+        if (partnerAtShop) {
+            setPartnerAtShop(false);
+        }
         if (marketSyncGate.pendingMarketId() != null) {
             releaseMarketSyncGate("session teardown");
             marketSyncGate.clear();
@@ -1303,70 +1307,107 @@ public final class CoopCampaignReplicator
                 return;
             }
             marketOpenRequestedFor = market.getId();
-            // Drop the hire baseline before asking for a fresh one. It is a claim generator: every
-            // person still in it at market-close that is no longer hireable is reported to the host
-            // as "the guest hired them", and the host deletes them from the canonical pool. A
-            // baseline left over from an earlier snapshot (the host docking here, or a previous
-            // visit) describes people this client's own OfficerManagerEvent may since have pruned,
-            // so if the reply does not land before the screen closes the guest silently wipes the
-            // host's pool. No snapshot, no claim.
-            // ...but diff it first. The vanilla open callback fires more than once per dock session
-            // (CampaignState.showInteractionDialog on the dock dialog, then the core Crew/Cargo
-            // screen's own reportPlayerOpenedMarketAndCargoUpdated), and a hire made in between --
-            // the comm directory is reachable from the dock dialog -- would otherwise never be
-            // diffed at close, while the second snapshot re-added the hired person to the pool.
-            if (appliedHireables.containsKey(market.getId())) {
-                try {
-                    reportHiresOnClose(market);
-                } catch (RuntimeException | LinkageError ex) {
-                    CoopLog.warn(CoopCampaignReplicator.class,
-                            "Failed to diff hireable pool on market re-open", ex);
-                }
-            }
-            appliedHireables.remove(market.getId());
-            if (holdUntilBasePaired(market.getId())) {
-                // An unpaired hidden base: the only id this engine has for it is a local genUID the
-                // host's economy resolves nothing by, so the request would be answered with a debug
-                // line and no snapshot (red-team P0-2). Say nothing rather than name a market that
-                // does not exist over there, and leave the gate disarmed so the shop opens on this
-                // engine's own stock instead of greying out for the full timeout. The next dock
-                // after CoopBaseAuthority pairs the base asks normally.
-                CoopLog.info(CoopCampaignReplicator.class, "Coop MARKET_OPEN skipped: hidden base"
-                        + " not paired yet market=" + market.getId());
-                return;
-            }
-            // Phase 32 addition A: a mirrored hidden base is the one market whose local id the
-            // host's economy cannot resolve, so the request names the host's id for it. Identity for
-            // everything else.
-            String wireMarketId = marketIds.toWire(market.getId());
-            send(CoopMessages.marketOpen(session.sessionId(), service.nextSeq(), now(),
-                    wireMarketId, CoopMessages.SUBMARKET_ALL, session.localPlayerId()));
-            CoopLog.info(CoopCampaignReplicator.class, "Coop MARKET_OPEN requested market="
-                    + wireMarketId + localSuffix(market.getId(), wireMarketId));
-            // Phase 20 M6: hold the trade screens shut until that reply lands. Only for a market that
-            // actually has stock to be wrong about -- a procgen derelict never gets a snapshot back,
-            // and there is nothing on its dialog for the gate to disable anyway.
-            //
-            // Hidden markets were excluded for the same reason, one step further along: a pirate
-            // or Luddic-path base market is minted locally with Misc.genUID() (vanilla
-            // PirateBaseIntel / LuddicPathBaseIntel), so the guest's mirrored copy carried an id the
-            // host's economy could not resolve. The old predicate armed the gate on every dock at a
-            // hidden base and held the shop shut for the full timeout with no snapshot ever on its
-            // way.
-            //
-            // Phase 32 addition A: once CoopBaseAuthority has paired this base with the host's, a
-            // snapshot *is* on its way, so the gate arms for it like any other market. An unmapped
-            // hidden base -- a base the guest has not reconciled yet, or one the host does not have
-            // -- keeps the old exclusion, because for that one nothing is coming back.
-            if (hasSharedSubmarket(market)
-                    && (!isHiddenMarket(market) || marketIds.isMappedLocal(market.getId()))) {
-                marketSyncGate.onOpenRequested(market.getId(), now());
-            }
+            requestGuestMarketSnapshot(market);
         }
         // When the host opens, its engine market is already canonical; the guest (if it later opens
         // the same market) pulls it via MARKET_OPEN. Simultaneous same-market use is prevented by
         // the Phase 10 gate, whose WAN race Phase 18 closes (the per-submarket mutex that this line
         // used to promise was cancelled on 2026-08-20 — see the Phase 18 banner).
+    }
+
+    /**
+     * Guest: ask the host for this market's stock as it is now, and hold the trade options shut until
+     * it lands. Called once per dock from {@link #onPlayerOpenedMarket}, and again by
+     * {@link #refreshGuestMarketSnapshot} when the partner steps away from the shop of a station both
+     * players are docked at: the host's trades there were never sent to this client.
+     */
+    private void requestGuestMarketSnapshot(MarketAPI market) {
+        // Drop the hire baseline before asking for a fresh one. It is a claim generator: every
+        // person still in it at market-close that is no longer hireable is reported to the host
+        // as "the guest hired them", and the host deletes them from the canonical pool. A
+        // baseline left over from an earlier snapshot (the host docking here, or a previous
+        // visit) describes people this client's own OfficerManagerEvent may since have pruned,
+        // so if the reply does not land before the screen closes the guest silently wipes the
+        // host's pool. No snapshot, no claim.
+        // ...but diff it first. The vanilla open callback fires more than once per dock session
+        // (CampaignState.showInteractionDialog on the dock dialog, then the core Crew/Cargo
+        // screen's own reportPlayerOpenedMarketAndCargoUpdated), and a hire made in between --
+        // the comm directory is reachable from the dock dialog -- would otherwise never be
+        // diffed at close, while the second snapshot re-added the hired person to the pool.
+        if (appliedHireables.containsKey(market.getId())) {
+            try {
+                reportHiresOnClose(market);
+            } catch (RuntimeException | LinkageError ex) {
+                CoopLog.warn(CoopCampaignReplicator.class,
+                        "Failed to diff hireable pool on market re-open", ex);
+            }
+        }
+        appliedHireables.remove(market.getId());
+        if (holdUntilBasePaired(market.getId())) {
+            // An unpaired hidden base: the only id this engine has for it is a local genUID the
+            // host's economy resolves nothing by, so the request would be answered with a debug
+            // line and no snapshot (red-team P0-2). Say nothing rather than name a market that
+            // does not exist over there, and leave the gate disarmed so the shop opens on this
+            // engine's own stock instead of greying out for the full timeout. The next dock
+            // after CoopBaseAuthority pairs the base asks normally.
+            CoopLog.info(CoopCampaignReplicator.class, "Coop MARKET_OPEN skipped: hidden base"
+                    + " not paired yet market=" + market.getId());
+            return;
+        }
+        // Phase 32 addition A: a mirrored hidden base is the one market whose local id the
+        // host's economy cannot resolve, so the request names the host's id for it. Identity for
+        // everything else.
+        String wireMarketId = marketIds.toWire(market.getId());
+        send(CoopMessages.marketOpen(session.sessionId(), service.nextSeq(), now(),
+                wireMarketId, CoopMessages.SUBMARKET_ALL, session.localPlayerId()));
+        CoopLog.info(CoopCampaignReplicator.class, "Coop MARKET_OPEN requested market="
+                + wireMarketId + localSuffix(market.getId(), wireMarketId));
+        // Phase 20 M6: hold the trade screens shut until that reply lands. Only for a market that
+        // actually has stock to be wrong about -- a procgen derelict never gets a snapshot back,
+        // and there is nothing on its dialog for the gate to disable anyway.
+        //
+        // Hidden markets were excluded for the same reason, one step further along: a pirate
+        // or Luddic-path base market is minted locally with Misc.genUID() (vanilla
+        // PirateBaseIntel / LuddicPathBaseIntel), so the guest's mirrored copy carried an id the
+        // host's economy could not resolve. The old predicate armed the gate on every dock at a
+        // hidden base and held the shop shut for the full timeout with no snapshot ever on its
+        // way.
+        //
+        // Phase 32 addition A: once CoopBaseAuthority has paired this base with the host's, a
+        // snapshot *is* on its way, so the gate arms for it like any other market. An unmapped
+        // hidden base -- a base the guest has not reconciled yet, or one the host does not have
+        // -- keeps the old exclusion, because for that one nothing is coming back.
+        if (hasSharedSubmarket(market)
+                && (!isHiddenMarket(market) || marketIds.isMappedLocal(market.getId()))) {
+            marketSyncGate.onOpenRequested(market.getId(), now());
+        }
+    }
+
+    /**
+     * Guest, two players at one station: the partner has just left this station's shop, so the stock
+     * this client was given at dock is out of date. Asks for a fresh snapshot of the market whose
+     * dialog is open; a no-op with no market dialog open.
+     */
+    public void refreshGuestMarketSnapshot() {
+        if (!isGuest() || !isActive() || replayGuard.isReplaying()) {
+            return;
+        }
+        try {
+            SectorAPI sector = Global.getSector();
+            CampaignUIAPI ui = sector == null ? null : sector.getCampaignUI();
+            InteractionDialogAPI dialog = ui == null ? null : ui.getCurrentInteractionDialog();
+            SectorEntityToken target = dialog == null ? null : dialog.getInteractionTarget();
+            MarketAPI market = target == null ? null : target.getMarket();
+            if (market == null) {
+                return;
+            }
+            CoopLog.info(CoopCampaignReplicator.class, "Coop partner left the shop; asking for fresh"
+                    + " stock market=" + market.getId());
+            requestGuestMarketSnapshot(market);
+        } catch (RuntimeException | LinkageError ex) {
+            CoopLog.warn(CoopCampaignReplicator.class, "Failed to refresh the market after the partner"
+                    + " left its shop", ex);
+        }
     }
 
     /**
@@ -1503,8 +1544,46 @@ public final class CoopCampaignReplicator
         }
     }
 
+    // ---- Archon track: two players at one station, one at the shop -----------------------------
+
+    /** Whether the partner was at the shop of the station this player is docked at, last frame. */
+    private boolean partnerAtShop;
+
+    /**
+     * Per frame (both roles), from the pump's interaction gate: is the partner at the shop counter of
+     * the station this player is docked at? While they are, the dock dialog's trade, ship and refit
+     * options are held greyed (re-asserted every frame, like the sync gate, because the rule engine
+     * rebuilds the option panel on its own schedule). When they step away the options come back,
+     * unless the sync gate is still waiting for a snapshot.
+     */
+    public void setPartnerAtShop(boolean atShop) {
+        boolean was = partnerAtShop;
+        partnerAtShop = atShop;
+        if (!atShop && !was) {
+            return;
+        }
+        try {
+            OptionPanelAPI options = currentOptionPanel();
+            if (options == null) {
+                return;
+            }
+            if (atShop) {
+                setTradeOptionsEnabled(options, false);
+            } else if (was && !marketSyncGate.isBlocking(now())) {
+                setTradeOptionsEnabled(options, true);
+            }
+        } catch (RuntimeException | LinkageError ex) {
+            CoopLog.warn(CoopCampaignReplicator.class, "Failed to hold the shop for the partner", ex);
+        }
+    }
+
     /** Re-enable whatever the gate disabled. Total: a missing dialog just means nothing to restore. */
     private void releaseMarketSyncGate(String reason) {
+        if (partnerAtShop) {
+            // The partner is at this station's shop: the options stay greyed for that reason, and
+            // setPartnerAtShop puts them back when the partner steps away.
+            return;
+        }
         try {
             OptionPanelAPI options = currentOptionPanel();
             if (options != null) {
@@ -7743,10 +7822,24 @@ public final class CoopCampaignReplicator
         teleportEngine.setPartnerState(inBattle, busy);
     }
 
-    /** Per campaign frame in a live session: gives up on a teleport answer that is not coming. */
+    /**
+     * Wired by the pump, which owns the interaction gate (host only; both answer null on the guest):
+     * the shareable station the guest is docked at, and the one the host is docked at. Teleport to
+     * Partner turns into Join partner at station while either is set.
+     */
+    public void setTeleportStationState(java.util.function.Supplier<String> partnerStation,
+                                        java.util.function.Supplier<String> selfStation) {
+        teleportEngine.setStationState(partnerStation, selfStation);
+    }
+
+    /**
+     * Per campaign frame in a live session: gives up on a teleport answer that is not coming, and
+     * opens the station's dialog for a Join partner at station in flight.
+     */
     public void tickTeleport() {
         try {
             teleport.tick();
+            teleportEngine.tickPendingDock();
         } catch (RuntimeException | LinkageError ex) {
             CoopLog.warn(CoopCampaignReplicator.class, "Coop teleport timeout check failed", ex);
         }

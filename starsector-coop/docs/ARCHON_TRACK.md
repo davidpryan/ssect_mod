@@ -41,6 +41,8 @@ still owed, and it has not yet been played Mac to Windows over the internet.
 | The guest's own quests and bounties: fleets its own missions spawn are kept and fought on the guest, and shown to the host as unengageable mirrors | `coop.compat.quests`, host policy `coop.guestQuests` | on (Archon mode) |
 | Shared host bounties: the host's person bounties show on the guest's intel screen, and the guest's kill of a target pays (the shared wallet, or the guest's own with separate wallets) | `coop.campaign.CoopBountyAuthority` / `CoopBountySync` / `CoopPersonBountyIntel`, `BOUNTY_SET`, host policy `coop.guestQuests` | on (Archon mode) |
 | The guest's own faction moves: NPC relation changes the guest's game makes (Nexerelin agents and peace, quest outcomes) are folded in by the host and shared | `coop.campaign.CoopGuestRelationWatcher`, `GUEST_REP_DELTA` type `FACTION_PAIR`, host policy `coop.guestFactionActions` | on (Archon mode) |
+| Two players at one station: while one player is docked at a market open to the player, Teleport to Partner docks the other there too; the dialog, bar and missions serve both, the shop (cargo, fleet, refit) one at a time | `coop.interaction.CoopInteractionGate` shared claims and `CoopSharedStation` shop ids, `CoopTeleport` `JOIN` answers, host policy `coop.shareStations` | on (Archon mode) |
+| The waiting player's own screens: while the partner is in a dialog or menu the world stays paused, but intel, map, cargo, fleet, refit and character open; only campaign map clicks are held | `coop.input.CoopCampaignInputBlocker` (map clicks, in `processCampaignInputPreFleetControl`) | always |
 
 Everything already shared stays as shipped: planets, colonies and raids, station storage (also how
 ships move between fleets), reputation, markets, the clock and fast-forward, and the Phase 33
@@ -178,6 +180,17 @@ whether it may happen and where it lands (`CoopTeleport`):
 - Nothing inbound is read during a battle, so a request can wait in the host's queue. The guest gives
   up after 6 s and acts only on the answer to the question it is waiting for, so a late yes moves
   nobody. Neither message is reliable or survives a reconnect.
+
+**Join partner at station** (`coop.shareStations`). While the partner holds a shared dock at a
+market (see `COOP_MP_DESIGN.md` §8.5), the same press joins them there instead of being refused as
+busy. A host press reads the guest's dock from the interaction gate; a guest's request is answered
+`JOIN` with the station key and a spot beside it (the same landing rule around the station, kept
+clear of the docked partner's fleet). The clock is paused, and vanilla's jump script only advances
+while it is not, so `CoopTeleportLive.joinAt` places the fleet at once: across locations it sets the
+current location first, moves the fleet between them, clears its orbit and course and reports
+`reportFleetJumped`. Two frames later it opens the station's dialog with `showInteractionDialog`,
+retrying for 60 frames while another dialog holds the slot. If the dialog never opens the cooldown
+is given back and the player is told to press again (a press beside the station stays put and docks).
 
 The other player sees the move through the fleet stream: a location change, or any jump over 2,000
 units, is a hard cut on the mirror; a shorter one glides in a fraction of a second. Checked against
@@ -536,6 +549,24 @@ campaign viewport's visible rectangle onto the UI's screen size), which check 68
 | 69 | Partner starts a battle, then opens a market | the partner line turns orange and reads `fighting <enemy> (5/6 vs 3/8)`, the arrow turns orange; at the market the line reads `at <market>` |
 | 70 | Intel (E), Coop, **Coop Partner** | the entry reads `Partner: <name>`; selecting it shows the map at their fleet with an arrow from yours, the Where / Doing / Fleet lines and a dated Recent list (jumps, battles, visits) |
 | 71 | Partner jumps into your system, then out; then switch each of the four Partner rows off on Coop Options | feed lines `Coop: <name> arrived in <system>.` and `... left <system>.`; each switch removes its helper within half a second and nothing else changes |
+
+Shared docks and free screens (2026-11-28): the waiting player's own screens, Join partner at
+station and the one-at-a-time shop. Compiled and unit-tested against the RC9 game jars; not yet run
+in a game. Open questions the checks settle: that the instant cross-location join leaves the fleet
+able to fly with no stray mirror (73), that `showInteractionDialog` docks right after the move (72,
+73), and that `closeCoreUI` returns a hotkey-opened shop to the dialog (77).
+
+| # | Check | Pass looks like |
+| --- | --- | --- |
+| 72 | Host docked at a market; the guest, in the same system, presses Teleport to Partner | host feed `Your partner is joining you at the station.`; the guest lands beside the station and its dialog opens on its own; both read the dialog at once; guest log `Coop teleport: guest fleet joins its partner at <key>` then `docked at <key> beside the partner` |
+| 73 | Same with the guest in another system, then the host joining a docked guest | the joiner's map switches system at once with no jump animation; after both leave the dock, the joiner's fleet flies when clicked and neither map shows a second copy of it |
+| 74 | Both docked; the host opens Trade, then the guest presses its Trade option | the guest's trade options are greyed with `<host> is using the shop here...`; when the host leaves Trade the guest reads `<host> has left the shop. It is yours now.` and the stock no longer has what the host bought |
+| 75 | Same the other way round: the guest trades, the host waits | the host's options grey and come back when the guest steps away; neither wallet nor stock moves twice |
+| 76 | Both docked; both open Trade on the same frame (count down together) | one gets the shop; the other is sent back to the dock dialog, not out of it, with `... is using the shop at <name>` |
+| 77 | Both docked, one in Trade; the other presses the refit or fleet hotkey | that screen closes back to the dock dialog with the same line; a second hotkey press goes to the intel tab instead |
+| 78 | One player docked; the other, not docked, opens the map, cargo, fleet, refit and character screens, then clicks the campaign map | each screen opens and works; the click does not move the fleet; feed `<name> is docked at <market>. Time is paused, but your own screens still work, and Teleport to Partner docks you there too.` |
+| 79 | One player in colony management, or at a hidden pirate base; the other presses Teleport to Partner | refused with `Your partner is in a dialog or menu`; nothing moves; the button is ready at once |
+| 80 | `Two players at one station` off on Coop Options; one docks, the other presses Teleport to Partner | refused as before; the waiting player's screens still open |
 
 Checked against the API source: `spawnFleetMember(member, location, facing, initialBurnDur)`,
 `CombatUIAPI.addMessage(int, Object...)`, `ShipAPI.setAlly(boolean)`, `CampaignFleetAPI.setMoveDestination`.

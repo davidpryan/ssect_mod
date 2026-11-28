@@ -148,10 +148,6 @@ public class CoopTimeLock {
      * option stack and asks LWJGL for a key index, and neither belongs on a 60 Hz path. A changed
      * {@code coop.markKey} therefore applies on the next game load, which is what the registry entry
      * says it does.
-     *
-     * <p>{@link CoopMarkInputListener#setPassThroughKeyCode} is published here rather than in the
-     * listener's constructor so the guest input blocker's exemption appears and disappears with the
-     * listener itself: with no marker listener installed, no key is exempt.
      */
     public void syncMarkInputListener(boolean active, Runnable onMark) {
         if (onMark == null) {
@@ -169,18 +165,16 @@ public class CoopTimeLock {
         if (active && !installed) {
             CoopMarkKey key = CoopMarkKey.resolve();
             listeners.addListener(new CoopMarkInputListener(key, onMark), true);
-            CoopMarkInputListener.setPassThroughKeyCode(key.code());
             CoopLog.info(CoopTimeLock.class, "Coop log marker key is " + key.name()
                     + " (code " + key.code() + ")");
         } else if (!active && installed) {
             listeners.removeListenerOfClass(CoopMarkInputListener.class);
-            CoopMarkInputListener.setPassThroughKeyCode(CoopMarkKey.KEY_NONE);
         }
     }
 
     /**
-     * Phase 9: toggle the installed guest input blocker's interaction lock (consume world input
-     * except camera movement while the remote player holds an interaction). No-op when no blocker is
+     * Phase 9: toggle the installed guest input blocker's interaction lock (take map clicks, and
+     * nothing else, while the remote player holds an interaction). No-op when no blocker is
      * installed, which is the host case (the host blocks its own new interactions via
      * {@code setDisallowPlayerInteractionsForOneFrame} instead).
      */

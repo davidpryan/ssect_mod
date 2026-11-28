@@ -154,6 +154,7 @@ public record CoopOptionsView(List<Section> sections) {
         LABELS.put(CoopOptionsRegistry.NEXERELIN_COMPAT, "Nexerelin support (share market owners)");
         LABELS.put(CoopOptionsRegistry.GUEST_QUESTS, "Guest's own quests and bounties");
         LABELS.put(CoopOptionsRegistry.GUEST_FACTION_ACTIONS, "Guest's faction relation changes count");
+        LABELS.put(CoopOptionsRegistry.SHARE_STATIONS, "Two players at one station");
         LABELS.put(CoopOptionsRegistry.JOINT_DOCTRINE, "Shared doctrine");
         LABELS.put(CoopOptionsRegistry.HUD_DISABLE, "Hide the link HUD");
         LABELS.put(CoopOptionsRegistry.HUD_CORNER, "Link HUD corner");
@@ -401,6 +402,7 @@ public record CoopOptionsView(List<Section> sections) {
             CoopOptionsRegistry.JOINT_MODE,
             CoopOptionsRegistry.GUEST_QUESTS,
             CoopOptionsRegistry.GUEST_FACTION_ACTIONS,
+            CoopOptionsRegistry.SHARE_STATIONS,
             CoopOptionsRegistry.NEXERELIN_COMPAT);
 
     /** Added to a rule that is switched on but not in force, because Archon mode is off. */
