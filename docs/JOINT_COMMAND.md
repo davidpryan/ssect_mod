@@ -2,7 +2,7 @@
 
 Archon track add-on, package `coop.joint`, 2026-11-28. Lets both players command the two fleets in a
 shared battle and steer each other's fleets on the campaign map. **Not yet run in a live game.** All
-code compiles against the 0.98a-RC7 API source (github.com/jaghaimo/starsector-api) and 108 unit
+code compiles against the 0.98a-RC7 API source (github.com/jaghaimo/starsector-api) and 116 unit
 tests pass; engine behaviour behind the calls is unverified until the probe below runs.
 
 Design answers (2026-11-28) this follows: partner commands through hotkeys over the
@@ -12,7 +12,8 @@ added, and a partner hotkey deploys the next ship (Q9); partner orders are free 
 `coop_follow`; partner FOLLOW_ME requests drive it). Later answers: co-admirals under Archon mode
 (J1); the fighting player orders the partner's ships from the war room if probe check 6 passes, with
 Right Ctrl hotkeys as the fallback (J2); order keys are Right Ctrl plus your Cooperative Combat keys
-(J4); either player's full retreat pulls both fleets (J9).
+(J4); either player's full retreat pulls both fleets (J9); either player edits the shared doctrine,
+which the host's campaign keeps (J8).
 
 Wiring for the main mod is in [JOINT_COMMAND_HOOKS.md](JOINT_COMMAND_HOOKS.md). Everything is off
 until host policy `coop.joint.mode` is set, and inert in any battle without the partner's fleet.
@@ -26,7 +27,7 @@ until host policy `coop.joint.mode` is set, and inert in any battle without the 
 | Remote tactical map: offered once per battle in a small dialog on the partner's machine. It draws the live battle, showing enemies only where side 0's fog reveals them, as the fighter sees them. The partner selects ships and gives right-click or armed orders, with accepted or refused feedback | the partner, in their paused campaign | same | `JOINT_ORDER` drained during combat, `JOINT_ORDER_ACK`, `JOINT_TACTICAL` |
 | Command modes: own ships, co-admirals, fighter admiral, partner admiral | host policy | `JointCommandMode.canCommand` | none |
 | Command points: free, vanilla pools, or a mod ledger (shared pot or one each) | host policy | `useCommandPoint` flag, or `JointCommandPoints` | none |
-| Shared doctrine: automatic retreat under a hull or CR line, a fleet stance, for either or both fleets | host policy `coop.joint.doctrine` | retreat orders; `ShipAIConfig.personalityOverride` | none |
+| Shared doctrine: automatic retreat under a hull or CR line, a fleet stance, for either or both fleets. Either player sets it in the "Shared doctrine" block on the Coop Options page (J8) | host policy `coop.joint.doctrine`, saved with the campaign | retreat orders; `ShipAIConfig.personalityOverride` | `JOINT_DOCTRINE` carries a guest's edit to the host |
 | Shared full retreat: the fighter's full retreat also pulls the partner's ships (on by default) | host policy | per-ship `orderRetreat` on the ally manager | none |
 | Transfer-of-command guard if a partner ship ever becomes selectable in the war room | host policy | `setPlayerShipExternal` (block) or a warning | none |
 | Quiet allied admiral once the partner takes command | host policy, off by default | `AdmiralAIPlugin.setNoOrders(true)` after deployment | none |
@@ -136,6 +137,15 @@ Then the partner's map. It needs the `JOINT_*` messages on the wire (HOOKS step 
 | Fighter pauses combat for a minute while the partner gives orders | the orders still apply, and no `no BATTLE_STATUS for` warning appears on the partner's log | the partner's world unfreezes or shows a battle-over banner |
 | Esc twice, then Close | the map closes, then the dialog closes, and no second offer comes this battle | it reopens |
 | Battle ends with the map open | the map and dialog close by themselves | they stay up |
+
+Then the shared doctrine (J8), on the Coop Options intel page, "Shared doctrine" block:
+
+| Do this | Pass | Fail |
+| --- | --- | --- |
+| Host presses "Change to 20%" on the hull line | both pages show 20% within a second or two; both feeds say `Co-op: the shared doctrine is now retreat below 20% hull, both fleets.` | the guest's page stays at off |
+| Guest presses "Change to steady" on the stance | the guest's block says "Sent to the host", then shows steady; the host's log has `Coop joint doctrine from the partner: retreat below 20% hull, steady stance, both fleets` | it stays at "Sent to the host" |
+| Host saves, quits and reloads, then the guest reconnects | the doctrine is still set on both pages | it is back to off |
+| Joint battle with the 20% hull line | a ship of either fleet that drops under 20% hull retreats by itself; the fighter's log has `Coop joint order DOCTRINE RETREAT` | it keeps fighting |
 
 ## Known limits
 

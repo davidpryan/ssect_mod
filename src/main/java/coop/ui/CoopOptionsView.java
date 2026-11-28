@@ -68,6 +68,11 @@ public record CoopOptionsView(List<Section> sections) {
     public static final String TAG_CAMPAIGN = "(this campaign)";
     public static final String TAG_LOCAL = "(your settings)";
     public static final String TAG_DEFAULT = "(default)";
+    /** A campaign rule either player may change (the shared doctrine, design J8). */
+    public static final String TAG_SHARED = "(shared rule)";
+
+    /** The note on the shared doctrine row, which has its own block on the page. */
+    public static final String NOTE_DOCTRINE_BLOCK = "either player changes it under Shared doctrine below";
 
     /** The note on a launch row while a session is running. */
     public static final String NOTE_NEXT_LAUNCH = "takes effect at next launch";
@@ -144,6 +149,7 @@ public record CoopOptionsView(List<Section> sections) {
         LABELS.put(CoopOptionsRegistry.JOINT_CP, "Command points for partner orders");
         LABELS.put(CoopOptionsRegistry.JOINT_COMMAND, "Joint command in battle (experimental)");
         LABELS.put(CoopOptionsRegistry.NEXERELIN_COMPAT, "Nexerelin support (share market owners)");
+        LABELS.put(CoopOptionsRegistry.JOINT_DOCTRINE, "Shared doctrine");
         LABELS.put(CoopOptionsRegistry.HUD_DISABLE, "Hide the link HUD");
         LABELS.put(CoopOptionsRegistry.HUD_CORNER, "Link HUD corner");
         LABELS.put(CoopOptionsRegistry.FEED_VERBOSITY, "Event feed detail");
@@ -264,6 +270,9 @@ public record CoopOptionsView(List<Section> sections) {
             commandLineInForce = commandLine && fromPolicy == null;
             value = fromPolicy == null ? option.coerce(reader.localValue(key)).value() : fromPolicy;
             tag = guest ? TAG_HOST_SETTING : (fromPolicy == null ? TAG_DEFAULT : TAG_CAMPAIGN);
+            if (guest && CoopOptionsRegistry.JOINT_DOCTRINE.equals(key)) {
+                tag = TAG_SHARED;
+            }
         } else {
             value = option.coerce(reader.localValue(key)).value();
             tag = reader.userFile(key) ? TAG_LOCAL : TAG_DEFAULT;
@@ -298,6 +307,10 @@ public record CoopOptionsView(List<Section> sections) {
     }
 
     private static Control control(CoopOptionsRegistry.Option option) {
+        if (CoopOptionsRegistry.JOINT_DOCTRINE.equals(option.key())) {
+            // Its four settings have their own block, which a guest may press too (design J8).
+            return Control.NONE;
+        }
         if (LAUNCH_READ_POLICY_KEYS.contains(option.key())) {
             // Read-only, and the row's own note says why. These sync and display, but the value in
             // force on each install is that install's launch setting, so a working stepper here
@@ -332,6 +345,9 @@ public record CoopOptionsView(List<Section> sections) {
         if (LAUNCH_READ_POLICY_KEYS.contains(option.key())) {
             return "each install reads its own value at launch; shown here so both players can see it";
         }
+        if (CoopOptionsRegistry.JOINT_DOCTRINE.equals(option.key())) {
+            return NOTE_DOCTRINE_BLOCK;
+        }
         if (option.tier() == CoopOptionsRegistry.Tier.LAUNCH && sessionActive) {
             return NOTE_NEXT_LAUNCH;
         }
@@ -353,6 +369,9 @@ public record CoopOptionsView(List<Section> sections) {
             // Never printed: the intel screen is shareable in a screenshot, and the password is the
             // one value here that a screenshot must not leak.
             return raw.isEmpty() ? "none" : "set";
+        }
+        if (CoopOptionsRegistry.JOINT_DOCTRINE.equals(option.key())) {
+            return coop.joint.JointDoctrineEdit.describe(coop.joint.JointDoctrine.decode(raw));
         }
         switch (option.type()) {
             case BOOL:
@@ -518,6 +537,10 @@ public record CoopOptionsView(List<Section> sections) {
     public static String changeLine(String key, String value, boolean local) {
         CoopOptionsRegistry.Option option = CoopOptionsRegistry.option(key);
         String text = option == null ? String.valueOf(value) : valueText(option, value);
+        if (CoopOptionsRegistry.JOINT_DOCTRINE.equals(key)) {
+            // Either player changes it (design J8), so neither "set" nor "the host set" names who did.
+            return "Co-op: the shared doctrine is now " + text + ".";
+        }
         return local
                 ? "Co-op: " + label(key) + " set to " + text + "."
                 : "Co-op: the host set " + label(key) + " to " + text + ".";

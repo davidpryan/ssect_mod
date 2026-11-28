@@ -362,4 +362,38 @@ class CoopOptionsViewTest {
                     option.key() + " has no label");
         }
     }
+    // ---- design J8: the shared doctrine, which either player changes -----------------------------
+
+    @Test
+    void theSharedDoctrineRowReadsAsASentenceAndPointsAtItsOwnBlock() {
+        FakeReader reader = new FakeReader();
+        reader.policy.put(CoopOptionsRegistry.JOINT_DOCTRINE,
+                new coop.joint.JointDoctrine(0.3f, 0f, "steady", true, true).encode());
+        CoopOptionsView.Row host = row(CoopOptionsView.of(CoopConnectionRole.HOST, true, reader),
+                CoopOptionsRegistry.JOINT_DOCTRINE);
+        CoopOptionsView.Row guest = row(CoopOptionsView.of(CoopConnectionRole.GUEST, true, reader),
+                CoopOptionsRegistry.JOINT_DOCTRINE);
+        assertEquals("retreat below 30% hull, steady stance, both fleets", host.valueText());
+        assertEquals(CoopOptionsView.Control.NONE, host.control(), "the block has the buttons");
+        assertEquals(CoopOptionsView.NOTE_DOCTRINE_BLOCK, host.note());
+        assertEquals(CoopOptionsView.TAG_SHARED, guest.sourceTag(), "not a host-only setting");
+        assertEquals("off", row(CoopOptionsView.of(CoopConnectionRole.HOST, true, new FakeReader()),
+                CoopOptionsRegistry.JOINT_DOCTRINE).valueText());
+    }
+
+    @Test
+    void aDoctrineChangeDoesNotClaimTheHostMadeIt() {
+        String line = new coop.joint.JointDoctrine(0.2f, 0f, "", true, true).encode();
+        assertEquals("Co-op: the shared doctrine is now retreat below 20% hull, both fleets.",
+                CoopOptionsView.changeLine(CoopOptionsRegistry.JOINT_DOCTRINE, line, false));
+        assertEquals(CoopOptionsView.changeLine(CoopOptionsRegistry.JOINT_DOCTRINE, line, false),
+                CoopOptionsView.changeLine(CoopOptionsRegistry.JOINT_DOCTRINE, line, true));
+    }
+
+    @Test
+    void theRegistryKeyIsTheOneTheJointModuleReads() {
+        assertEquals(coop.joint.JointDoctrine.KEY, CoopOptionsRegistry.JOINT_DOCTRINE);
+        assertEquals(CoopOptionsRegistry.Tier.POLICY,
+                CoopOptionsRegistry.require(CoopOptionsRegistry.JOINT_DOCTRINE).tier());
+    }
 }

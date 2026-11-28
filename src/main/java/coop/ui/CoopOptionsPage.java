@@ -68,6 +68,9 @@ public class CoopOptionsPage extends BaseIntelPlugin {
     /** Heading of the credit-transfer block. */
     static final String CREDITS_HEADING = "Send credits";
 
+    /** Heading of the shared-doctrine block (design J8). */
+    static final String DOCTRINE_HEADING = "Shared doctrine";
+
     /**
      * Characters the amount field takes. {@code 1,000,000,000} is thirteen, which is the largest
      * amount {@code CoopMessages.MAX_CREDITS_GRANT} allows written the way this page prints numbers.
@@ -103,6 +106,30 @@ public class CoopOptionsPage extends BaseIntelPlugin {
 
     /** One button press: which key, and which way. */
     record Press(String key, int direction) {
+    }
+
+    /** One press on a shared-doctrine control. */
+    record DoctrinePress(coop.joint.JointDoctrineEdit.Field field) {
+    }
+
+    /**
+     * The doctrine a guest sent and has not seen come back yet, so a second quick press steps on
+     * from it rather than from the old value. Transient page state, like {@link #lastCreditRefusal}.
+     */
+    private String pendingDoctrine;
+
+    /**
+     * Everything the shared-doctrine block renders, decided without the engine.
+     *
+     * @param controls one line per setting
+     * @param note     why the buttons are dead, or what happened to the last press; "" for nothing
+     * @param enabled  whether pressing does anything
+     */
+    record DoctrineBlock(List<DoctrineControl> controls, String note, boolean enabled) {
+    }
+
+    /** One setting: its name, its value now, and what its button says. */
+    record DoctrineControl(coop.joint.JointDoctrineEdit.Field field, String label, String value, String button) {
     }
 
     /**
@@ -454,8 +481,99 @@ public class CoopOptionsPage extends BaseIntelPlugin {
                 addRowButtons(info, row, buttonWidth);
             }
         }
+        addDoctrineBlock(info, buttonWidth);
         addCreditsBlock(info, buttonWidth);
         addResetButton(info, buttonWidth);
+    }
+
+    // ---- design J8: the shared doctrine, either player -------------------------------------------
+
+    /**
+     * The block's model. The host (or a player with no session yet) writes the campaign policy; a
+     * guest sends its edit to the host, so it needs a connected host, and its press shows as sent
+     * until the host's snapshot brings it back.
+     *
+     * @param role       this client's role
+     * @param canSend    a session with a connected partner is up (only matters to a guest)
+     * @param stored     the policy value this client sees now
+     * @param pending    what a guest sent and has not seen come back, or null
+     */
+    static DoctrineBlock doctrineBlock(CoopConnectionRole role, boolean canSend, String stored, String pending) {
+        boolean guest = role == CoopConnectionRole.GUEST;
+        coop.joint.JointDoctrine shown = coop.joint.JointDoctrine.decode(
+                pending != null && guest ? pending : stored);
+        List<DoctrineControl> controls = new java.util.ArrayList<>();
+        for (coop.joint.JointDoctrineEdit.Field field : coop.joint.JointDoctrineEdit.Field.values()) {
+            coop.joint.JointDoctrine next = coop.joint.JointDoctrineEdit.cycle(shown, field);
+            controls.add(new DoctrineControl(field, coop.joint.JointDoctrineEdit.label(field),
+                    coop.joint.JointDoctrineEdit.valueText(shown, field),
+                    "Change to " + coop.joint.JointDoctrineEdit.valueText(next, field)));
+        }
+        if (guest && !canSend) {
+            return new DoctrineBlock(controls, "Needs a connected host; the host's campaign keeps the doctrine.",
+                    false);
+        }
+        String note = guest && pending != null ? "Sent to the host; it applies once the host has it." : "";
+        return new DoctrineBlock(controls, note, true);
+    }
+
+    private void addDoctrineBlock(TooltipMakerAPI info, float width) {
+        Color highlight = Misc.getHighlightColor();
+        Color gray = Misc.getGrayColor();
+        CoopConnectionRole role = role();
+        String stored = currentValue(CoopOptionsRegistry.JOINT_DOCTRINE);
+        if (pendingDoctrine != null && pendingDoctrine.equals(stored)) {
+            pendingDoctrine = null;
+        }
+        DoctrineBlock block = doctrineBlock(role, guestCanSend(), stored, pendingDoctrine);
+        info.addSectionHeading(DOCTRINE_HEADING, Alignment.MID, 12f);
+        info.addPara("Rules both fleets follow in every joint battle, without anyone giving an order."
+                + " Either of you can change them, and the host's campaign keeps them.", gray, 6f);
+        for (DoctrineControl control : block.controls()) {
+            info.addPara(control.label() + ": " + control.value(), block.enabled() ? highlight : gray, 6f);
+            ButtonAPI button = addButton(info, control.button(), new DoctrinePress(control.field()), width);
+            if (button != null && !block.enabled()) {
+                button.setEnabled(false);
+            }
+        }
+        if (!block.note().isEmpty()) {
+            info.addPara(BULLET + block.note(), gray, 2f);
+        }
+    }
+
+    private static boolean guestCanSend() {
+        try {
+            coop.campaign.CoopCreditTransfer transfer = coop.campaign.CoopCreditTransfer.active();
+            return transfer != null && transfer.canSend();
+        } catch (RuntimeException | LinkageError ex) {
+            return false;
+        }
+    }
+
+    /** One press: the host writes the policy; a guest sends the edit to the host. */
+    private void pressDoctrine(coop.joint.JointDoctrineEdit.Field field) {
+        CoopConnectionRole role = role();
+        String stored = currentValue(CoopOptionsRegistry.JOINT_DOCTRINE);
+        boolean guest = role == CoopConnectionRole.GUEST;
+        String base = guest && pendingDoctrine != null ? pendingDoctrine : stored;
+        String next = coop.joint.JointDoctrineEdit.canonical(
+                coop.joint.JointDoctrineEdit.cycle(coop.joint.JointDoctrine.decode(base), field));
+        if (!guest) {
+            CoopOptionsPolicy policy = CoopOptionsPolicy.active();
+            if (policy == null) {
+                CoopLog.warn(CoopOptionsPage.class, "No coop policy is installed; the shared doctrine was not changed");
+                return;
+            }
+            policy.set(CoopOptionsRegistry.JOINT_DOCTRINE, next);
+            return;
+        }
+        if (!guestCanSend()) {
+            return;
+        }
+        coop.joint.JointHooks.proposeDoctrine(coop.joint.JointDoctrine.decode(next));
+        pendingDoctrine = next;
+        CoopLog.info(CoopOptionsPage.class, "Coop joint doctrine sent to the host: "
+                + coop.joint.JointDoctrineEdit.describe(coop.joint.JointDoctrine.decode(next)));
     }
 
     private void addRowButtons(TooltipMakerAPI info, CoopOptionsView.Row row, float width) {
@@ -777,6 +895,8 @@ public class CoopOptionsPage extends BaseIntelPlugin {
                 sendTypedCredits();
             } else if (buttonId instanceof Press press) {
                 apply(press);
+            } else if (buttonId instanceof DoctrinePress press) {
+                pressDoctrine(press.field());
             }
         } catch (RuntimeException | LinkageError ex) {
             logRenderFailureOnce(ex);

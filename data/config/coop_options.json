@@ -182,6 +182,12 @@
 	# true|false | applies: immediately | Archon track
 	"coop.nexerelinCompat":false,
 
+	# Archon track. The shared doctrine for joint battles: retreat ships below a hull or
+	# combat-readiness line, a combat stance, and which fleets it covers. Either player sets it
+	# on the Coop Options page. Empty means none.
+	# text | applies: next battle | Archon track
+	"coop.joint.doctrine":"",
+
 
 	##############################################################
 	# Tier: client preferences (local only, never synced)

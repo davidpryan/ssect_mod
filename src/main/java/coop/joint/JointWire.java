@@ -19,10 +19,14 @@ package coop.joint;
  *       <td>{@link JointFleetRequest#encode}</td></tr>
  *   <tr><td>{@value #JOINT_FLEET_REPLY}</td><td>either way, campaign</td><td>reliable</td>
  *       <td>{@link JointFleetRequest#encodeReply}</td></tr>
+ *   <tr><td>{@value #JOINT_DOCTRINE}</td><td>guest to host, campaign</td><td>latest wins: coalesced,
+ *       plain TCP, survives a drop</td><td>the whole doctrine, {@link JointDoctrine#encode} ("" clears
+ *       it)</td></tr>
  * </table>
  *
- * The doctrine needs no message: it is an ordinary host policy option ({@link JointDoctrine#KEY})
- * whose text is {@link JointDoctrine#encode}.
+ * The doctrine itself is an ordinary host policy option ({@link JointDoctrine#KEY}): the host edits
+ * it directly, and {@code OPTIONS_SNAPSHOT} carries it to the guest. {@value #JOINT_DOCTRINE} is
+ * only how a guest's edit reaches the host (design J8, {@link JointDoctrineEdit}).
  */
 public final class JointWire {
 
@@ -31,6 +35,7 @@ public final class JointWire {
     public static final String JOINT_TACTICAL = "JOINT_TACTICAL";
     public static final String JOINT_FLEET_REQUEST = "JOINT_FLEET_REQUEST";
     public static final String JOINT_FLEET_REPLY = "JOINT_FLEET_REPLY";
+    public static final String JOINT_DOCTRINE = "JOINT_DOCTRINE";
     public static final String BODY_FIELD = "body";
 
     private JointWire() {

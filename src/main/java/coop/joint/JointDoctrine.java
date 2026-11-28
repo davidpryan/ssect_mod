@@ -10,7 +10,9 @@ import java.util.Set;
 /**
  * Shared fleet doctrine: rules both players agree on once, applied to both fleets in every joint
  * battle without anyone issuing an order. Host-owned and replicated like any policy; the
- * {@code JD1} line below is its wire and save form.
+ * {@code JD1} line below is its wire and save form. Either player edits it (design J8): the host
+ * writes the policy, and a guest's edit reaches the host as {@link JointWire#JOINT_DOCTRINE}
+ * ({@link JointDoctrineEdit}).
  *
  * @param retreatHullBelow  automatic retreat when hull drops under this fraction; 0 = off
  * @param retreatCrBelow    automatic retreat when combat readiness drops under this fraction; 0 = off
@@ -93,18 +95,29 @@ public record JointDoctrine(float retreatHullBelow, float retreatCrBelow, String
 
     /** Lenient: unreadable text is {@link #NONE}, so a bad option never breaks a battle. */
     public static JointDoctrine decode(String line) {
+        JointDoctrine doctrine = parseOrNull(line);
+        return doctrine == null ? NONE : doctrine;
+    }
+
+    /** Strict: null for anything that is not a readable {@code JD1} line. */
+    public static JointDoctrine parseOrNull(String line) {
         if (line == null || !line.startsWith(TAG + "|")) {
-            return NONE;
+            return null;
         }
         try {
             List<String> parts = CoopDelimited.split(line);
             if (parts.size() < 6) {
-                return NONE;
+                return null;
             }
-            return new JointDoctrine(Float.parseFloat(parts.get(1)) / 100f, Float.parseFloat(parts.get(2)) / 100f,
-                    parts.get(3), "1".equals(parts.get(4)), "1".equals(parts.get(5)));
+            float hull = Float.parseFloat(parts.get(1));
+            float cr = Float.parseFloat(parts.get(2));
+            if (!Float.isFinite(hull) || !Float.isFinite(cr)) {
+                return null;
+            }
+            return new JointDoctrine(hull / 100f, cr / 100f, parts.get(3), "1".equals(parts.get(4)),
+                    "1".equals(parts.get(5)));
         } catch (RuntimeException ex) {
-            return NONE;
+            return null;
         }
     }
 }

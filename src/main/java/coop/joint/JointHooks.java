@@ -8,6 +8,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Properties;
 import java.util.function.Consumer;
+import java.util.function.Predicate;
 import java.util.function.Supplier;
 import java.util.function.UnaryOperator;
 
@@ -34,6 +35,8 @@ public final class JointHooks {
     private static Supplier<String> partnerName = () -> "";
     private static Consumer<Boolean> followToggle;
     private static java.util.function.BooleanSupplier followActive;
+    private static Predicate<String> doctrineWriter;
+    private static java.util.function.BooleanSupplier doctrineOwner = () -> false;
 
     private static final Deque<String> remoteOrders = new ArrayDeque<>();
     private static final Deque<String> fleetRequests = new ArrayDeque<>();
@@ -132,6 +135,55 @@ public final class JointHooks {
         offer(fleetReplies, body);
     }
 
+    /**
+     * Where the shared doctrine is stored: {@code owner} answers whether this machine holds the one
+     * copy (the host, or nobody connected yet), and {@code writer} writes it there, returning whether
+     * the stored value changed. Without them a received edit is ignored and a local edit is sent.
+     */
+    public static void setDoctrineWriter(java.util.function.BooleanSupplier owner, Predicate<String> writer) {
+        doctrineOwner = owner == null ? () -> false : owner;
+        doctrineWriter = writer;
+    }
+
+    private static Predicate<String> ownedWriter() {
+        try {
+            return doctrineWriter != null && doctrineOwner.getAsBoolean() ? doctrineWriter : null;
+        } catch (RuntimeException | LinkageError ex) {
+            return null;
+        }
+    }
+
+    /**
+     * {@link JointWire#JOINT_DOCTRINE} arrived: the partner changed the shared doctrine (design J8).
+     * The host writes it, latest wins; anything unreadable is ignored.
+     */
+    public static void offerDoctrine(String body) {
+        String line = JointDoctrineEdit.acceptRemote(body);
+        if (line == null) {
+            coop.util.CoopLog.warn(JointHooks.class, "Coop joint doctrine: ignored an unreadable edit from the partner");
+            return;
+        }
+        Predicate<String> writer = ownedWriter();
+        if (writer == null) {
+            return;
+        }
+        try {
+            boolean changed = writer.test(line);
+            coop.util.CoopLog.info(JointHooks.class, "Coop joint doctrine from the partner: "
+                    + JointDoctrineEdit.describe(JointDoctrine.decode(line)) + (changed ? "" : " (no change)"));
+        } catch (RuntimeException | LinkageError ex) {
+            coop.util.CoopLog.warn(JointHooks.class, "Coop joint doctrine could not be written", ex);
+        }
+    }
+
+    /**
+     * A guest's edit of the shared doctrine: sends the whole new line to the host as
+     * {@link JointWire#JOINT_DOCTRINE}. The host writes its own edits straight into the policy.
+     */
+    public static void proposeDoctrine(JointDoctrine doctrine) {
+        send(JointWire.JOINT_DOCTRINE, JointDoctrineEdit.canonical(doctrine));
+    }
+
     // ---- used inside the module ------------------------------------------------------------------
 
     public static Map<String, String> rawSettings() {
@@ -228,6 +280,8 @@ public final class JointHooks {
         partnerName = () -> "";
         followToggle = null;
         followActive = null;
+        doctrineWriter = null;
+        doctrineOwner = () -> false;
         remoteOrders.clear();
         orderAcks.clear();
         fleetRequests.clear();

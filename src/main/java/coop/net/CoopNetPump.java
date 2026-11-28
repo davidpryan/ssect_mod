@@ -9061,6 +9061,12 @@ public class CoopNetPump implements EveryFrameScript {
                 // does for BATTLE_STATUS, on the same game thread.
                 service.flushOutbound();
             });
+            // Design J8: the host's policy keeps the shared doctrine; a guest's edit arrives as
+            // JOINT_DOCTRINE and is written here. A guest holds no copy, so it ignores one.
+            coop.joint.JointHooks.setDoctrineWriter(() -> service.role() != CoopConnectionRole.GUEST, line -> {
+                coop.config.CoopOptionsPolicy policy = coop.config.CoopOptionsPolicy.active();
+                return policy != null && policy.set(coop.config.CoopOptionsRegistry.JOINT_DOCTRINE, line);
+            });
             coop.joint.JointHooks.setFollowToggle(on -> {
                 com.fs.starfarer.api.characters.AbilityPlugin follow = followAbility();
                 if (follow == null) {
@@ -9148,6 +9154,8 @@ public class CoopNetPump implements EveryFrameScript {
                 out.put(coop.config.CoopOptionsRegistry.JOINT_MODE, coop.config.CoopArchonMode.jointMode(policy));
                 out.put(coop.config.CoopOptionsRegistry.JOINT_CP,
                         policy.effective(coop.config.CoopOptionsRegistry.JOINT_CP));
+                out.put(coop.config.CoopOptionsRegistry.JOINT_DOCTRINE,
+                        policy.effective(coop.config.CoopOptionsRegistry.JOINT_DOCTRINE));
             }
         } catch (RuntimeException | LinkageError ex) {
             CoopLog.warn(CoopNetPump.class, "Coop could not read joint-command settings", ex);

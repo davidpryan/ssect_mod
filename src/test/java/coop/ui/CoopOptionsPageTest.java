@@ -266,4 +266,42 @@ class CoopOptionsPageTest {
         assertFalse(page.hasSmallDescription());
         assertEquals(CoopOptionsPage.NAME, page.getName());
     }
+    // ---- design J8: the shared-doctrine block ------------------------------------------------------
+
+    @Test
+    void theHostAndAGuestWithAHostCanBothChangeTheDoctrine() {
+        String line = new coop.joint.JointDoctrine(0.3f, 0f, "", true, true).encode();
+        CoopOptionsPage.DoctrineBlock host = CoopOptionsPage.doctrineBlock(
+                coop.net.CoopConnectionRole.HOST, false, line, null);
+        assertTrue(host.enabled());
+        assertEquals("", host.note());
+        assertEquals(4, host.controls().size());
+        assertEquals("30%", host.controls().get(0).value());
+        assertEquals("Change to 40%", host.controls().get(0).button());
+
+        CoopOptionsPage.DoctrineBlock guest = CoopOptionsPage.doctrineBlock(
+                coop.net.CoopConnectionRole.GUEST, true, line, null);
+        assertTrue(guest.enabled());
+
+        assertTrue(CoopOptionsPage.doctrineBlock(coop.net.CoopConnectionRole.NONE, false, "", null).enabled(),
+                "no session yet: the player sets their own campaign's rule");
+    }
+
+    @Test
+    void aGuestWithNoHostCannotPress() {
+        CoopOptionsPage.DoctrineBlock block = CoopOptionsPage.doctrineBlock(
+                coop.net.CoopConnectionRole.GUEST, false, "", null);
+        assertFalse(block.enabled());
+        assertTrue(block.note().contains("connected host"), block.note());
+    }
+
+    @Test
+    void aGuestsSentEditShowsUntilTheHostHasIt() {
+        String stored = new coop.joint.JointDoctrine(0.2f, 0f, "", true, true).encode();
+        String sent = new coop.joint.JointDoctrine(0.3f, 0f, "", true, true).encode();
+        CoopOptionsPage.DoctrineBlock block = CoopOptionsPage.doctrineBlock(
+                coop.net.CoopConnectionRole.GUEST, true, stored, sent);
+        assertEquals("30%", block.controls().get(0).value(), "a second press steps on from what was sent");
+        assertTrue(block.note().startsWith("Sent to the host"), block.note());
+    }
 }

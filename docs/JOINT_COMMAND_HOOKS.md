@@ -23,7 +23,10 @@ partner's mirror is on side 0, the second unless `-Dcoop.joint.probe` is set.
 
 ## 2. Options (`CoopOptionsRegistry`, `data/config/coop_options.json`)
 
-Host policy, `Tier.POLICY`, read through `effective()` so the guest follows the host:
+Registered host policies (`Tier.POLICY`, saved with the campaign, synced by `OPTIONS_SNAPSHOT`)
+are `coop.joint.mode`, `coop.joint.cp` and `coop.joint.doctrine`; `CoopNetPump.jointSettings()`
+overlays them on the `-Dcoop.joint.*` flags. The rest of this table is read from `-D` flags only
+until it is registered:
 
 | Key | Values | Default |
 | --- | --- | --- |
@@ -34,7 +37,7 @@ Host policy, `Tier.POLICY`, read through `effective()` so the guest follows the 
 | `coop.joint.transferIntoPartner` | `ALLOW`, `WARN`, `BLOCK` | `WARN` |
 | `coop.joint.sharedFullRetreat` | bool | true |
 | `coop.joint.quietAllyAdmiral` | bool | false |
-| `coop.joint.doctrine` | `JointDoctrine.encode()` text, e.g. `JD1|30|0|steady|1|1` | empty (none) |
+| `coop.joint.doctrine` | `JointDoctrine.encode()` text, e.g. `JD1|30|0|steady|1|1`; either player edits it (step 6) | empty (none) |
 
 Client preferences, `Tier.CLIENT`: `coop.joint.partnerKeys` and `coop.joint.fighterKeys`
 (`ACTION=keycode,...` over the defaults, `MODIFIER=keycode` for the held key, 0 for none; see
@@ -76,7 +79,7 @@ already has. Until `setSettingsSource` is called, settings come from `-Dcoop.joi
 
 ## 4. Messages (`CoopMessages.Type` and the eight policy tables)
 
-Five types, each one string field `body` (constants in `JointWire`):
+Six types, each one string field `body` (constants in `JointWire`):
 
 | Type | From, to | Delivery | On receive |
 | --- | --- | --- | --- |
@@ -85,6 +88,7 @@ Five types, each one string field `body` (constants in `JointWire`):
 | `JOINT_TACTICAL` | fighter, partner | latest wins, droppable, about 10 KB at 6 to 7 Hz | `JointHooks.offerTactical(body)` |
 | `JOINT_FLEET_REQUEST` | either | reliable | `JointHooks.offerFleetRequest(body)` |
 | `JOINT_FLEET_REPLY` | either | reliable | `JointHooks.offerFleetReply(body)` |
+| `JOINT_DOCTRINE` | guest, host (campaign) | latest wins: coalesced, plain TCP, survives a drop | `JointHooks.offerDoctrine(body)`: the host writes it into `coop.joint.doctrine` through `setDoctrineWriter` |
 
 `JOINT_ORDER` needs the Phase 22 combat-frame inbound drain: call `service.beginFrame()` from the
 combat frame, and dispatch a whitelist (`JOINT_ORDER`, `PING`, `PONG`) from
@@ -125,6 +129,12 @@ calling `advance` while combat is paused, `CoopBattleStatusCombatPlugin` and
   takes the NPC fleet's coop id, which the receiver maps to its local mirror before it reaches
   `JointCampaignSteeringScript`.
 - Replies (`JOINT_FLEET_REPLY`) can be shown as a campaign message; nothing in the module needs them.
+- Shared doctrine (design J8): a "Shared doctrine" block on the Coop Options page, with one button
+  each for the hull line, the combat-readiness line, the stance and which fleets it covers
+  (`JointDoctrineEdit`). Both players can press them. The host's press writes the policy. A guest's
+  press sends the whole new line as `JOINT_DOCTRINE` (`JointHooks.proposeDoctrine`), and the block
+  says "Sent to the host" until the snapshot brings it back. The change feed line names nobody:
+  "Co-op: the shared doctrine is now ...".
 
 ## 7. Optional: Cooperative Combat fork
 
