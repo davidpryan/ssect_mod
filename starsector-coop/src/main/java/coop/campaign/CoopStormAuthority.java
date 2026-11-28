@@ -18,6 +18,7 @@ import java.util.function.LongSupplier;
 public final class CoopStormAuthority {
     public static final long SNAPSHOT_POLL_INTERVAL_MILLIS = 250L;
     public static final long FULL_SNAPSHOT_INTERVAL_MILLIS = 5_000L;
+    static final long DRIFT_LOG_INTERVAL_MILLIS = 60_000L;
     public static final int MAX_CONTROLS_PER_POLL = 4096;
 
     public interface World {
@@ -44,6 +45,7 @@ public final class CoopStormAuthority {
     private CoopStormSnapshot sent, desired;
     private long nextHostPoll, nextGuestPoll, nextFullSnapshot;
     private boolean fullBroadcast = true, retryApply;
+    private long nextDriftHeal, nextDriftLog, driftsSinceLog;
 
     public CoopStormAuthority(CoopNetService service, CoopSessionState session, LongSupplier clock, World world) {
         this.service = Objects.requireNonNull(service, "service");
@@ -60,8 +62,19 @@ public final class CoopStormAuthority {
             boolean refresh = fullBroadcast || now >= nextFullSnapshot;
             CoopStormSnapshot current = world.captureHost(refresh);
             if (current == null) return;
-            validateOrder(current, sent);
-            if (!refresh && current.equals(sent)) return;
+            validateStale(current, sent);
+            String drift = sameGenerationDrift(current, sent);
+            if (drift != null) {
+                // The native grid moved without a generation swap. Seen on RC9 (2026-11-28 log):
+                // failing here kept `sent` pinned, so every later poll failed too and the guest's
+                // storms froze for the rest of the session. A fresh SET is a complete replacement,
+                // so publish one, at most once per full-snapshot interval.
+                if (now < nextDriftHeal) return;
+                nextDriftHeal = now + FULL_SNAPSHOT_INTERVAL_MILLIS;
+                reportDrift(drift, current, sent, now);
+                fullBroadcast = true;
+            }
+            if (!refresh && !fullBroadcast && current.equals(sent)) return;
             List<CoopMessages.Message> messages = new ArrayList<>();
             for (String encoded : CoopStormCodec.encodeSnapshotParts(current)) {
                 CoopMessages.Message message = fullBroadcast
@@ -109,7 +122,7 @@ public final class CoopStormAuthority {
         if (!baseline && desired == null) throw new IllegalStateException("Storm GRID arrived before SET baseline");
         CoopStormSnapshot snapshot = assembler.accept(encoded, baseline, clock.getAsLong(), desired == null ? -1 : desired.revision());
         if (snapshot == null) return;
-        try { validateOrder(snapshot, desired); }
+        try { validateOrder(snapshot, desired, baseline); }
         catch (RuntimeException failure) { assembler.reset(); throw failure; }
         if (snapshot.equals(desired) && !retryApply) return;
         desired = snapshot; retryApply = true;
@@ -131,19 +144,56 @@ public final class CoopStormAuthority {
         world.applyControl(control, authenticatedActor);
     }
 
-    private static void validateOrder(CoopStormSnapshot incoming, CoopStormSnapshot previous) {
+    /**
+     * @param baseline a SET is the host's complete replacement, so it may differ from a checkpoint
+     *                 of the same generation (that is how the host repairs a drift); a GRID may not
+     */
+    private static void validateOrder(CoopStormSnapshot incoming, CoopStormSnapshot previous, boolean baseline) {
+        validateStale(incoming, previous);
+        if (baseline) return;
+        String drift = sameGenerationDrift(incoming, previous);
+        if (drift != null)
+            throw new IllegalArgumentException("Storm grid changed without a native generation commit (" + drift + ")");
+    }
+
+    private static void validateStale(CoopStormSnapshot incoming, CoopStormSnapshot previous) {
         if (previous == null) return;
         if (incoming.revision() < previous.revision() || incoming.generation() < previous.generation()
                 || incoming.snapshotTimestamp() < previous.snapshotTimestamp())
             throw new IllegalArgumentException("Stale storm checkpoint");
         if (incoming.revision() == previous.revision() && !incoming.equals(previous))
             throw new IllegalArgumentException("Conflicting duplicate storm revision");
-        if (incoming.generation() == previous.generation()
-                && (!incoming.encodedCells().equals(previous.encodedCells())
-                    || incoming.commitTimestamp() != previous.commitTimestamp()
-                    || incoming.intervalDurationDays() != previous.intervalDurationDays()
-                    || incoming.width() != previous.width() || incoming.height() != previous.height()))
-            throw new IllegalArgumentException("Storm grid changed without a native generation commit");
+    }
+
+    /**
+     * Which grid fields changed while the native generation stayed put, or null. The interval
+     * length is not one of them: vanilla {@code IntervalUtil} picks the next length lazily, on the
+     * advance after the one that fired, so it changes one frame after the generation swap.
+     */
+    static String sameGenerationDrift(CoopStormSnapshot incoming, CoopStormSnapshot previous) {
+        if (previous == null || incoming.generation() != previous.generation()) return null;
+        List<String> changed = new ArrayList<>();
+        if (!incoming.encodedCells().equals(previous.encodedCells())) changed.add("cells");
+        if (incoming.commitTimestamp() != previous.commitTimestamp())
+            changed.add("commitTimestamp " + previous.commitTimestamp() + "->" + incoming.commitTimestamp());
+        if (incoming.width() != previous.width() || incoming.height() != previous.height())
+            changed.add("size " + previous.width() + "x" + previous.height() + "->" + incoming.width() + "x" + incoming.height());
+        return changed.isEmpty() ? null : String.join(", ", changed);
+    }
+
+    private void reportDrift(String drift, CoopStormSnapshot current, CoopStormSnapshot previous, long now) {
+        driftsSinceLog++;
+        if (now < nextDriftLog) return;
+        nextDriftLog = now + DRIFT_LOG_INTERVAL_MILLIS;
+        try {
+            coop.util.CoopLog.warn(CoopStormAuthority.class, "Coop storm grid changed within native generation "
+                    + current.generation() + " (" + drift + "; revision " + previous.revision() + "->"
+                    + current.revision() + "); resending a full storm SET to the guest ("
+                    + driftsSinceLog + " since the last note)");
+        } catch (Throwable ignored) {
+            // Logging must never stop the repair.
+        }
+        driftsSinceLog = 0;
     }
 
     private boolean active(CoopConnectionRole role) { return session.role() == role && session.sessionId() != null; }
@@ -162,7 +212,7 @@ public final class CoopStormAuthority {
 
     /** A new campaign/session forgets transport ordering but retains native saved weather. */
     public void reset() {
-        sent = null; desired = null; retryApply = false;
+        sent = null; desired = null; retryApply = false; nextDriftHeal = 0; nextDriftLog = 0; driftsSinceLog = 0;
         assembler.reset();
         world.resetTransport(); rearmFullBroadcast();
     }
