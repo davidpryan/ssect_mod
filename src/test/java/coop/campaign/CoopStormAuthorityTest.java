@@ -4,6 +4,7 @@ import coop.net.CoopConnectionRole;
 import coop.net.CoopMessages;
 import coop.session.CoopSessionState;
 import coop.storm.CoopStormControl;
+import coop.storm.CoopStormGrid;
 import coop.storm.CoopStormSnapshot;
 import coop.testing.RecordingNetService;
 import coop.testing.TestSessions;
@@ -28,6 +29,40 @@ class CoopStormAuthorityTest {
         f.authority.rearmFullBroadcast(); f.authority.tickHost();
         assertEquals(CoopMessages.Type.STORM_SET, f.net.sent.get(2).type());
         assertEquals(snapshot(2), CoopStormCodec.decodeSnapshot(CoopMessages.requiredPayloadString(f.net.sent.get(2), "storm")));
+    }
+
+    @Test void hostGridDriftWithinOneGenerationResendsAFullSetInsteadOfFailingForever() {
+        Fixture f = new Fixture(true); f.world.host = snapshot(1);
+        f.authority.tickHost(); assertEquals(List.of(CoopMessages.Type.STORM_SET), f.types());
+        f.world.host = drifted(2, new byte[][]{{1, 1}, {2, 0}}); f.now.set(250);
+        assertDoesNotThrow(f.authority::tickHost);
+        assertEquals(List.of(CoopMessages.Type.STORM_SET, CoopMessages.Type.STORM_SET), f.types());
+        f.world.host = drifted(3, new byte[][]{{2, 1}, {2, 0}}); f.now.set(500);
+        assertDoesNotThrow(f.authority::tickHost);
+        assertEquals(2, f.net.sent.size(), "a second drift inside the interval waits");
+        f.now.set(250 + CoopStormAuthority.FULL_SNAPSHOT_INTERVAL_MILLIS); f.authority.tickHost();
+        assertEquals(CoopMessages.Type.STORM_SET, f.net.sent.get(2).type());
+        assertEquals(f.world.host, CoopStormCodec.decodeSnapshot(CoopMessages.requiredPayloadString(f.net.sent.get(2), "storm")));
+    }
+
+    @Test void intervalLengthChangingAfterTheSwapIsNotDrift() {
+        CoopStormSnapshot before = snapshot(1);
+        CoopStormSnapshot after = new CoopStormSnapshot(2, before.generation(), before.commitTimestamp(),
+                before.snapshotTimestamp() + 1, before.intervalDurationDays() + 0.5f, before.width(), before.height(),
+                before.encodedCells(), List.of());
+        assertNull(CoopStormAuthority.sameGenerationDrift(after, before));
+        Fixture f = new Fixture(true); f.world.host = before; f.authority.tickHost();
+        f.world.host = after; f.now.set(250); f.authority.tickHost();
+        assertEquals(List.of(CoopMessages.Type.STORM_SET, CoopMessages.Type.STORM_GRID), f.types());
+    }
+
+    @Test void guestTakesASameGenerationSetAsTheRepairButStillRefusesSuchAGrid() {
+        Fixture f = new Fixture(false); f.authority.applySet(encoded(1));
+        String drifted = CoopStormCodec.encodeSnapshot(drifted(2, new byte[][]{{1, 1}, {2, 0}}));
+        assertThrows(IllegalArgumentException.class, () -> f.authority.applyGrid(drifted));
+        assertEquals(snapshot(1), f.world.saved);
+        f.authority.applySet(drifted);
+        assertEquals(drifted(2, new byte[][]{{1, 1}, {2, 0}}), f.world.saved);
     }
 
     @Test void unavailableHostScanNeverInventsAnEmptyGridOrForgetsLastCheckpoint() {
@@ -185,6 +220,11 @@ class CoopStormAuthorityTest {
 
     private static CoopStormControl control() { return CoopStormControl.tileOff(ID, 1, 0, 0, 500, 0); }
     private static CoopStormSnapshot snapshot(long revision) { return small(revision, 1, -9000 + revision, List.of()); }
+    private static CoopStormSnapshot drifted(long revision, byte[][] cells) {
+        CoopStormSnapshot base = snapshot(revision);
+        return new CoopStormSnapshot(revision, base.generation(), base.commitTimestamp(), base.snapshotTimestamp(),
+                base.intervalDurationDays(), base.width(), base.height(), CoopStormGrid.encode(cells), List.of());
+    }
     private static String encoded(long revision) { return CoopStormCodec.encodeSnapshot(snapshot(revision)); }
     private static final class Fixture {
         final AtomicLong now = new AtomicLong();
