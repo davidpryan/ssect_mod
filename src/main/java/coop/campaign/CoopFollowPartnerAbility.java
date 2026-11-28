@@ -15,9 +15,9 @@ import coop.util.CoopLog;
  * fly in formation by hand.
  *
  * <p>Local only, like {@code coop_ally}: listed in {@code CoopAbilityArbiter.LOCAL_ABILITIES}, so
- * turning it on never toggles the partner's copy. It steers through the ordinary
- * {@code setMoveDestination}, the same call a click on the map makes, and only while the fleet is
- * farther than the follow ring, so a click inside the ring is never overridden. It does not follow
+ * turning it on never toggles the partner's copy. It steers through
+ * {@code setMoveDestinationOverride}, only while the fleet is farther than the follow ring, and
+ * not for two seconds after any mouse click, so the player can always take the helm. It does not follow
  * through a jump point; the follower waits until both fleets are in one location again.
  */
 public class CoopFollowPartnerAbility extends BaseToggleAbility {
@@ -26,6 +26,7 @@ public class CoopFollowPartnerAbility extends BaseToggleAbility {
     public static final String ABILITY_ID = "coop_follow";
 
     private boolean warned;
+    private float yield;
 
     @Override
     protected void activateImpl() {
@@ -39,6 +40,10 @@ public class CoopFollowPartnerAbility extends BaseToggleAbility {
             if (self == null || !self.isPlayerFleet() || level <= 0f) {
                 return;
             }
+            yield = CoopFollowPartner.yieldLeft(yield, amount, mouseDown());
+            if (yield > 0f) {
+                return; // the player is steering
+            }
             SectorEntityToken partner = findPartner(self.getContainingLocation());
             if (partner == null) {
                 return;
@@ -46,13 +51,24 @@ public class CoopFollowPartnerAbility extends BaseToggleAbility {
             float[] to = CoopFollowPartner.steerTarget(self.getLocation().x, self.getLocation().y,
                     partner.getLocation().x, partner.getLocation().y);
             if (to != null) {
-                self.setMoveDestination(to[0], to[1]);
+                // Not setMoveDestination: the fleet controller rewrites that every frame
+                // (CampaignFleetAPI javadoc). The override beats AI and player input, which is why
+                // a click pauses following above.
+                self.setMoveDestinationOverride(to[0], to[1]);
             }
         } catch (RuntimeException | LinkageError ex) {
             if (!warned) {
                 warned = true;
                 CoopLog.warn(CoopFollowPartnerAbility.class, "Coop follow-partner frame failed", ex);
             }
+        }
+    }
+
+    private static boolean mouseDown() {
+        try {
+            return org.lwjgl.input.Mouse.isButtonDown(0) || org.lwjgl.input.Mouse.isButtonDown(1);
+        } catch (RuntimeException | LinkageError ex) {
+            return false;
         }
     }
 

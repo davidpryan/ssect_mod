@@ -7,7 +7,9 @@ package coop.campaign;
  * <p>The follower closes to inside {@link #CLOSE_ENOUGH} of the partner and then lets go, so the
  * player can still steer within that ring (and stays inside the vanilla pull-in range for the
  * partner's fights). It aims at a point {@link #STAND_OFF} short of the partner rather than at the
- * partner itself, so the two fleets never sit on top of each other.
+ * partner itself, so the two fleets never sit on top of each other. A click or held mouse button
+ * pauses following for {@link #YIELD_AFTER_CLICK} seconds, because the steering call it uses
+ * overrides player input.
  */
 public final class CoopFollowPartner {
 
@@ -19,6 +21,17 @@ public final class CoopFollowPartner {
 
     /** How far short of the partner the follower aims. */
     public static final float STAND_OFF = 120f;
+
+    /** After the player clicks or holds the mouse, steering stays off this long (seconds). */
+    public static final float YIELD_AFTER_CLICK = 2f;
+
+    /** Seconds left before following resumes, given the mouse state this frame. */
+    public static float yieldLeft(float before, float amount, boolean mouseDown) {
+        if (mouseDown) {
+            return YIELD_AFTER_CLICK;
+        }
+        return Math.max(0f, before - Math.max(0f, amount));
+    }
 
     /**
      * The point to steer at, or null when the follower is already close enough (or the positions

@@ -250,6 +250,11 @@ public class CoopPartnerPilotCombatPlugin extends BaseEveryFrameCombatPlugin {
             Vector2f where = new Vector2f(0f, -engine.getMapHeight() / 2f + 1200f);
             ShipAPI spawned = manager.spawnFleetMember(reserve, where, 90f,
                     CoopPartnerPilot.SPAWN_INITIAL_BURN_SECONDS);
+            // spawnFleetMember can leave the member listed in reserves; vanilla's own deploy path
+            // removes it, so do the same or the admiral could deploy it a second time.
+            if (spawned != null) {
+                manager.removeFromReserves(reserve);
+            }
             CoopLog.info(CoopPartnerPilotCombatPlugin.class, "Coop deployed the partner's flagship "
                     + reserve.getShipName() + " from reserve" + (spawned == null ? " (spawn returned null)" : ""));
             return;

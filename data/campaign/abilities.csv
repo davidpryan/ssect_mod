@@ -1,3 +1,3 @@
 name,id,type,tags,activationDays,activationCooldown,durationDays,deactivationDays,deactivationCooldown,unlockedAtStart,defaultForAIFleet,musicSuppression,uiOn,uiOff,uiLoop,worldOn,worldOff,worldLoop,icon,plugin,ai,desc,sortOrder
 Fight Alongside,coop_ally,TOGGLE,,,,,,,TRUE,FALSE,,,,,,,,graphics/icons/abilities/distress_call.png,coop.campaign.CoopAllyToggleAbility,,Let your partner's fights pull your fleet in as an AI ally.,950
-Follow Partner,coop_follow,TOGGLE,,,,,,,TRUE,FALSE,,,,,,,,graphics/icons/abilities/sustained_burn.png,coop.campaign.CoopFollowPartnerAbility,,Keep your fleet close to your partner's fleet.,951
+Follow Partner,coop_follow,TOGGLE,,,,,,,TRUE,FALSE,,,,,,,,graphics/icons/abilities/distress_call.png,coop.campaign.CoopFollowPartnerAbility,,Keep your fleet close to your partner's fleet.,951

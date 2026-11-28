@@ -16,7 +16,7 @@ of Nick XR's Cooperative Combat (MIT, https://bitbucket.org/NickWWest/starsector
 | Partner flagship deployed if the allied admiral held it back | same plugin, once, 4 to 15 s into the battle | same |
 | "Open your stream" hints on both screens | combat message on the pilot's screen; campaign feed line on the owner's when `ALLY_BATTLE_JOIN` lands | same |
 | Joint command: the fighting player orders the partner's deployed ships from the tactical map | `coop.combat.CoopJointCommand`, host policy `coop.jointCommand` | off (experimental) |
-| Follow Partner: your fleet keeps within 250 units of your partner's fleet | `coop.campaign.CoopFollowPartnerAbility` (`coop_follow`, local) | off until toggled |
+| Follow Partner: your fleet keeps within 250 units of your partner's fleet (a click pauses it for 2 s) | `coop.campaign.CoopFollowPartnerAbility` (`coop_follow`, local) | off until toggled |
 | Player 2 can cycle only their own ships | Cooperative Combat fork, LunaLib `p2_PARTNER_SHIPS_ONLY` | off |
 | Player 2 gets their flagship automatically | Cooperative Combat fork, LunaLib `p2_AUTO_PILOT_PARTNER_FLAGSHIP` | off |
 
@@ -89,5 +89,8 @@ onto a ship player 2 is flying.
 
 Checked against the API source: `spawnFleetMember(member, location, facing, initialBurnDur)`,
 `CombatUIAPI.addMessage(int, Object...)`, `ShipAPI.setAlly(boolean)`, `CampaignFleetAPI.setMoveDestination`.
-Still assumed: allied members sit in fleet manager 0's reserves; `graphics/icons/abilities/sustained_burn.png`
-exists in vanilla for the Follow Partner icon.
+Confirmed by the API research (`archon-coop/research/API_REFERENCE.md`): allied members sit in fleet
+manager 0's reserves when combat-ready (`BattleCreationPluginImpl` L142-148); the spawn is followed by
+`removeFromReserves`. Follow Partner steers with `setMoveDestinationOverride`, because the fleet
+controller rewrites `setMoveDestination` every frame, and yields for two seconds after any mouse
+click. Its icon reuses Fight Alongside's `distress_call.png` until the mod ships its own.
