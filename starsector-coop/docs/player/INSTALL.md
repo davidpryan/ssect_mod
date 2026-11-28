@@ -611,7 +611,7 @@ campaign already in progress; use the options page for that.
 | `coop.hudCorner` | `TR` | Which corner the status line sits in: `TR`, `TL`, `BR`, `BL`. Re-read while the game runs. |
 | `coop.feedVerbosity` | `all` | How much of the co-op event feed is shown: `all`, `important`, `minimal`. No effect in this build. |
 | `coop.partnerColor` | unset | Colour of your partner's presence marker. No effect in this build. |
-| `coop.markKey` | `F11` | Which key writes a `COOP-MARK` line into both logs. An LWJGL key name (`F11`, `F9`, `HOME`); an unknown name is warned about in the log and falls back to `F11`. Read once when the game loads. |
+| `coop.markKey` | `F10` | Which key writes a `COOP-MARK` line into both logs. An LWJGL key name (`F10`, `F12`, `HOME`); an unknown name is warned about in the log and falls back to `F10`. On a Mac, press fn with an F-key. Read once when the game loads. |
 
 **One-shot and diagnostic keys.** These never appear in the shipped defaults file, and a value for
 one of them in `data\config\coop_options.json` is skipped with a warning. Your own settings file is

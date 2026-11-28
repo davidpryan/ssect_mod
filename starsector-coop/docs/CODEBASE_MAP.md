@@ -428,7 +428,7 @@ Owns: every wire type, since the enum lives here.
 - **`coop.stats`** (3) - `CoopSessionStats` (host-tallied, persisted under `coop.sessionStats`),
   `CoopSessionStatsCodec`, `CoopSessionStatsStore`. Owns `SESSION_STATS`, `SHIP_LOST`.
 - **`coop.mark`** (3) - `CoopMarkService`, `CoopMarkKey`, `CoopMarkFormat`: the `coop.markKey`
-  hotkey (`F11` by default) that writes one `COOP-MARK` line into both players' logs, stamped with
+  hotkey (`F10` by default) that writes one `COOP-MARK` line into both players' logs, stamped with
   the campaign day count (cycle times 360 plus the day into the cycle). Owns `MARK`.
 - **`coop.newgame`** (3) - `CoopNewGameDialogPlugin` (guest-aware New Game dialog),
   `CoopNewGameChoices`, `CoopWorldSettings` (the two settings a sector cannot be asked for later).
