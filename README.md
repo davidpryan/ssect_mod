@@ -29,5 +29,5 @@ upstream and Archon commit.
 
 `starsector-coop` is a mod folder: put it (or a symlink to it) at `<Starsector>/mods/coop`, then run
 `./gradlew clean test build -PstarsectorCore=<folder holding starfarer.api.jar>`. The jars land in
-`starsector-coop/jars/`. For `cooperative-combat`, see the `javac` line in its `CLAUDE.md` and pack the
+`starsector-coop/jars/`. For `cooperative-combat`, see the `javac` line in `cooperative-combat/CoOpCombat/CLAUDE.md` and pack the
 output into `jars/StarSectorCoOpCombat.jar`. Install LunaLib as well.
