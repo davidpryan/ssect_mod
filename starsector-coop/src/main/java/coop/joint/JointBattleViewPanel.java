@@ -23,9 +23,11 @@ import java.util.Locale;
  * sprites, centred on the ship the partner flies. The partner's keys and mouse fly that ship
  * (Cooperative Combat's player 2 on the fighting machine) through {@link JointViewSession}.
  *
- * <p>Esc closes the view, Tab switches to the tactical map, the mouse wheel zooms. Everything
- * else is the flying keys ({@link JointPilotKeys}). Drawing is plain GL11 plus {@link SpriteAPI},
- * in world units under one matrix.
+ * <p>Esc closes the view, Tab switches to the tactical map, the mouse wheel zooms, M opens the
+ * battle map over the view (Esc or M closes it; flying goes on). Everything else is the flying keys
+ * ({@link JointPilotKeys}). Drawing is plain GL11 plus {@link SpriteAPI}, in world units under one
+ * matrix for the battle, then UI units for the HUD: the ship panel bottom left, the minimap top
+ * right with the target under it, and every weapon group bottom right ({@link JointBattleHud}).
  */
 public class JointBattleViewPanel implements CustomUIPanelPlugin {
 
@@ -42,6 +44,14 @@ public class JointBattleViewPanel implements CustomUIPanelPlugin {
     private static final Color TEXT = new Color(200, 230, 255);
     private static final Color DIM = new Color(140, 160, 180);
     private static final Color WARN = new Color(255, 190, 90);
+    private static final Color ARMOR = new Color(230, 220, 150);
+    private static final Color BALLISTIC = new Color(255, 215, 90);
+    private static final Color ENERGY = new Color(110, 190, 255);
+    private static final Color MISSILE = new Color(120, 255, 140);
+    /** HUD row height and panel widths, in UI units. */
+    static final float ROW = 16f;
+    static final float SHIP_W = 330f;
+    static final float RIGHT_W = 320f;
 
     private final JointViewSession session;
     private final JointViewSprites sprites = new JointViewSprites();
@@ -59,6 +69,10 @@ public class JointBattleViewPanel implements CustomUIPanelPlugin {
     private CoopBitmapFont font;
     private boolean fontTried;
     private int drawFailures;
+    private boolean battleMap;
+    /** Where the top lines end, so the battle map starts under them. */
+    private float hudTopY = Float.NaN;
+    private final java.util.Map<String, String> weaponNames = new java.util.HashMap<>();
 
     public JointBattleViewPanel(JointViewSession session) {
         this.session = session;
@@ -82,6 +96,11 @@ public class JointBattleViewPanel implements CustomUIPanelPlugin {
         return session;
     }
 
+    /** Whether the M battle map is open over the view. */
+    public boolean battleMapOpen() {
+        return battleMap;
+    }
+
     /** World units per UI unit at the current zoom (the zoom is per screen pixel). */
     private float worldPerUi() {
         return zoom * screenScaleMult();
@@ -96,7 +115,8 @@ public class JointBattleViewPanel implements CustomUIPanelPlugin {
     public void advance(float amount) {
         float[] aim = null;
         if (position != null && Float.isFinite(mouseX) && inside(mouseX, mouseY)) {
-            aim = toWorld(mouseX, mouseY);
+            JointBattleHud.MapFit fit = battleMap && scene != null ? battleMapFit() : null;
+            aim = fit != null && fit.contains(mouseX, mouseY) ? fit.toWorld(mouseX, mouseY) : toWorld(mouseX, mouseY);
         }
         session.tick(aim, windowActive());
         scene = session.model().scene(System.currentTimeMillis());
@@ -134,8 +154,12 @@ public class JointBattleViewPanel implements CustomUIPanelPlugin {
             }
             if (e.isKeyDownEvent()) {
                 int key = e.getEventValue();
-                if (key == Keyboard.KEY_ESCAPE && onEscape != null) {
+                if (key == Keyboard.KEY_ESCAPE && battleMap) {
+                    battleMap = false;
+                } else if (key == Keyboard.KEY_ESCAPE && onEscape != null) {
                     onEscape.run();
+                } else if (key == Keyboard.KEY_M && mapKeyFree()) {
+                    battleMap = !battleMap;
                 } else if (key == Keyboard.KEY_TAB && onTab != null) {
                     onTab.run();
                 }
@@ -279,6 +303,7 @@ public class JointBattleViewPanel implements CustomUIPanelPlugin {
             polygon(x.x(), x.y(), x.radius() * (0.5f + 0.9f * x.age()), 24, 0f, true);
             GL11.glBlendFunc(GL11.GL_SRC_ALPHA, GL11.GL_ONE_MINUS_SRC_ALPHA);
         }
+        drawRangeArcs(s, alphaMult);
         drawMarkers(s, alphaMult);
     }
 
@@ -574,86 +599,453 @@ public class JointBattleViewPanel implements CustomUIPanelPlugin {
                         : "Press " + keyName("SELECT_SHIP") + " to take a ship (Cooperative Combat player 2 on the other game).");
             }
         }
-        float ty = y + h - 8f;
-        for (String line : top) {
-            text(f, line, x + 12f, ty, line.startsWith("Flying") ? TEXT : WARN, alphaMult);
-            ty -= 18f;
-        }
         if (now - openedAt < HELP_MILLIS || scene == null) {
-            String help = "Mouse aims, " + keyName("FIRE") + " fires, " + keyName("TOGGLE_SHIELD_OR_PHASE_CLOAK")
+            top.add("Mouse aims, " + keyName("FIRE") + " fires, " + keyName("TOGGLE_SHIELD_OR_PHASE_CLOAK")
                     + " shield, " + keyName("ACCELERATE") + keyName("TURN_LEFT") + keyName("ACCELERATE_BACKWARDS")
                     + keyName("TURN_RIGHT") + " fly, " + keyName("STRAFE_LEFT") + "/" + keyName("STRAFE_RIGHT")
                     + " strafe, " + keyName("USE_SYSTEM") + " system, " + keyName("VENT_FLUX") + " vent, "
-                    + keyName("SELECT_GROUP") + " next group, " + keyName("NEXT_TARGET") + " target, "
-                    + keyName("SELECT_SHIP") + " next ship. Wheel zooms, " + (onTab != null ? "Tab map, " : "")
-                    + "Esc closes.";
-            text(f, help, x + 12f, y + 30f, DIM, alphaMult);
+                    + keyName("SELECT_GROUP") + " next group, " + keyName("TOGGLE_AUTOFIRE") + " autofire, "
+                    + keyName("NEXT_TARGET") + " target, " + keyName("SELECT_SHIP") + " next ship.");
+            top.add("Wheel zooms, " + (mapKeyFree() ? "M battle map, " : "") + (onTab != null ? "Tab orders map, " : "")
+                    + "Esc closes.");
         }
-        if (scene == null || scene.pilot() == null || scene.pilotShip() == null) {
+        float ty = y + h - 8f;
+        for (String line : top) {
+            text(f, line, x + 12f, ty, line.startsWith("Flying") ? TEXT : line.startsWith("Mouse")
+                    || line.startsWith("Wheel") ? DIM : WARN, alphaMult);
+            ty -= 18f;
+        }
+        hudTopY = ty - 4f;
+        if (scene == null) {
             return;
         }
+        float rightTop = y + h - 12f;
+        if (!battleMap) {
+            float[] box = JointBattleHud.minimapBox(x, y, w, h);
+            drawMinimap(f, box, alphaMult);
+            rightTop = box[1] - 10f;
+        }
+        if (scene.pilot() == null || scene.pilotShip() == null) {
+            if (battleMap) {
+                drawBattleMap(f, alphaMult);
+            }
+            return;
+        }
+        drawShipPanel(f, x + 12f, y + 12f, alphaMult);
+        if (battleMap) {
+            drawBattleMap(f, alphaMult);
+            return;
+        }
+        rightTop = drawTargetPanel(f, x + w - 12f - RIGHT_W, rightTop, alphaMult);
+        drawWeaponPanel(f, x + w - 12f - RIGHT_W, y + 12f, rightTop - 8f, alphaMult);
+    }
+
+    /** Hull, armor and flux bars, then the defence, system, speed, CR and fighter lines. */
+    private void drawShipPanel(CoopBitmapFont f, float px, float py, float alphaMult) {
         JointViewFrame.Pilot p = scene.pilot();
         JointViewFrame.Ship st = scene.pilotShip().state();
-        float bx = x + 16f;
-        float by = y + 140f;
-        bar(bx, by, 220f, 10f, st.hull() / 100f, -1f, FRIEND, alphaMult);
-        text(f, "HULL " + st.hull() + "%", bx + 228f, by + 12f, TEXT, alphaMult);
-        bar(bx, by - 18f, 220f, 10f, st.flux() / 100f, st.hard() / 100f, PARTNER, alphaMult);
-        text(f, "FLUX " + st.flux() + "%" + (st.has('o') ? "  OVERLOADED" : st.has('v') ? "  VENTING" : ""),
-                bx + 228f, by - 6f, st.has('o') ? WARN : TEXT, alphaMult);
-        String sys = p.system().isEmpty() ? "" : p.system() + ": " + switch (p.state()) {
-            case 'a' -> "active";
-            case 'c' -> String.format(Locale.ROOT, "%.1f s", p.cooldownTenths() / 10f);
-            case 'o' -> "no charges";
-            case 'r' -> "ready";
-            default -> "";
-        } + (p.maxAmmo() > 0 ? "  (" + p.ammo() + "/" + p.maxAmmo() + ")" : "");
-        text(f, "CR " + p.cr() + "%   " + p.speed() + " su/s   " + sys, bx, by - 30f, TEXT, alphaMult);
-        if (p.group() >= 0 && p.group() < p.groups().size()) {
-            JointViewFrame.Group g = p.groups().get(p.group());
-            StringBuilder line = new StringBuilder("Group " + (p.group() + 1) + " of " + p.groups().size()
-                    + (g.autofire() ? " (autofire)" : "") + ":");
-            for (JointViewFrame.Gun gun : p.guns()) {
-                line.append("  ").append(weaponName(scene.pilotShip(), gun.index()));
-                if (gun.disabled()) {
-                    line.append(" (out)");
-                } else if (gun.maxAmmo() > 0) {
-                    line.append(' ').append(gun.ammo()).append('/').append(gun.maxAmmo());
-                }
-                if (!gun.disabled() && gun.cooldown() > 0) {
-                    line.append(" ..");
-                }
-            }
-            text(f, line.toString(), bx, by - 48f, TEXT, alphaMult);
+        JointViewFrame.Status k = p.status();
+        List<String> lines = JointBattleHud.shipLines(p, st);
+        List<String> wingLines = JointBattleHud.wingLines(p, keyName("PULL_BACK_FIGHTERS"));
+        boolean oldFighter = p.arms().isEmpty();
+        int bars = k == null ? 2 : 3;
+        float height = 10f + bars * 22f + (lines.size() + wingLines.size() + (oldFighter ? 1 : 0)) * ROW + 6f;
+        panelBox(px, py, SHIP_W, height, alphaMult);
+        float by = py + height - 10f;
+        String hull = k == null ? "HULL " + st.hull() + "%"
+                : "HULL " + JointBattleHud.num(k.hull()) + " / " + JointBattleHud.num(k.hullMax());
+        by = barRow(f, hull, st.hull() / 100f, -1f, FRIEND, px, by, alphaMult);
+        if (k != null) {
+            by = barRow(f, "ARMOR " + k.armor() + "%", k.armor() / 100f, -1f, ARMOR, px, by, alphaMult);
         }
-        if (p.target() >= 0) {
-            for (JointViewModel.ShownShip t : scene.ships()) {
-                if (t.state().n() == p.target() && t.def() != null) {
-                    String name = t.def().name().isEmpty() ? t.def().hullName() : t.def().name();
-                    float rx = x + w - 260f;
-                    text(f, "Target: " + name + " (" + t.def().hullName() + ")", rx, by + 12f, ENEMY, alphaMult);
-                    bar(rx, by - 6f, 220f, 8f, t.state().hull() / 100f, -1f, ENEMY, alphaMult);
-                    bar(rx, by - 20f, 220f, 8f, t.state().flux() / 100f, t.state().hard() / 100f, PARTNER, alphaMult);
-                }
-            }
+        String flux = k == null ? "FLUX " + st.flux() + "%"
+                : "FLUX " + JointBattleHud.num(k.flux()) + " / " + JointBattleHud.num(k.fluxMax())
+                + "   hard " + st.hard() + "%";
+        by = barRow(f, flux, st.flux() / 100f, st.hard() / 100f, st.has('o') ? WARN : PARTNER, px, by, alphaMult);
+        for (String line : lines) {
+            boolean alert = line.contains("OVERLOADED") || line.contains("VENTING") || line.contains("falling");
+            text(f, line, px + 8f, by, alert ? WARN : TEXT, alphaMult);
+            by -= ROW;
+        }
+        if (oldFighter) {
+            text(f, oldGroupLine(p), px + 8f, by, TEXT, alphaMult);
+            by -= ROW;
+        }
+        for (String line : wingLines) {
+            text(f, line, px + 8f, by, line.startsWith("Fighters") ? TEXT : DIM, alphaMult);
+            by -= ROW;
         }
     }
 
-    private String weaponName(JointViewModel.ShownShip ship, int index) {
+    /** A label over a bar; returns the y of the next row. */
+    private float barRow(CoopBitmapFont f, String label, float level, float hard, Color c, float px, float by,
+                         float alphaMult) {
+        text(f, label, px + 8f, by, TEXT, alphaMult);
+        bar(px + 8f, by - 20f, SHIP_W - 16f, 5f, level, hard, c, alphaMult);
+        return by - 22f;
+    }
+
+    /** The one-line group readout, for a fighting machine that sends no full loadout. */
+    private String oldGroupLine(JointViewFrame.Pilot p) {
+        if (p.group() < 0 || p.group() >= p.groups().size()) {
+            return "";
+        }
+        JointViewFrame.Group g = p.groups().get(p.group());
+        StringBuilder line = new StringBuilder("Group " + (p.group() + 1) + " of " + p.groups().size()
+                + (g.autofire() ? " (autofire)" : "") + ":");
+        for (JointViewFrame.Gun gun : p.guns()) {
+            line.append("  ").append(weaponName(drawnWeaponId(scene.pilotShip(), gun.index())));
+            if (gun.disabled()) {
+                line.append(" (out)");
+            } else if (gun.maxAmmo() > 0) {
+                line.append(' ').append(gun.ammo()).append('/').append(gun.maxAmmo());
+            }
+        }
+        return line.toString();
+    }
+
+    /** Target name, bars, distance and range; returns the y just under it. */
+    private float drawTargetPanel(CoopBitmapFont f, float px, float topY, float alphaMult) {
+        JointViewFrame.Pilot p = scene.pilot();
+        if (p.target() < 0) {
+            return topY;
+        }
+        JointViewModel.ShownShip t = shownShip(p.target());
+        if (t == null || t.def() == null) {
+            return topY;
+        }
+        float height = 3 * ROW + 2 * 12f + 10f;
+        float py = topY - height;
+        panelBox(px, py, RIGHT_W, height, alphaMult);
+        String name = t.def().name().isEmpty() ? t.def().hullName() : t.def().name() + " (" + t.def().hullName() + ")";
+        float by = topY - 6f;
+        text(f, "Target: " + name, px + 8f, by, ENEMY, alphaMult);
+        by -= ROW + 2f;
+        bar(px + 8f, by - 6f, RIGHT_W - 16f, 6f, t.state().hull() / 100f, -1f, ENEMY, alphaMult);
+        bar(px + 8f, by - 18f, RIGHT_W - 16f, 6f, t.state().flux() / 100f, t.state().hard() / 100f, PARTNER, alphaMult);
+        by -= 24f;
+        float radius = Math.max(t.def().width(), t.def().height()) / 2f;
+        String range = JointBattleHud.targetLine(p, scene.pilotShip().state(), t.state(), radius);
+        text(f, "Hull " + t.state().hull() + "%  flux " + t.state().flux() + "%", px + 8f, by, DIM, alphaMult);
+        by -= ROW;
+        text(f, range, px + 8f, by, range.contains("IN RANGE") ? FRIEND : TEXT, alphaMult);
+        return py;
+    }
+
+    /** Every weapon group with its weapons, ammo, cooldown and state; the other groups fold when short of room. */
+    private void drawWeaponPanel(CoopBitmapFont f, float px, float bottom, float top, float alphaMult) {
+        JointViewFrame.Pilot p = scene.pilot();
+        List<JointBattleHud.WeaponRow> rows = JointBattleHud.weaponRows(p, this::weaponName, false);
+        if (rows.isEmpty()) {
+            return;
+        }
+        float room = top - bottom - 30f;
+        if (rows.size() * ROW > room) {
+            rows = JointBattleHud.weaponRows(p, this::weaponName, true);
+        }
+        int fits = Math.max(1, (int) (room / ROW));
+        boolean cut = rows.size() > fits;
+        if (cut) {
+            rows = rows.subList(0, fits - 1);
+        }
+        float height = (rows.size() + 1 + (cut ? 1 : 0)) * ROW + 12f;
+        panelBox(px, bottom, RIGHT_W, height, alphaMult);
+        float by = bottom + height - 6f;
+        text(f, "WEAPONS   " + keyName("SELECT_GROUP") + " next group, " + keyName("TOGGLE_AUTOFIRE") + " autofire",
+                px + 8f, by, DIM, alphaMult);
+        by -= ROW;
+        for (JointBattleHud.WeaponRow row : rows) {
+            if (row.header()) {
+                if (row.selected()) {
+                    untextured();
+                    color(PARTNER, 0.18f * alphaMult);
+                    rect(px + 2f, by - ROW + 2f, RIGHT_W - 4f, ROW, true);
+                }
+                text(f, row.text(), px + 8f, by, row.selected() ? TEXT : DIM, alphaMult);
+            } else {
+                untextured();
+                color(typeColor(row.type()), (row.disabled() ? 0.3f : 0.9f) * alphaMult);
+                rect(px + 14f, by - 11f, 6f, 6f, true);
+                Color c = row.disabled() ? WARN : row.selected() ? (row.firing() ? Color.WHITE : TEXT) : DIM;
+                text(f, row.text(), px + 26f, by, c, alphaMult);
+                if (!row.disabled() && row.cooldown() > 0.01f) {
+                    bar(px + RIGHT_W - 52f, by - 11f, 40f, 4f, 1f - row.cooldown(), -1f, typeColor(row.type()),
+                            alphaMult);
+                }
+            }
+            by -= ROW;
+        }
+        if (cut) {
+            text(f, "...", px + 8f, by, DIM, alphaMult);
+        }
+    }
+
+    // ---- maps ------------------------------------------------------------------------------------
+
+    /** The corner minimap: the whole battle, your camera's box, ships and objectives. */
+    private void drawMinimap(CoopBitmapFont f, float[] box, float alphaMult) {
+        panelBox(box[0], box[1], box[2], box[3], alphaMult);
+        JointBattleHud.MapFit fit = JointBattleHud.MapFit.fit(box[0] + 6f, box[1] + 18f, box[2] - 12f, box[3] - 24f,
+                scene.header().mapWidth(), scene.header().mapHeight());
+        drawMapContents(f, fit, false, alphaMult);
+        text(f, mapKeyFree() ? "M  battle map" : "minimap", box[0] + 6f, box[1] + 16f, DIM, alphaMult);
+    }
+
+    /** The M battle map over the view, above the ship panel. */
+    private void drawBattleMap(CoopBitmapFont f, float alphaMult) {
+        JointBattleHud.MapFit fit = battleMapFit();
+        float[] box = battleMapBox();
+        untextured();
+        GL11.glColor4f(0.01f, 0.02f, 0.04f, 0.9f * alphaMult);
+        rect(box[0], box[1], box[2], box[3], true);
+        color(DIM, 0.6f * alphaMult);
+        GL11.glLineWidth(1f);
+        rect(box[0], box[1], box[2], box[3], false);
+        text(f, "BATTLE MAP   You keep flying; the mouse aims where it points here. M or Esc closes.",
+                box[0] + 10f, box[1] + box[3] - 6f, TEXT, alphaMult);
+        float lx = box[0] + 10f;
+        String[] legend = {"You", "Other player and allies", "Enemies", "Diamonds: objectives   white box: your view"};
+        Color[] colors = {PARTNER, FRIEND, ENEMY, DIM};
+        for (int i = 0; i < legend.length && f != null; i++) {
+            text(f, legend[i], lx, box[1] + 18f, colors[i], alphaMult);
+            lx += f.width(legend[i]) + 18f;
+        }
+        drawMapContents(f, fit, true, alphaMult);
+    }
+
+    private float[] battleMapBox() {
+        float topY = Float.isFinite(hudTopY) ? hudTopY : position.getY() + position.getHeight() - 48f;
+        return JointBattleHud.battleMapBox(position.getX(), position.getY(), position.getWidth(), topY, SHIP_W + 24f);
+    }
+
+    private JointBattleHud.MapFit battleMapFit() {
+        float[] box = battleMapBox();
+        return JointBattleHud.MapFit.fit(box[0] + 10f, box[1] + 26f, box[2] - 20f, box[3] - 52f,
+                scene == null ? 0f : scene.header().mapWidth(), scene == null ? 0f : scene.header().mapHeight());
+    }
+
+    /** Ships, objectives and the camera box on a fitted map; {@code big} adds a grid and names. */
+    private void drawMapContents(CoopBitmapFont f, JointBattleHud.MapFit fit, boolean big, float alphaMult) {
+        untextured();
+        GL11.glLineWidth(1f);
+        if (big) {
+            float step = Math.max(fit.mapWidth(), fit.mapHeight()) > 12_000f ? 2_000f : 1_000f;
+            color(DIM, 0.12f * alphaMult);
+            GL11.glBegin(GL11.GL_LINES);
+            for (float gx = 0f; gx <= fit.mapWidth() / 2f; gx += step) {
+                for (float sgn : new float[]{-1f, 1f}) {
+                    float[] a = fit.toMap(gx * sgn, -fit.mapHeight() / 2f);
+                    float[] b = fit.toMap(gx * sgn, fit.mapHeight() / 2f);
+                    GL11.glVertex2f(a[0], a[1]);
+                    GL11.glVertex2f(b[0], b[1]);
+                }
+            }
+            for (float gy = 0f; gy <= fit.mapHeight() / 2f; gy += step) {
+                for (float sgn : new float[]{-1f, 1f}) {
+                    float[] a = fit.toMap(-fit.mapWidth() / 2f, gy * sgn);
+                    float[] b = fit.toMap(fit.mapWidth() / 2f, gy * sgn);
+                    GL11.glVertex2f(a[0], a[1]);
+                    GL11.glVertex2f(b[0], b[1]);
+                }
+            }
+            GL11.glEnd();
+        }
+        color(new Color(80, 130, 180), 0.7f * alphaMult);
+        rect(fit.x(), fit.y(), fit.w(), fit.h(), false);
+        for (JointTacticalSnapshot.Objective o : scene.objectives()) {
+            float[] at = fit.toMap(o.x(), o.y());
+            untextured();
+            color(o.owner() == 0 ? FRIEND : o.owner() == 1 ? ENEMY : NEUTRAL, 0.85f * alphaMult);
+            GL11.glLineWidth(big ? 2f : 1f);
+            diamond(at[0], at[1], big ? 8f : 4f);
+            if (big && o.type() != null && !o.type().isEmpty()) {
+                text(f, objectiveName(o.type()), at[0] + 11f, at[1] + 7f, DIM, alphaMult);
+            }
+        }
+        int pilotN = scene.header().pilot();
+        int fighterN = scene.header().fighter();
+        int targetN = scene.pilot() == null ? -1 : scene.pilot().target();
+        List<JointViewModel.ShownShip> ordered = new ArrayList<>(scene.ships());
+        ordered.sort(Comparator.comparingInt((JointViewModel.ShownShip sh) -> sh.state().has('h') ? 0 : 1)
+                .thenComparingInt(sh -> sh.state().n() == pilotN ? 1 : 0));
+        for (JointViewModel.ShownShip ship : ordered) {
+            JointViewFrame.ShipDef def = ship.def();
+            JointViewFrame.Ship st = ship.state();
+            if (def == null || def.has('m')) {
+                continue;
+            }
+            float[] at = fit.clamp(fit.toMap(st.x(), st.y()));
+            boolean hulk = st.has('h');
+            if (def.has('c')) {
+                untextured();
+                color(sideColor(def), 0.55f * alphaMult);
+                GL11.glPointSize(big ? 2f : 1f);
+                GL11.glBegin(GL11.GL_POINTS);
+                GL11.glVertex2f(at[0], at[1]);
+                GL11.glEnd();
+                continue;
+            }
+            float r = JointBattleHud.markerSize(def.hullSize(), def.has('s'), big);
+            untextured();
+            if (hulk) {
+                GL11.glColor4f(0.45f, 0.43f, 0.4f, 0.5f * alphaMult);
+                polygon(at[0], at[1], r * 0.6f, 4, 45f, true);
+                continue;
+            }
+            Color c = st.n() == pilotN ? PARTNER : sideColor(def);
+            color(c, 0.95f * alphaMult);
+            if (def.has('s')) {
+                polygon(at[0], at[1], r, 4, 45f, true);
+            } else {
+                triangle(at[0], at[1], r, st.facing());
+            }
+            if (st.n() == pilotN || st.n() == fighterN || st.n() == targetN) {
+                color(st.n() == targetN ? ENEMY : c, 0.9f * alphaMult);
+                GL11.glLineWidth(1.5f);
+                polygon(at[0], at[1], r * 1.9f + 2f, 16, 0f, false);
+                if (big) {
+                    String label = st.n() == pilotN ? "You" : st.n() == fighterN ? "Other player"
+                            : "Target: " + (def.name().isEmpty() ? def.hullName() : def.name());
+                    text(f, label, at[0] + r * 2f + 5f, at[1] + 7f, st.n() == targetN ? ENEMY : c, alphaMult);
+                }
+            } else if (big && def.has('p') && def.owner() == 0) {
+                color(PARTNER, 0.5f * alphaMult);
+                GL11.glLineWidth(1f);
+                polygon(at[0], at[1], r * 1.6f + 1f, 12, 0f, false);
+            }
+        }
+        float wpu = worldPerUi();
+        float halfW = position.getWidth() / 2f * wpu;
+        float halfH = position.getHeight() / 2f * wpu;
+        float[] a = fit.clamp(fit.toMap(camX - halfW, camY - halfH));
+        float[] b = fit.clamp(fit.toMap(camX + halfW, camY + halfH));
+        untextured();
+        GL11.glColor4f(1f, 1f, 1f, 0.45f * alphaMult);
+        GL11.glLineWidth(1f);
+        rect(a[0], a[1], b[0] - a[0], b[1] - a[1], false);
+    }
+
+    /** Faint reach arcs for the selected group's working weapons, from each weapon's own mount. */
+    private void drawRangeArcs(JointViewModel.Scene s, float alphaMult) {
+        JointViewFrame.Pilot p = s.pilot();
+        JointViewModel.ShownShip me = s.pilotShip();
+        if (p == null || me == null || me.state().has('h')) {
+            return;
+        }
+        JointViewFrame.Ship st = me.state();
+        double fa = Math.toRadians(st.facing());
+        float c = (float) Math.cos(fa);
+        float sn = (float) Math.sin(fa);
+        untextured();
+        GL11.glLineWidth(1f);
+        java.util.Set<String> drawnArcs = new java.util.HashSet<>();
+        for (JointViewFrame.Arm a : p.arms()) {
+            if (a.group() != p.group() || a.has('d') || a.range() <= 0) {
+                continue;
+            }
+            float ox = st.x();
+            float oy = st.y();
+            for (JointViewFrame.WeaponDef w : me.weapons()) {
+                if (w.index() == a.drawn()) {
+                    ox = st.x() + w.x() * c - w.y() * sn;
+                    oy = st.y() + w.x() * sn + w.y() * c;
+                }
+            }
+            String key = Math.round(ox / 8f) + ":" + Math.round(oy / 8f) + ":" + a.range() + ":" + a.arc() + ":"
+                    + a.arcFacing();
+            if (!drawnArcs.add(key)) {
+                continue;
+            }
+            color(typeColor(a.type()), 0.16f * alphaMult);
+            float arc = Math.min(360f, Math.max(1f, a.arc()));
+            float start = st.facing() + a.arcFacing() - arc / 2f;
+            int segments = Math.max(8, Math.round(arc / 4f));
+            GL11.glBegin(arc >= 359f ? GL11.GL_LINE_LOOP : GL11.GL_LINE_STRIP);
+            if (arc < 359f) {
+                GL11.glVertex2f(ox, oy);
+            }
+            for (int i = 0; i <= segments; i++) {
+                double t = Math.toRadians(start + arc * i / segments);
+                GL11.glVertex2f(ox + (float) Math.cos(t) * a.range(), oy + (float) Math.sin(t) * a.range());
+            }
+            if (arc < 359f) {
+                GL11.glVertex2f(ox, oy);
+            }
+            GL11.glEnd();
+        }
+    }
+
+    private JointViewModel.ShownShip shownShip(int n) {
+        if (scene == null) {
+            return null;
+        }
+        for (JointViewModel.ShownShip s : scene.ships()) {
+            if (s.state().n() == n) {
+                return s;
+            }
+        }
+        return null;
+    }
+
+    private static String drawnWeaponId(JointViewModel.ShownShip ship, int index) {
         for (JointViewFrame.WeaponDef w : ship.weapons()) {
             if (w.index() == index) {
-                try {
-                    var spec = Global.getSettings().getWeaponSpec(w.weaponId());
-                    if (spec != null && spec.getWeaponName() != null) {
-                        return spec.getWeaponName();
-                    }
-                } catch (Throwable ex) {
-                    return w.weaponId();
-                }
                 return w.weaponId();
             }
         }
         return "?";
+    }
+
+    /** The weapon's name from this game's own weapon list, kept for the battle. */
+    private String weaponName(String weaponId) {
+        if (weaponId == null || weaponId.isEmpty()) {
+            return "?";
+        }
+        return weaponNames.computeIfAbsent(weaponId, id -> {
+            try {
+                var spec = Global.getSettings().getWeaponSpec(id);
+                if (spec != null && spec.getWeaponName() != null && !spec.getWeaponName().isBlank()) {
+                    return spec.getWeaponName();
+                }
+            } catch (Throwable ex) {
+                // a weapon this game does not have
+            }
+            return id;
+        });
+    }
+
+    /** {@code nav_buoy} as {@code Nav buoy}. */
+    static String objectiveName(String type) {
+        String t = type.replace('_', ' ').trim();
+        return t.isEmpty() ? t : Character.toUpperCase(t.charAt(0)) + t.substring(1).toLowerCase(Locale.ROOT);
+    }
+
+    /** M opens the battle map unless the player has given M to a flying action. */
+    private boolean mapKeyFree() {
+        for (List<Integer> keys : session.keys().asMap().values()) {
+            if (keys.contains(Keyboard.KEY_M)) {
+                return false;
+            }
+        }
+        return true;
+    }
+
+    private static Color typeColor(char type) {
+        return switch (type) {
+            case 'b' -> BALLISTIC;
+            case 'e' -> ENERGY;
+            case 'm' -> MISSILE;
+            default -> NEUTRAL;
+        };
+    }
+
+    private static void panelBox(float x, float y, float w, float h, float alphaMult) {
+        untextured();
+        GL11.glColor4f(0.02f, 0.03f, 0.06f, 0.72f * alphaMult);
+        rect(x, y, w, h, true);
+        GL11.glColor4f(0.35f, 0.5f, 0.65f, 0.45f * alphaMult);
+        GL11.glLineWidth(1f);
+        rect(x, y, w, h, false);
     }
 
     private String keyName(String action) {

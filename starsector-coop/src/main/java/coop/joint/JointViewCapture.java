@@ -5,6 +5,9 @@ import com.fs.starfarer.api.combat.BeamAPI;
 import com.fs.starfarer.api.combat.CombatEngineAPI;
 import com.fs.starfarer.api.combat.CombatEntityAPI;
 import com.fs.starfarer.api.combat.DamagingProjectileAPI;
+import com.fs.starfarer.api.combat.FighterLaunchBayAPI;
+import com.fs.starfarer.api.combat.FighterWingAPI;
+import com.fs.starfarer.api.combat.FluxTrackerAPI;
 import com.fs.starfarer.api.combat.FogOfWarAPI;
 import com.fs.starfarer.api.combat.MissileAPI;
 import com.fs.starfarer.api.combat.ShieldAPI;
@@ -442,8 +445,148 @@ public final class JointViewCapture {
         }
         Vector2f v = ship.getVelocity();
         int speed = v == null ? 0 : Math.round(v.length());
+        JointViewFrame.Status status = null;
+        try {
+            status = shipStatus(ship);
+        } catch (RuntimeException | LinkageError ex) {
+            warn(ex);
+        }
+        List<JointViewFrame.Arm> arms = new ArrayList<>();
+        if (list != null) {
+            for (int i = 0; i < list.size(); i++) {
+                List<WeaponAPI> weapons = list.get(i).getWeaponsCopy();
+                if (weapons == null) {
+                    continue;
+                }
+                for (WeaponAPI w : weapons) {
+                    try {
+                        arms.add(arm(i, w, drawn.indexOf(w)));
+                    } catch (RuntimeException | LinkageError ex) {
+                        warn(ex);
+                    }
+                }
+            }
+        }
+        List<JointViewFrame.Wing> wings = new ArrayList<>();
+        try {
+            wings = wings(ship);
+        } catch (RuntimeException | LinkageError ex) {
+            warn(ex);
+        }
         return new JointViewFrame.Pilot(number(ship), pct(ship.getCurrentCR()), speed, name, state, cooldown, ammo,
-                maxAmmo, selected, groups, target, guns);
+                maxAmmo, selected, groups, target, guns, status, arms, wings);
+    }
+
+    private static JointViewFrame.Status shipStatus(ShipAPI ship) {
+        FluxTrackerAPI flux = ship.getFluxTracker();
+        char shieldType = 'n';
+        boolean shieldOn = false;
+        ShieldAPI shield = ship.getShield();
+        if (shield != null && shield.getType() != null && shield.getType() != ShieldAPI.ShieldType.NONE) {
+            shieldType = switch (shield.getType()) {
+                case FRONT -> 'f';
+                case OMNI -> 'o';
+                case PHASE -> 'p';
+                default -> 'n';
+            };
+            shieldOn = shield.isOn();
+        }
+        ShipSystemAPI cloak = ship.getPhaseCloak();
+        if (shieldType == 'n' && cloak != null) {
+            shieldType = 'p';
+        }
+        if (shieldType == 'p' && cloak != null) {
+            shieldOn = cloak.isOn() || cloak.isActive() || ship.isPhased();
+        }
+        int peak = -1;
+        if (ship.losesCRDuringCombat()) {
+            float left = ship.getPeakTimeRemaining();
+            peak = Float.isFinite(left) ? Math.max(0, Math.min(99_999, Math.round(left))) : -1;
+        }
+        boolean overloaded = flux != null && flux.isOverloaded();
+        boolean venting = flux != null && flux.isVenting();
+        return new JointViewFrame.Status(whole(ship.getHitpoints()), whole(ship.getMaxHitpoints()),
+                armorPercent(ship.getArmorGrid() == null ? null : ship.getArmorGrid().getGrid(),
+                        ship.getArmorGrid() == null ? 0f : ship.getArmorGrid().getMaxArmorInCell()),
+                flux == null ? 0 : whole(flux.getCurrFlux()), flux == null ? 0 : whole(flux.getMaxFlux()),
+                flux == null ? 0 : whole(flux.getHardFlux()), shieldType, shieldOn,
+                overloaded ? whole(flux.getOverloadTimeRemaining() * 10f) : 0,
+                venting ? whole(flux.getTimeToVent() * 10f) : 0, peak, whole(ship.getMaxSpeed()),
+                ship.isEngineBoostActive(), ship.isPullBackFighters());
+    }
+
+    private static JointViewFrame.Arm arm(int group, WeaponAPI w, int drawnIndex) {
+        char type = 'o';
+        if (w.getType() != null) {
+            type = switch (w.getType()) {
+                case BALLISTIC -> 'b';
+                case ENERGY -> 'e';
+                case MISSILE -> 'm';
+                default -> 'o';
+            };
+        }
+        StringBuilder flags = new StringBuilder(3);
+        if (w.isDisabled()) {
+            flags.append('d');
+        }
+        if (w.isFiring()) {
+            flags.append('f');
+        }
+        if (w.isBeam()) {
+            flags.append('b');
+        }
+        boolean ammo = w.usesAmmo();
+        float cd = w.getCooldown();
+        return new JointViewFrame.Arm(group, w.getId(), type, ammo ? w.getAmmo() : 0, ammo ? w.getMaxAmmo() : 0,
+                cd > 0f ? pct(w.getCooldownRemaining() / cd) : 0, whole(w.getRange()), whole(w.getArc()),
+                whole(w.getArcFacing()), drawnIndex, flags.toString());
+    }
+
+    private static List<JointViewFrame.Wing> wings(ShipAPI ship) {
+        List<JointViewFrame.Wing> out = new ArrayList<>();
+        if (!ship.hasLaunchBays() || ship.getLaunchBaysCopy() == null) {
+            return out;
+        }
+        List<FighterWingAPI> seen = new ArrayList<>();
+        for (FighterLaunchBayAPI bay : ship.getLaunchBaysCopy()) {
+            FighterWingAPI wing = bay == null ? null : bay.getWing();
+            if (wing == null || seen.contains(wing)) {
+                continue;
+            }
+            seen.add(wing);
+            String name = wing.getSpec() == null ? "" : wing.getSpec().getWingName();
+            int size = wing.getSpec() == null ? 0 : wing.getSpec().getNumFighters();
+            int alive = wing.getWingMembers() == null ? 0 : wing.getWingMembers().size();
+            int returning = wing.getReturning() == null ? 0 : wing.getReturning().size();
+            out.add(new JointViewFrame.Wing(name, alive, size, returning));
+        }
+        return out;
+    }
+
+    /**
+     * The armor left over the whole grid, in percent of a full grid: what the game's own armor bar
+     * shows. Package-private for tests.
+     */
+    static int armorPercent(float[][] grid, float maxPerCell) {
+        if (grid == null || !(maxPerCell > 0f)) {
+            return 0;
+        }
+        double total = 0;
+        int cells = 0;
+        for (float[] column : grid) {
+            if (column == null) {
+                continue;
+            }
+            for (float v : column) {
+                total += Float.isFinite(v) ? Math.max(0f, Math.min(maxPerCell, v)) : 0f;
+                cells++;
+            }
+        }
+        return cells == 0 ? 0 : pct((float) (total / (cells * (double) maxPerCell)));
+    }
+
+    private static int whole(float v) {
+        return Float.isFinite(v) ? Math.round(Math.max(-1e9f, Math.min(1e9f, v))) : 0;
     }
 
     // ---- shots, beams, asteroids -----------------------------------------------------------------

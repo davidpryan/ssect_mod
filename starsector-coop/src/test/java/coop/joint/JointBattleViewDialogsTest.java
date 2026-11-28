@@ -327,6 +327,27 @@ class JointBattleViewDialogsTest {
         assertEquals(JointMapDialog.View.NONE, map.showing());
     }
 
+    @Test
+    void mOpensTheBattleMapAndEscClosesItBeforeTheView() {
+        FakeDialog dialog = new FakeDialog();
+        JointBattleViewWindow window = new JointBattleViewWindow("test");
+        int[] closes = {0};
+        assertTrue(window.open(dialog.api, null, null, () -> closes[0]++));
+        JointBattleViewPanel panel = window.panel();
+        panel.positionChanged(box());
+        panel.processInput(List.of(keyDown(Keyboard.KEY_M)));
+        assertTrue(panel.battleMapOpen(), "M opens the battle map");
+        panel.processInput(List.of(keyDown(Keyboard.KEY_ESCAPE)));
+        assertFalse(panel.battleMapOpen(), "the first Esc closes the map");
+        assertTrue(window.isOpen(), "and leaves the view open");
+        panel.processInput(List.of(keyDown(Keyboard.KEY_M)));
+        panel.processInput(List.of(keyDown(Keyboard.KEY_M)));
+        assertFalse(panel.battleMapOpen(), "M again closes it too");
+        panel.processInput(List.of(keyDown(Keyboard.KEY_ESCAPE)));
+        assertFalse(window.isOpen(), "with no map open Esc closes the view");
+        assertEquals(1, closes[0]);
+    }
+
     /** A campaign battle with no partner fleet in it (no sector here, so no mirror is found). */
     private static CombatEngineAPI engine(Map<String, Object> data, boolean[] paused) {
         return proxy(CombatEngineAPI.class, (m, a) -> switch (m.getName()) {

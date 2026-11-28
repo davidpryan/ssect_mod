@@ -1,0 +1,289 @@
+package coop.joint;
+
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Locale;
+import java.util.function.Function;
+
+/**
+ * What the battle view's HUD says and where its maps sit, without any drawing, so it is unit-tested.
+ * {@link JointBattleViewPanel} draws it: the corner minimap and the M battle map
+ * ({@link MapFit}), the weapon groups panel ({@link #weaponRows}), the ship readout
+ * ({@link #shipLines}) and the target line ({@link #targetLine}).
+ */
+final class JointBattleHud {
+
+    /** Minimap side, in UI units, before it is fitted to the battle's shape. */
+    static final float MINIMAP_MIN = 150f;
+    static final float MINIMAP_MAX = 250f;
+
+    private JointBattleHud() {
+    }
+
+    // ---- maps ------------------------------------------------------------------------------------
+
+    /**
+     * A battle map (centred on 0,0, {@code mapWidth} by {@code mapHeight} world units) fitted into a
+     * box with its shape kept. {@code x, y, w, h} is the map's own rectangle inside the box.
+     */
+    record MapFit(float x, float y, float w, float h, float mapWidth, float mapHeight) {
+
+        static MapFit fit(float boxX, float boxY, float boxW, float boxH, float mapWidth, float mapHeight) {
+            float mw = mapWidth > 1f && Float.isFinite(mapWidth) ? mapWidth : 10_000f;
+            float mh = mapHeight > 1f && Float.isFinite(mapHeight) ? mapHeight : 10_000f;
+            float scale = Math.min(Math.max(1f, boxW) / mw, Math.max(1f, boxH) / mh);
+            float w = mw * scale;
+            float h = mh * scale;
+            return new MapFit(boxX + (boxW - w) / 2f, boxY + (boxH - h) / 2f, w, h, mw, mh);
+        }
+
+        /** UI units per world unit. */
+        float scale() {
+            return w / mapWidth;
+        }
+
+        float[] toMap(float worldX, float worldY) {
+            return new float[]{x + w / 2f + worldX * scale(), y + h / 2f + worldY * scale()};
+        }
+
+        float[] toWorld(float mapX, float mapY) {
+            return new float[]{(mapX - x - w / 2f) / scale(), (mapY - y - h / 2f) / scale()};
+        }
+
+        boolean contains(float mapX, float mapY) {
+            return mapX >= x && mapY >= y && mapX <= x + w && mapY <= y + h;
+        }
+
+        /** A point kept inside the map's rectangle, for ships just past the edge. */
+        float[] clamp(float[] p) {
+            return new float[]{Math.max(x, Math.min(x + w, p[0])), Math.max(y, Math.min(y + h, p[1]))};
+        }
+    }
+
+    /** The corner minimap's box: a square in the view's top-right corner, sized by the view. */
+    static float[] minimapBox(float viewX, float viewY, float viewW, float viewH) {
+        float side = Math.max(MINIMAP_MIN, Math.min(MINIMAP_MAX, Math.min(viewW, viewH) * 0.24f));
+        return new float[]{viewX + viewW - side - 12f, viewY + viewH - side - 12f, side, side};
+    }
+
+    /**
+     * The M battle map's box: the view right of the ship panel ({@code leftReserve} wide) and under
+     * the top lines ({@code topY}), so the bars and the status stay in sight while it is open.
+     */
+    static float[] battleMapBox(float viewX, float viewY, float viewW, float topY, float leftReserve) {
+        float left = viewX + Math.max(0f, leftReserve);
+        float bottom = viewY + 12f;
+        return new float[]{left, bottom, Math.max(100f, viewX + viewW - 12f - left), Math.max(100f, topY - bottom)};
+    }
+
+    /** A ship's marker size on a map, in UI units, by hull size (0 default, 1 fighter ... 5 capital). */
+    static float markerSize(int hullSize, boolean station, boolean big) {
+        float base = switch (hullSize) {
+            case 1 -> 1.5f;
+            case 2 -> 3f;
+            case 3 -> 4f;
+            case 4 -> 5.5f;
+            case 5 -> 7f;
+            default -> 3f;
+        };
+        if (station) {
+            base = Math.max(base, 8f);
+        }
+        return big ? base * 1.6f : base;
+    }
+
+    // ---- weapons ---------------------------------------------------------------------------------
+
+    /** One line of the weapon groups panel. */
+    record WeaponRow(boolean header, boolean selected, String text, char type, float cooldown, boolean disabled,
+                     boolean firing) {
+    }
+
+    /**
+     * The weapon groups panel, top to bottom: a header per group ({@code 1  Autofire}) and one row
+     * per weapon, the same weapons merged into one row ({@code 2x Heavy Mauler 37/40}). Empty when
+     * the fighting machine sends no {@code L} records; the panel then keeps its one-line group.
+     *
+     * @param onlySelected list the weapons of the selected group only, the other groups as headers
+     */
+    static List<WeaponRow> weaponRows(JointViewFrame.Pilot p, Function<String, String> names, boolean onlySelected) {
+        List<WeaponRow> rows = new ArrayList<>();
+        if (p == null || p.arms().isEmpty()) {
+            return rows;
+        }
+        for (int g = 0; g < p.groups().size(); g++) {
+            boolean selected = g == p.group();
+            JointViewFrame.Group group = p.groups().get(g);
+            List<JointViewFrame.Arm> arms = new ArrayList<>();
+            for (JointViewFrame.Arm a : p.arms()) {
+                if (a.group() == g) {
+                    arms.add(a);
+                }
+            }
+            boolean folded = onlySelected && !selected;
+            rows.add(new WeaponRow(true, selected, "Group " + (g + 1) + (group.autofire() ? "   autofire" : "")
+                    + (selected ? "   (selected)" : "") + (folded ? "   " + arms.size() + " weapons" : ""), 'o', 0f,
+                    false, false));
+            if (folded) {
+                continue;
+            }
+            while (!arms.isEmpty()) {
+                JointViewFrame.Arm first = arms.remove(0);
+                List<JointViewFrame.Arm> same = new ArrayList<>();
+                same.add(first);
+                for (int k = arms.size() - 1; k >= 0; k--) {
+                    if (arms.get(k).weaponId().equals(first.weaponId())) {
+                        same.add(arms.remove(k));
+                    }
+                }
+                rows.add(armRow(same, selected, names));
+            }
+        }
+        return rows;
+    }
+
+    private static WeaponRow armRow(List<JointViewFrame.Arm> same, boolean selected, Function<String, String> names) {
+        JointViewFrame.Arm first = same.get(0);
+        int ammo = 0;
+        int maxAmmo = 0;
+        int disabled = 0;
+        int cooldown = 0;
+        boolean firing = false;
+        for (JointViewFrame.Arm a : same) {
+            ammo += a.ammo();
+            maxAmmo += a.maxAmmo();
+            if (a.has('d')) {
+                disabled++;
+            } else {
+                cooldown = Math.max(cooldown, a.cooldown());
+            }
+            firing |= a.has('f');
+        }
+        String name = names == null ? first.weaponId() : names.apply(first.weaponId());
+        StringBuilder text = new StringBuilder();
+        if (same.size() > 1) {
+            text.append(same.size()).append("x ");
+        }
+        text.append(name == null || name.isBlank() ? first.weaponId() : name);
+        if (maxAmmo > 0) {
+            text.append("   ").append(ammo).append('/').append(maxAmmo);
+        }
+        if (disabled > 0) {
+            text.append(disabled == same.size() ? "   DISABLED" : "   " + disabled + " disabled");
+        }
+        return new WeaponRow(false, selected, text.toString(), first.type(), cooldown / 100f,
+                disabled == same.size(), firing);
+    }
+
+    /** The longest reach of the selected group's working weapons, in world units; 0 with none. */
+    static int groupReach(JointViewFrame.Pilot p) {
+        int best = 0;
+        if (p == null) {
+            return 0;
+        }
+        for (JointViewFrame.Arm a : p.arms()) {
+            if (a.group() == p.group() && !a.has('d')) {
+                best = Math.max(best, a.range());
+            }
+        }
+        return best;
+    }
+
+    // ---- ship and target -------------------------------------------------------------------------
+
+    /** The ship readout under the hull and flux bars, top to bottom. */
+    static List<String> shipLines(JointViewFrame.Pilot p, JointViewFrame.Ship st) {
+        List<String> lines = new ArrayList<>();
+        if (p == null || st == null) {
+            return lines;
+        }
+        JointViewFrame.Status k = p.status();
+        String sys = p.system().isEmpty() ? "no system" : p.system() + ": " + switch (p.state()) {
+            case 'a' -> "active";
+            case 'c' -> String.format(Locale.ROOT, "%.1f s", p.cooldownTenths() / 10f);
+            case 'o' -> "no charges";
+            case 'r' -> "ready";
+            default -> "";
+        } + (p.maxAmmo() > 0 ? "  (" + p.ammo() + "/" + p.maxAmmo() + ")" : "");
+        if (k == null) {
+            lines.add("CR " + p.cr() + "%   " + p.speed() + " su/s   " + sys);
+            return lines;
+        }
+        StringBuilder defence = new StringBuilder();
+        switch (k.shield()) {
+            case 'f' -> defence.append("Front shield ").append(k.shieldOn() ? "UP" : "down");
+            case 'o' -> defence.append("Omni shield ").append(k.shieldOn() ? "UP" : "down");
+            case 'p' -> defence.append("Phase cloak ").append(k.shieldOn() ? "ON" : "off");
+            default -> defence.append("No shield");
+        }
+        if (st.has('o')) {
+            defence.append("   OVERLOADED ").append(tenths(k.overloadTenths()));
+        } else if (st.has('v')) {
+            defence.append("   VENTING ").append(tenths(k.ventTenths()));
+        }
+        lines.add(defence.toString());
+        lines.add(sys);
+        String speed = p.speed() + " / " + k.maxSpeed() + " su/s" + (k.boost() ? "   ZERO-FLUX BOOST" : "");
+        lines.add(speed);
+        String cr = "CR " + p.cr() + "%";
+        if (k.peakSeconds() < 0) {
+            cr += "   no CR loss";
+        } else if (k.peakSeconds() == 0) {
+            cr += "   past peak: CR falling";
+        } else {
+            cr += "   peak " + clock(k.peakSeconds()) + " left";
+        }
+        lines.add(cr);
+        return lines;
+    }
+
+    /** One line per fighter wing, and the engage or regroup order; empty for a ship without bays. */
+    static List<String> wingLines(JointViewFrame.Pilot p, String pullBackKey) {
+        List<String> lines = new ArrayList<>();
+        if (p == null || p.wings().isEmpty()) {
+            return lines;
+        }
+        boolean regroup = p.status() != null && p.status().pullBack();
+        lines.add("Fighters: " + (regroup ? "REGROUP" : "engage") + "   (" + pullBackKey + " switches)");
+        for (JointViewFrame.Wing w : p.wings()) {
+            lines.add("  " + (w.name().isEmpty() ? "wing" : w.name()) + "  " + w.alive() + "/" + w.size()
+                    + (w.returning() > 0 ? "   " + w.returning() + " rearming" : ""));
+        }
+        return lines;
+    }
+
+    /**
+     * The target's distance and whether the selected group reaches it: centre to centre less the
+     * target's radius, the way the game measures range to a ship's edge.
+     */
+    static String targetLine(JointViewFrame.Pilot p, JointViewFrame.Ship me, JointViewFrame.Ship target,
+                             float targetRadius) {
+        if (p == null || me == null || target == null) {
+            return "";
+        }
+        float dx = target.x() - me.x();
+        float dy = target.y() - me.y();
+        int distance = Math.max(0, Math.round((float) Math.sqrt(dx * dx + dy * dy) - Math.max(0f, targetRadius)));
+        int reach = groupReach(p);
+        if (reach <= 0) {
+            return "Distance " + distance;
+        }
+        return "Distance " + distance + "   group " + (p.group() + 1) + " reaches " + reach
+                + (distance <= reach ? ": IN RANGE" : ": out of range");
+    }
+
+    static String tenths(int tenths) {
+        return String.format(Locale.ROOT, "%.1f s", Math.max(0, tenths) / 10f);
+    }
+
+    /** Seconds as m:ss. */
+    static String clock(int seconds) {
+        int s = Math.max(0, seconds);
+        return (s / 60) + ":" + String.format(Locale.ROOT, "%02d", s % 60);
+    }
+
+    /** Whole numbers with thousands separators, as the game prints hull and flux. */
+    static String num(int v) {
+        return String.format(Locale.ROOT, "%,d", v);
+    }
+}

@@ -26,6 +26,9 @@ import java.util.Locale;
  * Q|t|kind|sprite|core|fringe|length|width|cx|cy                       one kind of shot
  * S|n|x|y|facing|vx|vy|hull|flux|hard|flags|alpha|shieldFacing|shieldArc|angles
  * M|n|cr|speed|system|state|cooldownTenths|ammo|maxAmmo|group|groups|target|guns
+ * K|hull|hullMax|armor|flux|fluxMax|hard|shield|shieldOn|overloadTenths|ventTenths|peak|maxSpeed|boost|pullBack
+ * L|group|weaponId|type|ammo|maxAmmo|cooldown|range|arc|arcFacing|drawn|flags   one weapon of the pilot's ship
+ * W|wing|alive|size|returning                                          one fighter wing of the pilot's ship
  * O|index|x|y|owner|type                                               objective
  * X|x|y|radius|rgba                                                    explosion this frame
  * B|x1|y1|x2|y2|width|core|fringe|brightness                           beam
@@ -45,9 +48,18 @@ import java.util.Locale;
  * selected group, comma separated. Shot {@code kind} is {@code b} (bolt drawn as a streak),
  * {@code s} (sprite bullet) or {@code m} (missile).
  *
+ * <p>{@code K L W} describe the pilot's own ship for the loadout HUD and follow its {@code M}
+ * record. {@code K} is whole hull points, armor percent, whole flux, the shield type ({@code n}
+ * none, {@code f} front, {@code o} omni, {@code p} phase cloak), seconds of peak time left
+ * ({@code -1} when the ship does not lose CR) and the top speed. {@code L} is one weapon in every
+ * group, in group order: {@code type} is {@code b} ballistic, {@code e} energy, {@code m} missile
+ * or {@code o} other; {@code drawn} is the weapon's index in the ship's {@code E} records (its
+ * slot, for range arcs) or {@code -1}; {@code flags} is any of {@code d} (disabled), {@code f}
+ * (firing), {@code b} (beam). Older partners skip these records.
+ *
  * <p><b>Budget.</b> Records go out in the order above and the lists are expected nearest first,
  * so when a frame would pass {@code maxBytes} the far shots and asteroids are what is dropped. The
- * header, the pilot's own record and the ships are written first.
+ * header, the pilot's own records ({@code M K L W}) and the ships are written first.
  */
 public record JointViewFrame(Header header, Background background, List<ShipDef> shipDefs,
                              List<WeaponDef> weaponDefs, List<EngineDef> engineDefs, List<ShotDef> shotDefs,
@@ -126,15 +138,66 @@ public record JointViewFrame(Header header, Background background, List<ShipDef>
     }
 
     /**
+     * The pilot ship's condition ({@code K}). {@code shield}: {@code n} none, {@code f} front,
+     * {@code o} omni, {@code p} phase cloak; {@code shieldOn} is a raised shield or an active cloak.
+     * {@code peakSeconds} is -1 when the ship does not lose CR in combat.
+     */
+    public record Status(int hull, int hullMax, int armor, int flux, int fluxMax, int hard, char shield,
+                         boolean shieldOn, int overloadTenths, int ventTenths, int peakSeconds, int maxSpeed,
+                         boolean boost, boolean pullBack) {
+    }
+
+    /**
+     * One weapon of the pilot's ship ({@code L}), in any group. {@code type}: {@code b} ballistic,
+     * {@code e} energy, {@code m} missile, {@code o} other. {@code drawn} is its index among the
+     * ship's {@code E} records, or -1 when it has no sprite there.
+     */
+    public record Arm(int group, String weaponId, char type, int ammo, int maxAmmo, int cooldown, int range,
+                      int arc, int arcFacing, int drawn, String flags) {
+        public Arm {
+            weaponId = weaponId == null ? "" : weaponId;
+            flags = flags == null ? "" : flags;
+        }
+
+        public boolean has(char flag) {
+            return flags.indexOf(flag) >= 0;
+        }
+    }
+
+    /** One fighter wing of the pilot's ship ({@code W}). */
+    public record Wing(String name, int alive, int size, int returning) {
+        public Wing {
+            name = name == null ? "" : name;
+        }
+    }
+
+    /**
      * The partner's own ship, for the HUD. {@code state}: {@code r} ready, {@code a} active,
-     * {@code c} cooling down, {@code o} out of charges, {@code n} no system.
+     * {@code c} cooling down, {@code o} out of charges, {@code n} no system. {@code status},
+     * {@code arms} and {@code wings} come from the {@code K L W} records; null and empty from a
+     * fighting machine that does not send them.
      */
     public record Pilot(int n, int cr, int speed, String system, char state, int cooldownTenths, int ammo,
-                        int maxAmmo, int group, List<Group> groups, int target, List<Gun> guns) {
+                        int maxAmmo, int group, List<Group> groups, int target, List<Gun> guns, Status status,
+                        List<Arm> arms, List<Wing> wings) {
         public Pilot {
             system = system == null ? "" : system;
             groups = groups == null ? List.of() : List.copyOf(groups);
             guns = guns == null ? List.of() : List.copyOf(guns);
+            arms = arms == null ? List.of() : List.copyOf(arms);
+            wings = wings == null ? List.of() : List.copyOf(wings);
+        }
+
+        /** Without the loadout records. */
+        public Pilot(int n, int cr, int speed, String system, char state, int cooldownTenths, int ammo, int maxAmmo,
+                     int group, List<Group> groups, int target, List<Gun> guns) {
+            this(n, cr, speed, system, state, cooldownTenths, ammo, maxAmmo, group, groups, target, guns, null, null,
+                    null);
+        }
+
+        Pilot withLoadout(Status status, List<Arm> arms, List<Wing> wings) {
+            return new Pilot(n, cr, speed, system, state, cooldownTenths, ammo, maxAmmo, group, groups, target, guns,
+                    status, arms, wings);
         }
     }
 
@@ -208,6 +271,17 @@ public record JointViewFrame(Header header, Background background, List<ShipDef>
         }
         if (pilot != null) {
             b.add(pilotLine(pilot));
+            if (pilot.status() != null) {
+                b.add(statusLine(pilot.status()));
+            }
+            for (Arm a : pilot.arms()) {
+                if (!b.add(armLine(a))) {
+                    break;
+                }
+            }
+            for (Wing w : pilot.wings()) {
+                b.add("W|" + CoopDelimited.field(w.name()) + '|' + w.alive() + '|' + w.size() + '|' + w.returning());
+            }
         }
         boolean shipsFit = true;
         for (Ship s : ships) {
@@ -306,6 +380,19 @@ public record JointViewFrame(Header header, Background background, List<ShipDef>
                 + groups + '|' + p.target() + '|' + guns;
     }
 
+    static String statusLine(Status k) {
+        return "K|" + k.hull() + '|' + k.hullMax() + '|' + k.armor() + '|' + k.flux() + '|' + k.fluxMax() + '|'
+                + k.hard() + '|' + k.shield() + '|' + (k.shieldOn() ? 1 : 0) + '|' + k.overloadTenths() + '|'
+                + k.ventTenths() + '|' + k.peakSeconds() + '|' + k.maxSpeed() + '|' + (k.boost() ? 1 : 0) + '|'
+                + (k.pullBack() ? 1 : 0);
+    }
+
+    static String armLine(Arm a) {
+        return "L|" + a.group() + '|' + CoopDelimited.field(a.weaponId()) + '|' + a.type() + '|' + a.ammo() + '|'
+                + a.maxAmmo() + '|' + a.cooldown() + '|' + a.range() + '|' + a.arc() + '|' + a.arcFacing() + '|'
+                + a.drawn() + '|' + CoopDelimited.field(a.flags());
+    }
+
     static long i(float v) {
         return Float.isFinite(v) ? Math.round(v) : 0L;
     }
@@ -372,6 +459,9 @@ public record JointViewFrame(Header header, Background background, List<ShipDef>
         List<ShotDef> shotDefs = new ArrayList<>();
         List<Ship> ships = new ArrayList<>();
         Pilot pilot = null;
+        Status status = null;
+        List<Arm> arms = new ArrayList<>();
+        List<Wing> wings = new ArrayList<>();
         List<JointTacticalSnapshot.Objective> objectives = new ArrayList<>();
         List<Blast> blasts = new ArrayList<>();
         List<Beam> beams = new ArrayList<>();
@@ -427,6 +517,24 @@ public record JointViewFrame(Header header, Background background, List<ShipDef>
                                     n(f, 7), n(f, 8), n(f, 9), groups(f.get(10)), n(f, 11), guns(f.get(12)));
                         }
                     }
+                    case 'K' -> {
+                        if (f.size() >= 15 && !f.get(7).isEmpty()) {
+                            status = new Status(n(f, 1), n(f, 2), n(f, 3), n(f, 4), n(f, 5), n(f, 6), f.get(7).charAt(0),
+                                    "1".equals(f.get(8)), n(f, 9), n(f, 10), n(f, 11), n(f, 12), "1".equals(f.get(13)),
+                                    "1".equals(f.get(14)));
+                        }
+                    }
+                    case 'L' -> {
+                        if (f.size() >= 12 && !f.get(3).isEmpty()) {
+                            arms.add(new Arm(n(f, 1), f.get(2), f.get(3).charAt(0), n(f, 4), n(f, 5), n(f, 6), n(f, 7),
+                                    n(f, 8), n(f, 9), n(f, 10), f.get(11)));
+                        }
+                    }
+                    case 'W' -> {
+                        if (f.size() >= 5) {
+                            wings.add(new Wing(f.get(1), n(f, 2), n(f, 3), n(f, 4)));
+                        }
+                    }
                     case 'O' -> {
                         if (f.size() >= 6) {
                             objectives.add(new JointTacticalSnapshot.Objective(n(f, 1), fl(f, 2), fl(f, 3), n(f, 4),
@@ -461,6 +569,9 @@ public record JointViewFrame(Header header, Background background, List<ShipDef>
             } catch (RuntimeException ex) {
                 // one bad record never costs the whole frame
             }
+        }
+        if (pilot != null && (status != null || !arms.isEmpty() || !wings.isEmpty())) {
+            pilot = pilot.withLoadout(status, arms, wings);
         }
         return new JointViewFrame(header, background, shipDefs, weaponDefs, engineDefs, shotDefs, ships, pilot,
                 objectives, blasts, beams, shots, rocks);
