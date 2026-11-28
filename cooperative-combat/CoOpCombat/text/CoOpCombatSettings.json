@@ -1,0 +1,11 @@
+{
+    "CoOpCombat": {
+        # General system configuration
+        "CoOp_ReadyColor": "20,223,73",
+        "CoOp_AlmostColor": "251,237,5",
+        "CoOp_NotReadyColor": "255,127,39",
+        "CoOp_UnavailableColor": "251,5,5",
+        "CoOp_UiColor": "155,255,0",
+        "CoOp_LoggingLevel" : "INFO"
+    }
+}

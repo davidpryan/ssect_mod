@@ -1,0 +1,22 @@
+<component name="libraryTable">
+  <library name="LunaLib">
+    <CLASSES>
+      <root url="jar://$PROJECT_DIR$/../libs/ExerelinCore.jar!/" />
+      <root url="jar://$PROJECT_DIR$/../libs/Graphics.jar!/" />
+      <root url="jar://$PROJECT_DIR$/../libs/LazyLib.jar!/" />
+      <root url="jar://$PROJECT_DIR$/../libs/MagicLib.jar!/" />
+      <root url="jar://$PROJECT_DIR$/../libs/LunaLib/jars/LunaLib.jar!/" />
+    </CLASSES>
+    <JAVADOC />
+    <SOURCES>
+      <root url="jar://$PROJECT_DIR$/../libs/ExerelinCore.jar!/" />
+      <root url="jar://$PROJECT_DIR$/../libs/ExerelinCore.jar!/" />
+      <root url="jar://$PROJECT_DIR$/../libs/LazyLib.jar!/" />
+      <root url="jar://$PROJECT_DIR$/../libs/LazyLib.jar!/" />
+      <root url="jar://$PROJECT_DIR$/../libs/MagicLib.jar!/" />
+      <root url="jar://$PROJECT_DIR$/../libs/MagicLib.jar!/" />
+      <root url="file://$PROJECT_DIR$/../libs/LunaLib" />
+      <root url="file://$PROJECT_DIR$/../libs/LunaLib/src/LunaLib-Core" />
+    </SOURCES>
+  </library>
+</component>

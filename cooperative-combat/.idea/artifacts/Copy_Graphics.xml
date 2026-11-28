@@ -1,0 +1,8 @@
+<component name="ArtifactManager">
+  <artifact build-on-make="true" name="Copy Graphics">
+    <output-path>C:/dev/Starsector/mods/CoOpCombat/graphics</output-path>
+    <root id="root">
+      <element id="dir-copy" path="$PROJECT_DIR$/CoOpCombat/graphics" />
+    </root>
+  </artifact>
+</component>

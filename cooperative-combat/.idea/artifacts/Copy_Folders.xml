@@ -1,0 +1,10 @@
+<component name="ArtifactManager">
+  <artifact build-on-make="true" name="Copy Folders">
+    <output-path>C:/dev/Starsector/mods/CoOpCombat/</output-path>
+    <root id="root">
+      <element id="directory" name="data">
+        <element id="dir-copy" path="$PROJECT_DIR$/CoOpCombat/data" />
+      </element>
+    </root>
+  </artifact>
+</component>
