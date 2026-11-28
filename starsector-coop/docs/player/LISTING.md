@@ -121,7 +121,8 @@ The full list is in `docs/player/LIMITATIONS.md`. The ones worth knowing before 
   points are removed. The Sindrian Diktat storyline and support fleet interactions remain unverified
   in co-op.
 - **Contacts, their missions, person bounties and system bounties are local to each player,** and
-  the guest gets no person bounties at all.
+  the guest's game posts no person bounties of its own. On the Archon track, the host's **Guest's own
+  quests and bounties** option shows the guest the host's person bounties and pays the guest's kills.
 - **No trade screen between the two of you.** Cargo goes by jettisoned pod, ships through the shared
   storage locker at any market, and credits through a Send credits row on the Coop Options page.
   There is no screen where you hand your partner a stack of supplies directly.

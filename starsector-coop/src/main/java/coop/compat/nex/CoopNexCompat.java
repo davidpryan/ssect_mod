@@ -3,6 +3,7 @@ package coop.compat.nex;
 import com.fs.starfarer.api.campaign.CampaignEventListener;
 import com.fs.starfarer.api.campaign.SectorAPI;
 import com.fs.starfarer.api.campaign.listeners.ListenerManagerAPI;
+import coop.config.CoopArchonMode;
 import coop.config.CoopOptionsPolicy;
 import coop.config.CoopOptionsRegistry;
 import coop.ui.CoopFeed;
@@ -18,7 +19,7 @@ import java.util.function.Predicate;
  * Nexerelin support (Archon track, {@code coop.nexerelinCompat}): the switch, the guest-side removal
  * of Nexerelin's world sims, and the per-frame pieces the pump ticks.
  *
- * <p>Three parts, all behind the one host policy, which defaults off:
+ * <p>Three parts, all behind the one host policy, which Archon mode (on by default) turns on:
  * <ol>
  *   <li>{@link CoopMarketOwnershipSync} (ticked by the campaign replicator): market owners, sizes and new NPC
  *       colonies copied host&rarr;guest, guest captures for the player kept.</li>
@@ -38,11 +39,14 @@ public final class CoopNexCompat {
     private final CoopMirrorBattleGuard guard = new CoopMirrorBattleGuard();
     private boolean warnedThisSession;
 
-    /** Whether the host policy is on. The guest reads the host's value once the snapshot lands. */
+    /**
+     * Whether the host policy is on, by its own switch or Archon mode. The guest reads the host's
+     * values once the snapshot lands.
+     */
     public static boolean enabled() {
         CoopOptionsPolicy policy = CoopOptionsPolicy.active();
         try {
-            return policy != null && policy.effectiveBool(KEY);
+            return CoopArchonMode.on(policy, KEY);
         } catch (RuntimeException ex) {
             return false;
         }

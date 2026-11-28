@@ -77,7 +77,8 @@ class CoopMessageTypePolicyTest {
             CoopMessages.Type.JOINT_ORDER, CoopMessages.Type.JOINT_ORDER_ACK,
             CoopMessages.Type.JOINT_TACTICAL, CoopMessages.Type.JOINT_FLEET_REQUEST,
             CoopMessages.Type.JOINT_FLEET_REPLY, CoopMessages.Type.COOP_GIFT,
-            CoopMessages.Type.FLEET_REFIT, CoopMessages.Type.JOINT_DOCTRINE);
+            CoopMessages.Type.FLEET_REFIT, CoopMessages.Type.JOINT_DOCTRINE,
+            CoopMessages.Type.BOUNTY_SET);
 
     // ---- table: CoopNetService.coalesceKey(Message) ------------------------------------------
     // Whitelist of whole-state snapshots that may supersede a queued copy of themselves; every
@@ -224,7 +225,9 @@ class CoopMessageTypePolicyTest {
             // Archon track: a fleet's loadouts outlive the socket.
             CoopMessages.Type.FLEET_REFIT,
             // Archon track: a doctrine edit outlives the socket.
-            CoopMessages.Type.JOINT_DOCTRINE);
+            CoopMessages.Type.JOINT_DOCTRINE,
+            // Archon track: the host's bounties are a world fact, resent whole on change.
+            CoopMessages.Type.BOUNTY_SET);
 
     // ---- table: CoopNetPump.isTerminalRejectType(Type) ---------------------------------------
     // The peer's verdicts on a join, dispatched a few lines early out of the pre-drop drain so

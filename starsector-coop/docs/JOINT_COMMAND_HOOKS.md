@@ -84,7 +84,7 @@ Six types, each one string field `body` (constants in `JointWire`):
 
 | Type | From, to | Delivery | On receive |
 | --- | --- | --- | --- |
-| `JOINT_ORDER` | partner, fighter | reliable; **must be dispatched during combat** | `JointHooks.offerRemoteOrder(body)`; also carries the map's `JV1` open and closed lines |
+| `JOINT_ORDER` | partner, fighter | reliable; **must be dispatched during combat** | `JointHooks.offerRemoteOrder(body)`; also carries the map's `JV1` open and closed lines, and join requests (`JP1`, queued apart for `JoinBattleHost`) |
 | `JOINT_ORDER_ACK` | fighter, partner | reliable | `JointHooks.offerOrderAck(body)` |
 | `JOINT_TACTICAL` | fighter, partner | latest wins, droppable, about 10 KB at 6 to 7 Hz while the partner's map is open, 1 Hz otherwise | `JointHooks.offerTactical(body)` |
 | `JOINT_FLEET_REQUEST` | either | reliable | `JointHooks.offerFleetRequest(body)` |
@@ -119,6 +119,17 @@ The 30 s expiry (`maybeExpireRemoteBattle`) is covered on the fighter's side. If
 calling `advance` while combat is paused, `CoopBattleStatusCombatPlugin` and
 `JointCommandCombatPlugin` keep `BATTLE_STATUS`, remote orders and the map stream going from
 `renderInUICoords` (`coop.combat.CoopStalledAdvance`). The first time that happens, each logs it once.
+
+## 5a. Join any battle (built)
+
+Wired in `CoopNetPump` by three calls: `battleBridge.setJoinHost(new JoinBattleHost())` next to the
+mid-combat drain; `joinBattle.tick(remoteBattleId(), remoteStatus(), remoteStatusBody(),
+higherDialog)` just before the map's tick (the map then also yields to `joinBattle.isRequested()`);
+and `joinBattle.dialogs()` in `coopDialogsForBridge`. No message type is new: the fighting machine
+adds `J`, `F`, `R` and `P` lines to every `BATTLE_STATUS` body (`JoinBattleWire`, skipped by
+`CoopBattleStatus.decode`), and the other player's picks are `JP1` lines in `JOINT_ORDER`. The
+hand-over to Cooperative Combat goes through engine custom data, pinned in `CoopPartnerPilotTest`
+and the fork's `PartnerShipsTest`. See `docs/ARCHON_TRACK.md` "Join any battle".
 
 ## 6. Campaign controls (Coop Options page or intel)
 

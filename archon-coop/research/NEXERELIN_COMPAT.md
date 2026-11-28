@@ -1,20 +1,21 @@
 # Nexerelin with the Archon coop build
 
-2026-11-28. Read against starsector-coop at the Archon branch tip `01b177f` and Nexerelin's source
-(`v0.12.3`, master `5d9e073`, re-checked at `v0.12.2d`). The prototype compiles and passes its tests
-outside the game. **Nothing here has been run in a live game.**
+2026-11-28, updated for **Starsector 0.98.5a-RC9**. Read against starsector-coop branch `archon/rc9`
+(`45557e0`, in github.com/whryan/ssect_mod) and Nexerelin's source (`v0.12.3`, `5d9e073`, the newest
+release, 22 Nov 2026). The code compiles and passes its tests outside the game, against the
+0.98.5a-RC8 API source. **Nothing here has been run in a live game.**
 
 ## Short answer
 
 - **Bundling Nexerelin into the coop mod** is legally possible but not worth doing. A supported,
   separately installed Nexerelin is the better route (section 1).
 - **Making the two work together** is feasible, and a first version is built: a host option,
-  *Nexerelin support* (`coop.nexerelinCompat`, off by default). With it on, the host runs Nexerelin's
+  *Nexerelin support* (`coop.nexerelinCompat`; on by default through Archon mode since 2026-11-28). With it on, the host runs Nexerelin's
   war and the guest sees the results that a reconnect checks: market owners, market sizes and new NPC
   colonies. A market the guest invades for the player is kept. (Sections 2 and 3.)
-- **Which Nexerelin:** use **0.12.2d** with the current Archon build. It targets Starsector
-  0.98a-RC8, the build's pinned version. Nexerelin 0.12.3 needs 0.98.5a, which needs the coop
-  version port first. Every class name and method the prototype relies on is the same in both.
+- **Which Nexerelin:** use **0.12.3**, the release for Starsector 0.98.5a. It declares 0.98.5a-RC8;
+  RC9 is a hotfix of the same release. Every class name and method the support relies on is the same
+  as in 0.12.2d (section 2a).
 - **Left to do:** one or two evenings of two-PC testing (six checks below), then fixes. Some
   Nexerelin features stay host-only in this version (section 4).
 
@@ -51,6 +52,26 @@ is on and support is off.
 | (new) A guest's own invasion has to reach the host | The guest reports owner changes too. The host keeps one when the new owner is the player's faction or commission, sends its own size back, and answers any other guest change with the owner it holds |
 | (new) Changes during a dropped connection are lost | On a resume the host resends every market's owner and size |
 
+### 2a. Re-check for RC9 and Nexerelin 0.12.3
+
+- **Nexerelin 0.12.2d to 0.12.3:** 77 source files changed. The eleven classes the guest removes,
+  `SectorManager.transferMarket` and the battle dialog's pull-in rule are unchanged. The one new
+  manager, `DummyFactionHostilityManager`, is created but never added to the sector, so nothing
+  runs. New-game and world-generation changes are fixed edits with no new randomness, so seeded
+  worlds still match.
+- **Game API 0.98a to 0.98.5a:** the whole `archon/rc9` tree compiles against the community copy of
+  the 0.98.5a-RC8 API source. Of the calls this support makes, only
+  `CoreImmigrationPluginImpl.getWeightForMarketSizeStatic` changed: it multiplies by a Survival-mode
+  setting. Co-op refuses Survival campaigns, so it reads the same on both machines.
+- **One gap fixed** (it was in the 0.12.2d version too): Nexerelin's mining fleet manager,
+  `MiningFleetManagerV2`, extends vanilla's `DisposableFleetManager`. Neither name matched the
+  guest's removal list, so it kept spawning mining fleets on the guest for the sweep to delete. The
+  guest now matches a parent class by the same name rule as the class itself. Commit `42ddc35` on
+  `archon/rc9-nexerelin`, in `archon-coop/features/nexerelin-rc9/`.
+- **Tests:** the full suite compiled against 0.98.5a: 4,513 tests, 4,489 pass. The 21 that fail are
+  the same XStream and debug-bridge tests that fail in this container on the untouched original. The
+  new test fails when the fix is reverted.
+
 NPC-to-NPC relations were already copied (`FACTION_REL_DELTA`); my first report said they were not,
 and is now corrected.
 
@@ -67,7 +88,7 @@ and is now corrected.
   `starsector-coop-archon.bundle`. The original commit `92cb6da` is still in
   `archon-coop/features/nexerelin-compat/` (bundle and patch).
 
-**Tests run (in the cloud, outside Gradle, against the public 0.98a API source):**
+**Tests run for the first version (in the cloud, outside Gradle, against the public 0.98a API source):**
 
 - The whole mod and test tree compile.
 - 44 new tests, all pass.
@@ -116,7 +137,7 @@ Rough guesses, with no game run yet to calibrate them:
 | Optional | Mirror Nexerelin's market-transfer and invasion intel to the guest | about 1 week |
 | Optional | Hidden markets (respawn bases, outposts) and NPC-built industries | 2 to 3 weeks |
 | Optional | Guest agents and alliances forwarded to the host | 2 to 3 weeks |
-| If wanted | Port the coop base to 0.98.5a for Nexerelin 0.12.3 (PR #7 does most of it) | separate project |
+| Done | Port to 0.98.5a-RC9 and Nexerelin 0.12.3 (section 2a) | |
 
 ## 7. Choices for you
 

@@ -99,7 +99,8 @@ public final class CoopTestHarness {
             CoopOptionsRegistry.ARCHON_MODE, CoopOptionsRegistry.SHARED_TREASURY,
             CoopOptionsRegistry.SHARED_XP, CoopOptionsRegistry.SHARED_STORY_POINTS,
             CoopOptionsRegistry.FREE_RESPEC, CoopOptionsRegistry.ALLY_RECOVERY,
-            CoopOptionsRegistry.JOINT_COMMAND};
+            CoopOptionsRegistry.GUEST_QUESTS, CoopOptionsRegistry.GUEST_FACTION_ACTIONS,
+            CoopOptionsRegistry.NEXERELIN_COMPAT, CoopOptionsRegistry.JOINT_COMMAND};
 
     /** Largest single wallet, XP or story point write, so a typo cannot wreck a save. */
     static final long MAX_WALLET_DELTA = 100_000_000L;

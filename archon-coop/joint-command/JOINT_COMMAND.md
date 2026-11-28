@@ -57,6 +57,19 @@ two sets share no key, which is how the plugin knows who pressed.
 | Cycle stance | Weapon group (Enter) | Right arrow |
 | Deploy the next ship | Pilot Next Ship (Insert) | Left arrow |
 
+Vanilla still sees these presses, with or without the modifier. Cooperative Combat reads keys with
+`Keyboard.isKeyDown` and consumes no events, and the RC9 control check fires a binding that has no
+modifier even while Ctrl, Alt or Shift is held, as long as no other binding shares that key. So:
+
+- Enter (cycle stance, and player 2's weapon-group key) is vanilla's retreat key for the fighter's
+  flagship. When that flagship is in its retreat zone, the press starts its retreat.
+- Numpad 8, 4, 6, 2 and the arrows pan the fighter's tactical map while it is open.
+- On the Mac layout, N cancels the selected assignment in the tactical map, and I, M, H and L pick
+  entries in the map's command menu while it is open (Ignore, Destroyer escort, Harass or Full
+  escort, Light escort or Rally civilian).
+- On a Mac, the fighter's Right Option or Right Ctrl plus 8, 9 or 0 selects or creates control
+  group 8, 9 or 10 in the tactical map.
+
 `coop.joint.partnerKeys` and `coop.joint.fighterKeys` override single actions
 (`ESCORT_ME=59,CANCEL_ALL=0`) or the modifier (`MODIFIER=0` needs none). The log line
 `Coop joint keys: partner N on ... keys, modifier 157` says which set a battle uses. The fighter's
@@ -99,6 +112,14 @@ replayed.
 Launch the fighting machine with `-Dcoop.joint.probe=read,order` for the first ally battle,
 `read,flipShip` for the second and, on a throwaway save, `read,flipMember` for the third. Every line
 starts with `Coop joint probe` in `starsector.log`.
+
+Checks 2, 3 and 6 are already answered from the RC9 game code (2026-11-28); the probe lines still
+confirm them in a run. 2: yes, combat plugins advance on paused frames. 3: side 0's ally task
+manager is a separate object from the player's. 6: almost certainly no, because a deployed member's
+ally flag is read from its `FleetMemberAPI`, not from the ship, so `ShipAPI.setAlly(false)` does not
+move a ship into the war room. Also settled: `spawnFleetMember` takes the member out of the reserves
+and counts its deployment points, `orderFullRetreat` on the fleet manager retreats both task managers'
+ships, and the stance override (`ShipAIConfig.personalityOverride`) is read live by vanilla ship AI.
 
 | # | Question | Log line that answers it | Changes |
 | --- | --- | --- | --- |

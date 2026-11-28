@@ -1,0 +1,235 @@
+package coop.joint;
+
+import coop.combat.CoopBattleStatus;
+import coop.ui.CoopDialogController;
+import coop.util.CoopLog;
+
+import java.util.List;
+import java.util.function.LongSupplier;
+
+/**
+ * The campaign pump's handle on "join this battle" for the player who is not fighting: one tick
+ * call and the controller for the agent bridge. {@link JoinBattleOffer} decides when, this class
+ * reads the newest status of the other player's battle and sends the picks, and
+ * {@link JoinBattleDialog} draws. A {@link CoopDialogController} of kind {@value #KIND} owns the
+ * dialog slot, ranked below every other coop dialog and above the tactical map.
+ *
+ * <p>Nothing here touches the clock: both campaigns are already held by the shared combat pause
+ * while either player fights ({@code CoopSharedPauseCoordinator}'s {@code eitherInCombat}), and an
+ * open dialog pauses this machine's campaign by itself.
+ */
+public final class JoinBattleController {
+
+    public static final String KIND = "joinbattle";
+
+    private final CoopDialogController dialogs;
+    private final JoinBattleOffer offer = new JoinBattleOffer();
+    private final LongSupplier clock;
+
+    private String battleId = "";
+    private CoopBattleStatus status;
+    private String body;
+    private JoinBattleWire.View view = JoinBattleWire.decodeView("");
+    private long seq;
+    private String flownId = "";
+    private String flownName = "";
+    private String lostShipName = "";
+    /** The release request still on its way, -1 when none: until it lands the old ship is not tracked. */
+    private long releaseSeq = -1L;
+    private String loggedUnavailable = "";
+    private JoinBattleDialog current;
+
+    public JoinBattleController(LongSupplier clock) {
+        this.clock = clock == null ? System::currentTimeMillis : clock;
+        this.dialogs = new CoopDialogController(KIND, this.clock);
+    }
+
+    /**
+     * One campaign frame, after the other coop dialog controllers and before the tactical map.
+     *
+     * @param remoteBattleId    the other player's running battle, "" when none
+     * @param remoteStatus      its newest snapshot, or null
+     * @param remoteBody        that snapshot's body as it arrived, join lines included
+     * @param otherDialogWanted any higher coop dialog is requested
+     */
+    public void tick(String remoteBattleId, CoopBattleStatus remoteStatus, String remoteBody, boolean otherDialogWanted) {
+        try {
+            String id = remoteBattleId == null ? "" : remoteBattleId;
+            if (!id.equals(battleId)) {
+                battleId = id;
+                flownId = "";
+                flownName = "";
+                lostShipName = "";
+                releaseSeq = -1L;
+                body = null;
+                view = JoinBattleWire.decodeView("");
+            }
+            if (remoteBody != body) {
+                body = remoteBody;
+                view = JoinBattleWire.decodeView(remoteBody);
+            }
+            status = remoteStatus;
+            boolean shipLost = trackFlownShip();
+            JoinBattleOffer.Action action = offer.tick(id, view.info(), enabled(), otherDialogWanted,
+                    dialogs.isRequested(), shipLost, clock.getAsLong());
+            if (offer.unavailable() && !id.isEmpty() && !loggedUnavailable.equals(id)) {
+                loggedUnavailable = id;
+                JoinBattleWire.Info info = view.info();
+                CoopLog.info(JoinBattleController.class, "Coop join: no join prompt for battle " + id + ": "
+                        + (!enabled() ? "turned off (" + JoinBattleOffer.KEY_ENABLED + ")"
+                        : info == null ? "the fighting machine sent no join line"
+                        : JoinBattleWire.ccRefusal(info.state(), fighterName())));
+            }
+            switch (action) {
+                case REQUEST -> {
+                    current = new JoinBattleDialog(this, clock);
+                    dialogs.request(current);
+                    CoopLog.info(JoinBattleController.class, "Coop join: offering battle " + id + " ("
+                            + choices().size() + " ship(s) to pick from)");
+                }
+                case CLOSE -> {
+                    dialogs.close();
+                    current = null;
+                }
+                default -> {
+                    // nothing to change
+                }
+            }
+            dialogs.tick();
+        } catch (RuntimeException | LinkageError ex) {
+            CoopLog.warn(JoinBattleController.class, "Coop join tick failed", ex);
+        }
+    }
+
+    /** True when the ship this player flew is gone and they fly nothing now (consumed once). */
+    private boolean trackFlownShip() {
+        if (releaseSeq > 0L) {
+            JoinBattleWire.Result r = view.result();
+            if (r == null || r.seq() < releaseSeq || r.state() == JoinBattleWire.ResultState.WORKING) {
+                return false;
+            }
+            releaseSeq = -1L;
+            flownId = "";
+            flownName = "";
+        }
+        String now = JoinBattleChoices.flyingId(view);
+        if (!now.isEmpty()) {
+            flownId = now;
+            flownName = JoinBattleChoices.flying(status, view);
+            return false;
+        }
+        if (flownId.isEmpty() || status == null || alive(status, flownId)) {
+            return false;
+        }
+        lostShipName = flownName;
+        flownId = "";
+        flownName = "";
+        CoopLog.info(JoinBattleController.class, "Coop join: the ship this player flew (" + lostShipName
+                + ") is lost; offering the list again");
+        return true;
+    }
+
+    private static boolean alive(CoopBattleStatus status, String shipId) {
+        for (CoopBattleStatus.ShipRecord ship : status.ships()) {
+            if (ship.shipId().equals(shipId)) {
+                return ship.state() == CoopBattleStatus.ShipState.ALIVE;
+            }
+        }
+        return false;
+    }
+
+    private static boolean enabled() {
+        try {
+            return JointCommandSettings.parseBool(JointHooks.rawSettings().get(JoinBattleOffer.KEY_ENABLED), true);
+        } catch (RuntimeException ex) {
+            return true;
+        }
+    }
+
+    /** Takes the prompt down, e.g. when the session ends. */
+    public void close() {
+        dialogs.close();
+        current = null;
+    }
+
+    public boolean isRequested() {
+        return dialogs.isRequested();
+    }
+
+    /** For the agent bridge's {@code screen} verb. */
+    public CoopDialogController dialogs() {
+        return dialogs;
+    }
+
+    // ---- what the dialog reads and does --------------------------------------------------------------
+
+    String fighterName() {
+        String name = JointHooks.partnerName();
+        return name == null || name.isBlank() ? "Your partner" : name.trim();
+    }
+
+    List<JoinBattleChoices.Choice> choices() {
+        return JoinBattleChoices.build(status, view);
+    }
+
+    String flying() {
+        return JoinBattleChoices.flying(status, view);
+    }
+
+    String keys() {
+        JoinBattleWire.Info info = view.info();
+        return info == null ? "" : info.keys();
+    }
+
+    boolean ownFleetPresent() {
+        return JoinBattleChoices.ownFleetPresent(view);
+    }
+
+    JoinBattleWire.Result result() {
+        return view.result();
+    }
+
+    /** The name of the ship that was lost, once; "" when none. */
+    String takeLostShipName() {
+        String name = lostShipName;
+        lostShipName = "";
+        return name;
+    }
+
+    /** Asks the fighting machine for this ship; returns the request number to wait for. */
+    long pick(JoinBattleChoices.Choice choice) {
+        return send(choice.kind(), choice.id(), choice.name());
+    }
+
+    /** Asks the fighting machine to give the ship this player flies back to the AI. */
+    long release() {
+        // Letting go is not losing the ship: no "pick another" prompt if the AI later loses it.
+        releaseSeq = send(JoinBattleWire.Kind.RELEASE, "", flying());
+        return releaseSeq;
+    }
+
+    private long send(JoinBattleWire.Kind kind, String id, String name) {
+        long next = ++seq;
+        JointHooks.send(JointWire.JOINT_ORDER,
+                JoinBattleWire.encodeRequest(new JoinBattleWire.Request(battleId, next, kind, id)));
+        CoopLog.info(JoinBattleController.class, "Coop join: asked for " + kind + " " + name + " (request " + next
+                + ", battle " + battleId + ")");
+        return next;
+    }
+
+    void closedByPlayer() {
+        offer.onClosedByPlayer();
+        dialogs.close();
+        current = null;
+        CoopLog.info(JoinBattleController.class, "Coop join: prompt put away for battle " + battleId);
+    }
+
+    /** For tests. */
+    JoinBattleOffer offer() {
+        return offer;
+    }
+
+    String battleId() {
+        return battleId;
+    }
+}

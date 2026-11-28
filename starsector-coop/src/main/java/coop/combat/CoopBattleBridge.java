@@ -204,6 +204,8 @@ public final class CoopBattleBridge {
     /** Host {@code coopFleetId}s the partner reported fighting, from its {@code BATTLE_BEGIN}. */
     private final List<String> remoteBattleNpcFleetIds = new ArrayList<>();
     private CoopBattleStatus remoteStatus;
+    /** The newest status body as it arrived, join lines included ({@code coop.joint.JoinBattleWire}). */
+    private String remoteStatusBody = "";
     /** Wall clock of the newest BATTLE_BEGIN/BATTLE_STATUS; see the silence timeout above. */
     private long remoteBattleSignalAtMillis;
     /** Last logged status digest, so the debug line is change-detected rather than per snapshot. */
@@ -302,6 +304,26 @@ public final class CoopBattleBridge {
 
     private Runnable midCombatInboundDrain;
 
+    /**
+     * Join any battle, on the fighting machine: reads the other player's requests to fly a ship of
+     * this battle, hands them to Cooperative Combat, and adds the join lines to every
+     * {@code BATTLE_STATUS}. The pump supplies {@code coop.joint.JoinBattleHost}; tests leave it unset.
+     */
+    public interface JoinHost {
+        void onCombatFrame(CombatEngineAPI engine, String battleId, long nowMillis);
+
+        /** Extra status lines; {@code CoopBattleStatus.decode} skips them. */
+        List<String> statusLines(CombatEngineAPI engine);
+
+        void onBattleEnded();
+    }
+
+    private JoinHost joinHost;
+
+    public void setJoinHost(JoinHost host) {
+        this.joinHost = host;
+    }
+
     // ---- pure decision helpers (unit-tested) -----------------------------------------------------
 
     /** The shared-pause combat intent: either side fighting holds both clocks. */
@@ -392,6 +414,14 @@ public final class CoopBattleBridge {
             if (drain != null) {
                 drain.run();
             }
+            JoinHost join = joinHost;
+            if (join != null) {
+                try {
+                    join.onCombatFrame(engine, localBattleId, nowMillis);
+                } catch (RuntimeException | LinkageError ex) {
+                    CoopLog.warn(CoopBattleBridge.class, "Coop join: combat frame failed", ex);
+                }
+            }
             if (nowMillis < nextStatusAtMillis) {
                 return;
             }
@@ -476,6 +506,7 @@ public final class CoopBattleBridge {
         lastCombatEndedAtMillis = nowMillis;
         remoteBattleSignalAtMillis = 0L;
         remoteStatus = null;
+        remoteStatusBody = "";
         remoteStatusDigest = "";
         remoteBattleId = "";
         List<String> concluded = List.copyOf(remoteBattleNpcFleetIds);
@@ -516,6 +547,21 @@ public final class CoopBattleBridge {
         return remoteBattleActive;
     }
 
+    /** The other player's battle id while it runs, else "". */
+    public String remoteBattleId() {
+        return remoteBattleActive ? remoteBattleId : "";
+    }
+
+    /** The newest snapshot of the other player's battle, or null. */
+    public CoopBattleStatus remoteStatus() {
+        return remoteStatus;
+    }
+
+    /** The newest status body of the other player's battle as it arrived (join lines included), or "". */
+    public String remoteStatusBody() {
+        return remoteStatusBody;
+    }
+
     // ---- inbound -------------------------------------------------------------------------------
 
     /** Dispatches one Phase 14 message. The caller has already checked the session is active. */
@@ -544,6 +590,7 @@ public final class CoopBattleBridge {
         remoteBattleNpcFleetIds.addAll(
                 splitIds(payload.requiredString("npcFleetIds")));
         remoteStatus = null;
+        remoteStatusBody = "";
         remoteStatusDigest = "";
         queueBanner(battleBeginBanner(partnerName(), enemy, location));
         CoopLog.info(CoopBattleBridge.class, "Coop BATTLE_BEGIN received battleId=" + battleId
@@ -558,9 +605,10 @@ public final class CoopBattleBridge {
             return;
         }
         remoteBattleSignalAtMillis = clock.getAsLong();
+        String body = payload.requiredString("ships");
         remoteStatus = CoopBattleStatus.decode(battleId, statusSeq,
-                payload.requiredLong("elapsedMillis"),
-                payload.requiredString("ships"));
+                payload.requiredLong("elapsedMillis"), body);
+        remoteStatusBody = body;
         if (!remoteBattleActive) {
             // Defensive: status without a begin (should be impossible over TCP) still counts as a
             // battle in progress, so the shared combat pause is asserted.
@@ -613,6 +661,7 @@ public final class CoopBattleBridge {
         lastCombatEndedAtMillis = clock.getAsLong();
         remoteBattleSignalAtMillis = 0L;
         remoteStatus = null;
+        remoteStatusBody = "";
         remoteStatusDigest = "";
         remoteBattleId = "";
         // Phase 15 fold-in: restart those fleets' engage cooldowns (host) / freeze their mirrors
@@ -723,6 +772,14 @@ public final class CoopBattleBridge {
         localBattleActive = false;
         lastCombatEndedAtMillis = clock.getAsLong();
         sawCombatFrame = false;
+        JoinHost join = joinHost;
+        if (join != null) {
+            try {
+                join.onBattleEnded();
+            } catch (RuntimeException | LinkageError ex) {
+                CoopLog.warn(CoopBattleBridge.class, "Coop join: battle end failed", ex);
+            }
+        }
         lastSeenShips.clear();
         localBattleNpcFleetIds.clear();
         if (service.role() == CoopConnectionRole.HOST) {
@@ -940,9 +997,27 @@ public final class CoopBattleBridge {
         CoopBattleStatus status = new CoopBattleStatus(localBattleId, ++localStatusSeq,
                 elapsedMillis(engine), ships, tailOfKillFeed());
         service.send(CoopMessages.battleStatus(session.sessionId(), service.nextSeq(), clock.getAsLong(),
-                status.battleId(), status.statusSeq(), status.elapsedMillis(), status.encodeBody()));
+                status.battleId(), status.statusSeq(), status.elapsedMillis(), withJoinLines(status.encodeBody(), engine)));
         // The pump is frozen for the whole battle, so nothing else will push these bytes out.
         service.flushOutbound();
+    }
+
+    /** The status body plus the join lines, if a join host is wired; the body alone if it fails. */
+    private String withJoinLines(String body, CombatEngineAPI engine) {
+        JoinHost join = joinHost;
+        if (join == null) {
+            return body;
+        }
+        try {
+            List<String> lines = join.statusLines(engine);
+            if (lines == null || lines.isEmpty()) {
+                return body;
+            }
+            return body.isEmpty() ? String.join("\n", lines) : body + "\n" + String.join("\n", lines);
+        } catch (RuntimeException | LinkageError ex) {
+            CoopLog.warn(CoopBattleBridge.class, "Coop join: status lines failed", ex);
+            return body;
+        }
     }
 
     /**
@@ -1340,6 +1415,7 @@ public final class CoopBattleBridge {
             remoteBattleActive = false;
             remoteBattleSignalAtMillis = 0L;
             remoteStatus = null;
+            remoteStatusBody = "";
             remoteStatusDigest = "";
             queueBanner("Coop: connection lost. Your partner's battle finishes on their machine;"
                     + " the host's authoritative state reconciles it next session.");
