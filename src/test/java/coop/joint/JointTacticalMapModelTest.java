@@ -26,7 +26,8 @@ class JointTacticalMapModelTest {
     }
 
     private static JointTacticalMapModel model() {
-        JointTacticalMapModel m = new JointTacticalMapModel(JointSeat.PARTNER, JointCommandMode.OWN_SHIPS);
+        JointTacticalMapModel m = new JointTacticalMapModel(JointSeat.PARTNER, JointCommandMode.OWN_SHIPS,
+                JointOrderSeq.counterFrom(1));
         m.setViewport(1000f, 1000f);
         m.offerSnapshot(snap("b", 1));
         return m;
