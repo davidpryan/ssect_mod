@@ -13,7 +13,7 @@ going further.
    ```sh
    cd ~ && git clone https://github.com/whryan/ssect_mod.git && cd ssect_mod
    ```
-   Until pull request #1 (the RC9 move) is merged, run `git checkout rc9` after cloning.
+   Use the `main` branch.
 3. Start Starsector once and quit, so its `mods` folder exists.
 4. Download **LunaLib** (from its forum thread or the Lukas04/StarsectorLunaLib releases on GitHub)
    and unzip it into the game's `mods` folder. Step 1 below prints where that folder is.
@@ -87,6 +87,8 @@ These commands set up the two windows:
 - `role` puts the connection flags (port 7777, address 127.0.0.1) and one shared sector seed on each
   copy's launch line.
 - `role <app> off` removes the flags again, for normal play.
+- For two Macs, skip the copy. Run `role <app> host` on one, and `role <app> guest <host's address>`
+  on the other.
 
 Two games need a lot of memory, so close other apps first. Then:
 

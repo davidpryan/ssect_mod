@@ -157,7 +157,7 @@ two players install themselves; nothing here links against it.
 | Market owner (fingerprinted markets) | host; a guest capture for the player's faction or commission is kept | `WORLD_DELTA(MARKET_OWNER)`, both ways, latest-wins. The host answers any other guest flip with its own owner. |
 | Market size | host | `WORLD_DELTA(MARKET_SIZE)`, host-only. Sent after every admitted guest capture too, because Nexerelin's invasion shrinks the guest's copy and the host's transfer does not. |
 | New NPC colony | host | `WORLD_DELTA(MARKET_CREATED)`, host-only, payload a `CoopColonySync.Event`; applied by `CoopColonySync.applyToEngine` and then made NPC-owned |
-| Nexerelin's world sims | host only | the guest removes them: `CoopNexGuestScripts.REMOVED`, plus any subclass of a vanilla manager in `KNOWN_SPAWNERS` |
+| Nexerelin's world sims | host only | the guest removes them: `CoopNexGuestScripts.REMOVED`, plus any subclass of a spawner, matched by the same name rule as vanilla (`KNOWN_SPAWNERS` or the `FleetManager` / `RouteManager` / `BountyManager` ending): `Nex_PirateBaseManager` goes as `PirateBaseManager`, `MiningFleetManagerV2` as `DisposableFleetManager` |
 | A mirror in the local battle | the other engine | `CoopMirrorBattleGuard` makes it leave, unless it is the dialog target or its owner invited it |
 
 - **Polling.** `CoopMarketOwnershipSync` rides the skeleton poll (5 s) and reads exactly the markets
@@ -240,7 +240,12 @@ dialog plugin that pulls mirrors in (it is `ExerelinCampaignPlugin`'s pick at `M
 Nexerelin's classes resolve through `SettingsAPI.getScriptClassLoader()`. Checked against the
 Nexerelin source (0.12.3, 5d9e073): the `transferMarket` signature and its side effects,
 `ColonyExpeditionIntel.createColonyStatic` reusing the planet's own market id, and every class name in
-`CoopNexGuestScripts.REMOVED`.
+`CoopNexGuestScripts.REMOVED`. Rechecked for 0.98.5a-RC9: Nexerelin 0.12.3 is the release for
+0.98.5a (it declares RC8). From 0.12.2d to 0.12.3 the eleven classes, `transferMarket` and the dialog's
+pull-in rule are unchanged; the only new script, `DummyFactionHostilityManager`, is never added to the
+sector. The whole tree compiles against the 0.98.5a-RC8 API source; of the calls this package makes,
+only `CoreImmigrationPluginImpl.getWeightForMarketSizeStatic` changed (a Survival-mode multiplier, and
+co-op refuses Survival campaigns).
 
 Checked against the API source: `spawnFleetMember(member, location, facing, initialBurnDur)`,
 `CombatUIAPI.addMessage(int, Object...)`, `ShipAPI.setAlly(boolean)`, `CampaignFleetAPI.setMoveDestination`.

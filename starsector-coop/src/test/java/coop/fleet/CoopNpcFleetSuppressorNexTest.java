@@ -22,6 +22,20 @@ class CoopNpcFleetSuppressorNexTest {
     static class StatsTracker {
     }
 
+    /** Nexerelin's mining fleets: the own name ends in V2, the vanilla parent in FleetManager. */
+    static class DisposableFleetManager {
+    }
+
+    static class MiningFleetManagerV2 extends DisposableFleetManager {
+    }
+
+    /** Nexerelin's mission offers extend a base that is not a spawner, and stay on the guest. */
+    static class BaseEventManager {
+    }
+
+    static class ConquestMissionManager extends BaseEventManager {
+    }
+
     @Test
     void policyOffKeepsTheOldRuleExactly() {
         assertNull(CoopNpcFleetSuppressor.suppressionName(new Nex_PirateBaseManager(), false));
@@ -40,7 +54,15 @@ class CoopNpcFleetSuppressorNexTest {
     }
 
     @Test
+    void policyOnCatchesASpawnerSubclassWhoseOwnNameMissesTheSuffix() {
+        assertNull(CoopNpcFleetSuppressor.suppressionName(new MiningFleetManagerV2(), false));
+        assertEquals("DisposableFleetManager",
+                CoopNpcFleetSuppressor.suppressionName(new MiningFleetManagerV2(), true));
+    }
+
+    @Test
     void policyOnStillKeepsUnrelatedScripts() {
         assertNull(CoopNpcFleetSuppressor.suppressionName(new StatsTracker(), true));
+        assertNull(CoopNpcFleetSuppressor.suppressionName(new ConquestMissionManager(), true));
     }
 }

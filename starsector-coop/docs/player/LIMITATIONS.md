@@ -99,7 +99,8 @@ Nexerelin moves ends the campaign for the guest: the next reconnect is refused.
 
 Things that stay the host's alone: Nexerelin's intel entries, alliances, NPC agent actions and
 industries an NPC builds after founding a colony. Respawn bases and the player outpost are not copied.
-Both players need the same Nexerelin version and the same Nexerelin settings; the handshake checks the
+Use Nexerelin 0.12.3, the release for Starsector 0.98.5a, and start a Normal campaign (co-op refuses
+Survival). Both players need the same Nexerelin version and the same Nexerelin settings; the handshake checks the
 version but not the settings. Play the campaign only together: a host that plays alone moves markets
 the guest's save does not have.
 

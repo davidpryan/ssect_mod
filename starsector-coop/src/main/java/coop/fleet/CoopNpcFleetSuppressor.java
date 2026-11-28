@@ -300,16 +300,18 @@ public final class CoopNpcFleetSuppressor {
     /**
      * The name a script is suppressed under, or {@code null} to keep it. The vanilla rule is the
      * class's own simple name. With {@code coop.nexerelinCompat} on, Nexerelin's listed sims go too,
-     * and so does a subclass of a {@link #KNOWN_SPAWNERS} manager under another name
-     * ({@code Nex_PirateBaseManager} and the like), keyed by the vanilla ancestor's name so the
-     * memory-handle policy below still applies to it.
+     * and so does a subclass of a spawner under another name, keyed by the ancestor's name so the
+     * memory-handle policy below still applies to it. The ancestor is matched by the same rule as
+     * an own name ({@link #isSpawnerScriptName}): {@code Nex_PirateBaseManager} goes as
+     * {@code PirateBaseManager}, and {@code MiningFleetManagerV2}, whose own name misses the
+     * suffix, goes as {@code DisposableFleetManager}.
      */
     static String suppressionName(Object script, boolean nexCompat) {
         String simpleName = script.getClass().getSimpleName();
         if (isSpawnerScriptName(simpleName)) {
             return simpleName;
         }
-        return nexCompat ? CoopNexCompat.suppressionName(script, KNOWN_SPAWNERS::contains) : null;
+        return nexCompat ? CoopNexCompat.suppressionName(script, CoopNpcFleetSuppressor::isSpawnerScriptName) : null;
     }
 
     /** Clear or backfill the sector-memory handle vanilla caches for a manager we just removed. */
