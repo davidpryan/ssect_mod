@@ -1,6 +1,6 @@
 # Codebase Map
 
-Orientation map for the Starsector co-op mod. Last checked against the tree on 2026-11-28 (0.2.2 RC9 port plus the Archon-track branch).
+Orientation map for the Starsector co-op mod. Last checked against the tree on 2026-11-28 (0.2.2 RC9 port plus the Archon-track branch, Follow Partner smoothing).
 
 P26 remains PARTIAL. M1/M2, shared wrecks and M3 are accepted within their recorded scope. M4/M5 have bounded MCP execution, lifecycle and travel evidence; native visual acceptance remains open. Guest-proximity encounter triggering remains unbuilt. Decisions and deferred gates live in [the plan](COOP_MP_IMPLEMENTATION_PLAN_V1.md#phase-26-hyperspace-ambient-world-replication-post-v1--slipstreams--abyssal-encounters); dated M3, M4 and M4/M5 acceptance reports retain the run history.
 
@@ -288,8 +288,9 @@ Owns: every wire type, since the enum lives here.
 - `CoopSharedTreasury` (Archon track: opt-in `coop.sharedTreasury` policy; mirrors every local
   wallet change to the partner as a `CREDITS_GRANT` with a `treasury:` reason, ticked from the pump
   beside colony income; the pump acknowledges those grants through
-  `CoopCampaignReplicator.creditGrantSettled`, never the gift ledger alone). `CoopFollowPartnerAbility` / `CoopFollowPartner` (Archon track: the local
-  `coop_follow` toggle that steers the player fleet to within 250 units of the partner's mirror). `CoopRepDelta` / `CoopFactionRelations` / `CoopCommissionSync` / `CoopCreditTransfer` /
+  `CoopCampaignReplicator.creditGrantSettled`, never the gift ledger alone). `CoopFollowPartnerAbility` / `CoopFollowSteering` / `CoopFollowPartner` (Archon track: the
+  local `coop_follow` toggle; the pure `CoopFollowSteering` keeps the player fleet on station behind
+  the partner's mirror while it moves and inside the follow ring while it is stopped). `CoopRepDelta` / `CoopFactionRelations` / `CoopCommissionSync` / `CoopCreditTransfer` /
   `CoopAbilityArbiter` / `CoopAbilityEffectApplier` / `CoopOrbitSync` / `CoopCampaignEventListener` /
   `CoopStoryChainGate` / `CoopDelimited` / `CoopAllyToggleAbility` (Phase 33: the `coop_ally` row in
   `data/campaign/abilities.csv`, a toggle whose effect is nothing and whose state is everything). Owns `MARKET_OPEN`, `MARKET_SNAPSHOT`, `MARKET_TXN`,

@@ -35,8 +35,9 @@ import java.util.Objects;
  * public API only — exactly the old {@code settings.json} 1x lock, now applied at runtime.
  *
  * <p>The game's script classloader permits {@code java.lang.invoke} for resolving engine handles.
- * On 0.98.5a-RC5, {@code CampaignState.processInput} reads toggle mode through
- * {@code StarfarerSettings.Oo0000()}. The {@code if(boolean)} overload writes the same flag.
+ * On 0.98.5a-RC9, {@code CampaignState.processInput} reads toggle mode through
+ * {@code StarfarerSettings.Oo0000()}, which returns the static field {@code class}; the lock binds
+ * that field directly (see {@link #resolveToggle}).
  */
 public final class CoopFastForwardLock {
 
@@ -278,13 +279,52 @@ public final class CoopFastForwardLock {
         }
         Class<?> settingsClass = Class.forName("com.fs.starfarer.settings.StarfarerSettings",
                 false, campaignStateClass.getClassLoader());
-        MethodHandles.Lookup settingsLookup = MethodHandles.publicLookup();
-        MethodHandle toggleGetter = settingsLookup.findStatic(settingsClass, "Oo0000",
-                MethodType.methodType(boolean.class));
-        MethodHandle toggleSetter = settingsLookup.findStatic(settingsClass, "if",
-                MethodType.methodType(void.class, boolean.class));
-        return new EngineHandles(campaignStateClass, ffGetter, ffSetter, toggleGetter, toggleSetter);
+        MethodHandle[] toggle = resolveToggle(settingsClass);
+        return new EngineHandles(campaignStateClass, ffGetter, ffSetter, toggle[0], toggle[1]);
     }
+
+    /**
+     * The toggle-mode flag, tried in this order:
+     * <ol>
+     *   <li>the private static boolean field literally named {@code class}. On 0.98.5a-RC9,
+     *       {@code CampaignState.processInput} reads it through {@code Oo0000()Z}, and
+     *       {@code \u00f600000(Z)V} writes it (read from william's starfarer_obf.jar with javap,
+     *       2026-11-28). The field name is plain ASCII and unique, so no overload can be mistaken for it;</li>
+     *   <li>the RC9 accessors {@code Oo0000()Z} and {@code \u00f600000(Z)V};</li>
+     *   <li>the older setter name {@code if(Z)V}, which RC9 no longer has.</li>
+     * </ol>
+     * The first route that resolves wins. A miss on all three falls back to a locked 1x speed.
+     */
+    static MethodHandle[] resolveToggle(Class<?> settingsClass) throws Throwable {
+        Throwable first;
+        try {
+            MethodHandles.Lookup priv = MethodHandles.privateLookupIn(settingsClass, MethodHandles.lookup());
+            return new MethodHandle[] {
+                    priv.findStaticGetter(settingsClass, TOGGLE_FIELD, boolean.class),
+                    priv.findStaticSetter(settingsClass, TOGGLE_FIELD, boolean.class)};
+        } catch (Throwable miss) {
+            first = miss;
+        }
+        MethodHandles.Lookup pub = MethodHandles.publicLookup();
+        MethodType getterType = MethodType.methodType(boolean.class);
+        MethodType setterType = MethodType.methodType(void.class, boolean.class);
+        for (String setter : TOGGLE_SETTER_NAMES) {
+            try {
+                return new MethodHandle[] {
+                        pub.findStatic(settingsClass, TOGGLE_GETTER_NAME, getterType),
+                        pub.findStatic(settingsClass, setter, setterType)};
+            } catch (NoSuchMethodException | IllegalAccessException miss) {
+                first.addSuppressed(miss);
+            }
+        }
+        throw first;
+    }
+
+    /** Field behind the vanilla "speed up time is a toggle" checkbox on 0.98.5a-RC9. */
+    static final String TOGGLE_FIELD = "class";
+    static final String TOGGLE_GETTER_NAME = "Oo0000";
+    /** RC9's setter ({@code \u00f6} is U+00F6, written as an escape so the source stays ASCII), then the older name. */
+    static final String[] TOGGLE_SETTER_NAMES = {"\u00f600000", "if"};
 
     /**
      * Holds the CampaignState <em>class</em>, never an instance: the current campaign UI object is

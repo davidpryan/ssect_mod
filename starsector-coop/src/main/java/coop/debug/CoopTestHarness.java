@@ -199,7 +199,9 @@ public final class CoopTestHarness {
 
         CampaignFleetAPI fleet = sector.getPlayerFleet();
         if (fleet != null) {
-            out.put("credits", Math.round(fleet.getCargo().getCredits().get()));
+            // Rounded down, as the shared treasury and the credits display read it: a wallet left at
+            // 22,425.6 by a percentage loss is 22,425 on both copies, not 22,426 on one.
+            out.put("credits", (long) Math.floor(fleet.getCargo().getCredits().get()));
             out.put("supplies", Math.round(fleet.getCargo().getSupplies()));
             out.put("fleetSize", fleet.getFleetData().getMembersListCopy().size());
             JSONObject abilities = new JSONObject();

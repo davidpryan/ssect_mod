@@ -26,7 +26,7 @@ of Nick XR's Cooperative Combat (MIT, https://bitbucket.org/NickWWest/starsector
 | Recovery offer for ships lost in the partner's battle | `CoopPartnerRecovery` / `CoopRecoveryPen`, host policy `coop.allyRecovery` | off |
 | Joint command over the stream (route B hotkeys) and the partner's own tactical map (route A) | `coop.joint` add-on, host policy `coop.joint.mode`, orders free with `coop.joint.cp` `FREE` | `OFF`; `CO_ADMIRALS` under Archon mode |
 | Joint command: the fighting player orders the partner's deployed ships from the tactical map | `coop.combat.CoopJointCommand`, host policy `coop.jointCommand` | off (experimental) |
-| Follow Partner: your fleet keeps within 250 units of your partner's fleet (a click pauses it for 2 s) | `coop.campaign.CoopFollowPartnerAbility` (`coop_follow`, local); distance is the client setting `coop.followDistance` (100 to 2000) | off until toggled |
+| Follow Partner: your fleet keeps pace about half the follow distance behind your moving partner, and closes to within it when they stop; a click hands you the helm for 2 s and for as long as you stay inside the ring | `coop.campaign.CoopFollowPartnerAbility` (`coop_follow`, local) carrying out `CoopFollowSteering`; distance is the client setting `coop.followDistance` (100 to 2000) | off until toggled |
 | Player 2 can cycle only their own ships | Cooperative Combat fork, LunaLib `p2_PARTNER_SHIPS_ONLY` | off |
 | Player 2 gets their flagship automatically | Cooperative Combat fork, LunaLib `p2_AUTO_PILOT_PARTNER_FLAGSHIP` | off |
 | Shared doctrine (auto-retreat lines, stance, which fleets), set by either player on the Coop Options page | host policy `coop.joint.doctrine`; a guest's edit travels as `JOINT_DOCTRINE` | none set |
@@ -299,7 +299,8 @@ Known gaps, by design for this pass:
 | 10 | Joint-command probe (`-Dcoop.joint.probe=read,order`, then `read,flipShip`): see `docs/JOINT_COMMAND.md` "Live checks" | its nine questions answered in `Coop joint probe` log lines; check 6 decides whether `coop.jointCommand` stays |
 | 11 | Joint command on, partner over Parsec: Right Ctrl + Numpad 5, Numpad 0, Insert (on a Mac: Right Option + M, ;, N); then the fighting player Right Ctrl + Home (Right Option + 8 on a Mac) | wingmen escort, engage, next ship deploys, and the partner's ship does not also act; the partner's ships escort the fighter; log lines as in `docs/JOINT_COMMAND.md` "Then the hotkeys" |
 | 12 | Partner's tactical map, once the `JOINT_*` messages are wired: offer, open, order, a paused minute, close | as in `docs/JOINT_COMMAND.md` "Then the partner's map"; no `no BATTLE_STATUS for` warning during the pause |
-| 9 | Follow Partner on, partner flies off in-system | your fleet trails within about 250 units and stops steering inside that ring; click inside the ring works |
+| 9 | Follow Partner on, partner flies off in-system | your fleet trails about 125 units behind at the partner's pace with no surging or stopping; when the partner stops, it slows and parks once beside them; click inside the ring works and following waits until you leave it |
+| 9a | Partner's fleet with Follow Partner off, both games on one machine | the partner's icon glides; `Coop interpolation delay ->` lines widen at once and narrow only after 30 calm seconds, not every 5 s |
 | 13 | Host turns on `coop.archonMode` only | every rule in the table reads on; `coop.joint.mode` reads `CO_ADMIRALS` |
 | 14 | Shared story points: either player spends one, then both level up together | both pools drop by one, then rise by one (not two) |
 | 15 | Free respec: Character screen, respec | `Coop free respec: gave back the story point` in the log, story points unchanged afterwards. If vanilla's respec does not lower skill levels in the same frame window, nothing is refunded: report it |
@@ -355,3 +356,19 @@ manager 0's reserves when combat-ready (`BattleCreationPluginImpl` L142-148); th
 `removeFromReserves`. Follow Partner steers with `setMoveDestinationOverride`, because the fleet
 controller rewrites `setMoveDestination` every frame, and yields for two seconds after any mouse
 click. It has its own icon (`graphics/icons/abilities/coop_follow.png`).
+
+Follow Partner smoothing (2026-11-28). The first version steered only from outside the ring and let
+go the moment it was back inside, so behind a moving partner it flipped between steered and released
+many times a second: the "jerky" report. `CoopFollowSteering` now steers every frame while the partner
+moves (smoothed velocity, moving above 12 su/s and stopped below 6), toward a station half the ring
+behind them along their heading, led by `v^2 / 2a` from the follower's own `getAcceleration()` plus a
+slow trim that holds the trailing distance whatever the engine's braking curve is. The station swings
+at most 90 degrees a second. With the partner stopped (for 0.75 s) the old ring rule applies, and on
+letting go it calls `setMoveDestination` on the last aim point so the fleet coasts to a stop there
+instead of turning back to an older click. The click that switches the toggle on is not taken as the
+player steering. Unit-tested against a fleet model with two braking curves; unverified in the game:
+that the player fleet's own destination persists after the override stops (vanilla
+`HassleNPCScript` re-issues the override every frame, which suggests it lasts one frame), and that a
+fleet brakes smoothly into a moving destination. A click on a UI button while following still leaves
+the fleet heading for its previous destination for the 2 s yield. In the same pass the interpolation
+delay now narrows only after 30 s without a wider ask (`CoopNetPump.INTERP_DELAY_NARROW_CALM_MILLIS`).
