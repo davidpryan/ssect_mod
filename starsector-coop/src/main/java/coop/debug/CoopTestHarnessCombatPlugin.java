@@ -16,6 +16,7 @@ import org.lwjgl.util.vector.Vector2f;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
 
 /**
  * Test bot: runs the script the bridge's {@code battle} verb armed inside the next campaign battle
@@ -280,6 +281,25 @@ public final class CoopTestHarnessCombatPlugin extends BaseEveryFrameCombatPlugi
      * deployment screen is up, and the armed script. Runs inside {@link #advance} (the bridge is
      * pumped from there), so the engine is the live one.
      */
+    /**
+     * Whether the partner's keys reach player 2 right now: the input {@link coop.joint.JointRemotePilot}
+     * publishes while lines keep coming, and removes 600 ms after the last. Their window has to have
+     * focus for any to come, so a runner that times a recording on "player 2 flies" waits on this.
+     */
+    static org.json.JSONObject player2Input(Map<String, Object> customData) throws org.json.JSONException {
+        org.json.JSONObject out = new org.json.JSONObject();
+        Object value = customData == null ? null : customData.get(coop.joint.JointRemotePilot.key(2));
+        out.put("live", value instanceof Map);
+        org.json.JSONArray held = new org.json.JSONArray();
+        if (value instanceof Map<?, ?> map && map.get("actions") instanceof java.util.Collection<?> actions) {
+            for (Object action : actions) {
+                held.put(String.valueOf(action));
+            }
+        }
+        out.put("held", held);
+        return out;
+    }
+
     static org.json.JSONObject combatReport() throws org.json.JSONException {
         org.json.JSONObject out = new org.json.JSONObject();
         CombatEngineAPI e = Global.getCombatEngine();
@@ -306,6 +326,7 @@ public final class CoopTestHarnessCombatPlugin extends BaseEveryFrameCombatPlugi
                 : e.getCustomData().get(coop.joint.JoinBattleWire.PILOTED_SHIP_PREFIX + "2");
         String p2Id = p2 == null ? "" : String.valueOf(p2);
         out.put("player2ShipId", p2Id);
+        out.put("player2Input", player2Input(e.getCustomData()));
         out.put("playerShip", flagship == null ? "" : String.valueOf(flagship.getName()));
         org.json.JSONArray ships = new org.json.JSONArray();
         List<ShipAPI> friendly = new ArrayList<>(c.player);
