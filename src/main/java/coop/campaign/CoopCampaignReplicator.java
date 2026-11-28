@@ -7926,22 +7926,10 @@ public final class CoopCampaignReplicator
             if (side == null || side.getOfficerData() == null || side.getFleetMemberDeploymentData() == null) {
                 return;
             }
-            java.util.List<coop.combat.CoopPartnerOfficerXp.Officer> partnerOfficers = new java.util.ArrayList<>();
-            for (java.util.Map.Entry<com.fs.starfarer.api.fleet.FleetMemberAPI,
-                    com.fs.starfarer.api.campaign.FleetEncounterContextPlugin.DataForEncounterSide.OfficerEngagementData> e
-                    : side.getFleetMemberDeploymentData().entrySet()) {
-                com.fs.starfarer.api.campaign.FleetEncounterContextPlugin.DataForEncounterSide.OfficerEngagementData oed = e.getValue();
-                if (oed == null || oed.person == null || oed.sourceFleet == null || e.getKey() == null
-                        || oed.sourceFleet.getMemoryWithoutUpdate() == null
-                        || !oed.sourceFleet.getMemoryWithoutUpdate().getBoolean(coop.fleet.CoopMirrorTags.PLAYER_MIRROR_TAG)
-                        || !side.getOfficerData().containsKey(oed.person)) {
-                    continue;
-                }
-                String ownerId = ownerIdForEngineId.apply(e.getKey().getId());
-                partnerOfficers.add(new coop.combat.CoopPartnerOfficerXp.Officer(ownerId, oed.timeDeployed));
-            }
-            java.util.Map<String, Long> shares = coop.combat.CoopPartnerOfficerXp.shares(partnerOfficers,
-                    side.getMaxTimeDeployed(), side.getOfficerData().size(), battleXp);
+            java.util.Map<String, Long> shares = partnerOfficerShares(side,
+                    fleet -> fleet.getMemoryWithoutUpdate() != null
+                            && fleet.getMemoryWithoutUpdate().getBoolean(coop.fleet.CoopMirrorTags.PLAYER_MIRROR_TAG),
+                    ownerIdForEngineId, battleXp);
             GrantLink link = new GrantLink();
             for (java.util.Map.Entry<String, Long> share : shares.entrySet()) {
                 if (!link.canSend()) {
@@ -7959,6 +7947,58 @@ public final class CoopCampaignReplicator
             officerXpBefore = Long.MIN_VALUE;
             CoopLog.warn(CoopCampaignReplicator.class, "Coop partner officer XP tick failed", ex);
         }
+    }
+
+    /**
+     * The partner's officers in one side's battle record. Vanilla's {@code tallyOfficerTime} files
+     * a captain under {@code getOfficerData} only when its source fleet has it as a registered
+     * officer; every other captain goes under {@code getFleetMemberDeploymentData} with
+     * {@code person} null. A mirror only sets captains, so the partner's officers are always in the
+     * member map. Reading {@code getOfficerData} for them, as this did first, found none, so the
+     * partner's officers never earned anything.
+     */
+    static java.util.List<coop.combat.CoopPartnerOfficerXp.Officer> partnerOfficersIn(
+            com.fs.starfarer.api.campaign.FleetEncounterContextPlugin.DataForEncounterSide side,
+            java.util.function.Predicate<com.fs.starfarer.api.campaign.CampaignFleetAPI> partnerMirror,
+            java.util.function.Function<String, String> ownerIdForEngineId) {
+        java.util.List<coop.combat.CoopPartnerOfficerXp.Officer> out = new java.util.ArrayList<>();
+        if (side == null || side.getFleetMemberDeploymentData() == null) {
+            return out;
+        }
+        for (java.util.Map.Entry<com.fs.starfarer.api.fleet.FleetMemberAPI,
+                com.fs.starfarer.api.campaign.FleetEncounterContextPlugin.DataForEncounterSide.OfficerEngagementData> e
+                : side.getFleetMemberDeploymentData().entrySet()) {
+            com.fs.starfarer.api.fleet.FleetMemberAPI member = e.getKey();
+            com.fs.starfarer.api.campaign.FleetEncounterContextPlugin.DataForEncounterSide.OfficerEngagementData oed = e.getValue();
+            if (member == null || oed == null || oed.sourceFleet == null || !partnerMirror.test(oed.sourceFleet)) {
+                continue;
+            }
+            com.fs.starfarer.api.characters.PersonAPI captain = member.getCaptain();
+            if (captain == null || captain.isDefault() || captain.isPlayer()) {
+                continue; // no officer, or the partner's own character in their flagship
+            }
+            String ownerId = ownerIdForEngineId.apply(member.getId());
+            out.add(new coop.combat.CoopPartnerOfficerXp.Officer(ownerId, oed.timeDeployed));
+        }
+        return out;
+    }
+
+    /**
+     * Each partner officer's share of {@code battleXp}, counted as vanilla would count them had
+     * they been the fighting player's officers: the side's own officers plus the partner's.
+     */
+    static java.util.Map<String, Long> partnerOfficerShares(
+            com.fs.starfarer.api.campaign.FleetEncounterContextPlugin.DataForEncounterSide side,
+            java.util.function.Predicate<com.fs.starfarer.api.campaign.CampaignFleetAPI> partnerMirror,
+            java.util.function.Function<String, String> ownerIdForEngineId, long battleXp) {
+        java.util.List<coop.combat.CoopPartnerOfficerXp.Officer> partnerOfficers =
+                partnerOfficersIn(side, partnerMirror, ownerIdForEngineId);
+        if (partnerOfficers.isEmpty()) {
+            return java.util.Map.of();
+        }
+        int own = side.getOfficerData() == null ? 0 : side.getOfficerData().size();
+        return coop.combat.CoopPartnerOfficerXp.shares(partnerOfficers, side.getMaxTimeDeployed(),
+                own + partnerOfficers.size(), battleXp);
     }
 
     /** Owner side: one of our officers earned this in the partner's battle. Once per ledger id. */
