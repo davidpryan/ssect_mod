@@ -43,6 +43,7 @@ import coop.handshake.CoopHandshakeManifest;
 import coop.interaction.CoopInteractionClaim;
 import coop.interaction.CoopInteractionGate;
 import coop.interaction.CoopRejectTracker;
+import coop.interaction.CoopSharedStation;
 import coop.save.CoopGuestSnapshot;
 import coop.save.CoopGuestSnapshotFactory;
 import coop.save.CoopGuestSnapshotStore;
@@ -818,6 +819,15 @@ public class CoopNetPump implements EveryFrameScript {
     private long lightPreclaimTouchedAt;
     private long lightPreclaimNextSendAt;
     private String lastBlockedEntityName;
+    /**
+     * Archon track, two players at one station: the entity key of the shareable station whose dialog
+     * the local player has open (whether at its dock or its shop), or null.
+     */
+    private String localStationKey;
+    /** The station whose shop the partner held on the last frame while the local player was docked there. */
+    private String partnerShopStationKey;
+    /** Frames spent sending the local player back from a shop the partner holds. */
+    private int shopBounceFrames;
     /** Phase 30 bridge lever: a guest-side screen-level pause intent asserted by the agent bridge. */
     private boolean bridgePauseIntent;
     /** Phase 18: the local claim the host rejected, until its dialog is actually closed. */
@@ -1008,6 +1018,8 @@ public class CoopNetPump implements EveryFrameScript {
         // host, the pause coordinator whether the guest has a dialog or menu open.
         this.campaignReplicator.setTeleportPartnerState(battleBridge::isRemoteBattleActive,
                 () -> service.role() == CoopConnectionRole.HOST && pauseCoordinator.guestScreenPauseIntent());
+        // Join partner at station: the host reads both players' docks off its own interaction gate.
+        this.campaignReplicator.setTeleportStationState(this::hostPartnerSharedStation, this::hostOwnSharedStation);
         installJointHooks();
         // S5-A: a PING answered across a battle times a stopped pump, not the link. The bridge is the
         // only thing that knows a battle is open on either side, so it supplies that state here rather
@@ -4802,7 +4814,7 @@ public class CoopNetPump implements EveryFrameScript {
      *   guest-to-host events).</li>
      *   <li><b>Discarded</b> - INTERACTION_* and DIALOG_BEGIN, because resetInteractionState() has
      *   already released every claim they refer to and applying one re-creates the permanent
-     *   "Remote player is interacting" lock that reset exists to clear; the lobby, handshake,
+     *   partner-is-busy lock that reset exists to clear; the lobby, handshake,
      *   seed-lock and resume vocabularies, because the drop edge rewound the round they belong to and
      *   the new connection runs its own; LINK_STATUS/PING/PONG and READY_STATE, which measure or
      *   describe a connection that no longer exists.</li>
@@ -8945,11 +8957,15 @@ public class CoopNetPump implements EveryFrameScript {
             observeLightClaimReply("outbound", reject, true);
             return;
         }
-        CoopInteractionGate.ClaimResult result = interactionGate.arbitrate(entityId, playerId, entityName);
+        // Two players at one station: a dock the guest marked shareable is held beside the host's,
+        // while the rule is in force. Lights and shop counters are never shared.
+        boolean shared = CoopMessages.interactionShared(message) && shareStationsOn()
+                && !coop.ambient.CoopLightBridge.isCanonicalId(entityId) && !CoopSharedStation.isShopId(entityId);
+        CoopInteractionGate.ClaimResult result = interactionGate.arbitrate(entityId, playerId, entityName, shared);
         if (result.accepted()) {
             CoopMessages.Message accept = CoopMessages.interactionAccept(
                     sessionState.sessionId(), service.nextSeq(), clockMillis.getAsLong(),
-                    entityId, playerId, entityName, result.hostSeq(), lightClaimToken);
+                    entityId, playerId, entityName, result.hostSeq(), lightClaimToken, result.claim().shared());
             boolean held = lightMessageHold.holdClaimReply(lightMessageHoldContext(), accept,
                     message.senderId(), clockMillis.getAsLong());
             observeLightClaimReply(held ? "outbound_held" : "outbound", accept, true);
@@ -8982,7 +8998,8 @@ public class CoopNetPump implements EveryFrameScript {
                 payload.requiredString("entityId"),
                 payload.requiredString("playerId"),
                 payload.requiredString("entityName"),
-                payload.requiredLong("hostSeq"));
+                payload.requiredLong("hostSeq"),
+                CoopMessages.interactionShared(message));
         boolean matched = matchesLightClaimToken(claim.entityId(), CoopMessages.interactionLightClaimToken(message));
         observeLightClaimReply("inbound", message, matched);
         if (coop.ambient.CoopLightBridge.isCanonicalId(claim.entityId())
@@ -9072,6 +9089,7 @@ public class CoopNetPump implements EveryFrameScript {
             }
             detectLocalInteraction(sector);
             applyLocalBlocking(sector);
+            syncSharedStationShop(sector);
             pollClaimWait();
         } catch (RuntimeException | LinkageError ex) {
             CoopLog.warn(CoopNetPump.class, "Failed to sync coop interaction gate", ex);
@@ -9180,6 +9198,7 @@ public class CoopNetPump implements EveryFrameScript {
     private void detectLocalInteraction(SectorAPI sector) {
         String currentEntityId = null;
         String currentEntityName = null;
+        String currentStationKey = null;
         CampaignUIAPI ui = sector.getCampaignUI();
         InteractionDialogAPI dialog = ui == null ? null : ui.getCurrentInteractionDialog();
         // Every open dialog claims its target, including the fleet dialog the guest opens by
@@ -9195,7 +9214,19 @@ public class CoopNetPump implements EveryFrameScript {
                 currentEntityId = sharedLightId != null ? sharedLightId
                         : sharedWreckId == null ? coop.fleet.CoopEntityIds.keyOf(target) : sharedWreckId;
                 currentEntityName = target.getName();
+                if (sharedLightId == null && sharedWreckId == null && currentEntityId != null
+                        && shareStationsOn() && isShareableStation(target)) {
+                    currentStationKey = currentEntityId;
+                }
             }
+        }
+        // Two players at one station (coop.shareStations): the dock is shared, and the shop is its own
+        // one-at-a-time claim. Opening the trade, ship, refit or storage screen from the dock moves this
+        // player's claim from the station to its counter; leaving the screen moves it back.
+        boolean currentShared = currentStationKey != null;
+        if (currentStationKey != null && isShopTabOpen(ui)) {
+            currentEntityId = CoopSharedStation.shopIdFor(currentStationKey);
+            currentShared = false;
         }
         // Phase 24 colony management. The colony screen is a CORE TAB, not a dialog: reached from the
         // command UI it docks nothing and has no interaction target at all, so the gate never saw it
@@ -9208,13 +9239,27 @@ public class CoopNetPump implements EveryFrameScript {
         if (isColonyManagementOpen(ui)) {
             currentEntityId = COLONY_MANAGEMENT_ENTITY_ID;
             currentEntityName = COLONY_MANAGEMENT_ENTITY_NAME;
+            currentShared = false;
         }
+        localStationKey = currentStationKey;
 
         // Phase 18: a claim the host rejected takes the dialog away again, before any of the
         // claim/release bookkeeping below runs for it.
         if (forceCloseRejectedDialog(ui, dialog, currentEntityId, currentEntityName)) {
             return;
         }
+
+        // The partner is already at this station's shop (the options were greyed, but a hotkey or a
+        // click in the same moment still got here): send this player back to the dock dialog before
+        // claiming anything. The host's answer covers the race where neither had heard of the other.
+        String localPlayerId = sessionState.localPlayerId();
+        if (CoopSharedStation.isShopId(currentEntityId) && !currentEntityId.equals(localInteractionEntityId)
+                && localPlayerId != null && interactionGate.partnerAtShop(currentStationKey, localPlayerId)) {
+            shopBounceFrames++;
+            leaveShop(ui, dialog, currentEntityName, shopBounceFrames == 1, shopBounceFrames);
+            return;
+        }
+        shopBounceFrames = 0;
 
         if (lightPreclaimEntityId != null) {
             if (lightPreclaimEntityId.equals(currentEntityId)) {
@@ -9244,12 +9289,11 @@ public class CoopNetPump implements EveryFrameScript {
         // release the claim and tell the remote client.
         if (localInteractionEntityId != null) {
             sendInteractionRelease(localInteractionEntityId);
-            // A Guest light lease is also native-dialog permission. Keeping its own accepted
-            // holder after Leave would let the next automatic attempt skip its fresh Host ACK.
-            if (service.role() == CoopConnectionRole.HOST
-                    || coop.ambient.CoopLightBridge.isCanonicalId(localInteractionEntityId)) {
-                interactionGate.release(localInteractionEntityId, sessionState.localPlayerId());
-            }
+            // Both roles drop their own holder at once. On the guest this matters twice over: a light
+            // lease is also native-dialog permission (keeping it after Leave would let the next
+            // automatic attempt skip its fresh Host ACK), and with shared stations one entity can
+            // hold both players, so a stale own holder would read as still docked there.
+            interactionGate.release(localInteractionEntityId, sessionState.localPlayerId());
             localInteractionEntityId = null;
             localLightInteractionToken = null;
         }
@@ -9258,7 +9302,7 @@ public class CoopNetPump implements EveryFrameScript {
         // guest requests the claim from the host. A still-rejected entity is skipped so a dialog
         // that reopens inside the forced-close window cannot restart the claim/reject ping-pong.
         if (currentEntityId != null && !rejectTracker.isRejected(currentEntityId)) {
-            beginLocalInteraction(currentEntityId, currentEntityName);
+            beginLocalInteraction(currentEntityId, currentEntityName, currentShared);
         }
     }
 
@@ -9283,6 +9327,13 @@ public class CoopNetPump implements EveryFrameScript {
         CoopRejectTracker.Action action = rejectTracker.onFrame(openEntityId);
         if (action == CoopRejectTracker.Action.NONE) {
             return false;
+        }
+        if (CoopSharedStation.isShopId(openEntityId)) {
+            // A lost race for a station's shop costs only the shop: back to the dock dialog, which
+            // this player still shares with the partner.
+            leaveShop(ui, dialog, openEntityName, action == CoopRejectTracker.Action.DISMISS_AND_NOTIFY,
+                    rejectTracker.dismissAttempts());
+            return true;
         }
         try {
             if (action == CoopRejectTracker.Action.DISMISS_AND_NOTIFY) {
@@ -9628,15 +9679,16 @@ public class CoopNetPump implements EveryFrameScript {
         }
     }
 
-    private void beginLocalInteraction(String entityId, String entityName) {
+    private void beginLocalInteraction(String entityId, String entityName, boolean shared) {
         localInteractionEntityId = entityId;
         String localPlayerId = sessionState.localPlayerId();
         if (service.role() == CoopConnectionRole.HOST) {
-            CoopInteractionGate.ClaimResult result = interactionGate.arbitrate(entityId, localPlayerId, entityName);
+            CoopInteractionGate.ClaimResult result =
+                    interactionGate.arbitrate(entityId, localPlayerId, entityName, shared);
             if (result.accepted()) {
                 CoopMessages.Message accept = CoopMessages.interactionAccept(
                         sessionState.sessionId(), service.nextSeq(), clockMillis.getAsLong(),
-                        entityId, localPlayerId, entityName, result.hostSeq());
+                        entityId, localPlayerId, entityName, result.hostSeq(), null, result.claim().shared());
                 service.send(accept);
                 log("outbound", accept);
                 observeLightClaimReply("outbound_local", accept, false);
@@ -9655,7 +9707,7 @@ public class CoopNetPump implements EveryFrameScript {
                     ? UUID.randomUUID().toString() : null;
             CoopMessages.Message claim = CoopMessages.interactionClaim(
                     sessionState.sessionId(), service.nextSeq(), clockMillis.getAsLong(),
-                    entityId, entityName, localPlayerId, localLightInteractionToken);
+                    entityId, entityName, localPlayerId, localLightInteractionToken, shared);
             service.send(claim);
             log("outbound", claim);
             // Phase 20 M6: start the round-trip clock. The dialog is already open (optimistic model);
@@ -9675,6 +9727,141 @@ public class CoopNetPump implements EveryFrameScript {
         log("outbound", release);
     }
 
+    /** Whether two players may share one station right now: the host's rule, read on both roles. */
+    private static boolean shareStationsOn() {
+        return coop.config.CoopArchonMode.on(CoopOptionsRegistry.SHARE_STATIONS);
+    }
+
+    /**
+     * A dock both players may stand in at once: a market that is open to the player (not a planet's
+     * bare condition market, not a hidden base, not a faction hostile to the player). Fleets, wrecks
+     * and lights are never shared; the caller has already ruled those out.
+     */
+    static boolean isShareableStation(SectorEntityToken target) {
+        try {
+            if (target == null || target instanceof CampaignFleetAPI) {
+                return false;
+            }
+            com.fs.starfarer.api.campaign.econ.MarketAPI market = target.getMarket();
+            if (market == null || market.isPlanetConditionMarketOnly() || market.isHidden()) {
+                return false;
+            }
+            com.fs.starfarer.api.campaign.FactionAPI faction = market.getFaction();
+            return faction == null
+                    || !faction.isHostileTo(com.fs.starfarer.api.impl.campaign.ids.Factions.PLAYER);
+        } catch (RuntimeException | LinkageError ex) {
+            return false;
+        }
+    }
+
+    /** Whether the open core tab is a station's shop (trade and storage, ship market, refit). */
+    private static boolean isShopTabOpen(CampaignUIAPI ui) {
+        com.fs.starfarer.api.campaign.CoreUITabId tab = ui == null ? null : ui.getCurrentCoreTab();
+        return tab != null && CoopSharedStation.isShopTab(tab.name());
+    }
+
+    /** Host: the shareable station the guest is docked at, for Join partner at station; else null. */
+    private String hostPartnerSharedStation() {
+        String localPlayerId = sessionState.localPlayerId();
+        if (service.role() != CoopConnectionRole.HOST || localPlayerId == null || localPlayerId.isEmpty()
+                || !shareStationsOn()) {
+            return null;
+        }
+        return interactionGate.partnerSharedStation(localPlayerId);
+    }
+
+    /** Host: the shareable station the host itself is docked at, so a guest's press joins it; else null. */
+    private String hostOwnSharedStation() {
+        String localPlayerId = sessionState.localPlayerId();
+        if (service.role() != CoopConnectionRole.HOST || localPlayerId == null || localPlayerId.isEmpty()
+                || !shareStationsOn()) {
+            return null;
+        }
+        return interactionGate.sharedStationOf(localPlayerId);
+    }
+
+    /**
+     * The line the waiting player sees when the partner starts an interaction. The clock is paused
+     * while either player is in a menu (the owner's rule, 2026-11-28), so it says so, and says that
+     * the player's own screens still open. Null when the partner is at the station this player is
+     * docked at too: the shop lines cover that.
+     */
+    String blockingNotice(CoopInteractionClaim blocking) {
+        String who = remoteDisplayName();
+        String station = CoopSharedStation.stationOf(blocking);
+        String name = blocking.entityName() == null || blocking.entityName().isEmpty()
+                ? null : blocking.entityName();
+        if (station != null) {
+            if (station.equals(localStationKey)) {
+                return null;
+            }
+            return who + " is docked at " + (name == null ? "a station" : name) + ". Time is paused, but"
+                    + " your own screens still work, and Teleport to Partner docks you there too.";
+        }
+        if (COLONY_MANAGEMENT_ENTITY_ID.equals(blocking.entityId())) {
+            return who + " is managing a colony. Time is paused, but your own screens still work.";
+        }
+        return who + " is busy" + (name == null ? "" : " at " + name) + ". Time is paused, but your own"
+                + " screens still work.";
+    }
+
+    /**
+     * Per frame: hold this station's shop greyed while the partner is at it, tell the player once, and
+     * when the partner steps away give the shop back (the guest first asks the host for the stock as it
+     * is now, since the host's trades there were never sent to it).
+     */
+    private void syncSharedStationShop(SectorAPI sector) {
+        String localPlayerId = sessionState.localPlayerId();
+        String station = localStationKey;
+        boolean atShop = station != null && localPlayerId != null && !localPlayerId.isEmpty()
+                && interactionGate.partnerAtShop(station, localPlayerId);
+        String was = partnerShopStationKey;
+        CampaignUIAPI ui = sector.getCampaignUI();
+        if (atShop && !station.equals(was)) {
+            if (ui != null) {
+                ui.addMessage(remoteDisplayName() + " is using the shop here. Trade, ships and refit open"
+                        + " for you when they step away.");
+            }
+        } else if (!atShop && was != null && was.equals(station)) {
+            // Still docked where the partner was shopping: the shop is free again.
+            if (service.role() == CoopConnectionRole.GUEST) {
+                campaignReplicator.refreshGuestMarketSnapshot();
+            }
+            if (ui != null) {
+                ui.addMessage(remoteDisplayName() + " has left the shop. It is yours now.");
+            }
+        }
+        partnerShopStationKey = atShop ? station : null;
+        campaignReplicator.setPartnerAtShop(atShop);
+    }
+
+    /**
+     * Sends the local player from a station's shop back to its dock dialog: the partner is at the
+     * shop. The first frame closes the core screen, which returns to the dialog; if that has not
+     * taken by the next frame, it switches to the intel tab instead, as the colony bounce does.
+     */
+    private void leaveShop(CampaignUIAPI ui, InteractionDialogAPI dialog, String stationName, boolean notify,
+                           int attempt) {
+        try {
+            if (notify && ui != null) {
+                String name = stationName == null || stationName.isEmpty() ? "this station" : stationName;
+                ui.addMessage(remoteDisplayName() + " is using the shop at " + name + ". It opens for you"
+                        + " when they step away.");
+                CoopLog.info(CoopNetPump.class, "Coop shared station: sending the local player back from"
+                        + " the shop at " + name + "; the partner holds it");
+            }
+            if (attempt <= 1 && dialog != null && dialog.getVisualPanel() != null) {
+                dialog.getVisualPanel().closeCoreUI();
+            } else if (ui != null && isShopTabOpen(ui)) {
+                ui.showCoreUITab(com.fs.starfarer.api.campaign.CoreUITabId.INTEL);
+            }
+        } catch (RuntimeException | LinkageError ex) {
+            if (attempt <= 2) {
+                CoopLog.warn(CoopNetPump.class, "Coop could not leave the shared station's shop", ex);
+            }
+        }
+    }
+
     private void applyLocalBlocking(SectorAPI sector) {
         String localPlayerId = sessionState.localPlayerId();
         CoopInteractionClaim blocking = localPlayerId == null
@@ -9686,11 +9873,12 @@ public class CoopNetPump implements EveryFrameScript {
                 // Engine-level guard: stop a new interaction dialog from opening this frame.
                 ui.setDisallowPlayerInteractionsForOneFrame();
             }
-            // Guest-only input lock (consume world input except camera). No-op on host.
+            // Guest-only input lock: map clicks only, so the guest's own screens stay usable. No-op on host.
             timeLock.setInteractionBlocked(true);
             if (!blocking.entityName().equals(lastBlockedEntityName)) {
-                if (ui != null) {
-                    ui.addMessage("Remote player is interacting: " + blocking.entityName());
+                String notice = blockingNotice(blocking);
+                if (ui != null && notice != null) {
+                    ui.addMessage(notice);
                 }
                 lastBlockedEntityName = blocking.entityName();
             }
@@ -9702,6 +9890,16 @@ public class CoopNetPump implements EveryFrameScript {
 
     private void resetInteractionState() {
         lightMessageHold.drop("interaction_state_reset", clockMillis.getAsLong());
+        localStationKey = null;
+        shopBounceFrames = 0;
+        if (partnerShopStationKey != null) {
+            partnerShopStationKey = null;
+            try {
+                campaignReplicator.setPartnerAtShop(false);
+            } catch (RuntimeException | LinkageError ex) {
+                // No dialog to restore; the replicator's own teardown clears it too.
+            }
+        }
         // Session end / disconnect also ends any pending forced close and drops parked claims: the
         // dialog the rejection referred to belongs to a session that no longer exists.
         boolean hadRejection = rejectTracker.clear();

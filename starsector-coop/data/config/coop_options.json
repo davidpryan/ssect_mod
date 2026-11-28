@@ -198,6 +198,12 @@
 	# true|false | applies: next economy tick | Archon track
 	"coop.guestFactionActions":true,
 
+	# Archon track. true lets both players dock at one station at the same time: while your
+	# partner is docked, Teleport to Partner takes you there and docks you too. The station's
+	# shop (trade, ships, refit, storage) serves one player at a time; the other's shop options
+	# wait, greyed, until it is free. false keeps one player per station.
+	# true|false | applies: next dock | Archon track
+	"coop.shareStations":true,
 	# Archon track. true teaches each player every campaign ability the other has learned:
 	# Transverse Jump from the Galatia Academy story (which only the host can play), Reverse
 	# Polarity and Generate Slipsurge from hyperspace topography, and any a mod grants. Nothing is

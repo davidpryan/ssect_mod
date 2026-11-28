@@ -31,9 +31,12 @@ public class CoopCampaignInputBlocker implements CampaignInputListener {
         this.pauseCoordinator = pauseCoordinator;
     }
 
-    // Phase 9 interaction gate: while the remote player holds an interaction claim, the local
-    // player is locked out of the world (COOP_MP_DESIGN.md 8.5). This is layered on top of the
-    // always-on pause/fast-forward lock above. Toggled per-frame by CoopNetPump.
+    // Phase 9 interaction gate: while the remote player holds an interaction claim, the local player
+    // may not give its fleet orders on the map (COOP_MP_DESIGN.md 8.5). Only map clicks are taken, and
+    // only after the core UI has had its turn (processCampaignInputPreFleetControl), so the waiting
+    // player keeps every own screen: the fleet, cargo, character, intel and map tabs, the ability bar
+    // (Teleport to Partner) and the hotkeys that open them. The shared clock is paused anyway, so a
+    // screen opened here changes nothing in the world. Toggled per-frame by CoopNetPump.
     private volatile boolean interactionBlocked;
 
     // While a vanilla blocking screen (interaction dialog / in-game menu / core tab) owns the
@@ -87,49 +90,36 @@ public class CoopCampaignInputBlocker implements CampaignInputListener {
     }
 
     private boolean shouldConsume(InputEventAPI event) {
-        if (isLockedControl(event)) {
-            return true;
-        }
-        return interactionBlocked && isWorldInput(event);
+        return isLockedControl(event);
     }
 
-    private boolean isWorldInput(InputEventAPI event) {
-        // Camera movement stays free so a locked-out player can still look around the campaign map:
-        // edge-scroll panning (mouse move) and zoom (scroll wheel) are allowed through. Everything
-        // else that drives the world - mouse clicks (move/interact orders) and key presses - is
-        // consumed while the remote player holds the interaction. Keyboard camera-pan keys are
-        // consumed too in v1; mouse edge-pan and zoom remain the available camera controls.
+    /**
+     * Mouse clicks that reach fleet control. By this point the core UI (tab buttons, ability bar,
+     * hotkeys) has already taken what it handles, so what is left is a map order: a move or a click on
+     * an entity. Camera movement stays free: edge-scroll panning (mouse move), zoom (scroll wheel) and
+     * the keyboard camera keys are never taken.
+     */
+    private static boolean isMapClick(InputEventAPI event) {
         if (event.isMouseMoveEvent() || event.isMouseScrollEvent()) {
             return false;
         }
-        if (isMarkKey(event)) {
-            // The log-marker hotkey is never world input. Both listeners sit at Integer.MAX_VALUE
-            // and the engine gives equal priorities no defined order, so "install the marker
-            // listener first" would be a race; the blocker declining this one key is a fact instead.
-            return false;
-        }
-        return event.isMouseEvent() || event.isKeyboardEvent();
+        return event.isMouseEvent();
     }
 
     @Override
     public void processCampaignInputPreFleetControl(List<InputEventAPI> events) {
+        if (suspended || !interactionBlocked) {
+            return;
+        }
+        for (InputEventAPI event : events) {
+            if (!event.isConsumed() && isMapClick(event)) {
+                event.consume();
+            }
+        }
     }
 
     @Override
     public void processCampaignInputPostCore(List<InputEventAPI> events) {
-    }
-
-    /** True for the key {@code CoopMarkInputListener} is currently watching, if any. */
-    private boolean isMarkKey(InputEventAPI event) {
-        int code = CoopMarkInputListener.passThroughKeyCode();
-        if (code == coop.mark.CoopMarkKey.KEY_NONE || !event.isKeyboardEvent()) {
-            return false;
-        }
-        try {
-            return event.getEventValue() == code;
-        } catch (RuntimeException | LinkageError ex) {
-            return false;
-        }
     }
 
     private boolean isLockedControl(InputEventAPI event) {

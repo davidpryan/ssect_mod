@@ -147,4 +147,103 @@ class CoopInteractionGateTest {
         assertEquals("market-1", CoopMessages.requiredPayloadString(decodedRelease, "entityId"));
         assertEquals("host", CoopMessages.requiredPayloadString(decodedRelease, "playerId"));
     }
+
+    // ---- two players at one station ------------------------------------------------------------
+
+    @Test
+    void twoSharedDocksOnOneStationAreBothAccepted() {
+        CoopInteractionGate gate = new CoopInteractionGate();
+
+        CoopInteractionGate.ClaimResult host = gate.arbitrate("jangala", "host", "Jangala", true);
+        CoopInteractionGate.ClaimResult guest = gate.arbitrate("jangala", "guest", "Jangala", true);
+
+        assertTrue(host.accepted());
+        assertTrue(guest.accepted());
+        assertTrue(guest.claim().shared());
+        assertTrue(gate.holds("jangala", "host"));
+        assertTrue(gate.holds("jangala", "guest"));
+        assertEquals("host", gate.holderOf("jangala"), "the first holder by host sequence");
+        assertEquals("jangala", gate.sharedStationOf("guest"));
+        assertEquals("jangala", gate.partnerSharedStation("host"));
+        assertEquals("jangala", gate.partnerSharedStation("guest"));
+    }
+
+    @Test
+    void aSharedDockNeverSharesWithAnExclusiveClaim() {
+        CoopInteractionGate gate = new CoopInteractionGate();
+        gate.arbitrate("jangala", "host", "Jangala", false);
+
+        CoopInteractionGate.ClaimResult shared = gate.arbitrate("jangala", "guest", "Jangala", true);
+        assertFalse(shared.accepted());
+        assertEquals("host", shared.rejectedByPlayerId());
+
+        gate.release("jangala", "host");
+        gate.arbitrate("jangala", "host", "Jangala", true);
+        CoopInteractionGate.ClaimResult exclusive = gate.arbitrate("jangala", "guest", "Jangala", false);
+        assertFalse(exclusive.accepted(), "an exclusive claim needs the entity to itself");
+        assertNull(gate.partnerSharedStation("host"), "the rejected guest is docked nowhere");
+    }
+
+    @Test
+    void releasingOneSharedDockKeepsTheOther() {
+        CoopInteractionGate gate = new CoopInteractionGate();
+        gate.arbitrate("jangala", "host", "Jangala", true);
+        gate.arbitrate("jangala", "guest", "Jangala", true);
+
+        assertTrue(gate.release("jangala", "host"));
+        assertFalse(gate.holds("jangala", "host"));
+        assertEquals("guest", gate.holderOf("jangala"));
+        assertTrue(gate.isBlockedFor("host"));
+        assertTrue(gate.release("jangala", "guest"));
+        assertTrue(gate.isEmpty());
+    }
+
+    @Test
+    void theShopCounterServesOnePlayerAtATime() {
+        CoopInteractionGate gate = new CoopInteractionGate();
+        String shop = CoopSharedStation.shopIdFor("jangala");
+        gate.arbitrate("jangala", "guest", "Jangala", true);
+
+        assertTrue(gate.arbitrate(shop, "host", "Jangala").accepted());
+        CoopInteractionGate.ClaimResult second = gate.arbitrate(shop, "guest", "Jangala", true);
+        assertFalse(second.accepted(), "a shop is never shared, even when asked");
+
+        assertTrue(gate.partnerAtShop("jangala", "guest"));
+        assertFalse(gate.partnerAtShop("jangala", "host"), "your own shop claim is not the partner's");
+        assertFalse(gate.partnerAtShop("askonia", "guest"));
+        assertFalse(gate.partnerAtShop(null, "guest"));
+        // The host at the counter is still docked at the station, for the guest's Join and HUD.
+        assertEquals("jangala", gate.sharedStationOf("host"));
+        assertEquals("jangala", gate.partnerSharedStation("guest"));
+
+        gate.release(shop, "host");
+        assertFalse(gate.partnerAtShop("jangala", "guest"));
+        assertTrue(gate.arbitrate(shop, "guest", "Jangala").accepted());
+    }
+
+    @Test
+    void anExclusiveClaimElsewhereIsNoStation() {
+        CoopInteractionGate gate = new CoopInteractionGate();
+        gate.arbitrate("pirate-fleet", "host", "Pirate Armada");
+        gate.arbitrate("coop:colony-management", "guest", "colony management");
+
+        assertNull(gate.sharedStationOf("host"));
+        assertNull(gate.partnerSharedStation("guest"));
+        assertNull(gate.partnerSharedStation("host"));
+    }
+
+    @Test
+    void theGuestMirrorKeepsBothSharedHoldersAndAnExclusiveAcceptReplacesStaleOnes() {
+        CoopInteractionGate mirror = new CoopInteractionGate();
+        mirror.applyAccepted(new CoopInteractionClaim("jangala", "host", "Jangala", 1L, true));
+        mirror.applyAccepted(new CoopInteractionClaim("jangala", "guest", "Jangala", 2L, true));
+        assertTrue(mirror.holds("jangala", "host"));
+        assertTrue(mirror.holds("jangala", "guest"));
+
+        // The host only grants an exclusive claim on an entity nobody holds, so any other holder
+        // this client still has is one whose release it has not seen.
+        mirror.applyAccepted(new CoopInteractionClaim("jangala", "host", "Jangala", 5L));
+        assertTrue(mirror.holds("jangala", "host"));
+        assertFalse(mirror.holds("jangala", "guest"));
+    }
 }

@@ -95,12 +95,16 @@ public final class CoopTestHarness {
             "coop.sharedTreasury.seeded", "coop.sharedXp.seeded", "coop.sharedStoryPoints.seeded",
             "coop.sharedTreasury.settledMonth"};
 
-    /** Rules {@code archon} reports as in force or not (a covered one needs Archon mode and its own switch). */
+    /**
+     * Rules {@code archon} reports as in force or not (a covered one needs Archon mode and its own
+     * switch). Every {@code CoopArchonMode.COVERED_ORDER} rule belongs here; a test holds it to that.
+     */
     static final String[] RULES = {
             CoopOptionsRegistry.ARCHON_MODE, CoopOptionsRegistry.SHARED_TREASURY,
             CoopOptionsRegistry.SHARED_XP, CoopOptionsRegistry.SHARED_STORY_POINTS,
             CoopOptionsRegistry.FREE_RESPEC, CoopOptionsRegistry.ALLY_RECOVERY,
             CoopOptionsRegistry.GUEST_QUESTS, CoopOptionsRegistry.GUEST_FACTION_ACTIONS,
+            CoopOptionsRegistry.SHARE_STATIONS,
             CoopOptionsRegistry.NEXERELIN_COMPAT, CoopOptionsRegistry.SHARED_ABILITIES,
             CoopOptionsRegistry.SHARED_MAP_KNOWLEDGE, CoopOptionsRegistry.SHARED_TOPOGRAPHY,
             CoopOptionsRegistry.SHARED_FACTION_IDENTITY, CoopOptionsRegistry.SHARED_FLEET_DOCTRINE,

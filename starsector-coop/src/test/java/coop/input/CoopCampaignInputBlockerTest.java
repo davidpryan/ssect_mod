@@ -49,7 +49,23 @@ class CoopCampaignInputBlockerTest {
     }
 
     @Test
-    void interactionBlockConsumesWorldInputButAllowsMouseCameraInput() {
+    void interactionBlockLeavesTheCoreUiAloneSoOwnScreensStillOpen() {
+        CoopCampaignInputBlocker blocker = new CoopCampaignInputBlocker();
+        blocker.setInteractionBlocked(true);
+        RecordingInputEvent mouseClick = RecordingInputEvent.mouseClick();
+        RecordingInputEvent keyboard = RecordingInputEvent.keyboard();
+
+        // Before the core UI runs, nothing but the pause/fast-forward controls is taken: tab buttons,
+        // the ability bar and the hotkeys that open the fleet/cargo/intel/map screens all work.
+        blocker.processCampaignInputPreCore(List.of(mouseClick.proxy(), keyboard.proxy()));
+
+        assertFalse(mouseClick.consumed);
+        assertFalse(keyboard.consumed);
+        assertTrue(blocker.isInteractionBlocked());
+    }
+
+    @Test
+    void interactionBlockTakesMapClicksButLeavesCameraAndKeys() {
         CoopCampaignInputBlocker blocker = new CoopCampaignInputBlocker();
         blocker.setInteractionBlocked(true);
         RecordingInputEvent mouseClick = RecordingInputEvent.mouseClick();
@@ -57,14 +73,28 @@ class CoopCampaignInputBlockerTest {
         RecordingInputEvent mouseMove = RecordingInputEvent.mouseMove();
         RecordingInputEvent mouseScroll = RecordingInputEvent.mouseScroll();
 
-        blocker.processCampaignInputPreCore(
+        // What reaches fleet control is a map order; only the click is taken.
+        blocker.processCampaignInputPreFleetControl(
                 List.of(mouseClick.proxy(), keyboard.proxy(), mouseMove.proxy(), mouseScroll.proxy()));
 
         assertTrue(mouseClick.consumed);
-        assertTrue(keyboard.consumed);
+        assertFalse(keyboard.consumed);
         assertFalse(mouseMove.consumed);
         assertFalse(mouseScroll.consumed);
-        assertTrue(blocker.isInteractionBlocked());
+    }
+
+    @Test
+    void mapClicksPassWhenNotBlockedOrWhileAScreenIsOpen() {
+        CoopCampaignInputBlocker blocker = new CoopCampaignInputBlocker();
+        RecordingInputEvent unblockedClick = RecordingInputEvent.mouseClick();
+        blocker.processCampaignInputPreFleetControl(List.of(unblockedClick.proxy()));
+        assertFalse(unblockedClick.consumed);
+
+        blocker.setInteractionBlocked(true);
+        blocker.setSuspended(true);
+        RecordingInputEvent screenClick = RecordingInputEvent.mouseClick();
+        blocker.processCampaignInputPreFleetControl(List.of(screenClick.proxy()));
+        assertFalse(screenClick.consumed);
     }
 
     @Test
@@ -76,6 +106,7 @@ class CoopCampaignInputBlockerTest {
         RecordingInputEvent keyboard = RecordingInputEvent.keyboard();
 
         blocker.processCampaignInputPreCore(List.of(mouseClick.proxy(), keyboard.proxy()));
+        blocker.processCampaignInputPreFleetControl(List.of(mouseClick.proxy(), keyboard.proxy()));
 
         assertFalse(mouseClick.consumed);
         assertFalse(keyboard.consumed);

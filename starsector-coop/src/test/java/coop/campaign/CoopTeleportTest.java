@@ -54,6 +54,24 @@ class CoopTeleportTest {
         @Override public void notifyPlayer(String text) { feed.add(text); }
         @Override public void refundCooldown() { refunds++; }
 
+        CoopTeleport.Station partnerStation;
+        CoopTeleport.Station selfStation;
+        final List<CoopTeleport.Landing> joinLandings = new ArrayList<>();
+        final List<String> joinStations = new ArrayList<>();
+
+        @Override public CoopTeleport.Station partnerStation() { return partnerStation; }
+        @Override public CoopTeleport.Station selfStation() { return selfStation; }
+
+        @Override
+        public boolean joinAt(CoopTeleport.Landing landing, String stationKey) {
+            if (!knownLocations.contains(landing.locationKey())) {
+                return false;
+            }
+            joinLandings.add(landing);
+            joinStations.add(stationKey);
+            return true;
+        }
+
         String lastLine() {
             return feed.isEmpty() ? null : feed.get(feed.size() - 1);
         }
@@ -468,5 +486,140 @@ class CoopTeleportTest {
         assertThrows(IllegalArgumentException.class, () -> CoopTeleport.decodeRequest("1|r|wide"));
         assertThrows(IllegalArgumentException.class, () -> CoopTeleport.decodeResult("1|r|OK|corvus|1.0"));
         assertThrows(IllegalArgumentException.class, () -> CoopTeleport.decodeResult("1|r|OK|corvus|NaN|0"));
+    }
+
+    // ---- Join partner at station -----------------------------------------------------------------
+
+    static CoopTeleport.Station station(String where, float x, float y) {
+        return new CoopTeleport.Station("jangala_station", where, x, y, 60f);
+    }
+
+    @Test
+    void theHostJoinsAGuestDockedAtAShareableStationInsteadOfBeingRefused() {
+        Game host = new Game();
+        host.self = fleet("hyperspace", 5_000f, 5_000f);
+        host.partner = fleet("corvus", 1_160f, 0f);
+        host.partnerBusy = true; // the guest's dock dialog is a screen
+        host.partnerStation = station("corvus", 1_000f, 0f);
+        Wire wire = new Wire(true);
+        CoopTeleport teleport = new CoopTeleport(host, wire);
+
+        assertEquals(CoopTeleport.Outcome.JUMPED, teleport.press());
+
+        assertTrue(host.jumps.isEmpty(), "no vanilla jump: it waits for time to run");
+        assertEquals(List.of("jangala_station"), host.joinStations);
+        CoopTeleport.Landing landing = host.joinLandings.get(0);
+        assertEquals("corvus", landing.locationKey());
+        assertEquals(60f + 40f + CoopTeleport.GAP, (float) Math.hypot(landing.x() - 1_000f, landing.y()), 0.01f);
+        assertEquals(CoopTeleport.JOINING_TEXT, host.lastLine());
+        assertTrue(wire.requests.isEmpty() && wire.results.isEmpty(), "the host's own press sends nothing");
+    }
+
+    @Test
+    void aGuestInAnyOtherDialogStillRefusesTheHost() {
+        Game host = new Game();
+        host.self = fleet("hyperspace", 5_000f, 5_000f);
+        host.partner = fleet("corvus", 0f, 0f);
+        host.partnerBusy = true;
+        CoopTeleport teleport = new CoopTeleport(host, new Wire(true));
+
+        assertEquals(CoopTeleport.Outcome.REFUSED, teleport.press());
+        assertEquals(CoopTeleport.Refusal.PARTNER_BUSY.text, host.lastLine());
+        assertTrue(host.joinLandings.isEmpty());
+    }
+
+    @Test
+    void aGuestJoinsTheHostDockedAtAStationEndToEnd() {
+        Pair p = new Pair();
+        p.hostGame.selfBusy = true; // the host's dock dialog
+        p.hostGame.selfStation = station("askonia", 2_800f, 0f);
+
+        assertEquals(CoopTeleport.Outcome.ASKED, p.guest.press());
+        p.deliver();
+
+        assertTrue(p.guestGame.jumps.isEmpty());
+        assertEquals(List.of("jangala_station"), p.guestGame.joinStations);
+        CoopTeleport.Landing landing = p.guestGame.joinLandings.get(0);
+        assertEquals("askonia", landing.locationKey());
+        assertEquals(60f + 40f + CoopTeleport.GAP, (float) Math.hypot(landing.x() - 2_800f, landing.y()), 0.01f);
+        assertEquals(CoopTeleport.JOINING_TEXT, p.guestGame.lastLine());
+        assertEquals(CoopTeleport.PARTNER_JOINING_TEXT, p.hostGame.lastLine());
+        assertTrue(p.guest.canPress());
+        assertEquals(0, p.guestGame.refunds);
+    }
+
+    @Test
+    void aJoinStillWaitsOutABattleOrAJumpOrTheGuestsOwnScreen() {
+        Pair p = new Pair();
+        p.hostGame.selfBusy = true;
+        p.hostGame.selfStation = station("askonia", 2_800f, 0f);
+
+        p.hostGame.self = new CoopTeleport.Fleet("askonia", 3_000f, 0f, 0f, 0f, 40f, true);
+        p.guest.press();
+        p.deliver();
+        assertEquals(CoopTeleport.Refusal.PARTNER_JUMPING.text, p.guestGame.lastLine());
+
+        p.hostGame.self = fleet("askonia", 3_000f, 0f);
+        p.hostGame.partnerBusy = true;
+        p.guest.press();
+        p.deliver();
+        assertEquals(CoopTeleport.Refusal.BUSY.text, p.guestGame.lastLine());
+
+        p.hostGame.partnerBusy = false;
+        p.guestGame.selfBusy = false;
+        p.guest.press();
+        p.guestGame.selfBusy = true; // opened something while the answer was on its way
+        p.deliver();
+        assertEquals(CoopTeleport.Refusal.BUSY.text, p.guestGame.lastLine());
+        assertTrue(p.guestGame.joinLandings.isEmpty());
+        assertEquals(3, p.guestGame.refunds);
+    }
+
+    @Test
+    void aFleetAlreadyAtTheStationDocksWhereItIs() {
+        CoopTeleport.Station st = station("corvus", 0f, 0f);
+        CoopTeleport.Fleet near = fleet("corvus", 60f + 40f + CoopTeleport.GAP + 20f, 0f);
+
+        CoopTeleport.Landing landing = CoopTeleport.landingAtStation(st, near, null, List.of());
+
+        assertEquals(new CoopTeleport.Landing("corvus", near.x(), near.y()), landing);
+    }
+
+    @Test
+    void theJoinLandsAwayFromTheOrbitedPlanetAndClearOfThePartner() {
+        CoopTeleport.Station st = station("corvus", 1_000f, 0f);
+        List<CoopTeleport.Obstacle> around = List.of(
+                new CoopTeleport.Obstacle(1_000f, 0f, 90f),  // the station itself
+                new CoopTeleport.Obstacle(700f, 0f, 200f));  // the planet it orbits, to the west
+        CoopTeleport.Fleet joiner = fleet("hyperspace", 0f, 0f);
+
+        CoopTeleport.Landing alone = CoopTeleport.landingAtStation(st, joiner, null, around);
+        assertTrue(alone.x() > 1_000f + 150f, "east of the station, away from the planet: " + alone);
+        assertEquals(0f, alone.y(), 0.5f);
+
+        // The partner sits exactly there: the landing turns aside instead of landing on them.
+        CoopTeleport.Fleet partner = fleet("corvus", alone.x(), alone.y());
+        CoopTeleport.Landing beside = CoopTeleport.landingAtStation(st, joiner, partner, around);
+        float reach = 40f + CoopTeleport.GAP / 2f + 40f;
+        assertTrue(Math.hypot(beside.x() - partner.x(), beside.y() - partner.y()) >= reach, beside.toString());
+        assertEquals(60f + 40f + CoopTeleport.GAP, (float) Math.hypot(beside.x() - 1_000f, beside.y()), 0.01f);
+    }
+
+    @Test
+    void theJoinAnswerRoundTripsAndAnOldBuildReadsItAsAFailure() {
+        String body = CoopTeleport.encodeJoin("tp-3", "station|odd", new CoopTeleport.Landing("corvus", 1.5f, -2.5f));
+        CoopTeleport.Result result = CoopTeleport.decodeResult(body);
+
+        assertEquals("tp-3", result.id());
+        assertEquals("station|odd", result.station());
+        assertEquals(new CoopTeleport.Landing("corvus", 1.5f, -2.5f), result.landing());
+        assertNull(result.refusal());
+        assertNull(CoopTeleport.decodeResult(CoopTeleport.encodeResult("x",
+                new CoopTeleport.Landing("corvus", 0f, 0f), null)).station(), "a plain jump docks nowhere");
+        // A build without JOIN parses the third field as a refusal name it does not know.
+        assertEquals(CoopTeleport.Refusal.FAILED, CoopTeleport.Refusal.parse(CoopTeleport.JOIN));
+        assertThrows(IllegalArgumentException.class, () -> CoopTeleport.decodeResult("1|r|JOIN|s|corvus|1.0"));
+        assertThrows(IllegalArgumentException.class, () -> CoopTeleport.decodeResult("1|r|JOIN||corvus|1|2"));
+        assertThrows(IllegalArgumentException.class, () -> CoopTeleport.decodeResult("1|r|JOIN|s|corvus|NaN|2"));
     }
 }

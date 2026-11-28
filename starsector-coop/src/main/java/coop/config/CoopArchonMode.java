@@ -8,7 +8,8 @@ import java.util.Set;
 /**
  * Archon track: one host switch, {@code coop.archonMode}, on by default, that turns on every sharing
  * rule at once: the shared-faction rules, joint command, the guest's own quests and the host's
- * bounties, the guest's faction moves, Nexerelin support (harmless without Nexerelin), and the
+ * bounties, the guest's faction moves, two players at one station, Nexerelin support (harmless
+ * without Nexerelin), and the
  * shared knowledge of {@code coop.campaign.CoopSharedKnowledge} (abilities, map, hyperspace
  * topography, the faction's name and flag, fleet doctrine, contacts). The owner
  * asked for everything as shared as possible by default (2026-11-28), and then for a switch per rule
@@ -41,6 +42,7 @@ public final class CoopArchonMode {
             CoopOptionsRegistry.ALLY_RECOVERY,
             CoopOptionsRegistry.GUEST_QUESTS,
             CoopOptionsRegistry.GUEST_FACTION_ACTIONS,
+            CoopOptionsRegistry.SHARE_STATIONS,
             CoopOptionsRegistry.NEXERELIN_COMPAT,
             CoopOptionsRegistry.SHARED_ABILITIES,
             CoopOptionsRegistry.SHARED_MAP_KNOWLEDGE,
