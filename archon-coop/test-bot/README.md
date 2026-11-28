@@ -1,0 +1,133 @@
+# coopbot: the coop test bot that only reads files
+
+coopbot helps test the Archon co-op stack with two copies of Starsector on one Mac. It never starts,
+clicks, types into or drives a game, it needs no Accessibility permission, and it installs nothing.
+You play. The mod records what happened in each copy, and coopbot reads those recordings and the
+two `starsector.log` files to tell you what matched and what did not.
+
+It is plain Python 3 (standard library only, the same `python3` that `coop-mac.sh` uses). Run it
+from this folder as `sh coopbot.sh <command>`.
+
+| Command | What it does |
+| --- | --- |
+| `doctor` | Checks both copies before you play: mods installed and ticked, `coop-forks.jar` first on the classpath, game version, role flags, ports, seed, the same mod files in both copies, the recorder switch. Reads only |
+| `analyze` | Grades a session from both copies' recordings and logs, and writes `report.md` and `report.json` |
+| `checklist` | Walks you through the test plan one row at a time. After each row it reads what the games wrote during it and suggests pass or fail; you decide |
+| `logs` | Problem lines (desyncs, refusals, coop exceptions) in both logs |
+| `runs` | Lists the recordings each copy has |
+| `collect` | Copies both copies' recordings and logs into one folder, to zip and send back |
+
+The copies default to `/Applications/Starsector.app` (host) and `~/Applications/Starsector-Guest.app`
+(guest), the places `coop-mac.sh` uses. Pass `--host` and `--guest` for others. Either can also be a
+folder of files someone sent you.
+
+## 1. The mod side
+
+The recorder is part of starsector-coop (already in `starsector-coop/` in this repo).
+`coop-mac.sh install` builds it like the rest of the mod. Without `-Dcoop.selftest` on the launch line it does nothing: no file,
+no log line, no cost.
+
+## 2. Turning the recorder on
+
+Set it on each copy with `coop-mac.sh selftest <app> record` (or `script`), and `off` to remove it:
+
+- `-Dcoop.selftest=record` records only. Use it for any test evening.
+- `-Dcoop.selftest=script` records and also runs a six-minute script, starting 20 seconds after the
+  session goes live: the host turns on Archon mode, the host adds 1,234 credits and the guest spends
+  567, each side gains 1,500 XP and one story point (the guest spends one), each sends 10 supplies,
+  and the guest adds Reinforced Bulkheads to one non-flagship ship. Then the wallet and the rules are
+  put back. XP, story points, supplies and the refit stay. **Use a throwaway campaign.**
+
+```sh
+./archon-coop/mac/coop-mac.sh selftest /Applications/Starsector.app record
+./archon-coop/mac/coop-mac.sh selftest ~/Applications/Starsector-Guest.app record
+```
+
+`sh coopbot.sh doctor` prints each copy's start file and whether the flag is there. `coop-mac.sh role`
+leaves the flag alone. Set it to `off` when you are done.
+
+Each copy writes `saves/common/coop_selftest_<run>_<n>.json.data` inside its own app (one run per
+campaign load, a new file every ten minutes or at 600 KB, whichever comes first) and logs one line saying so.
+
+## 3. A test evening
+
+1. `sh coopbot.sh doctor`. Fix anything marked FAIL before starting.
+2. Start both games yourself, host the lobby in one, join from the other.
+3. Play. With `script`, leave both games running for seven minutes after the session goes live.
+4. `sh coopbot.sh analyze`. It prints one line per check and the report's path. Exit code 0 means
+   nothing failed.
+5. For the full plan, `sh coopbot.sh checklist` (or `--rows 2,3,8-10` for some rows). Results are
+   saved after every row, so you can stop with `q` and pick up later with `--rows`.
+
+To send results instead of reading them: `sh coopbot.sh collect`, zip the folder it prints, send it.
+Anyone can then run `sh coopbot.sh analyze --host <folder>/host --guest <folder>/guest`.
+
+## 4. What `analyze` checks
+
+| Check | Plan rows | Pass means |
+| --- | --- | --- |
+| session | setup | Both copies recorded the same live session, as host and guest |
+| rules | 15 | Every rule change on the host reached the guest within 20 s; under Archon mode every covered rule is on and joint mode reads `CO_ADMIRALS` |
+| treasury | 2, 3 | Wallets never differed for longer than 20 s; each scripted purchase reached the other copy, the exact amount |
+| xp | 6, 7 | Levels match; each scripted XP gain reached the other side once (not twice) |
+| storypoints | 16 | Pools match; a point gained or spent counts once on both sides |
+| follow | 8 | With Follow Partner on, the guest stayed within 700 units of a moving host 90% of the time |
+| exchange | 18 | Gifted supplies arrive; a gifted ship arrives with the same fit, D-mods and damage, without its officer |
+| loadout | 19 | The host's copy of the guest's ships has the guest's own hullmods; the scripted refit shows up |
+| battles | 7, 9, 14 | With the partner alongside and close, allied ships are on the field and both gain the same XP; with nobody near, no allies appear |
+| markets | 21-23 | Both copies list the same market owners and sizes, the player's base paired across ids |
+| reload | 4 | After a save, quit and reload, the wallet did not grow by half (no second first-session merge) |
+| script | - | Every scripted step ran and both sides finished |
+| host log, guest log | - | No desync, refusal, link drop, coop exception or failed tick lines |
+
+It also lists the log lines that are a row's own evidence (rows 5, 9-13, 17-18, 20-21, 24-31) and
+the lines that fail a row (an order refused, a market owner refused, a fingerprint mismatch).
+
+A check that the recording cannot judge says **not seen** (Follow Partner never on, no battle) rather
+than passing.
+
+## 5. What stays with you
+
+| Plan row | What | How the bot helps |
+| --- | --- | --- |
+| - | Starting both games, the lobby, the connect | `doctor` checks the setup first; the session check confirms it |
+| 1 | Unit tests | You run `coop-mac.sh test`; `checklist --repo <starsector-coop>` reads the results |
+| 8 | A click on the map steers the partner | The distance is checked |
+| 9 | The banner and the stream hint | Allied ships are counted |
+| 10 | Player 2 flies the partner's flagship | The flagship log line |
+| 11 | Joint-command hotkeys obey | Order and refusal log lines |
+| 13 | The recovery dialog | The recovery log line |
+| 17 | Story points after a respec | The respec log line |
+| 20 | The partner's tactical map | The map log line |
+| 21-25 | Nexerelin | Market owners and sizes compared; needs Nexerelin on both and a long campaign |
+| 28 | The AI core stays in the giver's cargo | Nothing |
+
+## 6. Limits
+
+- The timing checks assume both copies share one clock, which is true on one Mac. On two Macs they
+  can be off by the gap between the clocks.
+- Files are written every 15 seconds, so `analyze` sees up to 15 seconds less than you did, and
+  `checklist` waits up to 20 seconds after each row for fresh files.
+- A log is cut to the recording's own launch by the recorder's log line. Starsector rolls its log
+  over when it grows large, so an old session's lines may be gone.
+- The checks read numbers, not the screen. A wallet that matches in both recordings but shows wrong
+  on screen would pass.
+- The test plan rows come from `TEST_PLAN_MAC.md` or `INSTALL_AND_TEST.md` (whichever has more rows)
+  in the current folder, next to this folder, or `--plan`; `coopbot/plan.md` is a fallback copy.
+
+## 7. Options considered and not built
+
+- **Driving the games from outside** (launching copies, clicking, key presses). Dropped: the bot must
+  not control the Mac.
+- **Comparing save files.** The recordings cover the same state while the session runs, and a save is
+  a 50 MB XML file that changes shape between game versions.
+- **GitHub checks.** The mod cannot be built there without the game's jars, which must not be copied.
+- **More offline simulations.** The mod's own unit tests already cover the logic; what is missing is
+  the real engine, which only a real session shows.
+
+## Tests
+
+`python3 -m unittest discover -s tests -t .` runs 35 tests: made-up healthy and broken sessions
+(lost purchase, double XP, stuck rules, a guest that falls behind, no allies, stock fit, wrong market
+owner, lost supplies, failed step, early quit, story point counted twice), the checklist with scripted
+answers, the doctor on fake app bundles, and the commands end to end.

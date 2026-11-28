@@ -1,0 +1,187 @@
+import contextlib
+import io
+import json
+import os
+import shutil
+import tempfile
+import unittest
+
+from coopbot import cli, doctor, gameinstall
+from tests import fakes
+from tests import recordings as R
+
+
+def coop_app(root, name, role_flags, classpath_first="../../../mods/coop/jars/coop-forks.jar:", selftest="record",
+             version="0.98.5a-RC9"):
+    flags = role_flags + (f" -Dcoop.selftest={selftest}" if selftest else "")
+    script = fakes.MAC_SCRIPT.replace("-Dcoop.hostPort=9999 \\\n", flags + " \\\n").replace(
+        "-classpath ../../Resources/Java/janino.jar", "-classpath " + classpath_first + "../../Resources/Java/janino.jar")
+    app = fakes.mac_app(root, name, script=script)
+    mods = os.path.join(app, "mods")
+    fakes.coop_mod(mods, "coop", game_version="0.98.5a-RC9")
+    for folder, ident in (("CoOpCombat", "CoOpCombat"), ("LunaLib", "lunalib")):
+        fakes.plain_mod(mods, folder, ident)
+    fakes.write(os.path.join(mods, "enabled_mods.json"), json.dumps({"enabledMods": ["lunalib", "CoOpCombat", "coop"]}))
+    fakes.write(os.path.join(app, "Contents", "Resources", "Java", "starsector.log"),
+                f"1 [main] INFO x - Starting Starsector {version} launcher\n")
+    return app
+
+
+class DoctorTest(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.root = self.tmp.name
+
+    def tearDown(self):
+        self.tmp.cleanup()
+
+    def statuses(self, copy):
+        return {f["what"]: f["status"] for f in copy.findings}
+
+    def test_a_good_pair_has_nothing_to_fix(self):
+        host = coop_app(self.root, "Starsector.app", "-Dcoop.hostPort=7777 -Dcoop.newGameSeed=MN-1")
+        guest = coop_app(os.path.join(self.root, "g"), "Starsector-Guest.app",
+                         "-Dcoop.connectHost=127.0.0.1 -Dcoop.connectPort=7777 -Dcoop.newGameSeed=MN-1")
+        h, g, pair = doctor.run(host, guest)
+        report = doctor.text(h, g, pair)
+        self.assertIn("Nothing blocks a test", report, report)
+        self.assertEqual("ok", self.statuses(h)["coop-forks.jar on the classpath"])
+        self.assertEqual("ok", self.statuses(h)["self-test switch"])
+        self.assertEqual("host", h.role)
+        self.assertEqual("guest", g.role)
+        self.assertTrue(any(f["what"] == "Starsector Coop V1 identical" and f["status"] == "ok" for f in pair))
+        self.assertEqual(os.path.join(host, "saves", "common"), h.common)
+
+    def test_what_is_wrong_is_named(self):
+        host = coop_app(self.root, "Starsector.app", "-Dcoop.hostPort=7777", classpath_first="", selftest=None)
+        guest = coop_app(os.path.join(self.root, "g"), "Starsector-Guest.app",
+                         "-Dcoop.connectHost=127.0.0.1 -Dcoop.connectPort=7778", version="0.98a-RC8")
+        with open(os.path.join(guest, "mods", "coop", "data", "config", "settings.json"), "a") as handle:
+            handle.write("# changed\n")
+        h, g, pair = doctor.run(host, guest)
+        self.assertEqual("FAIL", self.statuses(h)["coop-forks.jar on the classpath"])
+        self.assertEqual("warn", self.statuses(h)["self-test switch"])
+        self.assertEqual("FAIL", self.statuses(g)["coop mod built for this game"])
+        both = {f["what"]: f["status"] for f in pair}
+        self.assertEqual("FAIL", both["port"])
+        self.assertEqual("FAIL", both["Starsector Coop V1 identical"])
+        self.assertIn("problem(s) to fix", doctor.text(h, g, pair))
+
+    def test_a_missing_or_unticked_mod_fails(self):
+        host = coop_app(self.root, "Starsector.app", "-Dcoop.hostPort=7777")
+        shutil.rmtree(os.path.join(host, "mods", "LunaLib"))
+        fakes.write(os.path.join(host, "mods", "enabled_mods.json"), json.dumps({"enabledMods": ["coop"]}))
+        h, _g, _pair = doctor.run(host, None)
+        self.assertEqual("FAIL", self.statuses(h)["LunaLib installed"])
+        self.assertEqual("FAIL", self.statuses(h)["Cooperative Combat enabled"])
+
+    def test_doctor_writes_nothing(self):
+        host = coop_app(self.root, "Starsector.app", "-Dcoop.hostPort=7777")
+        before = {os.path.join(d, f): os.path.getmtime(os.path.join(d, f)) for d, _, fs in os.walk(host) for f in fs}
+        doctor.run(host, None)
+        after = {os.path.join(d, f): os.path.getmtime(os.path.join(d, f)) for d, _, fs in os.walk(host) for f in fs}
+        self.assertEqual(before, after)
+
+    def test_install_layouts_are_recognised(self):
+        self.assertEqual("mac-script", gameinstall.inspect(fakes.mac_app(self.root)).layout)
+        self.assertEqual("mac-plist", gameinstall.inspect(fakes.plist_app(os.path.join(self.root, "p"))).layout)
+        self.assertEqual("linux", gameinstall.inspect(fakes.linux_install(self.root)).layout)
+        self.assertEqual("windows", gameinstall.inspect(fakes.windows_install(self.root)).layout)
+        self.assertIsNone(gameinstall.inspect(os.path.join(self.root, "nothing")))
+
+
+class CliTest(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.root = self.tmp.name
+
+    def tearDown(self):
+        self.tmp.cleanup()
+
+    def sent_files(self, breaks=()):
+        """Folders shaped like what `collect` writes: recordings and a starsector.log side by side."""
+        R.write(self.root, R.session(breaks))
+        R.write_logs(self.root)
+        out = []
+        for side in ("host", "guest"):
+            folder = os.path.join(self.root, "sent", side)
+            shutil.copytree(os.path.join(self.root, side, "saves", "common"), folder)
+            shutil.copy(os.path.join(self.root, side, "starsector.log"), folder)
+            out.append(folder)
+        return out
+
+    def run_cli(self, *argv):
+        stdout, stderr = io.StringIO(), io.StringIO()
+        with contextlib.redirect_stdout(stdout), contextlib.redirect_stderr(stderr):
+            code = cli.main(list(argv))
+        return code, stdout.getvalue() + stderr.getvalue()
+
+    def test_analyze_writes_a_report_and_exits_by_the_result(self):
+        host, guest = self.sent_files()
+        code, out = self.run_cli("analyze", "--host", host, "--guest", guest, "--out", os.path.join(self.root, "r"))
+        self.assertEqual(0, code, out)
+        self.assertIn("0 fail", out)
+        reports = [os.path.join(d, f) for d, _, fs in os.walk(os.path.join(self.root, "r")) for f in fs]
+        md = next(p for p in reports if p.endswith("report.md"))
+        with open(md) as handle:
+            text = handle.read()
+        self.assertIn("| treasury |", text)
+        self.assertIn("refunded this side's storage fee", text)
+        self.assertIn("Not judged from files", text)
+
+    def test_analyze_fails_on_a_broken_session(self):
+        host, guest = self.sent_files(("double_xp",))
+        code, out = self.run_cli("analyze", "--host", host, "--guest", guest, "--out", os.path.join(self.root, "r"))
+        self.assertEqual(1, code)
+        self.assertIn("1 fail", out)
+
+    def test_analyze_without_recordings_says_how_to_turn_them_on(self):
+        empty = os.path.join(self.root, "empty")
+        os.makedirs(empty)
+        code, out = self.run_cli("analyze", "--host", empty, "--guest", empty)
+        self.assertEqual(2, code)
+        self.assertIn("-Dcoop.selftest=record", out)
+
+    def test_collect_then_analyze_the_collected_folder(self):
+        host = coop_app(self.root, "Starsector.app", "-Dcoop.hostPort=7777")
+        guest = coop_app(os.path.join(self.root, "g"), "Starsector-Guest.app", "-Dcoop.connectHost=127.0.0.1")
+        data = R.session()
+        R.write(os.path.join(self.root, "rec"), data)
+        R.write_logs(os.path.join(self.root, "rec"))
+        for side, app in (("host", host), ("guest", guest)):
+            shutil.copytree(os.path.join(self.root, "rec", side, "saves", "common"), os.path.join(app, "saves", "common"))
+            shutil.copy(os.path.join(self.root, "rec", side, "starsector.log"),
+                        os.path.join(app, "Contents", "Resources", "Java", "starsector.log"))
+        out = os.path.join(self.root, "c")
+        code, said = self.run_cli("collect", "--host", host, "--guest", guest, "--out", out)
+        self.assertEqual(0, code, said)
+        collected = os.path.join(out, os.listdir(out)[0])
+        code, said = self.run_cli("analyze", "--host", os.path.join(collected, "host"),
+                                  "--guest", os.path.join(collected, "guest"), "--out", out)
+        self.assertEqual(0, code, said)
+        code, said = self.run_cli("analyze", "--host", host, "--guest", guest, "--out", out)
+        self.assertEqual(0, code, said)
+
+    def test_logs_and_runs_list_what_is_there(self):
+        host, guest = self.sent_files()
+        with open(os.path.join(guest, "starsector.log"), "a") as handle:
+            handle.write("9 [x] WARN Coop guest link died mid-session\n")
+        code, out = self.run_cli("logs", "--host", host, "--guest", guest)
+        self.assertEqual(0, code)
+        self.assertIn("link-died", out)
+        code, out = self.run_cli("runs", "--host", host, "--guest", guest)
+        self.assertIn("HOST", out)
+        self.assertIn("GUEST", out)
+
+    def test_the_log_is_cut_to_the_recordings_own_launch(self):
+        lines = ["Starting Starsector 0.98.5a-RC9", "old problem",
+                 "Coop selftest record on: writing saves/common/coop_selftest_111_0.json.data", "run 111 line",
+                 "Coop selftest record on: writing saves/common/coop_selftest_222_0.json.data", "run 222 line",
+                 "Starting Starsector 0.98.5a-RC9", "next launch"]
+        self.assertEqual(lines[0:4], cli.log_for_run(lines, "111"), "from the game start, version line included")
+        self.assertEqual([lines[4], "run 222 line"], cli.log_for_run(lines, "222"))
+        self.assertEqual(lines, cli.log_for_run(lines, "999"))
+
+
+if __name__ == "__main__":
+    unittest.main()
