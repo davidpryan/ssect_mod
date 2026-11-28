@@ -4,6 +4,7 @@
 #
 #   coop-mac.sh check   [APP]          show what the script finds in the app, change nothing
 #   coop-mac.sh install [APP]          build both mods, install them, patch the classpath, enable mods
+#   coop-mac.sh enable  [APP]          tick the mods (and their libraries) without rebuilding
 #   coop-mac.sh test    [APP]          run the starsector-coop unit tests against this game's jars
 #   coop-mac.sh guest-copy [APP] [COPY]  copy the app for a second window (default ~/Applications/Starsector-Guest.app)
 #   coop-mac.sh role    APP host|guest|off [HOST]   host on 7777, join HOST:7777 (default 127.0.0.1), or neither;
@@ -41,6 +42,45 @@ resolve_app() {
   JAVA_BIN="$(find "$APP" -path '*/bin/java' -type f 2>/dev/null | head -1 || true)"
 }
 
+# The folder holding the mod with this id (from its mod_info.json), or nothing.
+mod_dir() {
+  python3 - "$MODS" "$1" <<'PY'
+import os, re, sys
+mods, want = sys.argv[1], sys.argv[2].lower()
+for d in sorted(os.listdir(mods)):
+    p = os.path.join(mods, d, "mod_info.json")
+    try: s = open(p, encoding="utf-8", errors="replace").read()
+    except OSError: continue
+    m = re.search(r'"id"\s*:\s*"([^"]+)"', s)
+    if m and m.group(1).lower() == want:
+        print(os.path.join(mods, d)); break
+PY
+}
+
+# Mods the stack needs: LunaLib (Cooperative Combat's settings) and LazyLib (LunaLib's Kotlin
+# runtime; without it the game stops at load with "kotlin/jvm/internal/Intrinsics").
+REQUIRED_MODS="lunalib:LunaLib lw_lazylib:LazyLib"
+# Nexerelin also needs MagicLib; both are checked only when Nexerelin is installed.
+NEX_MODS="MagicLib:MagicLib"
+
+check_libs() {
+  local missing="" entry id name dir
+  for entry in $REQUIRED_MODS; do
+    id="${entry%%:*}"; name="${entry#*:}"; dir="$(mod_dir "$id")"
+    say "$(printf '%-14s' "$name:")${dir:-NOT FOUND - download it and unzip it into $MODS}"
+    [ -n "$dir" ] || missing="$missing $name"
+  done
+  if [ -n "$(mod_dir nexerelin)" ]; then
+    say "Nexerelin:    $(mod_dir nexerelin)"
+    for entry in $NEX_MODS; do
+      id="${entry%%:*}"; name="${entry#*:}"; dir="$(mod_dir "$id")"
+      say "$(printf '%-14s' "$name:")${dir:-NOT FOUND - Nexerelin needs it}"
+      [ -n "$dir" ] || missing="$missing $name"
+    done
+  fi
+  MISSING_LIBS="$missing"
+}
+
 show() {
   say "App:          $APP"
   say "Game jars:    $CORE"
@@ -48,7 +88,7 @@ show() {
   say "Launch file:  ${LAUNCH:-NOT FOUND}"
   say "Game Java:    ${JAVA_BIN:-NOT FOUND}"
   if [ -n "$JAVA_BIN" ]; then "$JAVA_BIN" -version 2>&1 | head -1 | sed 's/^/              /' || true; fi
-  say "LunaLib jar:  $(find "$MODS" -ipath '*luna*' -name '*.jar' 2>/dev/null | head -1 || true)"
+  check_libs
   if [ -n "$LAUNCH" ]; then
     if grep -q "$FORKS_MARK" "$LAUNCH"; then say "Classpath:    coop-forks.jar is on it"
     else say "Classpath:    coop-forks.jar is NOT on it yet"; fi
@@ -131,7 +171,10 @@ if os.path.exists(path):
     try: data = json.load(open(path))
     except Exception: pass
 mods = data.setdefault("enabledMods", [])
-for m in ("lunalib", "CoOpCombat", "coop"):
+want = ["lunalib", "lw_lazylib", "CoOpCombat", "coop"]
+if "nexerelin" in [m.lower() for m in mods]:
+    want.append("MagicLib")        # Nexerelin stays as you set it; MagicLib follows it
+for m in want:
     if m not in mods: mods.append(m)
 json.dump(data, open(path, "w"), indent=2)
 print("Enabled:      " + ", ".join(mods))
@@ -150,7 +193,8 @@ build_coop() {
 
 build_cc() {
   say "== Building Cooperative Combat (Archon fork)"
-  local luna; luna="$(find "$MODS" -ipath '*luna*' -name '*.jar' -not -ipath '*/coop*' | head -1 || true)"
+  local lunadir luna; lunadir="$(mod_dir lunalib)"
+  luna="$(find "${lunadir:-/nonexistent}" -name '*.jar' 2>/dev/null | head -1 || true)"
   [ -n "$luna" ] || die "LunaLib is not in $MODS. Download it, unzip it into that folder, then run install again"
   local out; out="$(mktemp -d)"
   # Every game jar, because the mod touches two engine classes (combat Ship, util Pair) outside the API.
@@ -169,8 +213,10 @@ build_cc() {
 cmd="${1:-check}"; shift || true
 case "$cmd" in
   check)   resolve_app "${1:-}"; show ;;
-  install) resolve_app "${1:-}"; show; find_jdk17; build_coop; build_cc; patch_classpath; enable_mods
-           say "Done. Start the game; the mod list should show Starsector Coop V1, Cooperative Combat and LunaLib ticked." ;;
+  install) resolve_app "${1:-}"; show
+           [ -z "$MISSING_LIBS" ] || die "missing:$MISSING_LIBS. Unzip each into $MODS, then run install again"
+           find_jdk17; build_coop; build_cc; patch_classpath; enable_mods
+           say "Done. Start the game; the mod list should show Starsector Coop V1, Cooperative Combat, LunaLib and LazyLib ticked." ;;
   guest-copy)
            resolve_app "${1:-}"; src="$APP"; dst="${2:-$HOME/Applications/Starsector-Guest.app}"
            case "$dst" in *" "*) die "pick a copy path without spaces" ;; esac
@@ -179,8 +225,11 @@ case "$cmd" in
            xattr -dr com.apple.quarantine "$dst" 2>/dev/null || true
            resolve_app "$dst"; patch_classpath; show
            say "Copied to $dst. Its mods and saves are separate only if they live inside the app; check 'Mods folder' above." ;;
+  enable)  resolve_app "${1:-}"; check_libs
+           [ -z "$MISSING_LIBS" ] || die "missing:$MISSING_LIBS. Unzip each into $MODS first"
+           enable_mods ;;
   test)    resolve_app "${1:-}"; find_jdk17
            (cd "$COOP_SRC" && sh ./gradlew test -PstarsectorCore="$CORE") ;;
   role)    resolve_app "${1:-}"; set_role "${2:-}" "${3:-}"; show ;;
-  *) die "unknown command '$cmd' (check, install, test, guest-copy, role)" ;;
+  *) die "unknown command '$cmd' (check, install, enable, test, guest-copy, role)" ;;
 esac

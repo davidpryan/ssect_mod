@@ -118,6 +118,10 @@ foreach ($profile in @('host', 'guest')) {
         if (Test-Path -LiteralPath $dataDir) {
             Copy-Item -LiteralPath $dataDir -Destination $destMod -Recurse -Force
         }
+        $graphicsDir = Join-Path $modRoot 'graphics'
+        if (Test-Path -LiteralPath $graphicsDir) {
+            Copy-Item -LiteralPath $graphicsDir -Destination $destMod -Recurse -Force
+        }
         Set-Content -LiteralPath (Join-Path $modsRoot 'enabled_mods.json') -Value '{"enabledMods":["coop"]}' -Encoding ASCII
     }
 }

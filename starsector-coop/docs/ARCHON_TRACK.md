@@ -281,4 +281,4 @@ Confirmed by the API research (`archon-coop/research/API_REFERENCE.md`): allied 
 manager 0's reserves when combat-ready (`BattleCreationPluginImpl` L142-148); the spawn is followed by
 `removeFromReserves`. Follow Partner steers with `setMoveDestinationOverride`, because the fleet
 controller rewrites `setMoveDestination` every frame, and yields for two seconds after any mouse
-click. Its icon reuses Fight Alongside's `distress_call.png` until the mod ships its own.
+click. It has its own icon (`graphics/icons/abilities/coop_follow.png`).

@@ -63,8 +63,10 @@ On a Mac, follow `MAC_QUICKSTART.md` instead; its script does all four steps.
    jar in `starsector-core` plus LunaLib's jar on the classpath (it uses two engine classes outside
    the API). Pack the output into `jars/StarSectorCoOpCombat.jar`, and copy `text/*` to the mod
    folder's root next to `data/`, `graphics/` and `jars/`.
-4. Both players install the same three mods: starsector-coop, the Cooperative Combat fork and
-   LunaLib. For Nexerelin, both also install Nexerelin 0.12.3 from the same archive, with the same
+4. Both players install the same four mods: starsector-coop, the Cooperative Combat fork, LunaLib
+   and LazyLib (LunaLib needs it; without it the game stops at load with
+   `kotlin/jvm/internal/Intrinsics`). With Nexerelin, add MagicLib. Both mod lists must match, or the
+   connect is refused. For Nexerelin, both also install Nexerelin 0.12.3 from the same archive, with the same
    settings, and the host turns on *Nexerelin support* before the first session.
 
 ## Test plan (one or two evenings, two players)

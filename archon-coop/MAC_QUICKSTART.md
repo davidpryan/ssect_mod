@@ -15,8 +15,10 @@ going further.
    ```
    Use the `main` branch.
 3. Start Starsector once and quit, so its `mods` folder exists.
-4. Download **LunaLib** (from its forum thread or the Lukas04/StarsectorLunaLib releases on GitHub)
-   and unzip it into the game's `mods` folder. Step 1 below prints where that folder is.
+4. Download **LunaLib** and **LazyLib** from their forum threads, and unzip both into the game's
+   `mods` folder. Step 1 below prints where that folder is. LunaLib needs LazyLib: without it the
+   game stops at load with `Fatal: kotlin/jvm/internal/Intrinsics`. With Nexerelin, add
+   **MagicLib** too.
 
 ## 1. Look before changing anything
 
@@ -43,7 +45,11 @@ This does five things:
 - copies both into `mods/coop` and `mods/CoOpCombat`;
 - puts `coop-forks.jar` first on the game's classpath (the original launch file is saved next to
   it as `.coop-backup`);
-- ticks `lunalib`, `CoOpCombat` and `coop` in `enabled_mods.json`.
+- ticks `lunalib`, `lw_lazylib`, `CoOpCombat` and `coop` in `enabled_mods.json`, plus `MagicLib` when
+  Nexerelin is ticked.
+
+`install` stops before building if LunaLib or LazyLib is missing. `enable` ticks the mods again
+without rebuilding.
 
 The first run downloads Gradle, so it takes a few minutes.
 
@@ -53,8 +59,8 @@ tests. A few tests that check Windows paths may fail on a Mac; send the names of
 ## 3. Single-window check
 
 1. Open Starsector the usual way.
-2. In the launcher, untick **Fullscreen**, then check the mod list. **LunaLib**, **Cooperative
-   Combat** and **Starsector Coop V1** should all be ticked, with no red version warning.
+2. In the launcher, untick **Fullscreen**, then check the mod list. **LazyLib**, **LunaLib**,
+   **Cooperative Combat** and **Starsector Coop V1** should all be ticked, with no red version warning.
 3. Press **Play**, start a **New Game**, and get to the campaign map.
 4. Open the intel screen (`E`), pick the **Coop** tag, and open **Coop Options**.
 
