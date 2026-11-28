@@ -61,4 +61,18 @@ public final class CoopPartnerPilot {
         return "Coop: to fly your flagship, open your Parsec or Steam Remote Play stream to " + who
                 + "'s screen and press Cooperative Combat's Pilot Next Ship key.";
     }
+
+    /** Shown once when joint command is on and the partner's ships take orders from this player. */
+    public static String jointCommandBanner(int ships) {
+        return "Coop: joint command. Your partner's " + ships + (ships == 1 ? " ship takes" : " ships take")
+                + " your orders from the tactical map for this battle.";
+    }
+
+    /**
+     * Whether the combat plugin has anything to do. Tagging and the flagship deploy serve
+     * Cooperative Combat; joint command works without it.
+     */
+    public static boolean pluginActive(boolean coopCombatEnabled, boolean jointCommand) {
+        return coopCombatEnabled || jointCommand;
+    }
 }

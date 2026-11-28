@@ -357,6 +357,8 @@ public class CoopModPlugin extends BaseModPlugin {
         // predates 0.1.4 or not. Idempotent, and the toggle's own state persists with the fleet, so
         // this only ever adds the ability and never resets the player's answer.
         ensureAllyAbility(Global.getSector());
+        ensureCoopAbility(Global.getSector(), coop.campaign.CoopFollowPartnerAbility.ABILITY_ID,
+                "Follow Partner");
         netService = new CoopNetService();
         // Before the pump installs: no session can be active yet, so this only ever sees mirrors
         // orphaned by a previous session's save (see CoopMirrorOrphanSweeper).
@@ -431,7 +433,16 @@ public class CoopModPlugin extends BaseModPlugin {
      *         (test seam)
      */
     static boolean ensureAllyAbility(com.fs.starfarer.api.campaign.SectorAPI sector) {
-        String id = CoopAllyToggleAbility.ABILITY_ID;
+        return ensureCoopAbility(sector, CoopAllyToggleAbility.ABILITY_ID, "ally");
+    }
+
+    /**
+     * Grants one of this mod's own toggles to the player the way {@link #ensureAllyAbility} grants
+     * {@code coop_ally}: known to the character, on the fleet, and on a free ability-bar slot.
+     * Archon track's {@code coop_follow} goes through here too.
+     */
+    static boolean ensureCoopAbility(com.fs.starfarer.api.campaign.SectorAPI sector, String id,
+                                     String label) {
         try {
             if (sector == null) {
                 return false;
@@ -462,8 +473,8 @@ public class CoopModPlugin extends BaseModPlugin {
             }
             return changed;
         } catch (RuntimeException | LinkageError ex) {
-            CoopLog.warn(CoopModPlugin.class, "Coop could not add the ally toggle to the player fleet;"
-                    + " this fleet will never be pulled into the partner's battles", ex);
+            CoopLog.warn(CoopModPlugin.class, "Coop could not add the " + label
+                    + " toggle (" + id + ") to the player fleet", ex);
             return false;
         }
     }

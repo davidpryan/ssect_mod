@@ -46,7 +46,9 @@ public final class CoopAbilityArbiter {
             // fleet too. The bit the other engine needs travels on the fleet snapshot instead
             // (CoopFleetSnapshot#allyAllowed), which is state rather than an event and so cannot
             // drift out of step with the toggle it describes.
-            CoopAllyToggleAbility.ABILITY_ID);
+            CoopAllyToggleAbility.ABILITY_ID,
+            // Archon track's follow toggle: steers only the activating player's own fleet.
+            CoopFollowPartnerAbility.ABILITY_ID);
 
     /**
      * Vanilla ability ids that touch shared / NPC / world state and must be host-arbitrated. Kept as

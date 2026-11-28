@@ -138,6 +138,11 @@
 	# true|false | applies: immediately | Archon track
 	"coop.sharedTreasury":false,
 
+	# Archon track, experimental. true lets the player fighting a battle order the partner's
+	# allied ships from the tactical map. Read once when each battle starts.
+	# true|false | applies: next battle | Archon track
+	"coop.jointCommand":false,
+
 
 	##############################################################
 	# Tier: client preferences (local only, never synced)

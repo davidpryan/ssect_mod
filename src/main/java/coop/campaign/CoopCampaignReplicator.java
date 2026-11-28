@@ -7216,7 +7216,7 @@ public final class CoopCampaignReplicator
     }
 
     /** The wire half of {@link CoopCreditTransfer}, bound to this replicator's session and service. */
-    private final class GrantLink implements CoopCreditTransfer.Link {
+    private final class GrantLink implements CoopCreditTransfer.Link, CoopSharedTreasury.Link {
 
         @Override
         public boolean canSend() {

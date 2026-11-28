@@ -286,7 +286,8 @@ Owns: every wire type, since the enum lives here.
   Evidence and unresolved M3 edge cases are in [the native acceptance report](P26_M3_NATIVE_ACCEPTANCE_2026-10-20.md).
 - `CoopSharedTreasury` (Archon track: opt-in `coop.sharedTreasury` policy; mirrors every local
   wallet change to the partner as a `CREDITS_GRANT` with a `treasury:` reason, ticked from the pump
-  beside colony income). `CoopRepDelta` / `CoopFactionRelations` / `CoopCommissionSync` / `CoopCreditTransfer` /
+  beside colony income). `CoopFollowPartnerAbility` / `CoopFollowPartner` (Archon track: the local
+  `coop_follow` toggle that steers the player fleet to within 250 units of the partner's mirror). `CoopRepDelta` / `CoopFactionRelations` / `CoopCommissionSync` / `CoopCreditTransfer` /
   `CoopAbilityArbiter` / `CoopAbilityEffectApplier` / `CoopOrbitSync` / `CoopCampaignEventListener` /
   `CoopStoryChainGate` / `CoopDelimited` / `CoopAllyToggleAbility` (Phase 33: the `coop_ally` row in
   `data/campaign/abilities.csv`, a toggle whose effect is nothing and whose state is everything). Owns `MARKET_OPEN`, `MARKET_SNAPSHOT`, `MARKET_TXN`,
@@ -321,10 +322,12 @@ Owns: every wire type, since the enum lives here.
   installs the input listeners; `CoopSharedPauseCoordinator` computes the effective pause;
   `CoopFastForwardLock` owns every `MethodHandles` touch of the engine's fast-forward state;
   `CoopClockReconciler` converges the guest's clock. Owns `TIME_SNAPSHOT`, `PAUSE_INTENT`.
-- **`coop.combat`** (14) - own-fleet battles plus the Phase 33 AI ally. `CoopBattleBridge`;
+- **`coop.combat`** (15) - own-fleet battles plus the Phase 33 AI ally. `CoopBattleBridge`;
   `CoopBattleStatus` + `CoopBattleStatusCombatPlugin`; `CoopPartnerPilot` +
   `CoopPartnerPilotCombatPlugin` (Archon track: tags the partner's ships for the Cooperative Combat
-  fork and deploys the partner's flagship; inert unless `CoOpCombat` is enabled);
+  fork and deploys the partner's flagship; inert unless `CoOpCombat` is enabled or
+  `coop.jointCommand` is on); `CoopJointCommand` (clears and restores the combat-ship ally flag on
+  partner ships for the experimental joint-command policy);
   `CoopBattleResult` + `CoopBattleResultReconciler`; `CoopNpcThreatWatcher` (vanilla pursuit AI ->
   guest local combat; its per-frame battle eject skips a partner mirror whose
   `CoopMirrorTags.ALLY_ALLOWED_FLAG` is set, since that mirror is in the fight because its owner
