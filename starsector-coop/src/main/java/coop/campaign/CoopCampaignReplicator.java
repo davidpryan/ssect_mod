@@ -405,6 +405,17 @@ public final class CoopCampaignReplicator
     private boolean desiredWarningsReceived;
     private long nextWarningReconcileAtMillis;
 
+    // Archon track, shared host bounties (Phase 34 design): the host reads its vanilla person bounties
+    // on a slow tick and sends the whole set on change; the guest reconciles its own entries against
+    // it. Same shape as the expedition warnings above.
+    private final CoopBountyAuthority bountyAuthority = new CoopBountyAuthority();
+    private long nextBountyPollAtMillis;
+    private String lastBountySetHash = "";
+    private List<CoopHostBounty> desiredBounties = List.of();
+    private boolean desiredBountiesReceived;
+    private long nextBountyReconcileAtMillis;
+    private long nextBountyStyleAtMillis;
+
     // Phase 12c bar pool: the host polls the global portside bar pool and pushes the ordered list on
     // change. Two seconds is well inside a dock-to-bar-click, and the pool only ever changes on
     // BarEventManager's 0.4-0.6 day generation tick or when someone accepts an offer.
@@ -546,6 +557,7 @@ public final class CoopCampaignReplicator
         colonyMgmtPoll.armBaseline();
         lastColonyMgmtPollMillis = 0L;
         resetExpeditionWarningStreams();
+        resetBountyStreams();
         // S4-F: a session start is a new sector as far as the sweep is concerned (a fresh save, or a
         // rejoin into a campaign whose systems this replicator has never covered), so the cursor
         // restarts at the first system and the cycle counters restart with it.
@@ -617,6 +629,12 @@ public final class CoopCampaignReplicator
         resetExpeditionWarningStreams();
         desiredWarnings = List.of();
         desiredWarningsReceived = false;
+        // The shared bounties are coop-owned intel too, and a solo load must not show them.
+        clearMirroredBounties(sector);
+        resetBountyStreams();
+        desiredBounties = List.of();
+        desiredBountiesReceived = false;
+        bountyAuthority.reset();
         if (raidCapture != null) {
             raidCapture.reset();
         }
@@ -710,6 +728,7 @@ public final class CoopCampaignReplicator
             case COLONY_MGMT -> handleColonyMgmt(message);
             case COLONY_INCOME -> handleColonyIncome(message);
             case EXPEDITION_WARNING -> handleExpeditionWarning(message);
+            case BOUNTY_SET -> handleBountySet(message);
             case ABILITY_ACTIVATE -> hostHandleAbilityActivate(message);
             case ORBIT_SNAPSHOT -> applyOrbitSnapshot(message);
             case CREDITS_GRANT -> handleCreditsGrant(message);
@@ -951,7 +970,8 @@ public final class CoopCampaignReplicator
 
     private static boolean guestFactionActionsEnabled() {
         try {
-            return coop.config.CoopOptionsPolicy.active().effectiveBool(CoopGuestRelationWatcher.KEY);
+            return coop.config.CoopArchonMode.on(coop.config.CoopOptionsPolicy.active(),
+                    CoopGuestRelationWatcher.KEY);
         } catch (RuntimeException ex) {
             return false;
         }
@@ -4357,6 +4377,211 @@ public final class CoopCampaignReplicator
     private static IntelManagerAPI intelManager(SectorAPI sector) {
         SectorAPI resolved = sector == null ? Global.getSector() : sector;
         return resolved == null ? null : resolved.getIntelManager();
+    }
+
+    // ---- Archon track: shared host bounties ----------------------------------------------------
+
+    /**
+     * Whether the host shares its bounties: the host policy {@code coop.guestQuests} (or Archon mode,
+     * if it ever covers that option). Read on the host only; the guest applies whatever set arrives.
+     */
+    private static boolean sharedBountiesEnabled() {
+        try {
+            return coop.config.CoopArchonMode.on(coop.config.CoopOptionsPolicy.active(),
+                    coop.config.CoopOptionsRegistry.GUEST_QUESTS);
+        } catch (RuntimeException | LinkageError ex) {
+            return false;
+        }
+    }
+
+    private static boolean treasuryShared() {
+        try {
+            return coop.config.CoopArchonMode.on(coop.config.CoopOptionsPolicy.active(),
+                    coop.config.CoopOptionsRegistry.SHARED_TREASURY);
+        } catch (RuntimeException | LinkageError ex) {
+            return false;
+        }
+    }
+
+    /**
+     * Host: read the person bounties and send the set when it changed. Guest: reconcile the entries
+     * on a slow tick, and make each live target in its own location the pirate vanilla would make it.
+     */
+    public void tickSharedBounties() {
+        if (!isActive() || !service.isConnected()) {
+            return;
+        }
+        try {
+            if (isHost()) {
+                tickBountiesHost();
+            } else if (isGuest()) {
+                tickBountiesGuest();
+            }
+        } catch (RuntimeException | LinkageError ex) {
+            CoopLog.warn(CoopCampaignReplicator.class, "Failed to sync coop shared bounties", ex);
+        }
+    }
+
+    private void tickBountiesHost() {
+        long nowMillis = now();
+        if (nowMillis < nextBountyPollAtMillis) {
+            return;
+        }
+        nextBountyPollAtMillis = nowMillis + CoopBountySync.HOST_POLL_INTERVAL_MILLIS;
+        List<CoopHostBounty> bounties;
+        String hash;
+        if (sharedBountiesEnabled()) {
+            bounties = bountyAuthority.captureHost(intelManager(Global.getSector()), session.localPlayerId());
+            if (bounties == null) {
+                // No reading this poll, which must not go out as "no bounties".
+                return;
+            }
+            hash = CoopHostBounty.setHash(bounties);
+            if (hash.equals(lastBountySetHash)) {
+                return;
+            }
+        } else {
+            if (lastBountySetHash.isEmpty()) {
+                // Off, and nothing was ever sent this session: nothing on the wire.
+                return;
+            }
+            // Turned off mid-session: one empty set clears what the guest shows.
+            bounties = List.of();
+            hash = "";
+        }
+        lastBountySetHash = hash;
+        send(CoopMessages.bountySet(session.sessionId(), service.nextSeq(), nowMillis,
+                CoopHostBounty.encodeSet(bounties)));
+        CoopLog.info(CoopCampaignReplicator.class, "Coop sent BOUNTY_SET bounties=" + bounties.size());
+    }
+
+    private void tickBountiesGuest() {
+        if (!desiredBountiesReceived) {
+            return;
+        }
+        long nowMillis = now();
+        if (nowMillis >= nextBountyStyleAtMillis) {
+            nextBountyStyleAtMillis = nowMillis + CoopBountySync.GUEST_STYLE_INTERVAL_MILLIS;
+            styleBountyTargets();
+        }
+        if (nowMillis < nextBountyReconcileAtMillis) {
+            return;
+        }
+        nextBountyReconcileAtMillis = nowMillis + CoopBountySync.GUEST_RECONCILE_INTERVAL_MILLIS;
+        IntelManagerAPI intel = intelManager(Global.getSector());
+        if (intel == null) {
+            return;
+        }
+        replayGuard.begin();
+        try {
+            CoopBountySync.Summary summary = CoopBountySync.apply(
+                    new CoopBountySync.SectorBountyWorld(intel, session.localPlayerId()), desiredBounties);
+            if (!summary.isNoOp()) {
+                CoopLog.info(CoopCampaignReplicator.class, "Coop reconciled shared bounties " + summary);
+            }
+        } finally {
+            replayGuard.end();
+        }
+    }
+
+    private void styleBountyTargets() {
+        try {
+            SectorAPI sector = Global.getSector();
+            CampaignFleetAPI player = sector == null ? null : sector.getPlayerFleet();
+            if (player == null) {
+                return;
+            }
+            int changed = CoopBountySync.styleTargets(player.getContainingLocation(),
+                    CoopBountySync.activeTargetIds(desiredBounties));
+            if (changed > 0) {
+                CoopLog.info(CoopCampaignReplicator.class,
+                        "Coop made " + changed + " shared bounty target(s) hostile in the guest's location");
+            }
+        } catch (RuntimeException | LinkageError ex) {
+            CoopLog.warn(CoopCampaignReplicator.class, "Coop could not style shared bounty targets", ex);
+        }
+    }
+
+    /** Stores an inbound set; the reconcile runs on the next tick, as for expedition warnings. */
+    private void handleBountySet(CoopMessages.Message message) {
+        if (!isGuest()) {
+            return;
+        }
+        desiredBounties = CoopHostBounty.decodeSet(CoopMessages.requiredPayloadString(message, "bounties"));
+        desiredBountiesReceived = true;
+        nextBountyReconcileAtMillis = 0L;
+        nextBountyStyleAtMillis = 0L;
+        CoopLog.info(CoopCampaignReplicator.class, "Coop received BOUNTY_SET bounties=" + desiredBounties.size());
+    }
+
+    /**
+     * Host, before the guest's {@code BATTLE_RESULT} is reconciled: pay every live bounty whose target
+     * the guest killed, through the bounty's own vanilla payout. With shared credits off, the payout is
+     * then forwarded to the guest, who made the kill. Never throws.
+     */
+    public void creditPartnerBounties(coop.combat.CoopBattleResult result) {
+        try {
+            if (!isHost() || !isActive() || result == null || !sharedBountiesEnabled()) {
+                return;
+            }
+            String partner = result.engagingPlayerId();
+            if (partner.isEmpty() || partner.equals(session.localPlayerId())) {
+                return;
+            }
+            SectorAPI sector = Global.getSector();
+            if (sector == null) {
+                return;
+            }
+            List<CoopBountyAuthority.Target> targets =
+                    CoopBountyAuthority.liveTargets(intelManager(sector), sector.getPlayerFleet());
+            if (targets.isEmpty()) {
+                return;
+            }
+            List<CoopBountyAuthority.Credit> credits = CoopBountyAuthority.creditPartnerKills(targets, result);
+            boolean shared = treasuryShared();
+            for (CoopBountyAuthority.Credit credit : credits) {
+                bountyAuthority.noteCollected(credit.bountyId(), partner);
+                if (CoopBountySync.forwardsPayout(credit.payment(), shared)) {
+                    creditTransfer.forwardBountyPayout(credit.payment(),
+                            CoopBountySync.grantReason(credit.bountyId()), credit.personName());
+                }
+            }
+            if (!credits.isEmpty()) {
+                // Show the guest the completed bounty now rather than at the next poll.
+                nextBountyPollAtMillis = 0L;
+            }
+        } catch (RuntimeException | LinkageError ex) {
+            CoopLog.warn(CoopCampaignReplicator.class, "Coop shared bounty kill credit failed", ex);
+        }
+    }
+
+    /** Session edge: the host resends its whole set, and the guest reconciles at once. */
+    private void resetBountyStreams() {
+        nextBountyPollAtMillis = 0L;
+        nextBountyReconcileAtMillis = 0L;
+        nextBountyStyleAtMillis = 0L;
+        lastBountySetHash = "";
+    }
+
+    private void clearMirroredBounties(SectorAPI sector) {
+        try {
+            IntelManagerAPI intel = intelManager(sector);
+            if (intel == null) {
+                return;
+            }
+            int cleared = new CoopBountySync.SectorBountyWorld(intel, session.localPlayerId()).clearAll();
+            if (cleared > 0) {
+                CoopLog.info(CoopCampaignReplicator.class,
+                        "Coop cleared " + cleared + " shared bounties on session end");
+            }
+        } catch (RuntimeException | LinkageError ex) {
+            CoopLog.warn(CoopCampaignReplicator.class, "Failed to clear shared bounties", ex);
+        }
+    }
+
+    /** The host's set as the guest last received it; for the bridge and tests. */
+    public List<CoopHostBounty> desiredSharedBounties() {
+        return desiredBounties;
     }
 
     private void handleWorldDelta(CoopMessages.Message message) {

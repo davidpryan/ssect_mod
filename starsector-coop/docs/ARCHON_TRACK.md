@@ -11,10 +11,10 @@ of Nick XR's Cooperative Combat (MIT, https://bitbucket.org/NickWWest/starsector
 
 | Feature | Where | Default |
 | --- | --- | --- |
-| Archon mode: one switch for every shared-faction rule below, and joint command as `CO_ADMIRALS` | `coop.config.CoopArchonMode`, host policy `coop.archonMode` | on |
-| Shared treasury: one wallet for both players | `coop.campaign.CoopSharedTreasury`, host policy `coop.sharedTreasury` | off |
-| Shared story points: one pool, first session keeps the higher | `CoopSharedTreasury` in MAX mode under `sp:` reasons, host policy `coop.sharedStoryPoints` | off |
-| Free skill respec: the vanilla respec's story point comes back | `coop.campaign.CoopFreeRespec`, host policy `coop.freeRespec` | off |
+| Archon mode: one switch for every sharing rule below (all but experimental joint command), and joint command as `CO_ADMIRALS` | `coop.config.CoopArchonMode`, host policy `coop.archonMode` | on |
+| Shared treasury: one wallet for both players | `coop.campaign.CoopSharedTreasury`, host policy `coop.sharedTreasury` | on (Archon mode) |
+| Shared story points: one pool, first session keeps the higher | `CoopSharedTreasury` in MAX mode under `sp:` reasons, host policy `coop.sharedStoryPoints` | on (Archon mode) |
+| Free skill respec: the vanilla respec's story point comes back | `coop.campaign.CoopFreeRespec`, host policy `coop.freeRespec` | on (Archon mode) |
 | Partner Exchange: give ships or send cargo to the partner; its tooltip says why it is greyed out | `coop.campaign.CoopExchangeAbility` (`coop_exchange`, local) and `CoopGift` over `COOP_GIFT`; every sentence in `CoopExchangeText` | on the ability bar |
 | Session-start tips: once per load, a few feed lines when the session first goes live (the co-op abilities, Archon mode, where the shared rules are) | `coop.ui.CoopSessionTips`, transient | always |
 | Partner's ships fight with their real loadouts | `coop.fleet.CoopMirrorRefits` over `FLEET_REFIT`, sent while the owner's Fight Alongside is on | with Fight Alongside |
@@ -22,9 +22,9 @@ of Nick XR's Cooperative Combat (MIT, https://bitbucket.org/NickWWest/starsector
 | Partner ships tagged for Cooperative Combat in joint battles | `coop.combat.CoopPartnerPilotCombatPlugin` | on only when `CoOpCombat` is enabled |
 | Partner flagship deployed if the allied admiral held it back | same plugin, once, 4 to 15 s into the battle | same |
 | "Open your stream" hints on both screens | combat message on the pilot's screen; campaign feed line on the owner's when `ALLY_BATTLE_JOIN` lands | same |
-| Shared experience: both players level up together | `CoopSharedTreasury` in MAX mode under `xp:` reasons, host policy `coop.sharedXp` | off |
+| Shared experience: both players level up together | `CoopSharedTreasury` in MAX mode under `xp:` reasons, host policy `coop.sharedXp` | on (Archon mode) |
 | Partner's officers get their vanilla share of battle XP | `CoopPartnerOfficerXp` + `CoopCampaignReplicator.tickPartnerOfficerXp`, `oxp:<member>` grants | with `coop.sharedXp` |
-| Recovery offer for ships lost in the partner's battle | `CoopPartnerRecovery` / `CoopRecoveryPen`, host policy `coop.allyRecovery` | off |
+| Recovery offer for ships lost in the partner's battle | `CoopPartnerRecovery` / `CoopRecoveryPen`, host policy `coop.allyRecovery` | on (Archon mode) |
 | Joint command over the stream (route B hotkeys) and the partner's own tactical map (route A) | `coop.joint` add-on, host policy `coop.joint.mode`, orders free with `coop.joint.cp` `FREE` | `OFF`; `CO_ADMIRALS` under Archon mode |
 | Joint command: the fighting player orders the partner's deployed ships from the tactical map | `coop.combat.CoopJointCommand`, host policy `coop.jointCommand` | off (experimental) |
 | Follow Partner: your fleet keeps pace about half the follow distance behind your moving partner, and closes to within it when they stop; a click hands you the helm for 2 s and for as long as you stay inside the ring | `coop.campaign.CoopFollowPartnerAbility` (`coop_follow`, local) carrying out `CoopFollowSteering`; distance is the client setting `coop.followDistance` (100 to 2000) | off until toggled |
@@ -33,9 +33,10 @@ of Nick XR's Cooperative Combat (MIT, https://bitbucket.org/NickWWest/starsector
 | Player 2 gets their flagship automatically | Cooperative Combat fork, LunaLib `p2_AUTO_PILOT_PARTNER_FLAGSHIP` | off |
 | Shared doctrine (auto-retreat lines, stance, which fleets), set by either player on the Coop Options page | host policy `coop.joint.doctrine`; a guest's edit travels as `JOINT_DOCTRINE` | none set |
 | Fleet orders on Right Ctrl or Right Option plus your Cooperative Combat keys (Mac keys on a Mac); the fighting player orders the partner's ships on the modifier plus the navigation block (plus 8, 9, 0, backslash and delete on a Mac) | `coop.joint` (`JointKeyBindings`, `JointPlatform`) and the fork, which publishes `coop.ccKeys.p2` and ignores its keys while one of `coop.orderModifierKeys` is held | on with joint command |
-| Nexerelin support: market owners, sizes and new NPC colonies copied from the host; the guest stops running Nexerelin's world sims; mirrors Nexerelin's battle dialog pulls in are put back out | `coop.compat.nex`, host policy `coop.nexerelinCompat` | off |
-| The guest's own quests and bounties: fleets its own missions spawn are kept and fought on the guest, and shown to the host as unengageable mirrors | `coop.compat.quests`, host policy `coop.guestQuests` | off |
-| The guest's own faction moves: NPC relation changes the guest's game makes (Nexerelin agents and peace, quest outcomes) are folded in by the host and shared | `coop.campaign.CoopGuestRelationWatcher`, `GUEST_REP_DELTA` type `FACTION_PAIR`, host policy `coop.guestFactionActions` | off |
+| Nexerelin support: market owners, sizes and new NPC colonies copied from the host; the guest stops running Nexerelin's world sims; mirrors Nexerelin's battle dialog pulls in are put back out | `coop.compat.nex`, host policy `coop.nexerelinCompat` | on (Archon mode) |
+| The guest's own quests and bounties: fleets its own missions spawn are kept and fought on the guest, and shown to the host as unengageable mirrors | `coop.compat.quests`, host policy `coop.guestQuests` | on (Archon mode) |
+| Shared host bounties: the host's person bounties show on the guest's intel screen, and the guest's kill of a target pays (the shared wallet, or the guest's own with separate wallets) | `coop.campaign.CoopBountyAuthority` / `CoopBountySync` / `CoopPersonBountyIntel`, `BOUNTY_SET`, host policy `coop.guestQuests` | on (Archon mode) |
+| The guest's own faction moves: NPC relation changes the guest's game makes (Nexerelin agents and peace, quest outcomes) are folded in by the host and shared | `coop.campaign.CoopGuestRelationWatcher`, `GUEST_REP_DELTA` type `FACTION_PAIR`, host policy `coop.guestFactionActions` | on (Archon mode) |
 
 Everything already shared stays as shipped: planets, colonies and raids, station storage (also how
 ships move between fleets), reputation, markets, the clock and fast-forward, and the Phase 33
@@ -260,20 +261,64 @@ host still the one authority for the shared world. Feasibility report:
   player-reputation path.
 - **No new message types.** `CoopMessageTypePolicyTest` is unchanged; `NPC_FLEET_SET` simply flows
   the other way too, and `CoopRepDelta.TargetType` gains `FACTION_PAIR`.
-- **Off.** Both policies default off. With `coop.guestQuests` off the sweep is unchanged and the host
-  drops any guest mirrors on its next frame; with `coop.guestFactionActions` off the host ignores
+- **On by default.** Archon mode, on by default, covers both policies (the owner asked for everything
+  as shared as possible, 2026-11-28); each keeps its own switch for a campaign with Archon mode off.
+  With `coop.guestQuests` off (and Archon mode off) the sweep is unchanged and the host drops any
+  guest mirrors on its next frame; with `coop.guestFactionActions` off the host ignores
   `FACTION_PAIR` and the guest's watcher is reset.
 
 Known gaps, by design for this pass:
 
-- A host-posted bounty the guest kills pays nobody (the reconciler despawns the host fleet with no
-  battle parameter, so the host's intel does not pay, and the guest's game never had the intel).
-- Vanilla person bounties for the guest stay off: `PersonBountyManager` is a suppressed spawner.
+- Vanilla person bounties for the guest's own game stay off: `PersonBountyManager` is a suppressed
+  spawner. The guest sees and collects the host's instead ("Shared host bounties design" below).
 - A quest fleet with none of the marks is still swept; a mod can opt it in with `$coopGuestOwned`.
 - Host mirrors of guest fleets glide on 1 Hz samples; under fast-forward they step about once a
   second.
 - Nexerelin alliances, an agent's market effects (destabilize, sabotage, rebellion), and Nexerelin's
   intel for the host's invasions stay on the engine that made them.
+
+## Shared host bounties design (`coop.guestQuests`, `BOUNTY_SET`)
+
+Branch `archon/shared-bounties`, the person-bounty half of the plan's Phase 34. The owner's pick:
+both players see the host's bounties and either one's kill pays.
+
+| State | Owner | How it crosses |
+| --- | --- | --- |
+| The host's person bounties (vanilla `PersonBountyIntel`) | the host | host to guest as `BOUNTY_SET`: the whole visible set as `CoopHostBounty` records, polled every 2 s and sent only when its hash changes. Reliable TCP, set-reconciled like `EXPEDITION_WARNING`, and it survives the drop edge |
+| The guest's entries | the guest, from the host's set | one `CoopPersonBountyIntel` per record, added, updated and removed every 3 s by `CoopBountySync.plan`; primitives and strings only |
+| Whether the partner's battle killed a target | the host | read from the partner's `BATTLE_RESULT` before `CoopBattleResultReconciler.apply` runs: the fleet destroyed, a crewless survivor, or the flagship lost (`CoopBountySync.partnerKilledTarget`) |
+| The payout | vanilla, on the host | `PersonBountyIntel.reportBattleOccurred` with `CoopPartnerKillBattle`, a synthetic battle with the host's player fleet on one side and the target on the other. Shared treasury on: the host's wallet gets it and the treasury mirrors it. Off: `CoopCreditTransfer.forwardBountyPayout` sends it on as `CREDITS_GRANT` reason `bounty:<id>`, so the guest's credits rise and the host's do not |
+
+- **Why the payout runs before the reconcile.** The reconcile removes the target's dead ships, and the
+  bounty's own advance then ends it `END_OTHER` with no reward because the flagship is gone. So the
+  pump runs the credit first, once per battle id (`hasApplied`); vanilla's `result != null` check
+  makes a second run a no-op anyway.
+- **How vanilla is made to pay.** `reportBattleOccurred` pays when the player is involved, the target is
+  involved and not on the player's side, and the target's flagship is no longer captained by the
+  bounty's person. `LiveTarget.payPartnerKill` removes the person's flagship from the host's copy of
+  the fleet first (a ship that would inherit the person as captain gets a random one), then calls
+  vanilla with the synthetic battle. The reward, the reputation, the intel's result text and the
+  shared bounty data then come out as they do solo. A battle the host itself fought is left to
+  vanilla, which has already paid it.
+- **Twin hulls.** Survivors match host ships by hull or variant count, so of two Eagles either could be
+  removed. The reconcile now keeps the ship whose captain came back named on the partner's mirror
+  (`survivorCaptainsFirst`), and the kill rule says the flagship survived when a survivor carries the
+  person's name.
+- **Hostile on the guest.** Vanilla makes the target a pirate only while the host's player is in its
+  location and neutral otherwise, and the guest's mirror copies that. The guest makes the mirror of an
+  active target a pirate while the guest is in that location (`CoopBountySync.styleTargets`, once a
+  second) so it can engage it.
+- **Off.** With `coop.guestQuests` off the host reads no intel and sends nothing; turned off mid-session
+  it sends one empty set and the guest's entries go. The guest drops its entries when the session ends,
+  and an entry nothing refreshes for 10 days ends itself (the expedition warning's rule). Archon mode,
+  on by default, turns this on.
+- **One new message type.** `BOUNTY_SET` is in `CoopMessageTypePolicyTest`'s known and drop-edge tables
+  and nowhere else: not coalesced (a set replaces the last one anyway, and the guest acts on the newest
+  sequence), not a reliable one-shot.
+
+Out of scope for this pass: system bounties (each game still posts its own; the plan's
+`SystemBountyManager` suppression is not done), a MagicLib bounty the host took (the partner's kill of
+its target still pays nobody), and a host bounty the guest kills while the host is not connected.
 
 ## Joint battle flow
 
@@ -357,7 +402,7 @@ joiner's log says why once. The contract gains `coop.ccPilotRequests`, `coop.pil
 | 21 | Guest invades a market for the player | host gets the market and the `MarketTransferIntel`; guest's size matches the host's; no `refused guest market owner` warning |
 | 22 | Nexerelin colony expedition lands on the host | host log `Coop new NPC market`; the colony exists on the guest with the same name, owner and size; reconnect accepted |
 | 23 | Guest engages an NPC with another NPC fleet close by | guest log `Coop put mirror ... back out of the local battle`; the battle has one enemy fleet |
-| 24 | Nexerelin on, policy off | host feed line and log warning once per session; nothing else changes |
+| 24 | Nexerelin on, `coop.nexerelinCompat` and `coop.archonMode` both off | host feed line and log warning once per session; nothing else changes |
 | 25 | Either player changes the shared doctrine on the Coop Options page, then a joint battle | both pages agree; a ship under the hull line retreats by itself; as in `docs/JOINT_COMMAND.md` "Then the shared doctrine" |
 | 26 | `coop.guestQuests` on: the guest takes a contact mission that spawns a target fleet (or a MagicLib bounty) | guest log `Coop guest quest fleet kept: ... mission-important`; the fleet stays on the guest's map |
 | 27 | Same, on the host | host log `Coop guest quest fleets on the host: 1 [guest:...]`; the fleet is on the host's map near where the guest sees it, tooltip "the partner's quest"; clicking it starts no battle |
@@ -377,6 +422,14 @@ joiner's log says why once. The contract gains `coop.ccPilotRequests`, `coop.pil
 | 41 | Joint battle (the joiner's fleet there) with joint command on | their own ships head the list; after Close, the tactical map dialog comes up |
 | 42 | Hover over Partner Exchange in the lobby, then once the session is live | `Unavailable: the session has not started...` in red, then `Ready: <partner> is connected.` in green |
 | 43 | Start a session on both sides and wait 5 s on the campaign map | each feed shows `Co-op is live with <partner>`, the `coop_` abilities by name, and where the rules are; log `Coop session tips shown` once per load, not again after a reconnect |
+| 44 | `coop.guestQuests` on, the host has a person bounty | within about 2 s host log `Coop sent BOUNTY_SET bounties=1`; the guest's intel screen shows "Personal Bounty - <name>" with the host's reward, days left and hideout |
+| 45 | The guest flies to that target, the host elsewhere | the target is hostile on the guest's map and the guest can engage it |
+| 46 | The guest kills the target, shared treasury on | host log `Coop bounty paid for the partner's kill`; both wallets rise by the reward once; both intel screens read "Bounty Completed"; the host's reputation moves as it does solo |
+| 47 | Same with `coop.sharedTreasury` off | the guest's credits rise by the reward and the host's do not; guest feed `Bounty payout: N credits.`; host feed `Your partner collected the bounty on ...` |
+| 48 | The guest destroys only the escort of a target fleet with two ships of the flagship's hull | no payout; the bounty stays active; the host's fleet keeps the flagship with the person aboard |
+| 49 | The host kills a bounty itself | paid once, by vanilla; no `partner's kill` line; the guest's entry turns completed |
+| 50 | `coop.guestQuests` turned off mid-session | the guest's bounty entries go within about 3 s; no further `BOUNTY_SET` lines |
+| 51 | Save and reload the guest while it shows an entry | loads cleanly; the entry is back after the host's next set; in a solo load it ends itself after 10 days |
 
 Unverified until checks 26 to 33 run: that vanilla, MagicLib and the common faction mods mark
 their quest targets `$missionImportant` or listen to them from an intel at the moment the fleet joins
@@ -388,6 +441,14 @@ Nexerelin source (0.12.3): the agents' `RaiseRelations` / `LowerRelations` go th
 from sector persistent data, so it still works on the guest after the manager's script is removed.
 Its commissioner side effect on the player's own standing is a raw `adjustRelationship` that fires no
 reputation listener, so that part is lost: the host's 30 s standings snapshot puts the old value back.
+
+Unverified until checks 44 to 51 run: that `reportBattleOccurred` pays with the synthetic battle and
+nothing else it reads differs from a real one; that removing the flagship from the host's copy of the target
+does not hand the person to another ship through some path other than the one `payPartnerKill`
+checks; that the guest's pirate styling holds between host snapshots (the mirror re-factions only
+when the host's value changes, and the style tick puts it back within a second). Checked: the tree compiles
+against the 0.98.5a-RC9 game jars, `CoopPartnerKillBattle` included, and the bounty tests pass
+against them, including the mapping of every RC9 `BountyResultType` to a stage.
 
 Unverified until checks 19 to 24 run: that `ListenerManagerAPI.removeListenerOfClass` removes a
 listener registered as that exact class; that the guest's `NexFleetInteractionDialogPluginImpl` is the

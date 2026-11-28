@@ -46,11 +46,11 @@ class CoopGuestQuestFleetsTest {
     }
 
     @Test
-    void itIsAHostPolicyThatDefaultsOffAndArchonModeDoesNotCoverIt() {
+    void itIsAHostPolicyThatArchonModeTurnsOn() {
         CoopOptionsRegistry.Option option = CoopOptionsRegistry.require(CoopGuestQuestFleets.KEY);
         assertEquals(CoopOptionsRegistry.Tier.POLICY, option.tier());
-        assertEquals("false", option.defaultValue());
-        assertFalse(CoopArchonMode.COVERED.contains(CoopGuestQuestFleets.KEY));
+        assertEquals("false", option.defaultValue(), "its own switch; Archon mode, on by default, covers it");
+        assertTrue(CoopArchonMode.COVERED.contains(CoopGuestQuestFleets.KEY));
     }
 
     // ---- Which fleets are the guest's ---------------------------------------------------------

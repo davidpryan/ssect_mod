@@ -727,6 +727,11 @@ public class CoopNetPump implements EveryFrameScript {
      * shares the pump's injected clock.
      */
     private coop.compat.quests.CoopGuestQuestFleetSync questFleets;
+    /**
+     * Archon track, shared host bounties: pays a bounty whose target the guest's battle killed,
+     * before the reconcile. The campaign replicator's, read at call time; a test seam replaces it.
+     */
+    private java.util.function.Consumer<CoopBattleResult> partnerBountyCredit = this::creditPartnerBounties;
     private final CoopBarGenerationSuppressor barGenerationSuppressor = new CoopBarGenerationSuppressor();
     private final CoopNpcFleetReplicator npcFleetReplicator;
     private final CoopBaseAuthority baseAuthority;
@@ -3719,6 +3724,9 @@ public class CoopNetPump implements EveryFrameScript {
         campaignReplicator.tickSharedXp();
         t = profiler.split(SECTION_REPLICATOR_COLONY_INCOME, t);
         campaignReplicator.tickExpeditionWarnings();
+        // Archon track: the host's person bounties on the guest. Inert unless coop.guestQuests is on.
+        // Timed with the expedition warnings, the same kind of set, so the profiler pins nothing new.
+        campaignReplicator.tickSharedBounties();
         t = profiler.split(SECTION_REPLICATOR_EXPEDITIONS, t);
         // Phase 20 M6: runs after the inbound drain that would have applied the snapshot, so a
         // snapshot that arrived this frame releases the gate before the options are re-asserted.
@@ -4744,6 +4752,8 @@ public class CoopNetPump implements EveryFrameScript {
             case WORLD_DELTA, MARKET_OPEN, MARKET_SNAPSHOT, MARKET_TXN,
                  RAID_RESULT, SHIP_LOST,
                  COLONY_FOUNDED, COLONY_ABANDONED, COLONY_MGMT, COLONY_INCOME, EXPEDITION_WARNING,
+                 // Archon track: the host's bounties are a world fact; the edge does not undo them.
+                 BOUNTY_SET,
                  MISSION_POOL_SNAPSHOT, MISSION_CLAIM_REQUEST, MISSION_CLAIM_ACCEPT,
                  MISSION_CLAIM_REJECT,
                  REP_DELTA, GUEST_REP_DELTA, PLAYER_REP_SNAPSHOT, FACTION_REL_DELTA,
@@ -9653,6 +9663,12 @@ public class CoopNetPump implements EveryFrameScript {
                     payload.requiredString("outcome"),
                     (int) payload.requiredLong("engagingFleetSize"),
                     payload.requiredString("body"));
+            // Archon track, shared host bounties: before the reconcile despawns the target or takes
+            // its flagship out (which would end the bounty as "someone else got him"), pay any bounty
+            // whose target the guest killed. A battle already applied is not looked at again.
+            if (!battleResultReconciler.hasApplied(result.battleId())) {
+                partnerBountyCredit.accept(result);
+            }
             // Dedup guarantee: apply() is the battle-id ledger and returns false for a repeat, so a
             // resent BATTLE_RESULT cannot double-count the guest's battle.
             if (battleResultReconciler.apply(result)) {
@@ -10390,16 +10406,25 @@ public class CoopNetPump implements EveryFrameScript {
         return npcFleetRegistry;
     }
 
-    /**
-     * Test seam: swaps in a registry built over fake mirrors, so a test can watch what a drop does
-     * and does not dispose without standing up an engine fleet.
-     */
+    private void creditPartnerBounties(CoopBattleResult result) {
+        campaignReplicator.creditPartnerBounties(result);
+    }
+
+    /** Test seam: what the host does with a guest battle result before reconciling it. */
+    void installPartnerBountyCreditForTest(java.util.function.Consumer<CoopBattleResult> credit) {
+        this.partnerBountyCredit = Objects.requireNonNull(credit, "credit");
+    }
+
     /** Archon track: a quest-fleet sync over headless mirrors; re-binds the sweep's exception too. */
     void installGuestQuestFleetsForTest(coop.compat.quests.CoopGuestQuestFleetSync sync) {
         this.questFleets = Objects.requireNonNull(sync, "sync");
         this.npcFleetSuppressor.setKeeper(sync::keepLocal);
     }
 
+    /**
+     * Test seam: swaps in a registry built over fake mirrors, so a test can watch what a drop does
+     * and does not dispose without standing up an engine fleet.
+     */
     void installNpcFleetRegistryForTest(CoopFleetMirrorRegistry registry) {
         this.npcFleetRegistry = Objects.requireNonNull(registry, "registry");
     }
