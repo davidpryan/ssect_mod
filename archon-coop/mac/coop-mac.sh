@@ -546,16 +546,18 @@ show_addresses() {
 
 # One zip for a partner's PC: every mod ticked in this copy, exactly as installed here (the connect
 # check compares the two mod lists, versions and folder names), plus archon-coop/windows/, whose
-# coop-win.bat installs them on Windows. pack.json records the ticked list and the co-op build.
+# coop-win.bat installs them on Windows. pack.json records the ticked list, the co-op build and this
+# copy's sector seed, which coop-win.bat puts on the PC so a New Game makes the same sector on both.
 make_pack() {
-  local out_dir="${1:-$HOME/Desktop}" win="$REPO/archon-coop/windows"
+  local out_dir="${1:-$HOME/Desktop}" win="$REPO/archon-coop/windows" seed
+  seed="$(flag_value newGameSeed || true)"
   [ -f "$win/coop-win.ps1" ] && [ -f "$win/coop-win.bat" ] \
     || die "the Windows scripts are missing from this checkout ($win). Run git pull"
   [ -f "$MODS/enabled_mods.json" ] || die "no $MODS/enabled_mods.json yet. Run: coop-mac.sh install"
   mkdir -p "$out_dir"
-  python3 - "$MODS" "$win" "$out_dir" <<'PY'
+  python3 - "$MODS" "$win" "$out_dir" "$seed" <<'PY'
 import json, os, re, sys, time, zipfile
-mods, win, out_dir = sys.argv[1:4]
+mods, win, out_dir, seed = sys.argv[1:5]
 
 def mod_id(folder):
     try: s = open(os.path.join(folder, "mod_info.json"), encoding="utf-8", errors="replace").read()
@@ -609,11 +611,13 @@ with zipfile.ZipFile(out + ".part", "w", zipfile.ZIP_DEFLATED) as z:
         data = open(os.path.join(win, f), "rb").read().replace(b"\r\n", b"\n").replace(b"\n", b"\r\n")
         z.writestr(f, data)
     info = {"made": time.strftime("%Y-%m-%d %H:%M %z"), "madeOn": "Mac", "coopBuild": build,
-            "enabledMods": [e for e, _ in packed], "folders": {e: f for e, f in packed}}
+            "seed": seed or None, "enabledMods": [e for e, _ in packed], "folders": {e: f for e, f in packed}}
     z.writestr("pack.json", json.dumps(info, indent=2) + "\n")
 os.replace(out + ".part", out)
 print("Packed:       " + ", ".join("%s (%s)" % (f, e) for e, f in packed) + " - %d files" % count)
 print("Co-op build:  " + build)
+print("Seed:         " + (seed + " (the PC takes it for a New Game)" if seed else
+      "none on this copy, which has no role. Run role APP host first, or give the PC a seed with coop-win.bat seed"))
 print("Zip:          %s (%.1f MB)" % (out, os.path.getsize(out) / 1e6))
 PY
   say "Send that zip to your partner. On Windows they unzip it (Extract All) and double-click coop-win.bat."
