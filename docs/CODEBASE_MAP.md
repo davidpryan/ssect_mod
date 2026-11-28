@@ -325,10 +325,18 @@ Owns: every wire type, since the enum lives here.
   - the partner's tactical map: `JointMapController`, ticked by the pump and ranked last in
     `CoopDialogArbiter`, plus `JointMapDialog` and `JointTacticalMapPanel`.
 
-  Host policies are `coop.joint.mode` and `coop.joint.cp`. Its `JOINT_*` wire messages are designed
-  (`docs/JOINT_COMMAND_HOOKS.md`) but not on the wire yet. `coop.combat.CoopStalledAdvance` lets
+  Host policies are `coop.joint.mode` and `coop.joint.cp`. Its five `JOINT_*` messages are plain TCP
+  with a `{"body": ...}` payload, dispatched to `JointHooks.offer*`; the fighting machine reads
+  `JOINT_ORDER` mid-combat through `CoopNetPump.drainJointOrdersMidCombat`, run by
+  `CoopBattleBridge.onCombatFrame`. `coop.combat.CoopStalledAdvance` lets
   combat plugins keep their network work going from the render pass if `advance` stops while
   paused.
+- **Archon track, outside `coop.joint`.** `coop.config.CoopArchonMode` (the one switch);
+  `coop.campaign.CoopSharedTreasury` (wallet, `xp:` and `sp:` counters), `CoopFreeRespec`, `CoopGift`
+  and `CoopExchangeAbility` (`COOP_GIFT`), `CoopFollowPartnerAbility`; `coop.fleet.CoopMirrorRefits`
+  (`FLEET_REFIT`, the partner's real loadouts on their mirror); `coop.combat.CoopPartnerRecovery`,
+  `CoopPartnerOfficerXp`; `coop.handshake.CoopContentFingerprint` (loaded-content hash in the
+  manifest). Design and live checks in `docs/ARCHON_TRACK.md`.
 - **`coop.time`** (4) - shared clock. `CoopTimeLock` captures the host clock for `TIME_SNAPSHOT` and
   installs the input listeners; `CoopSharedPauseCoordinator` computes the effective pause;
   `CoopFastForwardLock` owns every `MethodHandles` touch of the engine's fast-forward state;
@@ -425,7 +433,7 @@ depth-2 redundancy on a lossy floor (`CoopDatagramRedundancy`).
   rate rise and the fallback pinning the floor.
 - **Reliable one-shots:** `MARKET_TXN`, `CREDITS_GRANT`, `WORLD_DELTA`, `RAID_RESULT`, `SHIP_LOST`,
   `COLONY_FOUNDED`, `COLONY_ABANDONED`, `COLONY_MGMT`, `REP_DELTA`, `GUEST_REP_DELTA`,
-  `FACTION_REL_DELTA`, `MARK`, `ALLY_BATTLE_RESULT`. Campaign events with no producer that would resend them, so the
+  `FACTION_REL_DELTA`, `MARK`, `ALLY_BATTLE_RESULT`, `COOP_GIFT`. Campaign events with no producer that would resend them, so the
   transport acks (`RELIABLE_ACK`) and replays them across a socket replacement. Credit grants are
   acknowledged after wallet application. Resume accepts must match the live connection generation.
 - **Pre-session gating:** campaign traffic that arrives before a session is live is dropped with one

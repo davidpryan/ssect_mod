@@ -4,23 +4,29 @@ First pass, 2026-11-28, branch `archon/shared-treasury-coopcombat`. Pairs this m
 of Nick XR's Cooperative Combat (MIT, https://bitbucket.org/NickWWest/starsectorcoopcombat), branch
 `coop-partner-pilot`. **Not yet run in a live game.** Both mods compile against the 0.98a API source
 (jaghaimo/starsector-api mirror) plus this repo's `forks/`. The whole test suite ran outside Gradle:
-4,571 tests, all green except 6 that fail identically on untouched `main` in a Linux container
+4,708 tests, all green except 6 that fail identically on untouched `main` in a Linux container
 (Windows path separators and the Dweller bridge commands).
 
 ## What it adds
 
 | Feature | Where | Default |
 | --- | --- | --- |
+| Archon mode: one switch for every shared-faction rule below, and joint command as `CO_ADMIRALS` | `coop.config.CoopArchonMode`, host policy `coop.archonMode` | off |
 | Shared treasury: one wallet for both players | `coop.campaign.CoopSharedTreasury`, host policy `coop.sharedTreasury` | off |
+| Shared story points: one pool, first session keeps the higher | `CoopSharedTreasury` in MAX mode under `sp:` reasons, host policy `coop.sharedStoryPoints` | off |
+| Free skill respec: the vanilla respec's story point comes back | `coop.campaign.CoopFreeRespec`, host policy `coop.freeRespec` | off |
+| Partner Exchange: give a ship or send cargo to the partner | `coop.campaign.CoopExchangeAbility` (`coop_exchange`, local) and `CoopGift` over `COOP_GIFT` | on the ability bar |
+| Partner's ships fight with their real loadouts | `coop.fleet.CoopMirrorRefits` over `FLEET_REFIT`, sent while the owner's Fight Alongside is on | with Fight Alongside |
+| Content fingerprint in the handshake | `coop.handshake.CoopContentFingerprint` | always |
 | Partner ships tagged for Cooperative Combat in joint battles | `coop.combat.CoopPartnerPilotCombatPlugin` | on only when `CoOpCombat` is enabled |
 | Partner flagship deployed if the allied admiral held it back | same plugin, once, 4 to 15 s into the battle | same |
 | "Open your stream" hints on both screens | combat message on the pilot's screen; campaign feed line on the owner's when `ALLY_BATTLE_JOIN` lands | same |
 | Shared experience: both players level up together | `CoopSharedTreasury` in MAX mode under `xp:` reasons, host policy `coop.sharedXp` | off |
 | Partner's officers get their vanilla share of battle XP | `CoopPartnerOfficerXp` + `CoopCampaignReplicator.tickPartnerOfficerXp`, `oxp:<member>` grants | with `coop.sharedXp` |
 | Recovery offer for ships lost in the partner's battle | `CoopPartnerRecovery` / `CoopRecoveryPen`, host policy `coop.allyRecovery` | off |
-| Partner commands own ships over the stream (route B): hotkeys for escort, engage and deploy-next | `coop.joint` add-on, host policy `coop.joint.mode` (`OWN_SHIPS`), orders free with `coop.joint.cp` `FREE` | `OFF` |
+| Joint command over the stream (route B hotkeys) and the partner's own tactical map (route A) | `coop.joint` add-on, host policy `coop.joint.mode`, orders free with `coop.joint.cp` `FREE` | `OFF`; `CO_ADMIRALS` under Archon mode |
 | Joint command: the fighting player orders the partner's deployed ships from the tactical map | `coop.combat.CoopJointCommand`, host policy `coop.jointCommand` | off (experimental) |
-| Follow Partner: your fleet keeps within 250 units of your partner's fleet (a click pauses it for 2 s) | `coop.campaign.CoopFollowPartnerAbility` (`coop_follow`, local) | off until toggled |
+| Follow Partner: your fleet keeps within 250 units of your partner's fleet (a click pauses it for 2 s) | `coop.campaign.CoopFollowPartnerAbility` (`coop_follow`, local); distance is the client setting `coop.followDistance` (100 to 2000) | off until toggled |
 | Player 2 can cycle only their own ships | Cooperative Combat fork, LunaLib `p2_PARTNER_SHIPS_ONLY` | off |
 | Player 2 gets their flagship automatically | Cooperative Combat fork, LunaLib `p2_AUTO_PILOT_PARTNER_FLAGSHIP` | off |
 
@@ -67,8 +73,13 @@ theirs), level-ups on. The first session does not sum: each side sends `xp:seed:
 player behind adds the gap between the two seeds, so gains made while the seeds cross are not
 counted twice. The receiver counts what its write actually moved, so a scaled or rounded write is
 never echoed. `xp:` is routed before the gift path, which would otherwise pay it out as credits.
-Persistent flag `coop.sharedXp.seeded`. Officers keep their own experience; story points are spent
-by each player from their own pool.
+Persistent flag `coop.sharedXp.seeded`. Officers keep their own experience.
+
+Story points use the same counter under `sp:` reasons. With the pool on, the XP receiver puts back
+any story point its own level-up granted, so a shared level-up adds one point to the pool, not two.
+The free respec watches for the one change only a respec makes (skill levels down, skill points up,
+one story point spent) and adds the point back before the story point tick, so the pair usually
+nets to no message. Persistent flag `coop.sharedStoryPoints.seeded`.
 
 ## Officer XP and recovery
 
@@ -82,18 +93,34 @@ it to the officer on that ship. Mirror ids map to owner ids through `CoopFleetMi
 With `coop.allyRecovery` on, `CoopAllyLossApplier` hands each lost ship to `CoopPartnerRecovery`
 before removing it. The next free campaign frame shows a dialog: Recover one, Recover all, or Leave
 them. Recovery follows vanilla's `recoverShips`: D-mods via `DModManager`, hull and CR from the
-fleet's recovered ranges, and the officer comes back if still free. Every lost ship is offered,
-because the owner never saw the battle to roll vanilla's per-ship chance. The offer is transient: a
-reload before answering loses it.
+fleet's recovered ranges, and the officer comes back if still free. Each lost ship gets vanilla's
+own check first (`Misc.isShipRecoverable`, never for an unboardable hull), so the owner is offered
+what they would have been offered after their own battle. The offer is transient: a reload before
+answering loses it.
+
+## Partner Exchange and real loadouts
+
+`coop_exchange` opens a dialog: Give a ship (any but the flagship, never the last ship) or Send cargo.
+A ship travels as a `CoopShipDetail` line, the same record shared storage uses, so the refit,
+D-mods, S-mods, hull, CR, name and modules arrive intact. The officer stays with the giver. The giver
+removes the gift only after the send; the receiver adds it once per ledger id.
+
+While a player's Fight Alongside is on, their pump sends `FLEET_REFIT` every time their loadouts
+change and once a minute: every ship as a `CoopShipDetail` line. The partner's mirror applies it to
+mirror ships as they are built and when a new set lands, outside a battle. A detail for a different
+hull is ignored.
 
 ## Joint command add-on (`coop.joint`)
 
 Built in a parallel thread and merged here; design and hooks in `docs/JOINT_COMMAND.md` and
 `docs/JOINT_COMMAND_HOOKS.md`. Wired: both combat plugins in `settings.json`, the `coop.joint.mode`
 and `coop.joint.cp` host policies, and `JointHooks` (settings, partner name, mirror-to-owner ids,
-the `coop_follow` toggle) from `CoopNetPump.installJointHooks`. Not wired yet: the five `JOINT_*`
-wire messages, which route A (the partner's own tactical map) and campaign requests need. Route B
-(hotkeys over the stream) does not.
+the `coop_follow` toggle, the outbound sink) from `CoopNetPump.installJointHooks`. The five `JOINT_*`
+messages are plain TCP with a `{"body": ...}` payload; `JOINT_TACTICAL` is coalesced. The sink
+flushes on every send, because the fighting machine sends from combat frames. The campaign pump is
+stopped in combat, so `CoopBattleBridge.onCombatFrame` runs `CoopNetPump.drainJointOrdersMidCombat`:
+`JOINT_ORDER` goes to the module at once, and everything else is parked in arrival order for the first
+campaign drain (at most 4,096; nothing is read during a reconnect grace).
 
 ## Joint command design
 
@@ -139,6 +166,12 @@ onto a ship player 2 is flying.
 | 11 | `coop.joint.mode` `OWN_SHIPS`, partner over Parsec: Home, Page Up, Left arrow | wingmen escort, engage, next ship deploys; log lines as in `docs/JOINT_COMMAND.md` |
 | 12 | Partner's tactical map, once the `JOINT_*` messages are wired: offer, open, order, a paused minute, close | as in `docs/JOINT_COMMAND.md` "Then the partner's map"; no `no BATTLE_STATUS for` warning during the pause |
 | 9 | Follow Partner on, partner flies off in-system | your fleet trails within about 250 units and stops steering inside that ring; click inside the ring works |
+| 13 | Host turns on `coop.archonMode` only | every rule in the table reads on; `coop.joint.mode` reads `CO_ADMIRALS` |
+| 14 | Shared story points: either player spends one, then both level up together | both pools drop by one, then rise by one (not two) |
+| 15 | Free respec: Character screen, respec | `Coop free respec: gave back the story point` in the log, story points unchanged afterwards. If vanilla's respec does not lower skill levels in the same frame window, nothing is refunded: report it |
+| 16 | Partner Exchange: give a refitted ship, then send 100 supplies | it arrives with the same weapons, hullmods, D-mods and hull damage; the giver's officer is unassigned, not gone |
+| 17 | Fight Alongside on, refit a ship, wait 10 s, then fight a joint battle | the partner's screen shows your fit on that ship, not the stock variant |
+| 18 | One player edits a hull's OP in a mod CSV, then connects | refused at handshake with a `content hulls:` line |
 
 Checked against the API source: `spawnFleetMember(member, location, facing, initialBurnDur)`,
 `CombatUIAPI.addMessage(int, Object...)`, `ShipAPI.setAlly(boolean)`, `CampaignFleetAPI.setMoveDestination`.
