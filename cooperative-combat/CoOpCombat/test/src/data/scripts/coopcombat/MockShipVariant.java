@@ -488,4 +488,15 @@ public class MockShipVariant implements ShipVariantAPI {
     public JSONObject toJSONObject() throws JSONException {
         return null;
     }
+
+    // Added to ShipVariantAPI in 0.98.5a-RC9.
+    @Override
+    public void clearWings() {
+
+    }
+
+    @Override
+    public void clearWeapons() {
+
+    }
 }
