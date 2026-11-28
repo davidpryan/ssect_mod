@@ -1,0 +1,127 @@
+package coop.joint;
+
+import coop.combat.CoopBattleStatus;
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Map;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+
+/** The prompt's lifecycle and what it sends, with no game: the dialog controller is a no-op without a sector. */
+class JoinBattleControllerTest {
+
+    private final List<JointHooks.Outbound> sent = new ArrayList<>();
+    private long now;
+
+    @BeforeEach
+    void wire() {
+        JointHooks.reset();
+        JointHooks.setOutboundSink(sent::add);
+        JointHooks.setPartnerName(() -> "Sam");
+        JointHooks.setSettingsSource(Map::of);
+    }
+
+    @AfterEach
+    void unwire() {
+        JointHooks.reset();
+    }
+
+    private static CoopBattleStatus status(CoopBattleStatus.ShipState wolf) {
+        return new CoopBattleStatus("b1", 1, 0, List.of(
+                new CoopBattleStatus.ShipRecord("f1", "wolf", "ISS Wolfpack", false, 1f, 0f, wolf),
+                new CoopBattleStatus.ShipRecord("f2", "lasher", "ISS Anvil", false, 1f, 0f,
+                        CoopBattleStatus.ShipState.ALIVE)), List.of());
+    }
+
+    private static String body(boolean joinerFliesWolf) {
+        return JoinBattleWire.encodeInfo(new JoinBattleWire.Info(JoinBattleWire.CcState.READY, "Fly with I", 0f, 0f))
+                + "\n" + JoinBattleWire.encodeShip(new JoinBattleWire.ShipSeat("f1",
+                joinerFliesWolf ? JoinBattleWire.Pilot.PLAYER_2 : JoinBattleWire.Pilot.OPEN,
+                JoinBattleWire.Owner.FIGHTER, "Wolf"))
+                + "\n" + JoinBattleWire.encodeShip(new JoinBattleWire.ShipSeat("f2", JoinBattleWire.Pilot.OPEN,
+                JoinBattleWire.Owner.FIGHTER, "Lasher"));
+    }
+
+    @Test
+    void offersTheBattleAndSendsThePickAsAJointOrder() {
+        JoinBattleController controller = new JoinBattleController(() -> now);
+        controller.tick("b1", status(CoopBattleStatus.ShipState.ALIVE), body(false), false);
+        assertTrue(controller.isRequested());
+        assertEquals(2, controller.choices().size());
+        assertEquals("Sam", controller.fighterName());
+        assertEquals("Fly with I", controller.keys());
+
+        long seq = controller.pick(controller.choices().get(0));
+        assertEquals(1, sent.size());
+        assertEquals(JointWire.JOINT_ORDER, sent.get(0).type());
+        JoinBattleWire.Request request = JoinBattleWire.decodeRequest(sent.get(0).body());
+        assertEquals("b1", request.battleId());
+        assertEquals(seq, request.seq());
+        assertEquals(JoinBattleWire.Kind.SHIP, request.kind());
+
+        controller.tick("", null, "", false);
+        assertFalse(controller.isRequested(), "the battle ended");
+    }
+
+    @Test
+    void declinedStaysDownUntilTheirShipIsLost() {
+        JoinBattleController controller = new JoinBattleController(() -> now);
+        controller.tick("b1", status(CoopBattleStatus.ShipState.ALIVE), body(true), false);
+        assertEquals("ISS Wolfpack", controller.flying());
+        controller.closedByPlayer();
+        assertFalse(controller.isRequested());
+
+        String flying = body(true);
+        controller.tick("b1", status(CoopBattleStatus.ShipState.ALIVE), flying, false);
+        assertFalse(controller.isRequested(), "still declined while their ship flies");
+
+        controller.tick("b1", status(CoopBattleStatus.ShipState.DESTROYED), body(false), false);
+        assertTrue(controller.isRequested(), "the ship they flew is gone: the list comes back");
+        assertEquals("ISS Wolfpack", controller.takeLostShipName());
+        assertEquals("", controller.takeLostShipName());
+    }
+
+    @Test
+    void lettingGoIsNotLosingTheShip() {
+        JoinBattleController controller = new JoinBattleController(() -> now);
+        controller.tick("b1", status(CoopBattleStatus.ShipState.ALIVE), body(true), false);
+        controller.release();
+        controller.closedByPlayer();
+        String released = body(false) + "\n" + JoinBattleWire.encodeResult(new JoinBattleWire.Result(1,
+                JoinBattleWire.ResultState.RELEASED, "f1", "ISS Wolfpack", "The AI flies ISS Wolfpack again"));
+        controller.tick("b1", status(CoopBattleStatus.ShipState.ALIVE), released, false);
+        String lost = released + "\n";
+        controller.tick("b1", status(CoopBattleStatus.ShipState.DESTROYED), lost, false);
+        assertFalse(controller.isRequested(), "the AI lost it after they let go");
+    }
+
+    @Test
+    void turnedOffByTheOption() {
+        JointHooks.setSettingsSource(() -> Map.of(JoinBattleOffer.KEY_ENABLED, "false"));
+        JoinBattleController controller = new JoinBattleController(() -> now);
+        controller.tick("b1", status(CoopBattleStatus.ShipState.ALIVE), body(false), false);
+        assertFalse(controller.isRequested());
+    }
+
+    @Test
+    void joinRequestsGoToTheirOwnQueue() {
+        JointHooks.offerRemoteOrder(JoinBattleWire.encodeRequest(new JoinBattleWire.Request("b1", 1,
+                JoinBattleWire.Kind.SHIP, "f1")));
+        JointHooks.offerRemoteOrder(JointMapWatch.encode(true));
+        assertEquals(1, JointHooks.drainPilotRequests().size());
+        assertEquals(List.of(JointMapWatch.encode(true)), JointHooks.drainRemoteOrders());
+    }
+
+    @Test
+    void howToFlyNamesTheKeys() {
+        assertEquals("You fly it on Sam's screen, through Parsec or Steam Remote Play, or at their keyboard, as"
+                + " Cooperative Combat's player 2. Fly with I. Both campaigns stay paused until the battle ends.",
+                JoinBattleDialog.howToFly("Sam", "Fly with I"));
+    }
+}

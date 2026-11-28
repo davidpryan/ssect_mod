@@ -280,9 +280,11 @@ public final class CoopOptionsRegistry {
      */
     public static final String NEXERELIN_COMPAT = "coop.nexerelinCompat";
     /**
-     * Archon track: the guest's own quests and bounties. The guest keeps the fleets its own missions
-     * spawn instead of sweeping them, and the host shows them as mirrors. Read by
-     * {@code coop.compat.quests.CoopGuestQuestFleetSync}.
+     * Archon track: quests and bounties for the guest. The guest keeps the fleets its own missions
+     * spawn instead of sweeping them, and the host shows them as mirrors
+     * ({@code coop.compat.quests.CoopGuestQuestFleetSync}). The host also shares its vanilla person
+     * bounties, and a guest kill of a bounty target pays through the host's bounty
+     * ({@code coop.campaign.CoopBountyAuthority}).
      */
     public static final String GUEST_QUESTS = "coop.guestQuests";
     /**
@@ -418,10 +420,11 @@ public final class CoopOptionsRegistry {
         // soon as the options snapshot lands.
         options.add(boolOption(ARCHON_MODE, Tier.POLICY, "true", "Archon track",
                 "immediately", ApplyBoundary.IMMEDIATE,
-                "true turns on every shared-faction rule at once: shared treasury, shared experience,"
+                "true turns on every sharing rule at once: shared treasury, shared experience,"
                         + " shared story points, free skill respec, recovery of ships lost alongside"
-                        + " the partner, and joint command (coop.joint.mode CO_ADMIRALS unless set"
-                        + " otherwise)."
+                        + " the partner, joint command (coop.joint.mode CO_ADMIRALS unless set"
+                        + " otherwise), the guest's own quests and the host's bounties, the guest's"
+                        + " faction relation changes, and Nexerelin support."
                         + " Each rule's own switch still works on its own. Experimental joint command"
                         + " is not included."));
         options.add(boolOption(SHARED_TREASURY, Tier.POLICY, "false", "Archon track",
@@ -479,7 +482,10 @@ public final class CoopOptionsRegistry {
                 "true lets the guest take quests and bounties on its own game: a fleet the guest's"
                         + " missions spawn (marked mission-important, watched by a bounty or quest intel,"
                         + " or opted in by a mod) is kept and fought on the guest, and the host sees it"
-                        + " as a fleet it cannot engage. false sweeps every fleet the host did not send."));
+                        + " as a fleet it cannot engage. The host's person bounties also show on the"
+                        + " guest's intel screen, and a guest kill pays the bounty (into the shared"
+                        + " credits, or on to the guest when credits are not shared). false sweeps every"
+                        + " fleet the host did not send and keeps the host's bounties to the host."));
         options.add(boolOption(GUEST_FACTION_ACTIONS, Tier.POLICY, "false", "Archon track",
                 "next economy tick", ApplyBoundary.IMMEDIATE,
                 "true sends faction relation changes the guest's own game makes (Nexerelin diplomacy"

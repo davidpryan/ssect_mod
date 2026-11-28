@@ -215,6 +215,27 @@ public final class CoopCreditTransfer implements coop.net.CoopOutboundDiscardLis
      * the only ordering that guarantees that is "gone here before it is anywhere else".
      */
     public Result send(int amount) {
+        return sendGrant(amount, REASON_GIFT, null);
+    }
+
+    /**
+     * Archon track, shared host bounties: the host's game just paid a bounty for the partner's kill
+     * into the host's wallet, and credits are not shared, so the same amount goes on to the partner who
+     * made the kill. The {@link #send} path exactly (debit first, reliable grant, refund if it is
+     * discarded), with a {@code bounty:<id>} reason so the partner reads "Bounty payout".
+     *
+     * @param reason     {@code bounty:<id>}, already inside the codec's 64-character cap
+     * @param targetName the bounty target, for this side's feed line
+     */
+    public Result forwardBountyPayout(int amount, String reason, String targetName) {
+        String why = reason == null || !reason.startsWith(REASON_BOUNTY) ? REASON_BOUNTY : reason;
+        String target = targetName == null || targetName.isBlank() ? "the target" : targetName.trim();
+        return sendGrant(Math.min(amount, MAX_AMOUNT), why, "Your partner collected the bounty on " + target
+                + ": " + format(Math.min(amount, MAX_AMOUNT)) + " credits went on to them.");
+    }
+
+    /** {@link #send}'s body, for any reason. {@code sentLine} null means the gift wording. */
+    private Result sendGrant(int amount, String reason, String sentLine) {
         if (amount <= 0 || amount > MAX_AMOUNT) {
             engine.feed("Coop: " + format(amount) + " credits is not an amount that can be sent.");
             return Result.BAD_AMOUNT;
@@ -254,7 +275,7 @@ public final class CoopCreditTransfer implements coop.net.CoopOutboundDiscardLis
         sendingDiscarded = false;
         boolean discardedDuringSend;
         try {
-            link.sendGrant(ledgerId, amount, REASON_GIFT);
+            link.sendGrant(ledgerId, amount, reason);
             discardedDuringSend = sendingDiscarded;
         } catch (RuntimeException | LinkageError ex) {
             // The debit is only safe because the send is reliable. If the send did not happen at
@@ -287,8 +308,8 @@ public final class CoopCreditTransfer implements coop.net.CoopOutboundDiscardLis
             return Result.SEND_FAILED;
         }
         CoopLog.info(CoopCreditTransfer.class, "Coop credits sent amount=" + amount
-                + " ledger=" + ledgerId + " reason=" + REASON_GIFT);
-        engine.feed("Sent " + format(amount) + " credits to " + partnerLabel() + ".");
+                + " ledger=" + ledgerId + " reason=" + reason);
+        engine.feed(sentLine != null ? sentLine : "Sent " + format(amount) + " credits to " + partnerLabel() + ".");
         return Result.SENT;
     }
 

@@ -409,11 +409,15 @@ the reconnect grace.
 
 These session rules and ability bar buttons let you play as one faction with two fleets. Archon
 mode is on in a new campaign, so all of them start on. The host turns it off under **Session rules**
-on the Coop Options page, and the guest sees the host's value there.
+on the Coop Options page, and the guest sees the host's value there. A few seconds after a session
+first goes live, the message feed on each side names your co-op abilities and says where these rules
+are, once per load.
 
 - **Archon mode**, a session rule, on by default. One switch for all of the shared rules below
-  (wallet, experience, story points, free respec, ship recovery), plus joint command with both
-  players able to order every ship. With it off, each rule's own switch still works on its own.
+  (wallet, experience, story points, free respec, ship recovery), the guest's own quests and the
+  host's bounties, the guest's faction relation changes, and Nexerelin support, plus joint command
+  with both players able to order every ship. Only the experimental joint command stays off. With
+  Archon mode off, each rule's own switch still works on its own.
 
 - **Shared treasury (one wallet)**, a session rule. Both players spend from and earn into one
   balance. The first session with it on adds your two balances together, once. While it is on, the
@@ -430,9 +434,10 @@ on the Coop Options page, and the guest sees the host's value there.
   alongside your partner may be offered back afterwards, with the same chance and the same damage
   and D-mods as after your own battle. Answer the offer before you save and quit: it does not
   survive a reload.
-- **Partner Exchange**, an ability bar button. Give one of your ships (not your flagship or your
-  last ship) or some of your cargo straight to your partner. The ship arrives with its fit, D-mods and
-  damage. Its officer stays with you. Your partner has to be connected.
+- **Partner Exchange**, an ability bar button. Give ships (pick several at once; never your
+  flagship) or some of your cargo straight to your partner. A ship arrives with its fit, D-mods and
+  damage. Its officer stays with you. Your partner has to be connected; when the button is greyed
+  out, its tooltip says why. Both of you see what was sent, by name and count.
 - **Teleport to Partner**, an ability bar button. Your fleet jumps straight to your partner's fleet,
   in the same system, in another one or out in hyperspace, and lands just beside it (behind it if
   it is moving). It is free: no fuel, supplies or combat readiness. It does not work while either of
@@ -598,9 +603,10 @@ campaign already in progress; use the options page for that.
 | `coop.lootSplit` | `equal` | How salvage from a jointly fought battle is divided. No effect in this build. |
 | `coop.incomeSplit` | `equal` | `equal` splits colony income 50/50; `host-banks` pays it all to the host. No effect in this build. |
 | `coop.guestColonizationConsent` | `false` | `true` makes a guest founding a colony ask the host first. No effect in this build. |
-| `coop.guestQuests` | `false` | Archon track. `true` lets the guest take quests and bounties on its own game. A fleet the guest's own missions spawn (marked mission-important, watched by a bounty or quest intel, or opted in by a mod with `$coopGuestOwned`) is kept instead of swept, and the guest fights it on its own game; the host sees it on the map as a fleet it cannot engage, and can join the fight with Fight Alongside. Turning it off removes those fleets on the guest within a second, which fails their quests. |
-| `coop.guestFactionActions` | `false` | Archon track. `true` sends relation changes the guest's own game makes between NPC factions (a Nexerelin agent, a peace the guest brokered, a quest outcome) to the host, which applies them and shares the result with both players. With Nexerelin installed it also needs `coop.nexerelinCompat`, so the guest's own Nexerelin diplomacy never counts. |
-| `coop.nexerelinCompat` | `false` | Archon track. `true` makes a Nexerelin campaign playable in co-op: market owners, market sizes and new NPC colonies are copied from the host, the guest stops running Nexerelin's invasions, diplomacy and colony growth, and fleets Nexerelin's battle dialog pulls in are put back out. A guest's own capture of a market for the player's faction is kept. Turning it off stops the copying at once; the guest's Nexerelin sims come back at its next load. |
+| `coop.archonMode` | `true` | Archon track. One switch for every sharing rule: the shared wallet, experience, story points, free respec, ship recovery, joint command as `CO_ADMIRALS`, and the three rows below. With it `true`, the rules it covers are on whatever their own value says. |
+| `coop.guestQuests` | `false` (on through Archon mode) | Archon track. `true` lets the guest take quests and bounties on its own game. A fleet the guest's own missions spawn (marked mission-important, watched by a bounty or quest intel, or opted in by a mod with `$coopGuestOwned`) is kept instead of swept, and the guest fights it on its own game; the host sees it on the map as a fleet it cannot engage, and can join the fight with Fight Alongside. Turning it off removes those fleets on the guest within a second, which fails their quests. The same option shares the host's person bounties: the guest sees them on its intel screen, and its kill of a target pays once (to the shared wallet, or to the guest alone with `coop.sharedTreasury` off). |
+| `coop.guestFactionActions` | `false` (on through Archon mode) | Archon track. `true` sends relation changes the guest's own game makes between NPC factions (a Nexerelin agent, a peace the guest brokered, a quest outcome) to the host, which applies them and shares the result with both players. With Nexerelin installed it also needs `coop.nexerelinCompat`, so the guest's own Nexerelin diplomacy never counts. |
+| `coop.nexerelinCompat` | `false` (on through Archon mode) | Archon track. `true` makes a Nexerelin campaign playable in co-op: market owners, market sizes and new NPC colonies are copied from the host, the guest stops running Nexerelin's invasions, diplomacy and colony growth, and fleets Nexerelin's battle dialog pulls in are put back out. A guest's own capture of a market for the player's faction is kept. Turning it off stops the copying at once; the guest's Nexerelin sims come back at its next load. |
 
 **Your preferences.** Local, never sent to your partner.
 

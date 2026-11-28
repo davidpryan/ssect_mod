@@ -16,6 +16,7 @@ import coop.fleet.CoopNpcFleetSuppressor.ManagerHandle;
 import coop.net.CoopConnectionRole;
 import coop.presence.CoopPresenceRegistry;
 import coop.testing.ApiProxies;
+import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 
 import java.lang.reflect.Proxy;
@@ -33,6 +34,16 @@ import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class CoopNpcFleetSuppressorTest {
+
+    /**
+     * No host policy: these tests count the vanilla pass alone. A policy another test class left
+     * installed reads Archon mode on by default, which turns on Nexerelin support and its second
+     * pass over the sector's scripts.
+     */
+    @BeforeEach
+    void noLeftoverPolicy() {
+        coop.config.CoopOptionsPolicy.uninstall();
+    }
 
     @Test
     void plainNpcFleetIsSwept() {

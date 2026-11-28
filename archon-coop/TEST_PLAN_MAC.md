@@ -136,6 +136,8 @@ Suggested split:
 - **Same campaign, if there is time:** checks 26 to 31, with *Guest's own quests and bounties* and
   *Guest's faction relation changes count* on. They need the guest-parity change
   (`features/guest-parity/`); skip them if your build does not have those two options yet.
+- **Then checks 32 to 37**, the host's bounties on the guest. They need the shared-bounties change
+  (`features/shared-bounties/`); skip them if the guest's intel screen never shows a host bounty.
 
 Fill in the last column: pass, fail or not run.
 
@@ -165,13 +167,19 @@ Fill in the last column: pass, fail or not run.
 | 22 | Fast-forward on the host until a Nexerelin invasion takes an NPC market, then save, quit and reconnect | The guest's map shows the new owner within 5 s; the reconnect is accepted | Owners differ, or the reconnect is refused with a fingerprint mismatch | |
 | 23 | Guest invades a market for the player | The host gets the market too, and both show the same size | The host keeps the old owner, or the log says `refused guest market owner` | |
 | 24 | Guest attacks an NPC fleet with a second NPC fleet nearby | One enemy fleet in the battle; the guest's log says `put mirror ... back out` | Both fleets fight, then the second is back whole afterwards | |
-| 25 | Nexerelin on, *Nexerelin support* off | The host sees one warning line per session | No warning | |
+| 25 | Nexerelin on, *Archon mode* and *Nexerelin support* both off | The host sees one warning line per session | No warning | |
 | 26 | *Guest's own quests and bounties* on: the guest takes a contact mission with a target fleet, or a MagicLib bounty | Guest log `Coop guest quest fleet kept`; the target stays on the guest's map | The target vanishes within a second | |
 | 27 | Same moment, on the host | Host log `Coop guest quest fleets on the host: 1`; the fleet is on the host's map where the guest sees it, and clicking it starts no battle | Not there, or the host can attack it | |
 | 28 | Guest kills the target, host with *Fight Alongside* on | The quest completes and pays the guest; the host's copy disappears within a second | The quest stays open, or the host's copy stays | |
 | 29 | Guest saves and reloads with a quest fleet alive, then reconnects | The fleet is still there; the host shows it again | Gone after the load | |
 | 30 | *Guest's faction relation changes count* on (with *Nexerelin support*): a guest's Nexerelin agent lowers relations between two NPC factions | Guest log `GUEST_REP_DELTA faction pair`, host log `applied the guest's faction relation move`; both intel faction screens show the same value | Only the guest's game changes, or it snaps back | |
 | 31 | Same as 30 with the option off | No `faction pair` line | A `faction pair` line appears | |
+| 32 | *Guest's own quests and bounties* on, and the host has a person bounty on its intel screen | Within a few seconds the guest's intel screen shows "Personal Bounty - <name>" with the host's reward, days left and hideout; host log `Coop sent BOUNTY_SET` | Nothing on the guest | |
+| 33 | Guest flies to that target while the host is somewhere else | The target is hostile on the guest's map and the guest can attack it | It shows as neutral and cannot be engaged | |
+| 34 | Guest kills the target, *Shared treasury* on | Host log `Coop bounty paid for the partner's kill`; both wallets rise by the reward once; both intel screens say "Bounty Completed" | No payment, paid twice, or "Bounty Ended" | |
+| 35 | Same with *Shared treasury* off, on the next bounty | The guest's credits rise by the reward and the host's do not; guest message `Bounty payout` | The host is paid, or nobody is | |
+| 36 | Host kills a bounty itself | Paid once; the guest's entry turns to "Bounty Completed" | Paid twice, or the guest's entry stays | |
+| 37 | Host turns *Guest's own quests and bounties* off mid-session | The guest's bounty entries disappear within a few seconds | They stay | |
 
 **Joint-command probe** (optional, one battle): add `-Dcoop.joint.probe=read,order` to the
 fighting Mac's launch line, next to the role flags, and fight one battle. It answers nine engine
@@ -184,7 +192,7 @@ questions in the log. See `docs/JOINT_COMMAND.md`, "Live checks".
   after any failure or at the end of the evening. Useful search terms: `shared treasury`,
   `shared XP`, `shared story points`, `free respec`, `gift`, `FLEET_REFIT`, `partner officer XP`,
   `Coop recovery`, `partner flagship`, `joint`, `follow`, `market owner`, `NPC market`, `Nexerelin`,
-  `put mirror`, `guest quest fleet`, `faction pair`.
+  `put mirror`, `guest quest fleet`, `faction pair`, `BOUNTY_SET`, `partner's kill`, `bounty`.
 - The output of `coop-mac.sh check` from both Macs, and whether the role edit (step 2) and the keys
   (step 3) worked as written.
 
@@ -200,8 +208,9 @@ questions in the log. See `docs/JOINT_COMMAND.md`, "Live checks".
   stay on the host; respawn bases and the player outpost are not copied.
 - Without *Guest's own quests and bounties*, take mod quests and bounties on the host: the guest's
   game removes NPC fleets it did not get from the host, quest targets included. With it on, the guest
-  can take them too, except that a host-posted bounty the guest kills pays nobody, vanilla person
-  bounties stay off for the guest, and a mod quest fleet with no quest mark is still removed.
+  can take them too, and it sees the host's person bounties and is paid for killing their targets.
+  Still not covered: a MagicLib or mod bounty the host took (the guest's kill pays nobody), and a mod
+  quest fleet with no quest mark, which is still removed.
 - Without *Guest's faction relation changes count*, run agent (covert ops) missions from the host.
   With it on, the guest's agents count for relations; their market effects (unrest, sabotage,
   rebellion) and Nexerelin alliances stay on the guest's copy.
