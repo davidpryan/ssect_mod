@@ -152,8 +152,13 @@ the `coop_follow` toggle, the outbound sink) from `CoopNetPump.installJointHooks
 messages are plain TCP with a `{"body": ...}` payload; `JOINT_TACTICAL` is coalesced. The sink
 flushes on every send, because the fighting machine sends from combat frames. The campaign pump is
 stopped in combat, so `CoopBattleBridge.onCombatFrame` runs `CoopNetPump.drainJointOrdersMidCombat`:
-`JOINT_ORDER` goes to the module at once, and everything else is parked in arrival order for the first
-campaign drain (at most 4,096; nothing is read during a reconnect grace).
+`JOINT_ORDER` goes to the module at once, and everything else is parked in arrival order for the
+campaign drain (at most 4,096; nothing is read during a reconnect grace). Whole-state snapshots (the
+outbound coalescing whitelist) replace their own parked copy from the same sender and connection. After
+the battle the park replays over as many frames as it takes, at most 256 entries or about 4 ms per
+frame; fresh traffic queues behind it, except `PING` and `PONG`, which are answered at once so the
+replay is not timed as link latency. One `Coop replayed the battle's parked inbound` line per battle
+gives the counts.
 
 ## Joint command design
 
