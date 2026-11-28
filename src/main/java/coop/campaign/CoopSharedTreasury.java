@@ -104,6 +104,15 @@ public final class CoopSharedTreasury {
 
         /** Records that the first-session merge has happened. */
         void markSeeded();
+
+        /**
+         * Writes an absolute value (the host's balance on a resync). The default goes through
+         * {@link #addCredits}; the live wallet overrides it with an exact {@code set}.
+         */
+        default boolean setValue(long value) {
+            long now = credits();
+            return now != NO_WALLET && (value == now || addCredits(value - now));
+        }
     }
 
     /** Everything that touches the wire. */
@@ -304,6 +313,9 @@ public final class CoopSharedTreasury {
         if (body.startsWith("seed:")) {
             return receiveSeed(id, body.substring("seed:".length()));
         }
+        if (body.startsWith("sync:")) {
+            return receiveSync(id, body.substring("sync:".length()));
+        }
         boolean out = body.startsWith("out");
         long signed = out ? -(long) amount : amount;
         long before = engine.credits();
@@ -324,6 +336,70 @@ public final class CoopSharedTreasury {
             appliedBeforeBaseline += moved;
         }
         noteDrift(id, body);
+        return true;
+    }
+
+    /**
+     * Sends a change the partner should apply without writing our own wallet: the guest's month-end
+     * debt, which vanilla clamped away locally, still belongs to the shared pot.
+     */
+    public void addAdjustment(long signed) {
+        pending += signed;
+    }
+
+    /**
+     * Host only, at a quiet moment: sends the host's whole balance so the guest's wallet is written
+     * to exactly the same number. This is what keeps one whole-number balance across both machines:
+     * float rounding above 16,777,216 credits, a month-end clamp, or any write this class could not
+     * see is healed at the next sync instead of drifting for ever.
+     *
+     * @return true when a sync was handed to the transport
+     */
+    public boolean sendSync() {
+        if (lastObserved == Long.MIN_VALUE || !link.canSend()) {
+            return false;
+        }
+        long now = engine.credits();
+        if (now == NO_WALLET) {
+            return false;
+        }
+        try {
+            String id = coop.util.CoopText.requireText(link.mintLedgerId(), "ledgerId");
+            link.sendGrant(id, 1, prefix + "sync:" + now);
+            return true;
+        } catch (RuntimeException | LinkageError ex) {
+            CoopLog.warn(CoopSharedTreasury.class, "Coop " + label + " sync send failed; next interval retries", ex);
+            return false;
+        }
+    }
+
+    /** Guest side of {@link #sendSync}: adopt the host's balance, as our own (never echoed) write. */
+    private boolean receiveSync(String id, String value) {
+        applied.add(id);
+        evictOldest(applied);
+        if (lastObserved == Long.MIN_VALUE) {
+            return false; // no baseline yet; the first-session merge is still running
+        }
+        long target;
+        try {
+            target = Long.parseLong(value.trim());
+        } catch (NumberFormatException ex) {
+            CoopLog.warn(CoopSharedTreasury.class, "Coop " + label + ": unreadable sync '" + value + "'");
+            return false;
+        }
+        long now = engine.credits();
+        if (now == NO_WALLET || now == target) {
+            return false;
+        }
+        if (!engine.setValue(target)) {
+            return false;
+        }
+        long after = engine.credits();
+        if (after != NO_WALLET) {
+            lastObserved += after - now;
+        }
+        CoopLog.info(CoopSharedTreasury.class, "Coop " + label + ": resynced to the host's balance "
+                + target + " (was " + now + ")");
         return true;
     }
 
@@ -419,6 +495,25 @@ public final class CoopSharedTreasury {
         pending = 0L;
         appliedBeforeBaseline = 0L;
         seedToSend = false;
+    }
+
+    /**
+     * The storage fee in a settled report's storage subtree, read without creating nodes (vanilla's
+     * {@code getNode} adds what it cannot find). Zero when there is none.
+     */
+    public static long storageFee(com.fs.starfarer.api.campaign.econ.MonthlyReport.FDNode storage) {
+        if (storage == null) {
+            return 0L;
+        }
+        float upkeep = storage.totalUpkeep;
+        if (upkeep <= 0f && storage.getChildren() != null) {
+            for (com.fs.starfarer.api.campaign.econ.MonthlyReport.FDNode child : storage.getChildren().values()) {
+                if (child != null) {
+                    upkeep += Math.max(child.totalUpkeep, child.upkeep);
+                }
+            }
+        }
+        return upkeep > 0f ? (long) Math.floor(upkeep) : 0L;
     }
 
     long pendingForTest() {
