@@ -1992,20 +1992,23 @@ class CoopNetPumpTest {
     }
 
     @Test
-    void aCleanHostSessionNeverLeavesTheDefaultTier() {
+    void aCleanHostSessionClimbsToTheTopTier() {
         RecordingNetService service = new RecordingNetService(CoopConnectionRole.HOST);
         AtomicLong now = new AtomicLong(1_000L);
         CoopNetPump pump = livePump(service, activeHostSession(), now::get);
         pump.advance(0f);
 
-        tickSeconds(service, pump, now, 2_000L, 120_000L);
+        tickSeconds(service, pump, now, 2_000L, 20_000L);
+        assertEquals(CoopCadenceTier.DEFAULT, pump.stateStreamTier(), "not before the clean window");
 
-        assertEquals(CoopCadenceTier.DEFAULT, pump.stateStreamTier());
-        assertEquals(100L, pump.stateStreamIntervalMillis());
-        assertEquals(100L, pump.npcMotionIntervalMillis());
+        tickSeconds(service, pump, now, 21_000L, 120_000L);
+
+        assertEquals(CoopCadenceTier.TOP, pump.stateStreamTier());
+        assertEquals(50L, pump.stateStreamIntervalMillis());
+        assertEquals(50L, pump.npcMotionIntervalMillis());
         assertEquals(CoopDatagramRedundancy.DEFAULT_DEPTH, pump.stateStreamRedundancyDepth());
         assertEquals(200L, pump.interpolationDelayMillis(),
-                "a clean link at the default tier lands on exactly the M1 value");
+                "the delay is sized from what the peer sends, and this peer never said it climbed");
     }
 
     @Test
@@ -2193,8 +2196,12 @@ class CoopNetPumpTest {
         assertEquals(400L, CoopNetPump.interpolationDelayTargetMillis(200L, 0L),
                 "a clean floor tier is two of the floor's intervals");
         assertEquals(410L, CoopNetPump.interpolationDelayTargetMillis(200L, 10L));
-        assertEquals(150L, CoopNetPump.interpolationDelayTargetMillis(
+        assertEquals(100L, CoopNetPump.interpolationDelayTargetMillis(
                         CoopCadenceTier.TOP.intervalMillis(), 0L),
+                "a clean top tier is two of its 50 ms intervals, which is the timeline's minimum");
+        assertEquals(110L, CoopNetPump.interpolationDelayTargetMillis(
+                CoopCadenceTier.TOP.intervalMillis(), 10L));
+        assertEquals(100L, CoopNetPump.interpolationDelayTargetMillis(30L, 0L),
                 "clamped up: below the timeline's minimum nothing buffers");
         assertEquals(500L, CoopNetPump.interpolationDelayTargetMillis(200L, 250L),
                 "clamped down: past half a second the mirror is visibly behind");

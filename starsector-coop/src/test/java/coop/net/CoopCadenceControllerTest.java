@@ -171,7 +171,7 @@ class CoopCadenceControllerTest {
     }
 
     @Test
-    void aRingWithAHighTailButALowMedianStaysAtTheDefaultTier() {
+    void aRingWithAHighTailButALowMedianIsTreatedAsClean() {
         // The Phase 20 WAN finding end to end: PING/PONG samples carry a frame interval per side, so
         // a frame-capped client produces a handful of very high samples. The p95 sees them; the p50,
         // which is what this controller consumes, does not.
@@ -196,8 +196,8 @@ class CoopCadenceControllerTest {
             controller.evaluate(t, quality.medianRttMillis(), 0, false, false);
         }
 
-        assertEquals(CoopCadenceTier.DEFAULT, controller.tier(),
-                "keying on the p95 here would have flapped the tier for both players");
+        assertEquals(CoopCadenceTier.highestEnabled(), controller.tier(),
+                "keying on the p95 here would have held the tier down and flapped it for both players");
     }
 
     @Test
@@ -236,25 +236,27 @@ class CoopCadenceControllerTest {
     }
 
     @Test
-    void theTopTierStaysDarkHoweverCleanTheLinkIs() {
-        assertFalse(CoopCadenceTier.TOP_TIER_ENABLED);
+    void aCleanLinkClimbsToTheTopTierAndOneDirtyReadingDropsIt() {
+        assertTrue(CoopCadenceTier.TOP_TIER_ENABLED);
         CoopCadenceController controller = new CoopCadenceController();
 
         for (long t = START; t <= START + 600_000L; t += 1_000L) {
             clean(controller, t);
         }
 
-        assertEquals(CoopCadenceTier.DEFAULT, controller.tier());
-        assertEquals(CoopCadenceTier.DEFAULT, CoopCadenceTier.highestEnabled());
-        assertEquals(CoopCadenceTier.DEFAULT, CoopCadenceTier.DEFAULT.upshift());
+        assertEquals(CoopCadenceTier.TOP, controller.tier(), "20 Hz once the clean window has passed");
+        assertEquals(CoopCadenceTier.TOP, CoopCadenceTier.highestEnabled());
+        assertEquals(CoopCadenceTier.TOP, CoopCadenceTier.TOP.upshift(), "and no higher");
+
+        controller.evaluate(START + 601_000L, CoopCadenceController.DOWNSHIFT_RTT_MILLIS, 0, false, false);
+        assertEquals(CoopCadenceTier.FLOOR, controller.tier(), "a bad reading still drops straight down");
     }
 
     @Test
-    void anAnnouncedTierIsParsedAndAnUnknownOrDarkOneFallsBackToDefault() {
+    void anAnnouncedTierIsParsedAndAnUnknownOneFallsBackToDefault() {
         assertEquals(CoopCadenceTier.FLOOR, CoopCadenceTier.fromHz(5));
         assertEquals(CoopCadenceTier.DEFAULT, CoopCadenceTier.fromHz(10));
-        assertEquals(CoopCadenceTier.DEFAULT, CoopCadenceTier.fromHz(20),
-                "a peer must not be able to talk this side into an uncertified rate");
+        assertEquals(CoopCadenceTier.TOP, CoopCadenceTier.fromHz(20));
         assertEquals(CoopCadenceTier.DEFAULT, CoopCadenceTier.fromHz(0));
         assertEquals(CoopCadenceTier.DEFAULT, CoopCadenceTier.fromHz(-7));
         assertEquals(CoopCadenceTier.DEFAULT, CoopCadenceTier.fromHz(999));

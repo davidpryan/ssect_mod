@@ -287,4 +287,71 @@ class CoopMotionTimelineTest {
             timeline.noteSample(latest);
         }
     }
+
+    // ---- the 20 Hz tier: the dead zone follows the send interval ---------------------------------
+
+    @Test
+    void theDeadZoneIsOneSendIntervalAtMostOneHundredMilliseconds() {
+        assertEquals(DEAD_ZONE, timeline.deadZoneSeconds(), 1e-9);
+        timeline.setSampleIntervalSeconds(0.05);
+        assertEquals(0.05, timeline.deadZoneSeconds(), 1e-9);
+        timeline.setSampleIntervalSeconds(0.2);
+        assertEquals(DEAD_ZONE, timeline.deadZoneSeconds(), 1e-9, "the 5 Hz floor keeps the old band");
+        timeline.setSampleIntervalSeconds(0.05);
+        timeline.setSampleIntervalSeconds(0.0);
+        timeline.setSampleIntervalSeconds(Double.NaN);
+        assertEquals(0.05, timeline.deadZoneSeconds(), 1e-9, "nonsense is ignored");
+        timeline.reset();
+        assertEquals(DEAD_ZONE, timeline.deadZoneSeconds(), 1e-9);
+    }
+
+    @Test
+    void theTwentyHertzBufferFloorIsTwoOfItsIntervals() {
+        timeline.setDelaySeconds(0.0);
+        assertEquals(0.100, timeline.delaySeconds(), 1e-9);
+    }
+
+    /**
+     * A narrowing of 80 ms sits inside the 100 ms band of a 10 Hz stream and is left alone, which is
+     * what the band is for. At 20 Hz the band is 50 ms, so the same narrowing is caught up and the
+     * partner really is drawn closer to real time.
+     */
+    @Test
+    void atTwentyHertzANarrowedDelayIsCaughtUpThatTenHertzWouldLeave() {
+        timeline.setSampleIntervalSeconds(0.05);
+        timeline.setDelaySeconds(0.190);
+        double latest = settle(10.0, 0.05, 40);
+
+        timeline.setDelaySeconds(0.110);
+
+        boolean sawCatchUp = false;
+        for (int i = 0; i < 200; i++) {
+            double before = timeline.cursor();
+            timeline.advance(0.05);
+            double moved = timeline.cursor() - before;
+            assertTrue(moved <= 0.05 * CoopMotionTimeline.CATCHUP_TIMESCALE + 1e-9, "no jump: " + moved);
+            if (Math.abs(moved - 0.05 * CoopMotionTimeline.CATCHUP_TIMESCALE) < 1e-9) {
+                sawCatchUp = true;
+            }
+            latest += 0.05;
+            timeline.noteSample(latest);
+        }
+
+        assertTrue(sawCatchUp, "the 1.02 path must run");
+        double residual = (latest - 0.110) - timeline.cursor();
+        assertTrue(residual <= 0.05 + 1e-6, "settles inside the 20 Hz band; residual was " + residual);
+    }
+
+    /** {@link #settle(double, int)} at any frame and sample step. */
+    private double settle(double startStamp, double step, int frames) {
+        timeline.noteSample(startStamp);
+        timeline.advance(step);
+        double latest = startStamp;
+        for (int i = 0; i < frames; i++) {
+            timeline.advance(step);
+            latest += step;
+            timeline.noteSample(latest);
+        }
+        return latest;
+    }
 }

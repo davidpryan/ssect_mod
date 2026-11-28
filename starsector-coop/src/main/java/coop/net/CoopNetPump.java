@@ -10749,6 +10749,7 @@ public class CoopNetPump implements EveryFrameScript {
      * from the nearest reachable neighbour and pinned there.
      */
     private void tickInterpolationDelay(long now) {
+        motionTimeline.setSampleIntervalSeconds(peerCadenceTier.intervalMillis() / 1000.0);
         applyInterpolationDelayTarget(now, interpolationDelayTargetMillis(
                 peerCadenceTier.intervalMillis(), linkQuality.jitterStdDevMillis()));
     }
