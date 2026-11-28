@@ -126,6 +126,21 @@ public final class CoopSelfTestPlan {
         return "coop_selftest_" + runId + "_" + chunk + ".json";
     }
 
+    /**
+     * Where writeJSONToCommon puts a file, as a full path for the log: the saves folder from the
+     * launch line, relative to the game's working folder unless it is absolute. Plain strings only,
+     * because the script classloader refuses java.io.File.
+     */
+    public static String commonPath(String workingDir, String savesSetting, String fileName) {
+        String saves = savesSetting == null || savesSetting.isBlank() ? "saves" : savesSetting.trim().replace('\\', '/');
+        String path = saves + "/common/" + fileName + ".data";
+        if (path.startsWith("/") || path.matches("^[A-Za-z]:/.*") || workingDir == null || workingDir.isBlank()) {
+            return path;
+        }
+        String base = workingDir.replace('\\', '/');
+        return (base.endsWith("/") ? base : base + "/") + path;
+    }
+
     public static String marketsFileName(String runId) {
         return "coop_selftest_" + runId + "_markets.json";
     }
