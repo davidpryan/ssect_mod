@@ -402,7 +402,7 @@ public class JointCommandCombatPlugin extends BaseEveryFrameCombatPlugin {
         }
         List<FleetMemberAPI> order = mirror.getFleetData() == null ? List.of()
                 : mirror.getFleetData().getMembersListCopy();
-        FleetMemberAPI flagship = mirror.getFlagship();
+        FleetMemberAPI flagship = coop.combat.CoopPartnerPilotCombatPlugin.partnerFlagshipOf(mirror);
         List<JointDeployPicker.Reserve> reserves = new ArrayList<>();
         Map<String, FleetMemberAPI> byId = new java.util.HashMap<>();
         for (FleetMemberAPI member : side0.getReservesCopy()) {

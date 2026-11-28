@@ -5487,8 +5487,12 @@ public class CoopNetPump implements EveryFrameScript {
             }
             case FLEET_REFIT -> {
                 if (isGameplaySessionActive()) {
-                    fleetMirror.applyRefits(coop.fleet.CoopMirrorRefits.decode(CoopMessages.parseBody(message)),
+                    String refitBody = CoopMessages.parseBody(message);
+                    fleetMirror.applyRefits(coop.fleet.CoopMirrorRefits.decode(refitBody),
                             coop.campaign.CoopCampaignReplicator::applyRefitToMirror);
+                    // Which mirror ship Cooperative Combat's auto-pilot hands the partner; the fleet
+                    // stream does not say. An older partner build sends no flagship line: null.
+                    coop.combat.CoopPartnerPilot.notePartnerFlagship(coop.fleet.CoopMirrorRefits.flagshipOf(refitBody));
                 }
             }
             case COOP_GIFT -> {
@@ -9047,6 +9051,8 @@ public class CoopNetPump implements EveryFrameScript {
     private void installJointHooks() {
         try {
             coop.joint.JointHooks.reset();
+            // A new pump is a new session; the last partner's flagship means nothing to it.
+            coop.combat.CoopPartnerPilot.notePartnerFlagship(null);
             coop.joint.JointHooks.setSettingsSource(CoopNetPump::jointSettings);
             coop.joint.JointHooks.setIdentity(id -> {
                 String owner = fleetMirror == null ? null : fleetMirror.ownerMemberIdFor(id);
@@ -9471,7 +9477,8 @@ public class CoopNetPump implements EveryFrameScript {
                 details.put(member.getId(), detail);
             }
         }
-        String body = refitBroadcast.bodyToSend(details, now);
+        com.fs.starfarer.api.fleet.FleetMemberAPI flagship = fleet.getFlagship();
+        String body = refitBroadcast.bodyToSend(details, flagship == null ? null : flagship.getId(), now);
         if (body != null) {
             service.send(CoopMessages.bodyMessage(CoopMessages.Type.FLEET_REFIT, sessionState.sessionId(),
                     service.nextSeq(), now, body));

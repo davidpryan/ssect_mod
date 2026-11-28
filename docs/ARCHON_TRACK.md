@@ -109,9 +109,13 @@ D-mods, S-mods, hull, CR, name and modules arrive intact. The officer stays with
 removes the gift only after the send; the receiver adds it once per ledger id.
 
 While a player's Fight Alongside is on, their pump sends `FLEET_REFIT` every time their loadouts
-change and once a minute: every ship as a `CoopShipDetail` line. The partner's mirror applies it to
-mirror ships as they are built and when a new set lands, outside a battle. A detail for a different
-hull is ignored.
+or flagship change and once a minute: a first `@flagship|<member id>` line naming their flagship,
+then every ship as a `CoopShipDetail` line. The partner's mirror applies the loadouts to mirror ships
+as they are built and when a new set lands, outside a battle. A detail for a different hull is
+ignored. The flagship line exists because the fleet stream does not say which ship is the flagship:
+`CoopPartnerPilot.notePartnerFlagship` keeps it, and the combat plugins tag that mirror ship (by its
+owner-side id) as the partner's flagship instead of trusting the mirror's own `getFlagship()`. An
+older build reads the line as a refit for a member no ship has.
 
 ## Joint command add-on (`coop.joint`)
 
@@ -208,7 +212,7 @@ Known gaps, by design for this pass:
 | 2 | Treasury: host and guest each buy and sell, then compare wallets | identical after each trade; one `running` log line per side |
 | 3 | Treasury first merge, then save, quit and reload both | sum after the first session; no second merge after reload |
 | 4 | Joint battle with `coop_ally` on | partner ships carry `coop.partnerShip`; the banner shows once |
-| 5 | Flagship held in reserve by the allied admiral | log line `Coop deployed the partner's flagship` and the ship enters from the player edge |
+| 5 | Flagship held in reserve by the allied admiral; the partner flies a ship that is not their largest | log line `Coop deployed the partner's flagship` names the partner's own flagship and it enters from the player edge; a mothballed flagship logs `left the partner's flagship ... in reserve` |
 | 6 | Over Parsec, player 2 auto-pilots the flagship and Pilot Next Ship cycles only partner ships | as described; with the options off, the old cycle |
 | 7 | Battle with no partner fleet, Cooperative Combat installed | nothing tagged, no banner, old behaviour |
 | 8 | `coop.jointCommand` on, joint battle: order a partner ship from the tactical map | it obeys; log `Coop joint command: N partner ship(s)`; after the battle `restored the ally flag`; partner's losses still reconcile, no duplicated hull |

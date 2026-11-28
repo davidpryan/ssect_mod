@@ -1,5 +1,8 @@
 package coop.combat;
 
+import java.util.List;
+import java.util.function.Function;
+
 /**
  * Archon track: the contract between this mod and Nick XR's Cooperative Combat (MIT,
  * https://bitbucket.org/NickWWest/starsectorcoopcombat), so the partner can fly their own ship in a
@@ -10,7 +13,8 @@ package coop.combat;
  * "auto-pilot partner flagship" options are on. Either mod without the other behaves exactly as it
  * did before.
  *
- * <p>Pure: constants, the deploy-window rule and the banner wording, all unit-tested.
+ * <p>Pure apart from one remembered value (the partner's reported flagship id): constants, the
+ * deploy rules, the flagship pick and the banner wording, all unit-tested.
  */
 public final class CoopPartnerPilot {
 
@@ -60,6 +64,63 @@ public final class CoopPartnerPilot {
         return !alreadyChecked && flagshipKnown
                 && elapsedSeconds >= DEPLOY_CHECK_AFTER_SECONDS
                 && elapsedSeconds <= DEPLOY_CHECK_UNTIL_SECONDS;
+    }
+
+    /**
+     * Whether a reserve the allied admiral held back may be pushed into the battle as the partner's
+     * flagship. Never a mothballed ship or one at zero combat readiness: the deploy-next hotkey
+     * ({@code JointDeployPicker}) refuses those too, and a mothballed hull spawned into a fight is not
+     * something vanilla can produce.
+     */
+    public static boolean canForceDeploy(boolean mothballed, float cr) {
+        return !mothballed && Float.isFinite(cr) && cr > 0f;
+    }
+
+    // ---- which mirror ship is the partner's flagship ----------------------------------------------
+
+    /**
+     * The partner's own flagship, by the fleet member id it has in the partner's fleet, as their
+     * {@code FLEET_REFIT} last said; null until one arrives. The fleet stream does not say which ship
+     * is the flagship, so without this the mirror fleet's {@code getFlagship()} is whatever the engine
+     * picked, or nothing at all, and "auto-pilot my flagship" could hand the partner the wrong ship.
+     */
+    private static volatile String partnerFlagshipOwnerId;
+
+    /** Set by the pump from each {@code FLEET_REFIT}; null or blank forgets it. */
+    public static void notePartnerFlagship(String ownerMemberId) {
+        partnerFlagshipOwnerId = ownerMemberId == null || ownerMemberId.isBlank() ? null : ownerMemberId.trim();
+    }
+
+    public static String partnerFlagshipOwnerId() {
+        return partnerFlagshipOwnerId;
+    }
+
+    /**
+     * Picks the partner's flagship among their mirror ships: the one whose owner-side id is the
+     * flagship the partner reported; failing that (no report yet, or an older partner build, or the
+     * reported ship is not in this mirror) whatever the engine calls the mirror's flagship.
+     *
+     * @param ownerIdOf mirror member to the id it has in the partner's own fleet
+     */
+    public static <M> M pickFlagship(List<M> mirrorMembers, Function<M, String> ownerIdOf, String reportedOwnerId,
+                                     M engineFlagship) {
+        if (reportedOwnerId != null && !reportedOwnerId.isBlank() && mirrorMembers != null && ownerIdOf != null) {
+            for (M member : mirrorMembers) {
+                if (member == null) {
+                    continue;
+                }
+                String ownerId;
+                try {
+                    ownerId = ownerIdOf.apply(member);
+                } catch (RuntimeException ex) {
+                    ownerId = null;
+                }
+                if (reportedOwnerId.equals(ownerId)) {
+                    return member;
+                }
+            }
+        }
+        return engineFlagship;
     }
 
     /** Shown on the fighting player's screen the first time partner ships are seen. */
