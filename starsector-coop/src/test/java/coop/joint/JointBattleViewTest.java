@@ -267,6 +267,41 @@ class JointBattleViewTest {
     }
 
     @Test
+    void aJitteryLinkWidensTheDelayAndACleanOneDoesNot() {
+        JointViewClock clean = new JointViewClock();
+        JointViewClock jittery = new JointViewClock();
+        java.util.Random random = new java.util.Random(5L);
+        for (int i = 0; i < 400; i++) {
+            long sent = 10_000L + i * 50L;
+            clean.onFrame(sent, sent - 10_000L + 20 + random.nextInt(10));
+            // Wi-Fi-like: most frames quick, a fifth of them 60 to 160 ms slower than the fastest.
+            long late = random.nextInt(5) == 0 ? 60 + random.nextInt(100) : random.nextInt(15);
+            jittery.onFrame(sent, sent - 10_000L + 20 + late);
+        }
+        long base = Math.round(clean.intervalMillis() * 2.2 + 15.0);
+        assertEquals(base, clean.delayMillis(), "a clean link keeps the interval rule");
+        assertTrue(jittery.jitterMillis() >= 60L, "the jitter seen: " + jittery.jitterMillis());
+        assertTrue(jittery.delayMillis() > base + 25L, "a jittery link waits longer: " + jittery.delayMillis());
+        assertTrue(jittery.delayMillis() <= JointViewClock.MAX_DELAY_MILLIS);
+    }
+
+    @Test
+    void aRareTcpStallIsCoastedOverNotWaitedFor() {
+        JointViewClock c = new JointViewClock();
+        long hold = Long.MIN_VALUE;
+        for (int i = 0; i < 200; i++) {
+            long sent = 10_000L + i * 50L;
+            long arrived = sent - 10_000L + 25;
+            if (i == 120) {
+                hold = arrived + 300; // a lost segment: this frame and those behind it wait for the retransmit
+            }
+            c.onFrame(sent, Math.max(arrived, hold));
+        }
+        assertEquals(Math.round(c.intervalMillis() * 2.2 + 15.0), c.delayMillis(),
+                "one stall in ten seconds does not add lag for the rest of them");
+    }
+
+    @Test
     void aFractionalFrameTimeIsShownFractionally() {
         JointViewClock c = new JointViewClock();
         assertTrue(Double.isNaN(c.showAt(0.0)));

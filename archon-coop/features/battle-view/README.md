@@ -192,7 +192,7 @@ Fighter's log:
   partner's pick lands.
 - `Coop battle view open on the partner's side: a frame every 50 ms` when the partner opens it.
 - `Coop joint remote pilot flying as Cooperative Combat player 2` while the partner is flying, and
-  `let go (no input for 300 ms)` after.
+  `let go (no input for 600 ms)` after.
 - `Coop battle view closed: N frames sent, about X bytes each, largest Y` when it closes.
 - `Coop battle view skipped one thing it could not read` (up to 5 times, with the exception) if a
   modded ship or weapon is odd. Send these.

@@ -30,8 +30,14 @@ public final class JointRemotePilot {
     /** Which Cooperative Combat player the partner flies (2 unless the fighter has a third player). */
     public static final String KEY_PLAYER = "coop.joint.pilotPlayer";
     public static final int DEFAULT_PLAYER = 2;
-    /** No line for this long and the partner is treated as having let go. */
-    public static final long STALE_MILLIS = 300L;
+    /**
+     * No line for this long and the partner is treated as having let go. Held keys are repeated every
+     * {@link JointPilotSender#HELD_HEARTBEAT_MILLIS}; over the internet a lost TCP segment holds the
+     * next line for a retransmit (200 to 300 ms at the least on macOS and Windows), so a limit of
+     * 300 ms let go of held keys for a moment at every lost packet. Above the idle heartbeat too,
+     * so an idle partner no longer flips between flying and let go twice a second.
+     */
+    public static final long STALE_MILLIS = 600L;
     /** A sequence that goes backwards is a restarted partner, accepted after this much silence. */
     static final long RESTART_SILENCE_MILLIS = 1_000L;
 

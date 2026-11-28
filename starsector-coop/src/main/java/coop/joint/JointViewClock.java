@@ -35,6 +35,12 @@ public final class JointViewClock {
     static final double PLAY_SLEW = 0.03;
     /** Error past which playback jumps to its goal instead of easing there. */
     static final double PLAY_SNAP_MILLIS = 250.0;
+    /** How far back frame lateness is remembered for the jitter-sized delay. */
+    static final long JITTER_WINDOW_MILLIS = 10_000L;
+    /** The share of frames the delay must have arrived in time for. */
+    static final double JITTER_QUANTILE = 0.90;
+    static final long JITTER_MARGIN_MILLIS = 10L;
+    private static final int JITTER_CAP = 512;
 
     private final ArrayDeque<long[]> samples = new ArrayDeque<>();
     private boolean started;
@@ -44,6 +50,10 @@ public final class JointViewClock {
     /** Shown moment minus our clock, in fractional milliseconds; NaN until the first showAt. */
     private double play = Double.NaN;
     private double lastShowNow = Double.NaN;
+    /** {arrivedMillis, lateMillis}: how much slower than the fastest trip in its window each frame came. */
+    private final ArrayDeque<long[]> lateness = new ArrayDeque<>();
+    private final long[] lateScratch = new long[JITTER_CAP];
+    private long jitterMillis;
 
     /** One frame stamped {@code sentMillis} on the fighter's clock arrived at {@code arrivedMillis}. */
     public void onFrame(long sentMillis, long arrivedMillis) {
@@ -63,6 +73,7 @@ public final class JointViewClock {
             started = true;
         }
         offset = target();
+        noteLateness(arrivedMillis, Math.max(0L, Math.round(offset) - sample));
     }
 
     /** The fighter-clock moment to show at {@code nowMillis}, rounded; Long.MIN_VALUE before any frame. */
@@ -103,9 +114,38 @@ public final class JointViewClock {
         return play;
     }
 
+    /**
+     * Playback delay: a little over two frame intervals, or, on a link whose frames often come late,
+     * one interval plus the lateness that {@link #JITTER_QUANTILE} of the last
+     * {@link #JITTER_WINDOW_MILLIS} of frames stayed within. A frame that comes {@code L} ms slower
+     * than the fastest trip is in time when the delay is at least one interval plus {@code L}.
+     * Loopback and a clean link stay on the interval rule; a lost TCP segment now and then (one
+     * frame and the few behind it held for a retransmit) is too rare to move the quantile and is
+     * coasted over instead, so it costs no lag the rest of the time.
+     */
     public long delayMillis() {
         long d = Math.round(interval * 2.2 + 15.0);
+        d = Math.max(d, Math.round(interval) + jitterMillis + JITTER_MARGIN_MILLIS);
         return Math.max(MIN_DELAY_MILLIS, Math.min(MAX_DELAY_MILLIS, d));
+    }
+
+    /** The lateness {@link #JITTER_QUANTILE} of recent frames stayed within, in ms (diagnostics). */
+    public long jitterMillis() {
+        return jitterMillis;
+    }
+
+    private void noteLateness(long arrivedMillis, long lateMillis) {
+        lateness.addLast(new long[]{arrivedMillis, lateMillis});
+        while (lateness.size() > JITTER_CAP
+                || (!lateness.isEmpty() && arrivedMillis - lateness.peekFirst()[0] > JITTER_WINDOW_MILLIS)) {
+            lateness.pollFirst();
+        }
+        int n = 0;
+        for (long[] l : lateness) {
+            lateScratch[n++] = l[1];
+        }
+        java.util.Arrays.sort(lateScratch, 0, n);
+        jitterMillis = n == 0 ? 0L : lateScratch[Math.min(n - 1, (int) Math.ceil(JITTER_QUANTILE * n) - 1)];
     }
 
     public double intervalMillis() {
@@ -126,6 +166,8 @@ public final class JointViewClock {
         offset = 0;
         play = Double.NaN;
         lastShowNow = Double.NaN;
+        lateness.clear();
+        jitterMillis = 0L;
         lastSent = Long.MIN_VALUE;
         interval = 50.0;
     }

@@ -484,6 +484,8 @@ joiner's log says why once. The contract gains `coop.ccPilotRequests`, `coop.pil
 | 62 | Both games on one Mac, diagnostics on; the guest burns in a straight line while the host watches with the guest's window in the background | the guest's icon on the host's map moves at an even speed with no stop-and-go and no hop; if the two games run at different paces the host's log shows `Coop partner stream rate -> <rate>` and the icon still glides |
 | 63 | Same, with Follow Partner on in the host | the host's fleet trails the guest smoothly; if the icon looks jerky only with Follow on, it is the follow steering, not the network (send the burst traces) |
 | 64 | Battle view, the partner holds W to fly straight | the ship and the background move at an even speed with no surge or hitch at the frame rate; the top line still reads about `20/s` and a little over 100 ms behind |
+| 65 | Over the internet (Tailscale, Mac host, Windows guest), the partner flies in the battle view holding W for 30 s | thrust never cuts out for a moment; the fighter's log shows no `let go (no input for 600 ms)` while W is held |
+| 66 | Same session, battle view on a Wi-Fi link | the top line's delay may read above 125 ms (it now grows with measured jitter, up to 400); ships glide with no stop-and-jump |
 
 Unverified until checks 26 to 33 run: that vanilla, MagicLib and the common faction mods mark
 their quest targets `$missionImportant` or listen to them from an intel at the moment the fleet joins
@@ -556,3 +558,9 @@ stop-start or hop (at the same pace nothing changes). In the battle view one pla
 25 ms dead zone replaces a clock that re-chased its estimate every frame, and the time is read once,
 precisely, before decoding. Not confirmed yet: whether the two games on one Mac really differ in pace,
 and whether Follow adds anything; the burst traces answer both. Live checks 62 to 64.
+
+Internet-readiness sweep (2026-11-28). Before the first Mac-to-Windows session: nothing compares the
+two machines' wall clocks, and text, numbers and case are locale-free. Two things only a real link
+shows were fixed. Held keys in the battle view now survive a TCP retransmit (the pilot limits are 600
+and 700 ms, up from 300 and 400). The battle view's delay grows with measured arrival jitter instead of
+assuming a clean link. Live checks 65 and 66.
