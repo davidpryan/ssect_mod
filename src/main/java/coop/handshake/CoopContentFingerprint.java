@@ -19,7 +19,7 @@ import java.util.function.Function;
  * ids the engine loaded, plus ordnance points and hitpoints for hulls and ordnance points for
  * weapons, so a changed stat shows up as well. No file I/O, so the script sandbox allows it.
  *
- * <p>Wire form: {@code hulls=xxxxxxxxxxxx;variants=...}, categories in a fixed order. Captured once
+ * <p>Wire form: {@code hulls=xxxxxxxxxxxx/n;weapons=...}, categories in a fixed order. Captured once
  * per game launch.
  */
 public final class CoopContentFingerprint {
@@ -50,7 +50,8 @@ public final class CoopContentFingerprint {
         Map<String, List<String>> out = new LinkedHashMap<>();
         out.put("hulls", ids(s.getAllShipHullSpecs(), h -> h.getHullId() + ":" + h.getOrdnancePoints(null)
                 + ":" + Math.round(h.getHitpoints())));
-        out.put("variants", new ArrayList<>(s.getAllVariantIds()));
+        // Not getAllVariantIds: it can include each player's own saved autofit goal variants, which
+        // differ between two honest installs and would refuse every connect.
         out.put("weapons", ids(s.getAllWeaponSpecs(), w -> w.getWeaponId() + ":"
                 + Math.round(w.getOrdnancePointCost(null))));
         out.put("hullmods", ids(s.getAllHullModSpecs(), h -> h.getId()));
