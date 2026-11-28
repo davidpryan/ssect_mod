@@ -26,6 +26,10 @@ import java.util.function.LongSupplier;
  * flying ({@link Page#FLYING}). The list redraws as the battle changes, at most every
  * {@link #REDRAW_SECONDS}. Driven by {@link JoinBattleController}; the controller takes it down
  * when the battle ends.
+ *
+ * <p>While flying, {@link #TEXT_VIEW} opens the battle view ({@link JointBattleViewWindow}): the
+ * battle drawn on this screen from the fighting machine's stream, flown with this player's own
+ * keyboard and mouse, instead of over Parsec.
  */
 public final class JoinBattleDialog implements InteractionDialogPlugin, CoopDismissableDialog {
 
@@ -37,6 +41,9 @@ public final class JoinBattleDialog implements InteractionDialogPlugin, CoopDism
     static final String TEXT_ANOTHER = "Pick another ship";
     static final String TEXT_RELEASE = "Stop flying (the AI takes the ship back)";
     static final String TEXT_BACK_TO_LIST = "Back to the list";
+    static final String TEXT_VIEW = "Fly it from here (battle view)";
+    /** The battle view's line while the player flies nothing (the ship was lost or let go). */
+    static final String VIEW_NO_SHIP = "You fly no ship now. Esc goes back to the list to pick one.";
     static final String TEXT_STREAM = "Watch and fly";
     static final float REDRAW_SECONDS = 1.5f;
     private static final float POLL_SECONDS = 0.25f;
@@ -50,11 +57,13 @@ public final class JoinBattleDialog implements InteractionDialogPlugin, CoopDism
     private static final Object OPTION_RELEASE = new Object();
     private static final Object OPTION_BACK_TO_LIST = new Object();
     private static final Object OPTION_BACK_TO_SHIP = new Object();
+    private static final Object OPTION_VIEW = new Object();
     private static final Object OPTION_STREAM = new Object();
 
     private final JoinBattleController model;
     private final LongSupplier clock;
     private final Map<Object, JoinBattleChoices.Choice> shown = new HashMap<>();
+    private final JointBattleViewWindow view = new JointBattleViewWindow("join battle dialog");
     /** What is on screen, by text, for the agent bridge's press verb (archon-coop/test-bot). */
     private final coop.ui.CoopBridgeOptions bridgeOptions = new coop.ui.CoopBridgeOptions();
 
@@ -84,7 +93,7 @@ public final class JoinBattleDialog implements InteractionDialogPlugin, CoopDism
     @Override
     public String bridgeTitle() {
         return "Join battle (" + page.name().toLowerCase(java.util.Locale.ROOT) + ")"
-                + (stream != null && stream.isShowing() ? " (stream)" : "");
+                + (view.isOpen() ? " (battle view open)" : stream != null && stream.isShowing() ? " (stream)" : "");
     }
 
     @Override
@@ -151,6 +160,10 @@ public final class JoinBattleDialog implements InteractionDialogPlugin, CoopDism
             note = "";
         } else if (optionData == OPTION_BACK_TO_SHIP) {
             page = Page.FLYING;
+            note = "";
+        } else if (optionData == OPTION_VIEW) {
+            openView();
+            return;
         } else if (optionData == OPTION_STREAM) {
             openStream();
             return;
@@ -269,6 +282,9 @@ public final class JoinBattleDialog implements InteractionDialogPlugin, CoopDism
             text.addParagraph(fighter + " is in a battle. Join them: pick a ship to fly."
                     + (model.ownFleetPresent() ? " Your fleet is there too, and your ships are at the top of the list." : ""));
             text.addParagraph(howToFly(fighter));
+            if (viewOffered()) {
+                text.addParagraph(VIEW_INTRO);
+            }
             introShown = true;
         }
         if (!note.isEmpty()) {
@@ -324,7 +340,17 @@ public final class JoinBattleDialog implements InteractionDialogPlugin, CoopDism
         drawnFlying = flying;
         text.addParagraph("You fly " + (flying.isEmpty() ? "a ship" : flying) + " in " + fighter + "'s battle.");
         text.addParagraph(howToFly(fighter));
+        boolean viewOffered = viewOffered();
+        if (viewOffered) {
+            text.addParagraph(VIEW_FLYING);
+        }
         text.addParagraph("If the ship is lost, this list comes back so you can pick another.");
+        if (!note.isEmpty()) {
+            text.addParagraph(note);
+        }
+        if (viewOffered) {
+            addOption(options, TEXT_VIEW, OPTION_VIEW);
+        }
         if (streamOffered()) {
             addOption(options, TEXT_STREAM, OPTION_STREAM);
             options.setTooltip(OPTION_STREAM, "A live picture of " + fighter + "'s screen. Fly your ship in it with"
@@ -334,6 +360,50 @@ public final class JoinBattleDialog implements InteractionDialogPlugin, CoopDism
         addOption(options, TEXT_RELEASE, OPTION_RELEASE);
         addOption(options, TEXT_CLOSE, OPTION_CLOSE);
         escapeTo(TEXT_CLOSE, OPTION_CLOSE);
+    }
+
+    static final String VIEW_INTRO = "Once you fly a ship, " + TEXT_VIEW + " (beta) is another way to fly"
+            + " it from here: the battle drawn on your own screen with your own camera, flown with your keyboard"
+            + " and mouse.";
+    static final String VIEW_FLYING = TEXT_VIEW + " (beta) draws the battle on your own screen with your own camera:"
+            + " W, A, S, D fly, the mouse aims, the left button fires, the right button raises the shield, F is the"
+            + " ship system. Esc comes back here.";
+
+    /**
+     * Opens the battle view over this dialog; the fighting machine streams the battle while it is
+     * open. Closing it (Esc) comes back to whichever page is current.
+     */
+    private void openView() {
+        if (closed || dialog == null || view.isOpen()) {
+            return;
+        }
+        note = "";
+        if (!view.open(dialog, null, VIEW_NO_SHIP, () -> {
+            if (!closed) {
+                render();
+            }
+        })) {
+            note = "The battle view could not open (the log says why). You can still fly on " + model.fighterName()
+                    + "'s screen.";
+            render();
+        }
+    }
+
+    boolean isViewOpen() {
+        return view.isOpen();
+    }
+
+    /**
+     * The fighting machine streams the view from its joint command plugin, which runs only while
+     * joint command is on (Archon mode, or the host's {@code coop.joint.mode}); the same host policy
+     * reaches this machine.
+     */
+    private static boolean viewOffered() {
+        try {
+            return JointHooks.settings().enabled();
+        } catch (RuntimeException | LinkageError ex) {
+            return false;
+        }
     }
 
     /** The paragraph on where and how the ship is flown; package-private for tests. */
@@ -440,6 +510,7 @@ public final class JoinBattleDialog implements InteractionDialogPlugin, CoopDism
             return;
         }
         closed = true;
+        view.close();
         if (stream != null) {
             stream.close();
         }

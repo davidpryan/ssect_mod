@@ -121,6 +121,14 @@ public final class JointRemotePilot {
         return out;
     }
 
+    /**
+     * The custom-data key where the fork names the ship one Cooperative Combat player flies, every
+     * render frame ({@link JoinBattleWire#PILOTED_SHIP_PREFIX}, shared with join any battle).
+     */
+    public static String pilotShipKey(int player) {
+        return JoinBattleWire.PILOTED_SHIP_PREFIX + player;
+    }
+
     /** The custom-data key for one Cooperative Combat player. */
     public static String key(int player) {
         return KEY_PREFIX + player;

@@ -19,10 +19,13 @@ import java.util.function.LongSupplier;
 
 /**
  * The partner's way into the other player's battle while their fleet fights in it. A small
- * interaction dialog ("Watch and fly" / "Open tactical map" / "Close") that opens one of two large
- * custom visual dialogs, the way vanilla shows its duel panel ({@code DuelDialogDelegate}): the battle
- * stream ({@link JointStreamPanel}, a live picture of the fighter's screen that the partner flies
- * their ship in) or the tactical map ({@link JointTacticalMapPanel}). Tab switches between them; the
+ * interaction dialog ("Fly your ship (battle view)" / "Watch and fly" / "Open tactical map" /
+ * "Close") that opens one of three large custom visual dialogs, the way vanilla shows its duel panel
+ * ({@code DuelDialogDelegate}): the battle view ({@link JointBattleViewWindow}, the battle drawn here
+ * from the fighter's streamed state, with the partner's own camera), the battle stream
+ * ({@link JointStreamPanel}, a live picture of the fighter's screen), or the tactical map
+ * ({@link JointTacticalMapPanel}). The partner flies their ship in either of the first two. Tab
+ * switches between the map and the flying view used last (the battle view until one is used); the
  * switch closes one and opens the other on the next frame.
  *
  * <p>Driven by {@link JointMapController} through the main mod's {@code CoopDialogController}, so it
@@ -37,15 +40,17 @@ public final class JointMapDialog implements InteractionDialogPlugin, CoopDismis
 
     private static final Object OPTION_OPEN = new Object();
     private static final Object OPTION_STREAM = new Object();
+    private static final Object OPTION_VIEW = new Object();
     private static final Object OPTION_CLOSE = new Object();
 
     static final String TEXT_OPEN = "Open tactical map";
     static final String TEXT_REOPEN = "Reopen tactical map";
     static final String TEXT_STREAM = "Watch and fly";
+    static final String TEXT_VIEW = "Fly your ship (battle view)";
     static final String TEXT_CLOSE = "Close";
 
-    /** Which large view is up. */
-    enum View { NONE, MAP, STREAM }
+    /** Which large view is up: the tactical map, the battle stream, or the battle view. */
+    enum View { NONE, MAP, STREAM, BATTLE }
 
     /** Margin kept around the map so the dialog never covers the whole screen. */
     static final float SCREEN_MARGIN = 80f;
@@ -78,6 +83,11 @@ public final class JointMapDialog implements InteractionDialogPlugin, CoopDismis
     private boolean mapOpen;
     private boolean closed;
     private boolean warned;
+    private final JointBattleViewWindow battleView = new JointBattleViewWindow("tactical map dialog");
+    /** The flying view the map's Tab goes to: the one used last, the battle view at first. */
+    private View lastFly = View.BATTLE;
+    /** The battle view closed for a switch and its window has not heard the engine dismiss it yet. */
+    private boolean battleLeaving;
 
     /**
      * @param pilotName        who is fighting the battle, for the text
@@ -95,7 +105,7 @@ public final class JointMapDialog implements InteractionDialogPlugin, CoopDismis
         this.onClosedByPlayer = onClosedByPlayer == null ? () -> { } : onClosedByPlayer;
         this.mapPanel = new JointTacticalMapPanel(new JointRemoteMapSession(mode));
         this.mapPanel.setOnEscape(this::closeView);
-        this.mapPanel.setOnTab(() -> switchTo(View.STREAM));
+        this.mapPanel.setOnTab(() -> switchTo(lastFly));
         this.streamView = new JointStreamView(this.clock, new JointJpeg()::decode);
         this.streamPanel = new JointStreamPanel(streamView);
         this.streamPanel.setOnEscape(this::closeView);
@@ -131,6 +141,15 @@ public final class JointMapDialog implements InteractionDialogPlugin, CoopDismis
         return mapOpen;
     }
 
+    public boolean isViewOpen() {
+        return battleView.isOpen();
+    }
+
+    /** The open battle view's panel, or null; for tests and the agent bridge. */
+    public JointBattleViewPanel viewPanel() {
+        return battleView.isOpen() ? battleView.panel() : null;
+    }
+
     /**
      * One campaign frame: open a view Tab asked for; while the map is open, repeat {@code open} to the
      * fighting machine every few seconds, so it keeps the snapshot fast ({@link JointMapWatch}); while
@@ -160,7 +179,8 @@ public final class JointMapDialog implements InteractionDialogPlugin, CoopDismis
 
     @Override
     public String bridgeTitle() {
-        return "Joint tactical map" + (showing == View.MAP ? " (open)" : showing == View.STREAM ? " (stream)" : "");
+        return "Joint tactical map" + (showing == View.MAP ? " (open)" : showing == View.STREAM ? " (stream)"
+                : showing == View.BATTLE ? " (battle view open)" : "");
     }
 
     @Override
@@ -168,9 +188,11 @@ public final class JointMapDialog implements InteractionDialogPlugin, CoopDismis
         this.dialog = dialog;
         try {
             dialog.getTextPanel().addParagraph("Your fleet is fighting alongside " + pilotName + ". The"
-                    + " battle runs on " + pilotName + "'s machine. Watch and fly shows " + pilotName + "'s"
-                    + " screen and lets you fly your own ship in it; the tactical map lets you give your"
-                    + " ships orders. Tab switches between the two, Esc closes either.");
+                    + " battle runs on " + pilotName + "'s machine. Two ways to fly your own ship in it from"
+                    + " here, both beta: " + TEXT_VIEW + " draws the battle on your screen with your own"
+                    + " camera and zoom (take a ship with N if none comes to you), and " + TEXT_STREAM + " shows "
+                    + pilotName + "'s screen as video. The tactical map lets you give your ships orders. Tab"
+                    + " switches between the map and the view you fly in, Esc closes any of them.");
             String keys = streamPilot == null ? "" : streamPilot.describeKeys();
             dialog.getTextPanel().addParagraph("Flying (beta): your ship is Cooperative Combat's second"
                     + " pilot on " + pilotName + "'s machine. The mouse over the picture aims."
@@ -217,6 +239,10 @@ public final class JointMapDialog implements InteractionDialogPlugin, CoopDismis
         }
         if (optionData == OPTION_STREAM) {
             show(View.STREAM);
+            return;
+        }
+        if (optionData == OPTION_VIEW) {
+            show(View.BATTLE);
             return;
         }
         if (optionData == OPTION_CLOSE) {
@@ -297,11 +323,13 @@ public final class JointMapDialog implements InteractionDialogPlugin, CoopDismis
         if (pending == View.NONE || showing != View.NONE || dialog == null) {
             return;
         }
-        if (dismissAskedAt != 0L && clock.getAsLong() - dismissAskedAt < SWITCH_WAIT_MILLIS
+        boolean leaving = dismissAskedAt != 0L && (!battleLeaving || battleView.awaitingDismiss());
+        if (leaving && clock.getAsLong() - dismissAskedAt < SWITCH_WAIT_MILLIS
                 && clock.getAsLong() >= dismissAskedAt) {
             return; // the old view is still on its way out
         }
         dismissAskedAt = 0L;
+        battleLeaving = false;
         View next = pending;
         pending = View.NONE;
         show(next);
@@ -309,6 +337,10 @@ public final class JointMapDialog implements InteractionDialogPlugin, CoopDismis
 
     private void show(View view) {
         if (showing != View.NONE || dialog == null || view == View.NONE) {
+            return;
+        }
+        if (view == View.BATTLE) {
+            showBattleView();
             return;
         }
         float[] size = view == View.MAP ? mapSize(screenWidth(), screenHeight())
@@ -323,6 +355,9 @@ public final class JointMapDialog implements InteractionDialogPlugin, CoopDismis
                 streamView.open();
             }
             showing = view;
+            if (view == View.STREAM) {
+                lastFly = View.STREAM;
+            }
             CoopLog.info(JointMapDialog.class, "Coop joint " + (view == View.MAP ? "map" : "battle stream")
                     + " opened " + (int) size[0] + "x" + (int) size[1]);
         } catch (Throwable ex) {
@@ -331,8 +366,32 @@ public final class JointMapDialog implements InteractionDialogPlugin, CoopDismis
         }
     }
 
+    /** The battle view, in its own window; Tab there goes to the map. */
+    private void showBattleView() {
+        boolean opened = battleView.open(dialog, () -> {
+            pending = View.MAP;
+            leaveBattleView();
+        }, null, () -> viewDismissed(View.BATTLE));
+        if (opened) {
+            showing = View.BATTLE;
+            lastFly = View.BATTLE;
+        } else {
+            renderOptions(TEXT_OPEN);
+        }
+    }
+
+    /** The battle view is closing for a switch: the next view waits for its dismissal, as for the others. */
+    private void leaveBattleView() {
+        battleLeaving = true;
+        dismissAskedAt = Math.max(1L, clock.getAsLong());
+    }
+
     /** Closes whichever large view is up and tells the fighting machine. */
     private void closeView() {
+        if (battleView.isOpen()) {
+            leaveBattleView();
+            battleView.close(); // reports back through viewDismissed(View.BATTLE)
+        }
         if (mapOpen) {
             // Said here as well as in reportDismissed, in case the engine does not report a dismiss
             // it was asked for.
@@ -370,7 +429,9 @@ public final class JointMapDialog implements InteractionDialogPlugin, CoopDismis
 
     /** One of the large views went away (by us or by the engine). */
     private void viewDismissed(View view) {
-        dismissAskedAt = 0L;
+        if (view != View.BATTLE) {
+            dismissAskedAt = 0L; // the battle view's window says when its dismissal lands (awaitingDismiss)
+        }
         if (view == View.MAP && mapOpen) {
             sendWatch(false);
             mapOpen = false;
@@ -427,6 +488,8 @@ public final class JointMapDialog implements InteractionDialogPlugin, CoopDismis
         try {
             dialog.getOptionPanel().clearOptions();
             bridgeOptions.clear();
+            dialog.getOptionPanel().addOption(TEXT_VIEW, OPTION_VIEW);
+            bridgeOptions.add(TEXT_VIEW, OPTION_VIEW);
             dialog.getOptionPanel().addOption(TEXT_STREAM, OPTION_STREAM);
             bridgeOptions.add(TEXT_STREAM, OPTION_STREAM);
             dialog.getOptionPanel().addOption(openText, OPTION_OPEN);
@@ -488,7 +551,8 @@ public final class JointMapDialog implements InteractionDialogPlugin, CoopDismis
             }
             refresh = STATUS_REFRESH_SECONDS;
             try {
-                status.setText(mapPanel.statusLine() + "   (Tab: watch and fly, Esc: close)");
+                status.setText(mapPanel.statusLine() + "   (Tab: " + (lastFly == View.STREAM ? "watch and fly"
+                        : "battle view") + ", Esc: close)");
             } catch (Throwable ex) {
                 status = null;
                 warnOnce("could not update its status line", ex);
