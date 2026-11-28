@@ -346,6 +346,9 @@ public class CoopNetPump implements EveryFrameScript {
     private String cachedRemoteSenderToken = "";
     private boolean preSessionCampaignDropWarned;
     private long nextTimeSnapshotAtMillis;
+    /** Pause and fast-forward as last sent in a TIME_SNAPSHOT; null before the first one. */
+    private Boolean lastSentTimePaused;
+    private boolean lastSentTimeFastForward;
     /**
      * Phase 29 line item (landed with 7b): the FLEET_SNAPSHOT stream is stamped with stream time and
      * consumed by the interpolation buffer, so its cadence is measured in game time — under 2x
@@ -4941,6 +4944,7 @@ public class CoopNetPump implements EveryFrameScript {
         // The returning guest's clock is frozen until the first snapshot lands, so it does not wait
         // out the 5 Hz cadence; the guest snapshot is cheap and re-establishes the save material.
         nextTimeSnapshotAtMillis = 0L;
+        lastSentTimePaused = null;
         nextGuestSnapshotAtMillis = 0L;
         // Phase 32 (red-team P0-1): the storage-unlock baseline and the commission first-poll are
         // once-per-session and the replicator is NOT torn down by a reconnect grace
@@ -7100,6 +7104,13 @@ public class CoopNetPump implements EveryFrameScript {
         }
     }
 
+    /**
+     * Host: the clock state every {@link CoopTimeLock#SNAPSHOT_INTERVAL_MILLIS}, and at once when the
+     * pause or fast-forward state changes. Waiting for the next slot let the guest run on for up to a
+     * snapshot interval after the host stopped (an encounter dialog, a pause key): its calendar ended
+     * up ahead, which the reconciler can only slow down, never rewind, and its mirror of the host
+     * coasted past where the host had stopped.
+     */
     private void maybeSendTimeSnapshot() {
         if (service.role() != CoopConnectionRole.HOST || !service.isConnected()
                 || !peerProvenForOutbound() || !isGameplaySessionActive()) {
@@ -7107,12 +7118,23 @@ public class CoopNetPump implements EveryFrameScript {
         }
 
         long now = clockMillis.getAsLong();
+        CoopTimeLock.TimeSnapshot early = null;
         if (now < nextTimeSnapshotAtMillis) {
-            return;
+            if (lastSentTimePaused == null) {
+                return;
+            }
+            try {
+                early = timeLock.capture(now, hostPauseHolder());
+            } catch (RuntimeException ex) {
+                return; // the slot's own capture reports it
+            }
+            if (early.paused() == lastSentTimePaused && early.fastForward() == lastSentTimeFastForward) {
+                return;
+            }
         }
 
         try {
-            CoopTimeLock.TimeSnapshot snapshot = timeLock.capture(now, hostPauseHolder());
+            CoopTimeLock.TimeSnapshot snapshot = early != null ? early : timeLock.capture(now, hostPauseHolder());
             CoopMessages.Message message = CoopMessages.timeSnapshot(
                     sessionState.sessionId(),
                     service.nextSeq(),
@@ -7123,6 +7145,8 @@ public class CoopNetPump implements EveryFrameScript {
                     snapshot.sentAtMillis(),
                     snapshot.pausedBy());
             service.send(message);
+            lastSentTimePaused = snapshot.paused();
+            lastSentTimeFastForward = snapshot.fastForward();
             log("outbound", message);
         } catch (RuntimeException ex) {
             CoopLog.warn(CoopNetPump.class, "Failed to capture coop time snapshot", ex);

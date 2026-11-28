@@ -402,6 +402,46 @@ class CoopNetPumpTest {
     }
 
     @Test
+    void aHostPauseEdgeGoesOutAtOnceRatherThanAtTheNextSlot() {
+        RecordingNetService service = new RecordingNetService(CoopConnectionRole.HOST);
+        CoopSessionState session = new CoopSessionState(new SequencedIds("lobby-a", "host-player", "session-a"));
+        session.startHost("Host");
+        session.hostAcceptGuest(new CoopPlayerInfo("guest-player", "Guest"));
+        session.hostAcceptHandshake();
+        session.recordSeedLock(123456789L, "coop-seed", "fingerprint-host");
+        AtomicLong now = new AtomicLong(1000L);
+        RecordingTimeLock timeLock = new RecordingTimeLock(
+                new CoopTimeLock.TimeSnapshot(false, false, 222333444L, 17L, 1200L, ""));
+        CoopNetPump pump = new CoopNetPump(service, session, now::get,
+                () -> emptyManifest("0.98a-RC8", "commit-a"), () -> false,
+                () -> new CoopSeedSync.SeedData(1L, "unused", "unused"),
+                () -> "fingerprint-host",
+                () -> "coop-seed",
+                timeLock);
+        pump.advance(0f);
+        now.set(1200L);
+        pump.advance(0f);
+        assertEquals(1, countOf(service, CoopMessages.Type.TIME_SNAPSHOT), "the regular slot");
+        now.set(1250L);
+        pump.advance(0f);
+        assertEquals(1, countOf(service, CoopMessages.Type.TIME_SNAPSHOT), "nothing changed: wait for the slot");
+        // The host opens an encounter dialog: the campaign pauses 60 ms into the interval.
+        timeLock.snapshot = new CoopTimeLock.TimeSnapshot(true, false, 222333500L, 17L, 0L, "");
+        now.set(1260L);
+        pump.advance(0f);
+        assertEquals(2, countOf(service, CoopMessages.Type.TIME_SNAPSHOT), "the pause edge goes out at once");
+        assertEquals("true", CoopMessages.requiredPayloadString(
+                lastOfType(service, CoopMessages.Type.TIME_SNAPSHOT), "paused"));
+        now.set(1300L);
+        pump.advance(0f);
+        assertEquals(2, countOf(service, CoopMessages.Type.TIME_SNAPSHOT), "and the slot restarts from it");
+        timeLock.snapshot = new CoopTimeLock.TimeSnapshot(true, true, 222333500L, 17L, 0L, "");
+        now.set(1310L);
+        pump.advance(0f);
+        assertEquals(3, countOf(service, CoopMessages.Type.TIME_SNAPSHOT), "a fast-forward edge too");
+    }
+
+    @Test
     void hostSendsTimeSnapshotAtFiveHzAfterSeedLock() {
         RecordingNetService service = new RecordingNetService(CoopConnectionRole.HOST);
         CoopSessionState session = new CoopSessionState(new SequencedIds("lobby-a", "host-player", "session-a"));
@@ -6933,7 +6973,7 @@ class CoopNetPumpTest {
     }
 
     private static final class RecordingTimeLock extends CoopTimeLock {
-        private final CoopTimeLock.TimeSnapshot snapshot;
+        private CoopTimeLock.TimeSnapshot snapshot;
         private final List<CoopTimeLock.TimeSnapshot> applied = new ArrayList<>();
         private final List<Boolean> inputBlockerStates = new ArrayList<>();
         private final List<Boolean> interactionBlocks = new ArrayList<>();
