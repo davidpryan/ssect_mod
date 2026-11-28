@@ -6,7 +6,8 @@
 #   coop-mac.sh install [APP]          build both mods, install them, patch the classpath, enable mods
 #   coop-mac.sh test    [APP]          run the starsector-coop unit tests against this game's jars
 #   coop-mac.sh guest-copy [APP] [COPY]  copy the app for a second window (default ~/Applications/Starsector-Guest.app)
-#   coop-mac.sh role    APP host|guest|off   host on 7777, join 127.0.0.1:7777, or neither (both get one fixed seed)
+#   coop-mac.sh role    APP host|guest|off [HOST]   host on 7777, join HOST:7777 (default 127.0.0.1), or neither;
+#                                      both roles get one fixed seed
 #
 # APP defaults to /Applications/Starsector.app.
 set -euo pipefail
@@ -96,13 +97,14 @@ PY
 }
 
 set_role() {
-  local role="$1"
+  local role="$1" address="${2:-127.0.0.1}"
+  case "$address" in *[!A-Za-z0-9.:-]*|"") die "'$address' is not an address" ;; esac
   [ -n "$LAUNCH" ] || die "could not find the file that starts the game"
   [ -f "$LAUNCH.coop-backup" ] || cp "$LAUNCH" "$LAUNCH.coop-backup"
   local flags=""
   case "$role" in
     host)  flags="-Dcoop.hostPort=7777 -Dcoop.newGameSeed=$SEED" ;;
-    guest) flags="-Dcoop.connectHost=127.0.0.1 -Dcoop.connectPort=7777 -Dcoop.newGameSeed=$SEED" ;;
+    guest) flags="-Dcoop.connectHost=$address -Dcoop.connectPort=7777 -Dcoop.newGameSeed=$SEED" ;;
     off)   flags="" ;;
     *) die "role must be host, guest or off" ;;
   esac
@@ -179,6 +181,6 @@ case "$cmd" in
            say "Copied to $dst. Its mods and saves are separate only if they live inside the app; check 'Mods folder' above." ;;
   test)    resolve_app "${1:-}"; find_jdk17
            (cd "$COOP_SRC" && ./gradlew test -PstarsectorCore="$CORE") ;;
-  role)    resolve_app "${1:-}"; set_role "${2:-}"; show ;;
+  role)    resolve_app "${1:-}"; set_role "${2:-}" "${3:-}"; show ;;
   *) die "unknown command '$cmd' (check, install, test, guest-copy, role)" ;;
 esac
