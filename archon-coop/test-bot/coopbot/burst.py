@@ -251,8 +251,12 @@ def view_clock(rows):
     shown = [_value(r, "view.shownAt") for r in picked]
     back = sum(1 for a, b in zip(shown, shown[1:]) if a is not None and b is not None and b < a)
     delays = [_value(r, "view.delayMs") for r in picked if _value(r, "view.delayMs") is not None]
-    return {"frames": len(picked), "coastedFrames": coasted, "clockWentBack": back,
-            "delayMedianMs": _r(statistics.median(delays) if delays else None)}
+    jitter = [_value(r, "view.jitterMs") for r in picked if _value(r, "view.jitterMs") is not None]
+    out = {"frames": len(picked), "coastedFrames": coasted, "clockWentBack": back,
+           "delayMedianMs": _r(statistics.median(delays) if delays else None)}
+    if jitter:
+        out["jitterMedianMs"] = _r(statistics.median(jitter))
+    return out
 
 
 def summarize(window, status, rows, events):

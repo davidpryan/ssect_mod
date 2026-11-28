@@ -158,6 +158,7 @@ public class JointBattleViewPanel implements CustomUIPanelPlugin {
         coop.debug.CoopTestBurst.note("view.playOffsetMs", coop.debug.CoopTraceRead.number(model.clock(),
                 "playOffsetMillis"));
         coop.debug.CoopTestBurst.note("view.frameMillis", coop.debug.CoopTraceRead.number(session, "frameMillis"));
+        coop.debug.CoopTestBurst.note("view.jitterMs", coop.debug.CoopTraceRead.number(model.clock(), "jitterMillis"));
         coop.debug.CoopTestBurst.note("view.delayMs", model.clock().delayMillis());
         coop.debug.CoopTestBurst.note("view.intervalMs", model.clock().intervalMillis());
         JointViewModel.SceneTrace t = model.lastSceneTrace();
