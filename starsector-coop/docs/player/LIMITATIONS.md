@@ -14,9 +14,10 @@ solo play and the preview features that still need in-game checking.
 - **Sensor ghosts stay local.** The guest runs a restricted cosmetic subset; the host's ghosts are
   not mirrored. Star-corona and pulsar flares also remain local.
 - **The Galatia Academy chain is the host's.** The mod removes the guest's entry points.
-  Contacts and system bounties are local to each player. With the host's **Guest's own quests and
-  bounties** option, the guest's quest and bounty fleets survive and the host sees them, and both of
-  you see the host's person bounties and either kill pays.
+  Contacts are local to each player. With the host's **Shared missions and bounties** option, each
+  of you sees the other's missions, bounties and story steps, and the guest's battles count for the
+  host's; every reward is paid once. With **Guest's own quests and bounties**, the guest's quest and
+  bounty fleets survive and the host sees them, and either kill pays the host's person bounties.
 - **No trade screen between the two of you.** Cargo goes by jettisoned pod, ships through shared
   storage, credits through a row on the Coop Options page.
 - **The host's save is the campaign.** The guest's save is co-op material and needs the mod and a
@@ -154,11 +155,10 @@ are shared; with it off they are yours alone, and the Coop Options page's Send c
 thing that moves money between you. The player who salvages keeps the loot; consuming a shared wreck
 removes it from the other map. Survey data stays with the player who performed the survey.
 
-**Neither, in this release.** Contacts and the missions contacts offer are local to each player.
-The guest's game posts no person bounties of its own; the script that generates them is one of the
-ones held back so it does not spawn a second copy of the host's world. With the option below on, the
-guest sees the host's instead. System bounties are posted by each game separately, so the guest sees
-bounties the host does not and is paid by its own game for kills in them.
+**Neither, in this release.** Contacts are local to each player, and a mission runs on the game of
+whoever took it. The guest's game posts no person bounties or system bounties of its own; the scripts
+that generate them are among the ones held back so they do not spawn a second copy of the host's
+world. With the options below on, the guest sees the host's instead and its kills in them pay.
 
 **The guest's own quests and bounties** need the host's option of that name (`coop.guestQuests`,
 Archon track), which Archon mode turns on in a new campaign. Without it the guest's game removes every NPC fleet the host did not send it, a
@@ -178,8 +178,28 @@ are shared, and to the guest alone when they are not (the host's credits do not 
 reputation changes as it would if the host had made the kill. If the target fleet has two ships of
 the same hull, kill the one the target is flying; killing the other one is not the kill.
 
-What this does not cover: a MagicLib or mod bounty the host took (the guest's kill of its target pays
-nobody), system bounties, and a quest fleet that carries none of the marks above.
+What this does not cover: a quest fleet that carries none of the marks above. System bounties,
+contact missions and mod bounties are the next option's.
+
+**Shared missions and bounties** (`coop.sharedMissions`, on with Archon mode) puts each player's
+missions on the other's intel screen within a few seconds of taking them, under the same tabs and in
+the same words, with the deadline and reward. They are read-only there: the mission runs on the game
+of whoever took it, and it completes, fails or expires for both at once, paid once into the shared
+wallet (or, with separate wallets, to whoever fought the battle that earned it). What carries over:
+
+- The guest's battles count for the host's missions: a system bounty, the host's commission, a
+  contact bounty, a pirate or Pathers base, and any mission whose target is a fleet. The host's
+  targets show as hostile on the guest's map so the guest can attack them.
+- The host cannot start a fight against the guest's mission targets; join the guest's battle with
+  Fight Alongside instead.
+- A story fight (the Academy, Askonia, the Luddic and Planetkiller lines) has to be started by the
+  player whose story it is, because the scene after it plays only on their game. The other player's
+  map refuses the engagement with a line saying why; join it instead.
+- Talking to people, carrying and delivering cargo, raids and going places stay with the player who
+  took the mission. Standing at the right place for your partner does not count.
+- If both of you take the same job from the same contact, the one who took it second gets it handed
+  back with no penalty and a line saying so.
+- Each player's story progress is their own; the Academy chain is the host's.
 
 **The Galatia Academy chain is the host's.** The chain and the missions it unlocks run on one
 engine only, the host's, and their rewards go to the host. The mod enforces this on the guest: the

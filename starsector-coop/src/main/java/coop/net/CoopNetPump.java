@@ -3782,6 +3782,8 @@ public class CoopNetPump implements EveryFrameScript {
         // Archon track: the host's person bounties on the guest. Inert unless coop.guestQuests is on.
         // Timed with the expedition warnings, the same kind of set, so the profiler pins nothing new.
         campaignReplicator.tickSharedBounties();
+        // Archon track: each side's missions on the other's intel screen (coop.sharedMissions).
+        campaignReplicator.tickSharedMissions();
         t = profiler.split(SECTION_REPLICATOR_EXPEDITIONS, t);
         // Phase 20 M6: runs after the inbound drain that would have applied the snapshot, so a
         // snapshot that arrived this frame releases the gate before the options are re-asserted.
@@ -4811,7 +4813,8 @@ public class CoopNetPump implements EveryFrameScript {
                  RAID_RESULT, SHIP_LOST,
                  COLONY_FOUNDED, COLONY_ABANDONED, COLONY_MGMT, COLONY_INCOME, EXPEDITION_WARNING,
                  // Archon track: the host's bounties are a world fact; the edge does not undo them.
-                 BOUNTY_SET,
+                 // A player's missions likewise.
+                 BOUNTY_SET, MISSION_SET,
                  MISSION_POOL_SNAPSHOT, MISSION_CLAIM_REQUEST, MISSION_CLAIM_ACCEPT,
                  MISSION_CLAIM_REJECT,
                  REP_DELTA, GUEST_REP_DELTA, PLAYER_REP_SNAPSHOT, FACTION_REL_DELTA,
@@ -7223,7 +7226,13 @@ public class CoopNetPump implements EveryFrameScript {
             return;
         }
         ScreenTargets targets = screenTargets();
-        npcFleetRegistry.assertEngagementShields(targets.engagementTarget(), now);
+        Object engage = targets.engagementTarget();
+        // Archon track, shared missions: a host story fight keeps its shield up on the guest; the
+        // scene after it plays only on the host's game, so the host starts it and the guest joins.
+        if (engage != null && campaignReplicator.sharedMissionStoryLocked(engage)) {
+            engage = null;
+        }
+        npcFleetRegistry.assertEngagementShields(engage, now);
         // 2026-09-13: the other half of the same sector read. While a dialog IS open the registry
         // holds structural rebuilds of the mirror it opened on — a roster rebuilt underneath an open
         // encounter dialog reads 0% CR for every ship (see CoopFleetMirrorRegistry's class doc).
@@ -9816,7 +9825,8 @@ public class CoopNetPump implements EveryFrameScript {
                     payload.requiredString("body"));
             // Archon track, shared host bounties: before the reconcile despawns the target or takes
             // its flagship out (which would end the bounty as "someone else got him"), pay any bounty
-            // whose target the guest killed. A battle already applied is not looked at again.
+            // whose target the guest killed, then let the host's missions hear about the battle
+            // (coop.sharedMissions). A battle already applied is not looked at again.
             if (!battleResultReconciler.hasApplied(result.battleId())) {
                 partnerBountyCredit.accept(result);
             }
@@ -10563,6 +10573,9 @@ public class CoopNetPump implements EveryFrameScript {
 
     private void creditPartnerBounties(CoopBattleResult result) {
         campaignReplicator.creditPartnerBounties(result);
+        // Archon track, shared missions: then the host's other missions, system bounties and
+        // commission hear about the partner's battle, before the reconcile despawns the dead.
+        campaignReplicator.creditPartnerMissions(result);
     }
 
     /** Test seam: what the host does with a guest battle result before reconciling it. */

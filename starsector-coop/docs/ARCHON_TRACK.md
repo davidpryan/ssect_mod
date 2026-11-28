@@ -40,6 +40,7 @@ still owed, and it has not yet been played Mac to Windows over the internet.
 | Nexerelin support: market owners, sizes and new NPC colonies copied from the host; the guest stops running Nexerelin's world sims; mirrors Nexerelin's battle dialog pulls in are put back out | `coop.compat.nex`, host policy `coop.nexerelinCompat` | on (Archon mode) |
 | The guest's own quests and bounties: fleets its own missions spawn are kept and fought on the guest, and shown to the host as unengageable mirrors | `coop.compat.quests`, host policy `coop.guestQuests` | on (Archon mode) |
 | Shared host bounties: the host's person bounties show on the guest's intel screen, and the guest's kill of a target pays (the shared wallet, or the guest's own with separate wallets) | `coop.campaign.CoopBountyAuthority` / `CoopBountySync` / `CoopPersonBountyIntel`, `BOUNTY_SET`, host policy `coop.guestQuests` | on (Archon mode) |
+| Shared missions and bounties: each player's missions, bounties, commission and story steps on the other's intel screen; the guest's battles count for the host's; one payout | `coop.missions` (`CoopSharedMissions`, `CoopMissionCapture`, `CoopSharedMissionIntel`, `CoopPartnerBattleCredit`), `MISSION_SET`, host policy `coop.sharedMissions` | on (Archon mode) |
 | The guest's own faction moves: NPC relation changes the guest's game makes (Nexerelin agents and peace, quest outcomes) are folded in by the host and shared | `coop.campaign.CoopGuestRelationWatcher`, `GUEST_REP_DELTA` type `FACTION_PAIR`, host policy `coop.guestFactionActions` | on (Archon mode) |
 
 Everything already shared stays as shipped: planets, colonies and raids, station storage (also how
@@ -357,9 +358,46 @@ both players see the host's bounties and either one's kill pays.
   and nowhere else: not coalesced (a set replaces the last one anyway, and the guest acts on the newest
   sequence), not a reliable one-shot.
 
-Out of scope for this pass: system bounties (each game still posts its own; the plan's
-`SystemBountyManager` suppression is not done), a MagicLib bounty the host took (the partner's kill of
-its target still pays nobody), and a host bounty the guest kills while the host is not connected.
+Out of scope for this pass: a host bounty the guest kills while the host is not connected. System
+bounties, contact bounties and mod bounties are the shared-missions design's (below); the guest's
+`SystemBountyManager` was already removed by the spawner filter's `BountyManager` suffix rule.
+
+## Shared missions design (`coop.sharedMissions`, `MISSION_SET`)
+
+The owner's ask: both players see every mission at once, and if it completes for either it completes
+for both, with one payout. Coverage by mission family, and what cannot be covered, is in
+`archon-coop/research/SHARED_MISSIONS.md`.
+
+| State | Owner | How it crosses |
+| --- | --- | --- |
+| A mission, bounty, commission or story step | the game of the player who took it (one copy only: a vanilla mission is stages, triggers, memory flags and fleet listeners that cannot run twice) | that game's whole set as `MISSION_SET`, either direction: `CoopSharedMission` records, polled every 2 s (`CoopMissionCapture`) and sent when the hash changes; resent in full at session start; survives the drop edge |
+| Which intel entries count | `CoopMissionRules.classify` | a vanilla mission class (`BaseHubMission`, `BaseMissionIntel`, the bounty and commission intels, the bar specials) or vanilla's job tags (Missions, Accepted, Bounties, Story, Commission), so a mod's job counts too; never coop's own intel, contacts, events, bases (`BASE_SET`), logs, or a board offer still `POSTED`. With `coop.guestQuests` on the host's person bounties stay on `BOUNTY_SET` |
+| The words | the owner's game | the entry draws its list line and description into `CoopTextTooltip`, a `TooltipMakerAPI` that records text (with `%s` filled, highlights, bullets, headings, grid pairs) instead of drawing; refreshed every 10 s or on a stage change; at most 64 missions, 40 lines each, 400 K characters a set (descriptions dropped from the oldest first) |
+| The partner's entries | the other game | one `CoopSharedMissionIntel` per record, reconciled every 3 s (`CoopSharedMissionSync`); the ending is announced once; an entry the owner dropped fades out; 10 days with no session update ends it; a session end removes them all |
+| The guest's battle against host fleets | the host | before the battle result's reconcile, `CoopPartnerBattleCredit`: snapshot the fleets, take out the partner's kills, tell their listeners and the global ones with `CoopPartnerBattle` (a stand-in `BattleAPI`, the partner's mirror as primary), `checkStageChangesAndTriggers` on each mission told, despawn the destroyed mission fleets with that battle as the param, then read what the host's wallet gained. Once per battle id |
+| The payout | vanilla, on the owner's game | shared treasury on: the host's wallet is the shared one. Off: what the guest's battle earned goes on as `CREDITS_GRANT` reason `mission:<battleId>` |
+
+- **Attackable targets on the guest.** A mission puts `$cfai_makeHostile` and `$lowRepImpact` on its
+  target; the guest's mirror carries none of the host fleet's memory. Each record lists its target
+  fleets (the fleets the mission listens to, and those it made `$missionImportant`) and which carry
+  each flag, and the guest sets them on the mirrors in its location once a second, under its own
+  markers so it only ever clears what it set.
+- **Story fights stay the owner's.** A target with a vanilla defeat trigger (other than the "go home"
+  one) is locked: its scene plays on the victory screen of the game that fought, so on the guest the
+  engagement shield stays up (`CoopNetPump.assertMirrorEngagementShields`) with a one-time feed line.
+- **One contract, one holder.** Both players see a shared contact's first offers. When both games
+  hold the same contact's same job at the same place, the later acceptance is handed back through
+  vanilla's abandon stage (inside the no-penalty day); a tie goes to the host. Story missions never.
+- **The guest's own leftovers.** A guest save can hold `SystemBountyIntel` entries from before; with
+  the policy on they are ended once per session, because nothing on the guest ages them.
+- **The host cannot fight the guest's targets.** No battle result travels host to guest, so the
+  guest's quest mirrors keep their shield on the host, as before; the host joins with Fight Alongside.
+- **Off.** With `coop.sharedMissions` off a game reads no intel and sends nothing; turned off
+  mid-session it sends one empty set and the partner's entries go.
+- **One new message type.** `MISSION_SET` is in `CoopMessageTypePolicyTest`'s known and drop-edge
+  tables and nowhere else, like `BOUNTY_SET`.
+- **Saves.** `CoopSharedMissionIntel` is saved under its own class name with no alias; it holds the
+  record as one encoded string (`README_DEV.md`, "Save-Visible State").
 
 ## Joint battle flow
 
@@ -509,6 +547,35 @@ checks; that the guest's pirate styling holds between host snapshots (the mirror
 when the host's value changes, and the style tick puts it back within a second). Checked: the tree compiles
 against the 0.98.5a-RC9 game jars, `CoopPartnerKillBattle` included, and the bounty tests pass
 against them, including the mapping of every RC9 `BountyResultType` to a stage.
+
+Shared missions (2026-11-28): `coop.sharedMissions`, one rule under Archon mode, on by default.
+Compiled and unit-tested against the RC9 game jars (61 tests in `coop.missions`, every rule with a
+mutation twin); not yet run in a game. The test runner's shared step checks M1's system bounty both
+ways (`missions`, `missionseed`).
+
+| # | Check | Pass looks like |
+| --- | --- | --- |
+| M1 | The host takes a contact mission (a delivery) | within about 3 s the guest's intel screen shows it under Missions with the host's title, bullets, days left and reward, marked `Your partner's mission`; host log `Coop sent MISSION_SET missions=N` |
+| M2 | The guest takes a contact mission | the same on the host, marked as the partner's |
+| M3 | The host finishes the M1 delivery | the guest's entry reads `Completed by your partner` with one notice, then fades; the reward lands once (both wallets with the shared treasury) |
+| M4 | A system bounty in a system with pirates; the guest kills two pirate ships there, the host elsewhere | host log `Coop credited the partner's battle to the host's missions ... paid=<bounty>`; with the shared treasury both wallets rise once; with it off the guest's do and the host's do not, guest feed `Mission payout for your battle` |
+| M5 | The host holds a commission; the guest kills ships of the commission's enemy | the host's commission pays per ship as for its own kills; the guest sees the commission entry read-only |
+| M6 | The host takes a contact bounty (a pirate or deserter); the guest kills the target | the bounty reads completed on both, it pays once, and it does not read failed |
+| M7 | A contact bounty on a station, or a pirate base; the guest destroys the station | the bounty pays once on the host (`despawned=1` in the credit line) |
+| M8 | The host's mission target in the guest's system, of a faction the guest is not hostile to | the guest's map shows it hostile; attacking costs the same standing the host's attack would |
+| M9 | The host is on a Galatia Academy or Askonia step whose fleet has a defeat trigger; the guest tries to engage it | refused, with the feed line about the partner's story; the host engages it and the guest joins with Fight Alongside; the scene plays on the host |
+| M10 | Both take the same job from the same contact, one after the other | the second gets the handed-back feed line, its copy turns over, the first keeps theirs; neither loses standing |
+| M11 | Nexerelin or MagicLib on both: the host takes one of their bounties; the guest kills the target | it pays once on the host, or (a failure to report) the host log shows the credit line with `paid=0` |
+| M12 | Shared missions turned off mid-session, then a save and reload of the guest | the partner's entries go within about 3 s; the reload loads cleanly with none left |
+
+Unverified until checks M1 to M12 run: that every vanilla family draws its list line and description
+through the recorder the way it draws for the intel screen; that `SystemBountyIntel`,
+`PirateSystemBounty`, `FactionCommissionIntel` and the contact bounties accept `CoopPartnerBattle` and
+read nothing from it that differs from a real battle; that despawning a destroyed base station before
+the reconcile pays its bounty and leaves nothing for the reconcile to trip on; that the guest can engage
+a station mirror at all. Checked: the tree compiles against the RC9 jars, and the RC9 source of each
+payout path above is what the design follows (`SystemBountyIntel.reportBattleOccurred`,
+`PirateBaseIntel.reportFleetDespawnedToListener`, `BaseCustomBounty`'s battle and despawn hooks).
 
 Unverified until checks 19 to 24 run: that `ListenerManagerAPI.removeListenerOfClass` removes a
 listener registered as that exact class; that the guest's `NexFleetInteractionDialogPluginImpl` is the

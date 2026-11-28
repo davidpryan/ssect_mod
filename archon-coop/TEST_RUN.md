@@ -6,7 +6,7 @@ Teleport to Partner, a test battle on the host (started by itself once you have 
 joining it (and opening the battle view, in a build that has one), the checks after the battle, and
 the log collection. Around the battle it checks what you share in the campaign: the shared wallet,
 story points and experience, Partner Exchange gifts of supplies and of a ship, a faction standing, the
-host's bounties on the guest's intel screen, a trade at a market in each game, and a co-op save. Both games take screenshots of their own window at every step and every 5
+host's bounties and a host system bounty on the guest's intel screen, a trade at a market in each game, and a co-op save. Both games take screenshots of their own window at every step and every 5
 seconds of the battle. For jerkiness, short **motion bursts** record every frame both games draw for 4
 seconds while one fleet flies (and while you fly in the battle view), with 15 pictures a second and the
 positions each game used. The report folder is zipped at the end.
@@ -87,7 +87,8 @@ Then follow the runner:
    spare ship without an officer from the guest to the host and back (its weapons, hullmods, D-mods
    and damage must come through unchanged), the host's standing with one faction up by 1 and back
    (the guest's must follow; standings travel every 30 seconds, so this one takes the longest), and
-   the host's person bounties on the guest's intel screen. With a rule off in Coop Options, it checks
+   the host's person bounties on the guest's intel screen, and a system bounty the host posts at a
+   nearby market, which must show on the guest's intel screen and leave it when the host ends it. With a rule off in Coop Options, it checks
    the other game did NOT follow. The report has one row per check under "Campaign checks".
 4. **Teleport:** a new game starts both fleets on the same spot, where a jump proves nothing, so the
    guest game first moves its own fleet 7000 units away from the host's, far enough that the partner

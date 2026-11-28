@@ -409,6 +409,9 @@ public final class CoopCampaignReplicator
     // on a slow tick and sends the whole set on change; the guest reconciles its own entries against
     // it. Same shape as the expedition warnings above.
     private final CoopBountyAuthority bountyAuthority = new CoopBountyAuthority();
+    // Archon track, shared missions (coop.sharedMissions): each side's own missions, both ways.
+    private final coop.missions.CoopSharedMissions sharedMissions = new coop.missions.CoopSharedMissions();
+    private final coop.missions.CoopSharedMissions.Link missionLink = new MissionLink();
     private long nextBountyPollAtMillis;
     private String lastBountySetHash = "";
     private List<CoopHostBounty> desiredBounties = List.of();
@@ -558,6 +561,7 @@ public final class CoopCampaignReplicator
         lastColonyMgmtPollMillis = 0L;
         resetExpeditionWarningStreams();
         resetBountyStreams();
+        sharedMissions.sessionStart();
         // S4-F: a session start is a new sector as far as the sweep is concerned (a fresh save, or a
         // rejoin into a campaign whose systems this replicator has never covered), so the cursor
         // restarts at the first system and the cycle counters restart with it.
@@ -635,6 +639,8 @@ public final class CoopCampaignReplicator
         desiredBounties = List.of();
         desiredBountiesReceived = false;
         bountyAuthority.reset();
+        // The partner's missions are coop-owned intel too.
+        sharedMissions.dispose(sector, session.localPlayerId());
         if (raidCapture != null) {
             raidCapture.reset();
         }
@@ -729,6 +735,7 @@ public final class CoopCampaignReplicator
             case COLONY_INCOME -> handleColonyIncome(message);
             case EXPEDITION_WARNING -> handleExpeditionWarning(message);
             case BOUNTY_SET -> handleBountySet(message);
+            case MISSION_SET -> handleMissionSet(message);
             case ABILITY_ACTIVATE -> hostHandleAbilityActivate(message);
             case ORBIT_SNAPSHOT -> applyOrbitSnapshot(message);
             case CREDITS_GRANT -> handleCreditsGrant(message);
@@ -4582,6 +4589,113 @@ public final class CoopCampaignReplicator
     /** The host's set as the guest last received it; for the bridge and tests. */
     public List<CoopHostBounty> desiredSharedBounties() {
         return desiredBounties;
+    }
+
+    // ---- Archon track: shared missions ---------------------------------------------------------
+
+    /** {@code coop.sharedMissions} under Archon mode. Both sides read it; the guest follows the host. */
+    private static boolean sharedMissionsEnabled() {
+        try {
+            return coop.config.CoopArchonMode.on(coop.config.CoopOptionsPolicy.active(),
+                    coop.config.CoopOptionsRegistry.SHARED_MISSIONS);
+        } catch (RuntimeException | LinkageError ex) {
+            return false;
+        }
+    }
+
+    /** Sends this side's missions when they changed, and shows the partner's. Never throws. */
+    public void tickSharedMissions() {
+        sharedMissions.tick(missionLink, Global.getSector());
+    }
+
+    /**
+     * Host, before a guest {@code BATTLE_RESULT} is reconciled (after the person bounties' own
+     * credit): the host's missions hear about the partner's battle. Never throws.
+     */
+    public void creditPartnerMissions(coop.combat.CoopBattleResult result) {
+        sharedMissions.creditPartnerBattle(missionLink, result, Global::getSector);
+    }
+
+    /** Guest: whether the fleet the player is walking into is a host story fight only the host starts. */
+    public boolean sharedMissionStoryLocked(Object engagementTarget) {
+        if (engagementTarget == null || !isGuest()) {
+            return false;
+        }
+        return sharedMissions.storyLocked(engagementTarget, missionLink);
+    }
+
+    /** The feature's state; for the bridge and tests. */
+    public coop.missions.CoopSharedMissions sharedMissions() {
+        return sharedMissions;
+    }
+
+    /** Stores an inbound set from either side; the reconcile runs on the next tick. */
+    private void handleMissionSet(CoopMessages.Message message) {
+        sharedMissions.handle(CoopMessages.requiredPayloadString(message, "missions"));
+    }
+
+    /** What the shared missions need from this session. */
+    private final class MissionLink implements coop.missions.CoopSharedMissions.Link {
+        @Override
+        public boolean active() {
+            return CoopCampaignReplicator.this.isActive() && service.isConnected();
+        }
+
+        @Override
+        public boolean isHost() {
+            return CoopCampaignReplicator.this.isHost();
+        }
+
+        @Override
+        public String localPlayerId() {
+            return session.localPlayerId();
+        }
+
+        @Override
+        public long nowMillis() {
+            return now();
+        }
+
+        @Override
+        public void send(String encodedSet) {
+            CoopCampaignReplicator.this.send(CoopMessages.missionSet(session.sessionId(), service.nextSeq(), now(),
+                    encodedSet));
+        }
+
+        @Override
+        public void feed(String line) {
+            CoopFeed.post(line, null);
+        }
+
+        @Override
+        public boolean policyOn() {
+            return sharedMissionsEnabled();
+        }
+
+        @Override
+        public boolean bountiesShared() {
+            return sharedBountiesEnabled();
+        }
+
+        @Override
+        public boolean treasuryShared() {
+            return CoopCampaignReplicator.treasuryShared();
+        }
+
+        @Override
+        public void forwardPayout(int amount, String reason) {
+            creditTransfer.forwardMissionPayout(amount, reason);
+        }
+
+        @Override
+        public void guarded(Runnable change) {
+            replayGuard.begin();
+            try {
+                change.run();
+            } finally {
+                replayGuard.end();
+            }
+        }
     }
 
     private void handleWorldDelta(CoopMessages.Message message) {

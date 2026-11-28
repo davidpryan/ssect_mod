@@ -100,6 +100,7 @@ public final class CoopTestHarness {
             CoopOptionsRegistry.ARCHON_MODE, CoopOptionsRegistry.SHARED_TREASURY,
             CoopOptionsRegistry.SHARED_XP, CoopOptionsRegistry.SHARED_STORY_POINTS,
             CoopOptionsRegistry.FREE_RESPEC, CoopOptionsRegistry.ALLY_RECOVERY,
+            CoopOptionsRegistry.SHARED_MISSIONS,
             CoopOptionsRegistry.GUEST_QUESTS, CoopOptionsRegistry.GUEST_FACTION_ACTIONS,
             CoopOptionsRegistry.NEXERELIN_COMPAT, CoopOptionsRegistry.JOINT_COMMAND};
 

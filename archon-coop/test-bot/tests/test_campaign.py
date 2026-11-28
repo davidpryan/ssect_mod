@@ -23,8 +23,10 @@ class CampaignStepsTest(unittest.TestCase):
     def tearDown(self):
         self.tmp.cleanup()
 
-    def run_steps(self, steps, verbs="test,campaign", collect=None, together=True, **world_kw):
+    def run_steps(self, steps, verbs="test,campaign", collect=None, together=True, planted=None, **world_kw):
         world = World(**world_kw)
+        for key, value in (planted or {}).items():
+            setattr(world, key, value)
         world.t = 5
         world.guest_ready = True
         world.session = True
@@ -53,7 +55,8 @@ class CampaignStepsTest(unittest.TestCase):
     def test_every_shared_check_passes_and_leaves_the_campaign_as_it_found_it(self):
         world, run, text = self.run_steps(["shared"])
         self.assertEqual(drive.PASS, self.status(run, "shared"), text)
-        for name in ("wallet", "story points", "experience", "supplies gift", "ship gift", "standing", "bounties"):
+        for name in ("wallet", "story points", "experience", "supplies gift", "ship gift", "standing", "bounties",
+                     "missions"):
             self.assertEqual(campaign.PASS, self.check(run, name)["status"], f"{name}: {text}")
         self.assertEqual({"host": 64000, "guest": 64000}, world.wallet)
         self.assertEqual({"host": 3, "guest": 3}, world.story_points)
@@ -110,6 +113,32 @@ class CampaignStepsTest(unittest.TestCase):
         self.assertEqual(campaign.SKIP, self.check(run, "ship gift")["status"])
         self.assertEqual(campaign.SKIP, self.check(run, "bounties")["status"])
         self.assertEqual(drive.PASS, self.status(run, "shared"), text)
+
+    def test_the_hosts_mission_reaches_the_guest_and_ends_there(self):
+        world, run, text = self.run_steps(["shared"])
+        row = self.check(run, "missions")
+        self.assertEqual(campaign.PASS, row["status"], text)
+        self.assertIn("Jangala", row["detail"])
+        self.assertEqual([], world.mission_seeded, "the seeded bounty is ended again")
+        self.assertEqual(["ENDED"], [r["stage"] for r in world.mission_entries["guest"]])
+
+    def test_a_mission_that_never_reaches_the_guest_fails_and_is_still_ended(self):
+        world, run, _ = self.run_steps(["shared"], planted={"mission_lost": True})
+        row = self.check(run, "missions")
+        self.assertEqual(campaign.FAIL, row["status"])
+        self.assertIn("did not show it", row["detail"])
+        self.assertEqual([], world.mission_seeded, "the runner ends what it posted even when the check fails")
+
+    def test_a_mission_that_never_ends_on_the_guest_fails(self):
+        _, run, _ = self.run_steps(["shared"], planted={"mission_sticks": True})
+        row = self.check(run, "missions")
+        self.assertEqual(campaign.FAIL, row["status"])
+        self.assertIn("still live there", row["detail"])
+
+    def test_shared_missions_off_is_a_skip(self):
+        world, run, _ = self.run_steps(["shared"], rules={"coop.sharedMissions": False})
+        self.assertEqual(campaign.SKIP, self.check(run, "missions")["status"])
+        self.assertFalse(any(cmd == "missionseed" for _, cmd, _ in world.calls), "nothing posted with the rule off")
 
     def test_a_guest_trade_the_hosts_shop_never_sees_fails(self):
         world, run, text = self.run_steps(["trade"], stock_not_synced=True)

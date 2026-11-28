@@ -78,7 +78,7 @@ class CoopMessageTypePolicyTest {
             CoopMessages.Type.JOINT_TACTICAL, CoopMessages.Type.JOINT_VIEW, CoopMessages.Type.JOINT_FLEET_REQUEST,
             CoopMessages.Type.JOINT_FLEET_REPLY, CoopMessages.Type.COOP_GIFT,
             CoopMessages.Type.FLEET_REFIT, CoopMessages.Type.JOINT_DOCTRINE,
-            CoopMessages.Type.BOUNTY_SET,
+            CoopMessages.Type.BOUNTY_SET, CoopMessages.Type.MISSION_SET,
             // Archon track Teleport to Partner: a request and answer with a local timeout. In no
             // table below: not coalesced, not connection-scoped, not reliable, not allowed during
             // the grace window, and dropped at the drop edge (the guest has given up by then).
@@ -234,7 +234,9 @@ class CoopMessageTypePolicyTest {
             // Archon track: a doctrine edit outlives the socket.
             CoopMessages.Type.JOINT_DOCTRINE,
             // Archon track: the host's bounties are a world fact, resent whole on change.
-            CoopMessages.Type.BOUNTY_SET);
+            CoopMessages.Type.BOUNTY_SET,
+            // Archon track: each side's own missions, the same shape from either direction.
+            CoopMessages.Type.MISSION_SET);
 
     // ---- table: CoopNetPump.isTerminalRejectType(Type) ---------------------------------------
     // The peer's verdicts on a join, dispatched a few lines early out of the pre-drop drain so

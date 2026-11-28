@@ -2,8 +2,10 @@
 
 Step shared (right after the session check) changes one thing at a time in one game and looks for it in
 the other: the shared wallet, story points and experience, a Partner Exchange gift of supplies and of a
-ship (each sent back again), a nudge of the host's standing with one faction (and back), and the host's
-person bounties on the guest's intel screen. With a rule off, it checks the other game did NOT follow.
+ship (each sent back again), a nudge of the host's standing with one faction (and back), the host's
+person bounties on the guest's intel screen, and one vanilla system bounty the host posts, which must
+show on the guest's intel screen as the host's and end there when the host ends it (shared missions).
+With a rule off, it checks the other game did NOT follow.
 
 Step trade (after the battle) docks each game at the same market in turn and makes one small trade there
 (buy five, sell them back): the other game's wallet must follow both, and a guest's trade must reach the
@@ -24,7 +26,7 @@ PASS, FAIL, SKIP, WARN = "pass", "FAIL", "skipped", "warn"
 
 # Mirrors coop.debug.CoopBridgeAccess.CAMPAIGN_VERBS.
 CAMPAIGN_VERBS = frozenset({"wallet", "xp", "storypoints", "gift", "rep", "intel", "cargo", "market", "dock",
-                            "trade"})
+                            "trade", "missionseed"})
 ENABLE_HINT = ("run coop-mac.sh bridge both on again and restart both games: it now also allows the campaign "
                "checks (verbs=test,campaign)")
 
@@ -36,6 +38,8 @@ REP_WAIT = 45.0
 DOCK_WAIT = 40.0
 STOCK_WAIT = 10.0
 SAVE_SETTLE = 8.0
+# A side reads its missions every 2 s and the partner reconciles every 3 s, so a mission crosses in ~5 s.
+MISSION_WAIT = 20.0
 # The small amounts the checks move, then move back.
 WALLET_STEP = 500
 XP_STEP = 100
@@ -149,6 +153,7 @@ class CampaignSteps:
             self._ship_gift(),
             self._standing(),
             self._bounties(bool(force.get("coop.guestQuests"))),
+            self._missions(bool(force.get("coop.sharedMissions"))),
         ]
         self.shot("shared")
         return self._record_checks("shared", results)
@@ -376,6 +381,49 @@ class CampaignSteps:
             return self._check(name, PASS, f"the host's person bounty is on the guest's intel screen ({titles[0]})")
         return self._check(name, PASS, f"all {len(titles)} of the host's person bounties are on the guest's intel "
                                        f"screen ({titles[0]}, ...)")
+
+    def _missions(self, shared):
+        """Shared missions: a vanilla system bounty the host posts (missionseed) shows on the guest's
+        intel screen as the host's, and ends there once the host ends it."""
+        name = "missions"
+        if not shared:
+            return self._check(name, SKIP, "Shared missions and bounties is off, so the guest is not meant to see "
+                                           "the host's missions")
+        h, why = self.host.poll("missionseed", action="add")
+        if h is None:
+            return self._check(name, SKIP if _missing_verb(why) else WARN,
+                               f"the host could not post a system bounty to watch: {why}")
+        market = str(h.get("market") or h.get("marketId") or "a market")
+
+        def entries():
+            g, _ = self.guest.poll("missions")
+            if g is None:
+                return None
+            return [r for r in g.get("entries") or [] if r.get("class") == "SystemBountyIntel"]
+
+        def live(rows):
+            return [r for r in rows or [] if r.get("stage") == "ACTIVE" and not r.get("isEnding")]
+
+        seen, took, _ = self._watch(entries, lambda rows: bool(live(rows)), MISSION_WAIT,
+                                    "the host's system bounty on the guest")
+        shown = live(seen)
+        if not shown:
+            self.host.poll("missionseed", action="end")
+            return self._check(name, FAIL, f"the host posted a system bounty at {market}, but the guest's intel "
+                                           f"screen did not show it within {MISSION_WAIT:.0f} s")
+        ids = {r.get("id") for r in shown}
+        title = str(shown[0].get("title") or "the bounty")
+        ended_by_host, ewhy = self.host.poll("missionseed", action="end")
+        if ended_by_host is None:
+            return self._check(name, WARN, f"the host's bounty at {market} reached the guest in {took} s ({title}), "
+                                           f"but the host could not end it again: {ewhy}")
+        gone, took_end, _ = self._watch(entries, lambda rows: not [r for r in live(rows) if r.get("id") in ids],
+                                        MISSION_WAIT, "the bounty to end on the guest")
+        if [r for r in live(gone) if r.get("id") in ids]:
+            return self._check(name, FAIL, f"the host's bounty at {market} reached the guest in {took} s ({title}), "
+                                           f"but it was still live there {MISSION_WAIT:.0f} s after the host ended it")
+        return self._check(name, PASS, f"the host's system bounty at {market} reached the guest in {took} s "
+                                       f"({title}) and ended there {took_end} s after the host ended it")
 
     # ---- the partner line and arrow (teleport step) -----------------------------------------------
 

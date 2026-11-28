@@ -72,6 +72,8 @@ public final class CoopTestDrive {
         map.put("burstget", CoopTestDrive::burstget);
         // The shared-campaign trade check's dock and trade (test,campaign verbs only).
         CoopTestCampaign.register(map);
+        // The shared-missions check: missions (read, test verbs), missionseed (test,campaign only).
+        CoopTestMissions.register(map);
     }
 
     // ---- hello --------------------------------------------------------------------------------------
