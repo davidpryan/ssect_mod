@@ -17,8 +17,8 @@ quickstart's single-window check ends, and adds what two Macs and the full check
   (`brew install --cask temurin@17`) and a clone of `github.com/whryan/ssect_mod`. Until pull
   request #1 (the RC9 move) is merged, run `git checkout rc9` after cloning (or the pull request #2
   branch, step 2).
-- The same downloads of **LunaLib** on both. For the Nexerelin evening also **Nexerelin 0.12.3**,
-  **LazyLib** and **MagicLib**, from the same archives on both.
+- The same downloads of **LunaLib** and **LazyLib** on both (LunaLib needs LazyLib). For the
+  Nexerelin evening also **Nexerelin 0.12.3** and **MagicLib**, from the same archives on both.
 - **Parsec** on both Macs for the battle-control checks (10, 11, 20). Parsec can host from a Mac;
   macOS asks to allow Screen Recording and Accessibility for it the first time. If you are in the
   same room, a second keyboard plugged into the fighting Mac does the same job without Parsec.
@@ -43,8 +43,8 @@ git log -1 --oneline                 # must print the same commit on both Macs
 - Run the quickstart's single-window check (section 3) on each Mac before going on.
 - **Check 1** of the table below is `./archon-coop/mac/coop-mac.sh test` on the Mac that builds.
 
-For the Nexerelin evening, unzip Nexerelin, LazyLib and MagicLib into the `mods` folder the `check`
-line prints, and tick all three in the launcher, on both Macs. *Confirm:* Nexerelin 0.12.3 says it
+For the Nexerelin evening, unzip Nexerelin and MagicLib into the `mods` folder the `check` line
+prints and tick Nexerelin in the launcher, on both Macs; `coop-mac.sh enable` then ticks MagicLib. *Confirm:* Nexerelin 0.12.3 says it
 is for 0.98.5a-RC8; RC9 is a hotfix of the same release, so the launcher is expected to accept it.
 
 ## 2. Connect the two Macs

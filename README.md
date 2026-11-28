@@ -32,4 +32,4 @@ On a Mac, run `archon-coop/mac/coop-mac.sh install` (see the Mac quickstart). El
 `starsector-coop` is a mod folder. Put it at `<Starsector>/mods/coop`, then run
 `./gradlew clean test build -PstarsectorCore=<folder holding starfarer.api.jar>`; the jars land in
 `starsector-coop/jars/`. For `cooperative-combat`, follow step 3 of `archon-coop/INSTALL_AND_TEST.md`.
-Install LunaLib as well.
+Install LunaLib and LazyLib as well (LunaLib needs LazyLib).
