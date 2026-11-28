@@ -1,0 +1,191 @@
+package coop.debug;
+
+import com.fs.starfarer.api.Global;
+import com.fs.starfarer.api.combat.BaseEveryFrameCombatPlugin;
+import com.fs.starfarer.api.combat.CombatEngineAPI;
+import com.fs.starfarer.api.combat.CombatFleetManagerAPI;
+import com.fs.starfarer.api.combat.DamageType;
+import com.fs.starfarer.api.combat.ShipAPI;
+import com.fs.starfarer.api.fleet.FleetMemberAPI;
+import com.fs.starfarer.api.fleet.FleetGoal;
+import com.fs.starfarer.api.input.InputEventAPI;
+import com.fs.starfarer.api.mission.FleetSide;
+import coop.util.CoopLog;
+import org.lwjgl.util.vector.Vector2f;
+
+import java.util.ArrayList;
+import java.util.List;
+
+/**
+ * Test bot: runs the script the bridge's {@code battle} verb armed inside the next campaign battle
+ * (see {@link CoopTestCombatScript}). Registered in {@code data/config/settings.json} like the other
+ * coop combat plugins and inert unless a script is armed, which only the bridge can do, which exists
+ * only under {@code -Dcoop.debug.bridge}. Title-screen battles, missions and the refit simulator are
+ * never touched.
+ *
+ * <p>The campaign does not advance during a battle, so the bridge is silent until it ends. Everything
+ * this plugin sees goes to the log as {@code Coop harness combat ...} lines, which the bot reads
+ * afterwards: a census every two seconds (who is on the field, whether the engine is paused, whether
+ * the deployment screen is up) and one line per scripted step.
+ */
+public final class CoopTestHarnessCombatPlugin extends BaseEveryFrameCombatPlugin {
+
+    static final float CENSUS_SECONDS = 2f;
+
+    private static volatile String lastRun = "";
+
+    private CombatEngineAPI engine;
+    private float nextCensusAt = 0f;
+
+    /** The previous scripted battle's final state, for the bridge's {@code combatscript} read. */
+    static String lastRunSummary() {
+        return lastRun;
+    }
+
+    @Override
+    public void init(CombatEngineAPI engine) {
+        this.engine = engine;
+    }
+
+    @Override
+    public void advance(float amount, List<InputEventAPI> events) {
+        CoopTestCombatScript script = CoopTestHarness.armedScript();
+        if (script == null) {
+            return;
+        }
+        CombatEngineAPI e = engine != null ? engine : Global.getCombatEngine();
+        if (e == null || !e.isInCampaign() || e.isInCampaignSim() || e.isSimulation() || e.isMission()) {
+            return;
+        }
+        try {
+            run(e, script);
+        } catch (RuntimeException | LinkageError ex) {
+            CoopLog.warn(CoopTestHarnessCombatPlugin.class, "Coop harness combat step failed; disarming", ex);
+            lastRun = "failed: " + ex + " | " + script.describe();
+            CoopTestHarness.disarm("error");
+        }
+    }
+
+    private void run(CombatEngineAPI e, CoopTestCombatScript script) {
+        float now = e.getTotalElapsedTime(true);
+        if (!script.started()) {
+            script.start(now);
+            nextCensusAt = now;
+            CoopLog.info(CoopTestHarnessCombatPlugin.class, "Coop harness combat script started: "
+                    + script.describe());
+        }
+        Census census = census(e);
+        if (now >= nextCensusAt) {
+            nextCensusAt = now + CENSUS_SECONDS;
+            CoopLog.info(CoopTestHarnessCombatPlugin.class, "Coop harness combat census t="
+                    + Math.round(script.elapsed(now)) + " " + census.line());
+        }
+        for (CoopTestCombatScript.Step step : script.due(now, census.enemies.size(), census.enemyReserves)) {
+            switch (step) {
+                case DEPLOY_ENEMY_RESERVES -> {
+                    int spawned = deployEnemyReserves(e);
+                    script.markReservesDeployed();
+                    CoopLog.info(CoopTestHarnessCombatPlugin.class, "Coop harness combat deployed "
+                            + spawned + " enemy reserve ship(s)");
+                }
+                case KILL_ENEMIES -> {
+                    int killed = 0;
+                    for (ShipAPI ship : census.enemies) {
+                        destroy(e, ship);
+                        killed++;
+                    }
+                    script.markEnemiesKilled(killed);
+                    CoopLog.info(CoopTestHarnessCombatPlugin.class, "Coop harness combat destroyed "
+                            + killed + " enemy ship(s)");
+                }
+                case KILL_PARTNER -> {
+                    ShipAPI victim = census.allies.isEmpty() ? null : census.allies.get(0);
+                    String memberId = null;
+                    if (victim != null) {
+                        FleetMemberAPI member = victim.getFleetMember();
+                        memberId = member == null ? "?" : String.valueOf(member.getId());
+                        destroy(e, victim);
+                        census.allies.remove(victim);
+                    }
+                    script.markPartnerKilled(memberId);
+                    CoopLog.info(CoopTestHarnessCombatPlugin.class, "Coop harness combat destroyed partner ship "
+                            + (victim == null ? "none (no allied ship on the field)"
+                            : victim.getName() + " member=" + memberId));
+                }
+                case END -> {
+                    e.endCombat(1f, FleetSide.PLAYER);
+                    script.markEnded();
+                    lastRun = script.describe();
+                    CoopLog.info(CoopTestHarnessCombatPlugin.class, "Coop harness combat ended (player wins): "
+                            + script.describe());
+                    CoopTestHarness.disarm("battle ended");
+                }
+            }
+        }
+    }
+
+    private static void destroy(CombatEngineAPI e, ShipAPI ship) {
+        e.applyDamage(ship, ship.getLocation(), 1.0e7f, DamageType.HIGH_EXPLOSIVE, 0f, true, false, null, false);
+    }
+
+    private static int deployEnemyReserves(CombatEngineAPI e) {
+        CombatFleetManagerAPI enemy = e.getFleetManager(FleetSide.ENEMY);
+        if (enemy == null) {
+            return 0;
+        }
+        int spawned = 0;
+        float y = e.getMapHeight() * 0.5f - 1500f;
+        float x = -1000f;
+        for (FleetMemberAPI member : enemy.getReservesCopy()) {
+            enemy.spawnFleetMember(member, new Vector2f(x, y), 270f, 0f);
+            x += 500f;
+            spawned++;
+        }
+        return spawned;
+    }
+
+    /** Live, non-fighter, non-module ships on each side. */
+    static final class Census {
+        final List<ShipAPI> player = new ArrayList<>();
+        final List<ShipAPI> allies = new ArrayList<>();
+        final List<ShipAPI> enemies = new ArrayList<>();
+        int playerReserves;
+        int enemyReserves;
+        boolean paused;
+        boolean deploymentDialog;
+        String playerGoal = "";
+
+        String line() {
+            return "player=" + player.size() + " allies=" + allies.size() + " enemies=" + enemies.size()
+                    + " playerReserves=" + playerReserves + " enemyReserves=" + enemyReserves
+                    + " paused=" + paused + " deploymentDialog=" + deploymentDialog + " goal=" + playerGoal;
+        }
+    }
+
+    private static Census census(CombatEngineAPI e) {
+        Census c = new Census();
+        for (ShipAPI ship : e.getShips()) {
+            if (ship == null || !ship.isAlive() || ship.isHulk() || ship.isFighter() || ship.isStationModule()) {
+                continue;
+            }
+            if (ship.getOwner() == 1) {
+                c.enemies.add(ship);
+            } else if (ship.getOwner() == 0) {
+                if (ship.isAlly()) {
+                    c.allies.add(ship);
+                } else {
+                    c.player.add(ship);
+                }
+            }
+        }
+        CombatFleetManagerAPI mine = e.getFleetManager(FleetSide.PLAYER);
+        CombatFleetManagerAPI theirs = e.getFleetManager(FleetSide.ENEMY);
+        c.playerReserves = mine == null ? 0 : mine.getReservesCopy().size();
+        c.enemyReserves = theirs == null ? 0 : theirs.getReservesCopy().size();
+        c.paused = e.isPaused();
+        c.deploymentDialog = e.getCombatUI() != null && e.getCombatUI().isShowingDeploymentDialog();
+        FleetGoal goal = mine == null ? null : mine.getGoal();
+        c.playerGoal = goal == null ? "" : goal.name();
+        return c;
+    }
+}

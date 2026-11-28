@@ -290,6 +290,8 @@ public final class CoopAgentCommands {
         map.put("memory", CoopAgentCommands::memory);
         map.put("streamadd", CoopAgentCommands::streamadd);
         map.put("streamdespawn", CoopAgentCommands::streamdespawn);
+        // archon-coop/test-bot: Archon-track setup and read verbs, same dormancy as everything above.
+        CoopTestHarness.register(map);
         return map;
     }
 

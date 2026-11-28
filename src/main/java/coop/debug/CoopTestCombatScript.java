@@ -1,0 +1,178 @@
+package coop.debug;
+
+import java.util.ArrayList;
+import java.util.List;
+
+/**
+ * Test bot: what the harness does inside the next campaign battle, armed by the bridge's
+ * {@code battle} verb and run by {@link CoopTestHarnessCombatPlugin}. Pure: the timeline, the
+ * validation and the expiry live here so they can be tested without a combat engine.
+ *
+ * <p>The timeline is in combat seconds counted from the first frame the plugin sees, paused time
+ * included, because the deployment screen holds the engine paused and the bot needs the script to
+ * make progress (or to say in the log that it could not) either way.
+ *
+ * <ol>
+ *   <li>At {@link #killEnemiesAfter}: destroy every deployed enemy ship (deploying reserves first),
+ *       so the battle is won with kills and vanilla grants experience.</li>
+ *   <li>At the same moment, destroy up to {@link #killPartnerShips} of the partner's ships, for the
+ *       recovery-offer check.</li>
+ *   <li>At {@link #endAfter}: end the battle with the player side as winner.</li>
+ * </ol>
+ *
+ * <p>An armed script that never meets a battle expires after {@link #ARM_TTL_MILLIS}, so a run that
+ * stopped halfway cannot surprise a later, real battle.
+ */
+public final class CoopTestCombatScript {
+
+    /** How long an armed script waits for its battle before it disarms itself. */
+    public static final long ARM_TTL_MILLIS = 10L * 60L * 1000L;
+
+    /** Upper bound on every timeline value, in combat seconds. */
+    public static final float MAX_SECONDS = 600f;
+
+    /** Upper bound on partner ships the script may destroy. */
+    public static final int MAX_PARTNER_KILLS = 5;
+
+    /** One thing the plugin should do this frame. */
+    public enum Step { DEPLOY_ENEMY_RESERVES, KILL_ENEMIES, KILL_PARTNER, END }
+
+    public final float killEnemiesAfter;
+    public final int killPartnerShips;
+    public final float endAfter;
+    public final long armedAtMillis;
+
+    private float startedAt = Float.NaN;
+    private boolean reservesDeployed;
+    private boolean enemiesKilled;
+    private int partnerKilled;
+    private boolean ended;
+    private int enemiesKilledCount;
+    private final List<String> partnerKilledIds = new ArrayList<>();
+
+    private CoopTestCombatScript(float killEnemiesAfter, int killPartnerShips, float endAfter,
+                                 long armedAtMillis) {
+        this.killEnemiesAfter = killEnemiesAfter;
+        this.killPartnerShips = killPartnerShips;
+        this.endAfter = endAfter;
+        this.armedAtMillis = armedAtMillis;
+    }
+
+    /**
+     * Validated construction. A negative, non-finite or out-of-range value is refused rather than
+     * clamped: a bot that asked for something else should hear so.
+     */
+    public static CoopTestCombatScript of(double killEnemiesAfter, int killPartnerShips, double endAfter,
+                                          long armedAtMillis) {
+        requireSeconds("killEnemiesAfter", killEnemiesAfter);
+        requireSeconds("endAfter", endAfter);
+        if (killPartnerShips < 0 || killPartnerShips > MAX_PARTNER_KILLS) {
+            throw new IllegalArgumentException("killPartnerShips must be 0.." + MAX_PARTNER_KILLS
+                    + ", got " + killPartnerShips);
+        }
+        if (endAfter < killEnemiesAfter) {
+            throw new IllegalArgumentException("endAfter (" + endAfter + ") must not be before killEnemiesAfter ("
+                    + killEnemiesAfter + ")");
+        }
+        return new CoopTestCombatScript((float) killEnemiesAfter, killPartnerShips, (float) endAfter,
+                armedAtMillis);
+    }
+
+    private static void requireSeconds(String name, double value) {
+        if (Double.isNaN(value) || Double.isInfinite(value) || value < 0d || value > MAX_SECONDS) {
+            throw new IllegalArgumentException(name + " must be 0.." + (int) MAX_SECONDS + " seconds, got " + value);
+        }
+    }
+
+    /** True once the arm has waited too long for a battle that never started. */
+    public boolean expired(long nowMillis) {
+        return !started() && nowMillis - armedAtMillis > ARM_TTL_MILLIS;
+    }
+
+    public boolean started() {
+        return !Float.isNaN(startedAt);
+    }
+
+    /** First battle frame: the clock the timeline counts from. Idempotent. */
+    public void start(float combatSeconds) {
+        if (!started()) {
+            startedAt = combatSeconds;
+        }
+    }
+
+    /** Seconds since {@link #start}, or 0 before it. */
+    public float elapsed(float combatSeconds) {
+        return started() ? Math.max(0f, combatSeconds - startedAt) : 0f;
+    }
+
+    /**
+     * The steps due at this moment, in the order they must run. Enemy reserves are deployed one frame
+     * before the kill (a ship spawned this frame is not reliably killable until the next).
+     *
+     * @param enemiesDeployed live enemy ships on the field now
+     * @param enemyReserves   enemy ships still in reserve now
+     */
+    public List<Step> due(float combatSeconds, int enemiesDeployed, int enemyReserves) {
+        List<Step> steps = new ArrayList<>();
+        if (!started() || ended) {
+            return steps;
+        }
+        float t = elapsed(combatSeconds);
+        if (t >= killEnemiesAfter) {
+            if (!reservesDeployed && enemyReserves > 0) {
+                steps.add(Step.DEPLOY_ENEMY_RESERVES);
+                return steps;
+            }
+            if (!enemiesKilled && enemiesDeployed > 0) {
+                steps.add(Step.KILL_ENEMIES);
+            }
+            if (partnerKilled < killPartnerShips) {
+                steps.add(Step.KILL_PARTNER);
+            }
+        }
+        if (t >= endAfter) {
+            steps.add(Step.END);
+        }
+        return steps;
+    }
+
+    public void markReservesDeployed() {
+        reservesDeployed = true;
+    }
+
+    public void markEnemiesKilled(int count) {
+        enemiesKilled = true;
+        enemiesKilledCount += Math.max(0, count);
+    }
+
+    /** One partner ship destroyed; a null id (none left to destroy) also counts, so the step ends. */
+    public void markPartnerKilled(String memberIdOrNull) {
+        partnerKilled++;
+        if (memberIdOrNull != null) {
+            partnerKilledIds.add(memberIdOrNull);
+        }
+    }
+
+    public void markEnded() {
+        ended = true;
+    }
+
+    public boolean ended() {
+        return ended;
+    }
+
+    public int enemiesKilledCount() {
+        return enemiesKilledCount;
+    }
+
+    public List<String> partnerKilledIds() {
+        return List.copyOf(partnerKilledIds);
+    }
+
+    /** One-line state for the log and for the bridge's {@code combatscript} read. */
+    public String describe() {
+        return "killEnemiesAfter=" + killEnemiesAfter + "s killPartnerShips=" + killPartnerShips
+                + " endAfter=" + endAfter + "s started=" + started() + " enemiesKilled=" + enemiesKilledCount
+                + " partnerKilled=" + partnerKilledIds + " ended=" + ended;
+    }
+}

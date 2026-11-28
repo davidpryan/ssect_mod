@@ -523,6 +523,64 @@ class CoopLobbyDialogTest {
                 allReady ? "Start session" : "Waiting for Bob...", false, false, false);
     }
 
+    // ---- test-bot seam -------------------------------------------------------------------------
+
+    @Test
+    void harnessPressesOnlyWhatAClickCouldPressOnTheHost() {
+        AtomicReference<CoopLobbyView> view = new AtomicReference<>(hostView(false, -1L));
+        AtomicLong started = new AtomicLong();
+        AtomicLong overrides = new AtomicLong();
+        CoopLobbyDialog plugin = new CoopLobbyDialog(view::get, () -> 0L,
+                started::incrementAndGet, () -> { }, overrides::incrementAndGet, ready -> { });
+        RecordingDialog dialog = new RecordingDialog();
+        plugin.init(dialog.proxy());
+
+        assertEquals(List.of("startanyway"), plugin.harnessAvailable());
+        assertFalse(plugin.pressForHarness("start"), "Start is disabled until everybody is ready");
+        assertEquals(0L, started.get());
+
+        assertTrue(plugin.pressForHarness("startanyway"));
+        assertEquals(List.of("confirm", "back"), plugin.harnessAvailable());
+        assertTrue(plugin.pressForHarness("back"));
+        assertEquals(0L, overrides.get());
+        assertTrue(plugin.pressForHarness("startanyway"));
+        assertTrue(plugin.pressForHarness("confirm"));
+        assertEquals(1L, overrides.get());
+
+        view.set(hostView(true, -1L));
+        assertEquals(List.of("start"), plugin.harnessAvailable());
+        assertTrue(plugin.pressForHarness("start"));
+        assertEquals(1L, started.get());
+        assertFalse(plugin.pressForHarness("ready"), "a host has no Ready");
+        assertFalse(plugin.pressForHarness("bogus"));
+        assertFalse(plugin.pressForHarness(null));
+    }
+
+    @Test
+    void harnessReadyFollowsTheGuestGate() {
+        AtomicReference<CoopLobbyView> view = new AtomicReference<>(guestView(false, false, -1L));
+        List<Boolean> readies = new ArrayList<>();
+        CoopLobbyDialog plugin = new CoopLobbyDialog(view::get, () -> 0L,
+                () -> { }, () -> { }, () -> { }, readies::add);
+        RecordingDialog dialog = new RecordingDialog();
+        plugin.init(dialog.proxy());
+
+        assertEquals(List.of(), plugin.harnessAvailable(), "Ready is disabled before the world arrives");
+        assertFalse(plugin.pressForHarness("ready"));
+
+        view.set(guestView(true, false, -1L));
+        assertEquals(List.of("ready"), plugin.harnessAvailable());
+        assertTrue(plugin.pressForHarness("ready"));
+
+        view.set(guestView(true, true, -1L));
+        assertEquals(List.of("notready"), plugin.harnessAvailable());
+        assertTrue(plugin.pressForHarness("notready"));
+        assertEquals(List.of(Boolean.TRUE, Boolean.FALSE), readies);
+
+        view.set(guestView(true, true, 2_000L));
+        assertEquals(List.of("cancel"), plugin.harnessAvailable(), "either player may cancel a countdown");
+    }
+
     private static final class RecordingDialog {
         private final RecordingTextPanel text = new RecordingTextPanel();
         private final RecordingOptionPanel options = new RecordingOptionPanel();
