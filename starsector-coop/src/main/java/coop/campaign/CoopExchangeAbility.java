@@ -13,6 +13,9 @@ import com.fs.starfarer.api.combat.EngagementResultAPI;
 import com.fs.starfarer.api.fleet.FleetMemberAPI;
 import com.fs.starfarer.api.impl.campaign.abilities.BaseDurationAbility;
 import com.fs.starfarer.api.ui.TooltipMakerAPI;
+import com.fs.starfarer.api.util.Misc;
+import coop.ui.CoopSessionIntelFeed;
+import coop.ui.CoopSessionIntelModel;
 import coop.util.CoopLog;
 
 import java.util.ArrayList;
@@ -21,8 +24,9 @@ import java.util.Map;
 
 /**
  * Archon track, answers 5a and 7a: "Partner Exchange" on the ability bar. Opens a small dialog to
- * give one of your ships, or some of your cargo, straight to your partner (see {@link CoopGift}).
- * Local only: listed in {@code CoopAbilityArbiter.LOCAL_ABILITIES}.
+ * give some of your ships, or some of your cargo, straight to your partner (see {@link CoopGift}).
+ * Local only: listed in {@code CoopAbilityArbiter.LOCAL_ABILITIES}. The words it shows are in
+ * {@link CoopExchangeText}.
  */
 public class CoopExchangeAbility extends BaseDurationAbility {
 
@@ -54,8 +58,38 @@ public class CoopExchangeAbility extends BaseDurationAbility {
     @Override
     public void createTooltip(TooltipMakerAPI tooltip, boolean expanded) {
         tooltip.addTitle("Partner Exchange");
-        tooltip.addPara("Give one of your ships, or some of your cargo, straight to your partner."
-                + " Officers stay with you. Needs a connected partner.", 10f);
+        tooltip.addPara("Give ships or cargo straight to your co-op partner. You can pick several ships"
+                + " at once; your flagship stays with you. Officers stay with you too, and an AI core"
+                + " goes back into your cargo.", 10f);
+        CoopExchangeText.Availability status = availability();
+        try {
+            tooltip.addPara(status.line(), 10f, status.ready() ? Misc.getPositiveHighlightColor()
+                    : Misc.getNegativeHighlightColor(), status.highlight());
+        } catch (RuntimeException | LinkageError ex) {
+            tooltip.addPara(status.line(), 10f);
+        }
+    }
+
+    /** Whether a gift can go now, and why not, from the session page's model. */
+    private static CoopExchangeText.Availability availability() {
+        CoopGift gift = CoopGift.active();
+        boolean canSend = gift != null && gift.canSend();
+        try {
+            CoopSessionIntelModel model = CoopSessionIntelFeed.currentModel();
+            return CoopExchangeText.availability(canSend, model.localRole(), model.sessionState(),
+                    model.partnerName());
+        } catch (RuntimeException | LinkageError ex) {
+            return CoopExchangeText.availability(canSend, null, null, null);
+        }
+    }
+
+    /** The partner's display name, or "" when the session page has none. */
+    static String partnerName() {
+        try {
+            return CoopSessionIntelFeed.currentModel().partnerName();
+        } catch (RuntimeException | LinkageError ex) {
+            return "";
+        }
     }
 
     @Override
@@ -104,14 +138,13 @@ public class CoopExchangeAbility extends BaseDurationAbility {
         @Override
         public void init(InteractionDialogAPI dialog) {
             this.dialog = dialog;
-            dialog.getTextPanel().addPara("Hand a ship or cargo to your partner. It arrives in their"
-                    + " fleet in a moment. Officers stay with you.");
+            dialog.getTextPanel().addPara(CoopExchangeText.intro(partnerName()));
             options();
         }
 
         private void options() {
             dialog.getOptionPanel().clearOptions();
-            dialog.getOptionPanel().addOption("Give a ship", SHIP);
+            dialog.getOptionPanel().addOption("Give ships", SHIP);
             dialog.getOptionPanel().addOption("Send cargo", CARGO);
             dialog.getOptionPanel().addOption("Leave", LEAVE);
             dialog.setOptionOnEscape("Leave", LEAVE);
@@ -129,7 +162,8 @@ public class CoopExchangeAbility extends BaseDurationAbility {
                 }
             } catch (RuntimeException | LinkageError ex) {
                 CoopLog.warn(CoopExchangeAbility.class, "Coop partner exchange failed", ex);
-                dialog.getTextPanel().addPara("Something went wrong; nothing was sent.");
+                dialog.getTextPanel().addPara("Something went wrong, so the exchange stopped. Check your"
+                        + " fleet and cargo before trying again; starsector.log has the details.");
             }
         }
 
@@ -141,14 +175,14 @@ public class CoopExchangeAbility extends BaseDurationAbility {
                         + " ship stay with you.");
                 return;
             }
-            dialog.showFleetMemberPickerDialog("Give a ship to your partner", "Give", "Cancel", 3, 7,
-                    58f, true, false, pool, new FleetMemberPickerListener() {
+            dialog.showFleetMemberPickerDialog("Give ships to " + CoopExchangeText.partner(partnerName()),
+                    "Give", "Cancel", 3, 7, 58f, true, true, pool, new FleetMemberPickerListener() {
                         @Override
                         public void pickedFleetMembers(List<FleetMemberAPI> members) {
                             if (members == null || members.isEmpty()) {
                                 return;
                             }
-                            giveShip(fleet, members.get(0));
+                            giveShips(fleet, members);
                         }
 
                         @Override
@@ -157,21 +191,34 @@ public class CoopExchangeAbility extends BaseDurationAbility {
                     });
         }
 
-        private void giveShip(final CampaignFleetAPI fleet, final FleetMemberAPI member) {
+        /** One gift per ship, each removed only once its own send went through. */
+        private void giveShips(final CampaignFleetAPI fleet, final List<FleetMemberAPI> members) {
+            List<String> given = new ArrayList<>();
+            List<String> kept = new ArrayList<>();
+            for (FleetMemberAPI member : members) {
+                if (member == null || member.isFlagship()) {
+                    continue; // the picker never offers the flagship; a stale pick still cannot take it
+                }
+                (giveShip(fleet, member) ? given : kept).add(member.getShipName());
+            }
+            dialog.getTextPanel().addPara(CoopExchangeText.shipsGiven(given, kept, partnerName()));
+        }
+
+        private boolean giveShip(final CampaignFleetAPI fleet, final FleetMemberAPI member) {
             CoopGift gift = CoopGift.active();
             String detail = CoopCampaignReplicator.encodeShipForGift(member);
             if (gift == null || detail == null) {
-                dialog.getTextPanel().addPara("That ship could not be packed up; you kept it.");
-                return;
+                CoopLog.info(CoopExchangeAbility.class, "Coop gift ship " + member.getShipName()
+                        + " could not be packed up; kept");
+                return false;
             }
             boolean sent = gift.giveShip(detail, () -> {
                 releaseCaptainForGift(member, fleet.getCargo());
                 fleet.getFleetData().removeFleetMember(member);
                 fleet.getFleetData().setSyncNeeded();
             });
-            dialog.getTextPanel().addPara(sent ? "Gave the " + member.getShipName() + " to your partner."
-                    : "Nothing was sent; you kept the " + member.getShipName() + ".");
             CoopLog.info(CoopExchangeAbility.class, "Coop gift ship " + member.getShipName() + " sent=" + sent);
+            return sent;
         }
 
         private void pickCargo() {
@@ -183,7 +230,8 @@ public class CoopExchangeAbility extends BaseDurationAbility {
                 }
             }
             copy.sort();
-            dialog.showCargoPickerDialog("Send cargo to your partner", "Send", "Cancel", true, 310f, copy,
+            dialog.showCargoPickerDialog("Send cargo to " + CoopExchangeText.partner(partnerName()), "Send",
+                    "Cancel", true, 310f, copy,
                     new CargoPickerListener() {
                         @Override
                         public void pickedCargo(CargoAPI picked) {
@@ -208,11 +256,13 @@ public class CoopExchangeAbility extends BaseDurationAbility {
         private void sendCargo(final CampaignFleetAPI fleet, final CargoAPI picked) {
             List<CoopGift.Stack> stacks = new ArrayList<>();
             final List<CargoStackAPI> going = new ArrayList<>();
+            List<CoopExchangeText.Item> items = new ArrayList<>();
             for (CargoStackAPI stack : picked.getStacksCopy()) {
                 CoopGift.Stack wire = toWire(stack);
                 if (wire != null) {
                     stacks.add(wire);
                     going.add(stack);
+                    items.add(new CoopExchangeText.Item(displayName(stack, wire.id()), stack.getSize()));
                 }
             }
             CoopGift gift = CoopGift.active();
@@ -223,8 +273,18 @@ public class CoopExchangeAbility extends BaseDurationAbility {
                     fleet.getCargo().removeItems(stack.getType(), stack.getData(), stack.getSize());
                 }
             });
-            dialog.getTextPanel().addPara(sent ? "Sent " + stacks.size() + " stack"
-                    + (stacks.size() == 1 ? "" : "s") + " to your partner." : "Nothing was sent.");
+            dialog.getTextPanel().addPara(sent ? CoopExchangeText.cargoSent(items, partnerName())
+                    : "Nothing was sent; the cargo is still in your hold.");
+        }
+
+        /** What the cargo screen calls this stack, or its id when the engine has no name for it. */
+        static String displayName(CargoStackAPI stack, String fallback) {
+            try {
+                String name = stack.getDisplayName();
+                return name == null || name.trim().isEmpty() ? fallback : name;
+            } catch (RuntimeException | LinkageError ex) {
+                return fallback;
+            }
         }
 
         /** A vanilla stack as a wire stack; null for anything this cannot name (it stays here). */

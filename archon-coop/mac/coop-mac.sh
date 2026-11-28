@@ -2,30 +2,48 @@
 # Build and install the Archon co-op stack on a Mac, and set up a second copy of the game for a
 # two-window test on one machine. Run it from anywhere inside the ssect_mod checkout.
 #
+# Two windows on one Mac, the short way:
+#   coop-mac.sh setup                  first time: build, install, make the guest copy, set both roles
+#   coop-mac.sh launch both            open the host, then the guest, each brought to the front
+#   coop-mac.sh install                after a git pull: rebuild; the guest copy is refreshed too
+#   coop-mac.sh logs                   zip both logs and recordings onto the Desktop, to send back
+#
+# Every command:
 #   coop-mac.sh check   [APP]          show what the script finds in the app, change nothing
-#   coop-mac.sh install [APP]          build both mods, install them, patch the classpath, enable mods
+#   coop-mac.sh install [APP]          build both mods, install them, patch the classpath, enable mods,
+#                                      and bring an existing guest copy's mods up to date
+#   coop-mac.sh setup   [APP]          install, then make the guest copy if there is none, then set the
+#                                      host and guest roles
 #   coop-mac.sh selftest APP record|script|off   the test bot's recorder flag (see archon-coop/test-bot)
 #   coop-mac.sh enable  [APP]          tick the mods (and their libraries) without rebuilding
 #   coop-mac.sh test    [APP]          run the starsector-coop unit tests against this game's jars
-#   coop-mac.sh guest-copy [APP] [COPY]  copy the app for a second window (default ~/Applications/Starsector-Guest.app)
-#   coop-mac.sh launch  host|guest|APP   open that copy and bring its window to the front
+#   coop-mac.sh guest-copy [APP] [COPY]  copy the app for a second window (default ~/Applications/Starsector-Guest.app);
+#                                      the copy gets the guest role
+#   coop-mac.sh launch  host|guest|both|APP   open that copy and bring its window to the front
 #   coop-mac.sh role    APP host|guest|off [HOST]   host on 7777, join HOST:7777 (default 127.0.0.1), or neither;
 #                                      both roles get one fixed seed
+#   coop-mac.sh doctor                 the test bot's read-only check of both copies
+#   coop-mac.sh logs    [HOST_APP] [GUEST_APP]   collect both logs and recordings into one zip
+#   coop-mac.sh help                   this list
 #
-# APP defaults to /Applications/Starsector.app.
+# APP defaults to /Applications/Starsector.app (or $COOP_HOST_APP), the guest copy to
+# ~/Applications/Starsector-Guest.app (or $COOP_GUEST_APP). Quit both games before install, setup or role.
 set -euo pipefail
 
 REPO="$(cd "$(dirname "$0")/../.." && pwd)"
 COOP_SRC="$REPO/starsector-coop"
 CC_SRC="$REPO/cooperative-combat/CoOpCombat"
+BOT="$REPO/archon-coop/test-bot/coopbot.sh"
 FORKS_MARK="coop-forks.jar"
 SEED="MN-1234567890123456789"   # the same sector seed on both copies, so a New Game matches
+HOST_APP="${COOP_HOST_APP:-/Applications/Starsector.app}"
+GUEST_APP="${COOP_GUEST_APP:-$HOME/Applications/Starsector-Guest.app}"
 
 say()  { printf '%s\n' "$*"; }
 die()  { printf 'STOP: %s\n' "$*" >&2; exit 1; }
 
 resolve_app() {
-  local app="${1:-/Applications/Starsector.app}"
+  local app="${1:-$HOST_APP}"
   [ -d "$app" ] || die "no app at '$app'. Run: ls -d /Applications/*tar* ~/Applications/*tar* 2>/dev/null"
   APP="$(cd "$app" && pwd)"
   CORE="$(dirname "$(find "$APP" -name starfarer.api.jar -not -path '*/mods/*' 2>/dev/null | head -1 || true)")"
@@ -95,10 +113,33 @@ show() {
     if grep -q "$FORKS_MARK" "$LAUNCH"; then say "Classpath:    coop-forks.jar is on it"
     else say "Classpath:    coop-forks.jar is NOT on it yet"; fi
     say "Coop flags:   $(grep -o -- '-Dcoop\.[A-Za-z]*=[^ ]*' "$LAUNCH" | tr '\n' ' ' || true)"
+    say "Plays as:     $(plays_as)"
+    say "Self-test:    $(flag_value selftest || echo off)"
   fi
   local m; for m in xstream-1.4.10.jar log4j-1.2.9.jar json.jar lwjgl.jar lwjgl_util.jar; do
     [ -f "$CORE/$m" ] || say "Missing:      $CORE/$m (the build needs it)"
   done
+}
+
+# The value of -Dcoop.NAME=... on this copy's launch line; fails when the flag is absent.
+flag_value() {
+  [ -n "$LAUNCH" ] || return 1
+  local v
+  v="$(grep -o -- "-Dcoop\.$1=[^ \"']*" "$LAUNCH" | head -1 | cut -d= -f2- || true)"
+  [ -n "$v" ] || return 1
+  printf '%s' "$v"
+}
+
+# What this copy does when a New Game or a load starts, in words.
+plays_as() {
+  local port host
+  if port="$(flag_value hostPort)"; then
+    printf 'host, on port %s' "$port"
+  elif host="$(flag_value connectHost)"; then
+    printf 'guest, joining %s:%s' "$host" "$(flag_value connectPort || echo 7777)"
+  else
+    printf 'single player (no role; set one with: coop-mac.sh role APP host|guest)'
+  fi
 }
 
 find_jdk17() {
@@ -236,44 +277,138 @@ build_cc() {
   say "Installed:    $dest"
 }
 
+# Builds and installs into $APP, then brings an existing guest copy up to date.
+do_install() {
+  show
+  [ -z "$MISSING_LIBS" ] || die "missing:$MISSING_LIBS. Unzip each into $MODS, then run install again"
+  find_jdk17; build_coop; build_cc; patch_classpath; enable_mods
+  refresh_guest
+}
+
+# After an install, the guest copy still holds the old build, and the two would refuse each other at
+# connect ("The two installs do not have the same mods"). This makes the guest copy's mods folder the
+# same as the host's: the new build, the same libraries, the same ticked list. The copy keeps its
+# own launch line (role and self-test flags) and its saves.
+refresh_guest() {
+  local host_app="$APP" host_mods="$MODS" guest="$GUEST_APP"
+  [ -d "$guest" ] || return 0
+  guest="$(cd "$guest" && pwd)"
+  [ "$guest" != "$host_app" ] || return 0
+  resolve_app "$guest"
+  if [ "$MODS" = "$host_mods" ]; then
+    say "Guest copy:   uses the same mods folder as $host_app, so it is already current"
+  else
+    say "== Refreshing the guest copy at $APP"
+    rsync -a --delete "$host_mods/" "$MODS/"
+    patch_classpath
+    say "Guest copy:   its mods now match $host_mods; it plays as $(plays_as)"
+  fi
+  resolve_app "$host_app"
+}
+
+# Copies $APP to $1 for a second window and gives the copy the guest role.
+make_guest_copy() {
+  local src="$APP" dst="$1"
+  case "$dst" in *" "*) die "pick a copy path without spaces" ;; esac
+  [ ! -e "$dst" ] || die "$dst already exists. 'install' keeps its mods up to date, so you rarely need a new one. To start over, quit it, run: rm -rf '$dst', then run guest-copy again"
+  say "== Copying $src to $dst (a full second game; this takes a minute)"
+  mkdir -p "$(dirname "$dst")"; cp -R "$src" "$dst"
+  xattr -dr com.apple.quarantine "$dst" 2>/dev/null || true
+  # Start the copy with an empty log, so its starsector.log holds only the guest's own runs.
+  find "$dst" -name starsector.log -type f -exec sh -c ': > "$1"' _ {} \;
+  resolve_app "$dst"; patch_classpath
+  # The copy came with the host's launch line. Left as it is, both windows would try to host on the
+  # same port; as a guest it joins the host on this Mac. A self-test flag carries over unchanged.
+  set_role guest 127.0.0.1
+  show
+  say "Copied to $dst. Its mods and saves are separate only if they live inside the app; check 'Mods folder' above."
+}
+
+# Opens $APP as a new instance and brings its window to the front. A window opened from Terminal can
+# come up without focus, so clicks do nothing until the game is activated.
+launch_one() {
+  open -n "$APP"
+  say "Started $APP ($(plays_as)). Waiting for its window..."
+  sleep "${COOP_LAUNCH_WAIT:-8}"
+  if osascript -e "tell application \"$APP\" to activate" >/dev/null 2>&1; then
+    say "Brought it to the front. If clicks still do nothing, click its icon in the Dock once."
+  else
+    say "Could not bring it to the front. Click its icon in the Dock (or Cmd+Tab to it) once before clicking in the game."
+  fi
+}
+
+need_guest_copy() {
+  [ -d "$GUEST_APP" ] || die "there is no guest copy at $GUEST_APP yet. Make one with: coop-mac.sh setup"
+}
+
+say_how_to_connect() {
+  say ""
+  say "Host window first, then the guest window: press Play, then either"
+  say "  New Game, make your character, and press the Continue option, which names the role:"
+  say "    host: Continue (host coop game on port 7777)   guest: Continue (join coop host 127.0.0.1:7777)"
+  say "  or Load Game and pick the co-op save from the campaign you are both playing."
+  say "Both games then show the co-op lobby. The guest presses Ready, then the host presses Start session."
+}
+
+# Both copies' logs and recordings, in one zip on the Desktop, ready to drag into a chat.
+collect_logs() {
+  local host="${1:-$HOST_APP}" guest="${2:-$GUEST_APP}" base="$HOME/Desktop/coop-logs" dir zip
+  [ -f "$BOT" ] || die "the test bot is missing from this checkout ($BOT). Run git pull"
+  sh "$BOT" collect --host "$host" --guest "$guest" --out "$base" \
+    || die "found no log or recording to collect. Play a session in both copies first"
+  dir="$(ls -td "$base"/collected-* 2>/dev/null | head -1 || true)"
+  [ -n "$dir" ] || die "the test bot wrote nothing under $base"
+  zip="$base/$(basename "$dir").zip"
+  (cd "$(dirname "$dir")" && zip -qr "$zip" "$(basename "$dir")") || die "could not zip $dir"
+  open -R "$zip" >/dev/null 2>&1 || true
+  say "Zipped:       $zip"
+  say "Drag that file into the chat, along with a few lines on what you did and what looked wrong."
+}
+
+usage() {
+  sed -n '2,/^set -euo pipefail/p' "$0" | sed -e '/^set -euo pipefail/d' -e 's/^# \{0,1\}//'
+}
+
 cmd="${1:-check}"; shift || true
 case "$cmd" in
   check)   resolve_app "${1:-}"; show ;;
-  install) resolve_app "${1:-}"; show
-           [ -z "$MISSING_LIBS" ] || die "missing:$MISSING_LIBS. Unzip each into $MODS, then run install again"
-           find_jdk17; build_coop; build_cc; patch_classpath; enable_mods
-           say "Done. Start the game; the mod list should show Starsector Coop V1, Cooperative Combat, LunaLib and LazyLib ticked." ;;
+  install) resolve_app "${1:-}"; do_install
+           say "Done. The mod list should show Starsector Coop V1, Cooperative Combat, LunaLib and LazyLib ticked."
+           if [ -d "$GUEST_APP" ]; then say "Next: coop-mac.sh launch both"
+           else say "For two windows on this Mac: coop-mac.sh setup"; fi ;;
+  setup)   resolve_app "${1:-}"; host="$APP"
+           do_install
+           set_role host
+           if [ -d "$GUEST_APP" ]; then
+             resolve_app "$GUEST_APP"; set_role guest 127.0.0.1
+           else
+             make_guest_copy "$GUEST_APP"
+           fi
+           resolve_app "$host"
+           say "Done. Host: $host ($(plays_as)). Guest: $GUEST_APP."
+           say "Next: coop-mac.sh launch both"
+           say_how_to_connect ;;
   guest-copy)
-           resolve_app "${1:-}"; src="$APP"; dst="${2:-$HOME/Applications/Starsector-Guest.app}"
-           case "$dst" in *" "*) die "pick a copy path without spaces" ;; esac
-           [ -e "$dst" ] && die "$dst already exists; delete it first or pick another name"
-           mkdir -p "$(dirname "$dst")"; cp -R "$src" "$dst"
-           xattr -dr com.apple.quarantine "$dst" 2>/dev/null || true
-           # Start the copy with an empty log, so its starsector.log holds only the guest's own runs.
-           find "$dst" -name starsector.log -type f -exec sh -c ': > "$1"' _ {} \;
-           resolve_app "$dst"; patch_classpath; show
-           say "Copied to $dst. Its mods and saves are separate only if they live inside the app; check 'Mods folder' above." ;;
+           resolve_app "${1:-}"; make_guest_copy "${2:-$GUEST_APP}" ;;
   enable)  resolve_app "${1:-}"; check_libs
            [ -z "$MISSING_LIBS" ] || die "missing:$MISSING_LIBS. Unzip each into $MODS first"
            enable_mods ;;
   test)    resolve_app "${1:-}"; find_jdk17
            (cd "$COOP_SRC" && sh ./gradlew test -PstarsectorCore="$CORE") ;;
-  launch)  # A window opened from Terminal can come up without focus, so clicks do nothing until the
-           # game is brought to the front. Open a new instance, wait for its window, then activate it.
-           case "${1:-}" in
-             host)  resolve_app "/Applications/Starsector.app" ;;
-             guest) resolve_app "$HOME/Applications/Starsector-Guest.app" ;;
-             *)     resolve_app "${1:-}" ;;
-           esac
-           open -n "$APP"
-           say "Started $APP. Waiting for its window..."
-           sleep "${COOP_LAUNCH_WAIT:-8}"
-           if osascript -e "tell application \"$APP\" to activate" >/dev/null 2>&1; then
-             say "Brought it to the front. If clicks still do nothing, click its icon in the Dock once."
-           else
-             say "Could not bring it to the front. Click its icon in the Dock (or Cmd+Tab to it) once before clicking in the game."
-           fi ;;
+  launch)  case "${1:-}" in
+             host)  resolve_app "$HOST_APP"; launch_one ;;
+             guest) need_guest_copy; resolve_app "$GUEST_APP"; launch_one ;;
+             both)  need_guest_copy
+                    resolve_app "$HOST_APP"; launch_one
+                    resolve_app "$GUEST_APP"; launch_one
+                    say_how_to_connect ;;
+             *)     resolve_app "${1:-}"; launch_one ;;
+           esac ;;
   role)    resolve_app "${1:-}"; set_role "${2:-}" "${3:-}"; show ;;
   selftest) resolve_app "${1:-}"; set_selftest "${2:-}"; show ;;
-  *) die "unknown command '$cmd' (check, install, enable, test, guest-copy, role, selftest, launch)" ;;
+  doctor)  [ -f "$BOT" ] || die "the test bot is missing from this checkout ($BOT). Run git pull"
+           sh "$BOT" doctor --host "$HOST_APP" --guest "$GUEST_APP" "$@" ;;
+  logs)    collect_logs "${1:-}" "${2:-}" ;;
+  help|-h|--help) usage ;;
+  *) die "unknown command '$cmd'. Run: coop-mac.sh help" ;;
 esac

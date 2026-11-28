@@ -11,11 +11,12 @@ of Nick XR's Cooperative Combat (MIT, https://bitbucket.org/NickWWest/starsector
 
 | Feature | Where | Default |
 | --- | --- | --- |
-| Archon mode: one switch for every shared-faction rule below, and joint command as `CO_ADMIRALS` | `coop.config.CoopArchonMode`, host policy `coop.archonMode` | off |
+| Archon mode: one switch for every shared-faction rule below, and joint command as `CO_ADMIRALS` | `coop.config.CoopArchonMode`, host policy `coop.archonMode` | on |
 | Shared treasury: one wallet for both players | `coop.campaign.CoopSharedTreasury`, host policy `coop.sharedTreasury` | off |
 | Shared story points: one pool, first session keeps the higher | `CoopSharedTreasury` in MAX mode under `sp:` reasons, host policy `coop.sharedStoryPoints` | off |
 | Free skill respec: the vanilla respec's story point comes back | `coop.campaign.CoopFreeRespec`, host policy `coop.freeRespec` | off |
-| Partner Exchange: give a ship or send cargo to the partner | `coop.campaign.CoopExchangeAbility` (`coop_exchange`, local) and `CoopGift` over `COOP_GIFT` | on the ability bar |
+| Partner Exchange: give ships or send cargo to the partner; its tooltip says why it is greyed out | `coop.campaign.CoopExchangeAbility` (`coop_exchange`, local) and `CoopGift` over `COOP_GIFT`; every sentence in `CoopExchangeText` | on the ability bar |
+| Session-start tips: once per load, a few feed lines when the session first goes live (the co-op abilities, Archon mode, where the shared rules are) | `coop.ui.CoopSessionTips`, transient | always |
 | Partner's ships fight with their real loadouts | `coop.fleet.CoopMirrorRefits` over `FLEET_REFIT`, sent while the owner's Fight Alongside is on | with Fight Alongside |
 | Content fingerprint in the handshake | `coop.handshake.CoopContentFingerprint` | always |
 | Partner ships tagged for Cooperative Combat in joint battles | `coop.combat.CoopPartnerPilotCombatPlugin` | on only when `CoOpCombat` is enabled |
@@ -124,7 +125,9 @@ have been offered after their own battle. The offer is transient: a game load or
 
 ## Partner Exchange and real loadouts
 
-`coop_exchange` opens a dialog: Give a ship (any but the flagship, never the last ship) or Send cargo.
+`coop_exchange` opens a dialog: Give ships (several at once, any but the flagship, so never the last
+ship) or Send cargo. The dialog, the giver's result line and the receiver's feed line name the
+partner, each ship and each cargo item with its count.
 A ship travels as a `CoopShipDetail` line, the same record shared storage uses, so the refit,
 D-mods, S-mods, hull, CR, name and modules arrive intact. The officer stays with the giver, and an AI
 core goes back into the giver's cargo. The giver removes the gift only after the send (for cargo,
@@ -319,6 +322,8 @@ Known gaps, by design for this pass:
 | 31 | `coop.guestFactionActions` and `coop.nexerelinCompat` on: a Nexerelin agent on the guest lowers relations between two NPC factions | guest log `Coop GUEST_REP_DELTA faction pair=a\|b delta=...`; host log `Coop applied the guest's faction relation move`; both games show the same relation in the intel faction screen |
 | 32 | Host's Nexerelin diplomacy changes the same pair a moment later | the guest takes the host's value; no `GUEST_REP_DELTA faction pair` line follows it (no echo) |
 | 33 | `coop.guestFactionActions` on, Nexerelin on, `coop.nexerelinCompat` off | no `faction pair` lines from the guest |
+| 34 | Hover over Partner Exchange in the lobby, then once the session is live | `Unavailable: the session has not started...` in red, then `Ready: <partner> is connected.` in green |
+| 35 | Start a session on both sides and wait 5 s on the campaign map | each feed shows `Co-op is live with <partner>`, the `coop_` abilities by name, and where the rules are; log `Coop session tips shown` once per load, not again after a reconnect |
 
 Unverified until checks 26 to 33 run: that vanilla, MagicLib and the common faction mods mark
 their quest targets `$missionImportant` or listen to them from an intel at the moment the fleet joins

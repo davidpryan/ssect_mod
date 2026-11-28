@@ -361,6 +361,9 @@ public class CoopModPlugin extends BaseModPlugin {
                 "Follow Partner");
         ensureCoopAbility(Global.getSector(), coop.campaign.CoopExchangeAbility.ABILITY_ID,
                 "Partner Exchange");
+        // Archon track: once this load's session goes live, a few feed lines say where the co-op
+        // abilities and the shared rules are. A load that never goes live shows nothing.
+        coop.ui.CoopSessionTips.install(Global.getSector());
         netService = new CoopNetService();
         // Before the pump installs: no session can be active yet, so this only ever sees mirrors
         // orphaned by a previous session's save (see CoopMirrorOrphanSweeper).
