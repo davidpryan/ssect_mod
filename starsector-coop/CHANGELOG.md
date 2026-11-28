@@ -17,6 +17,11 @@ install the same `coop-0.2.2.zip` on both PCs. If the game update reset `vmparam
 - `StarfarerSettings` toggle handles and `CampaignState.fastForward` verified present in RC9 with
   the same names; fast-forward toggle mode needs no change.
 - Version Checker feed points at the fork; mod version bumped to 0.2.2.
+- The log marker key is now **F10** (fn + F10 on a Mac). F11 is the game's own hide-UI key and, on
+  a Mac, the system's Show Desktop. A marker key you set yourself is kept.
+- Joint command reads its order keys before the game's own controls, and while the order modifier
+  is held the game does not see the chord: Right Ctrl + Enter no longer also retreats player 1's
+  flagship, and on a Mac Right Option + a letter no longer picks a tactical-map menu entry.
 
 ## 0.2.1 preview
 

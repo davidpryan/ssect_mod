@@ -33,7 +33,7 @@ launch line. Send the report privately if you do not want those files in a publi
 
 If a refusal or session-ended dialog appeared, paste the `[COOP-DOCTOR]` line from both sides.
 `report.txt` has it near the top of the zip if one was logged. Visual mismatches during a running
-session may have no doctor line; use an F11 marker for those. The doctor line is written at WARN and
+session may have no doctor line; use an F10 marker for those. The doctor line is written at WARN and
 starts with that literal, everything on one line by construction,
 newlines and quotes inside a value escaped, so it selects in a single drag:
 
@@ -64,7 +64,7 @@ if the campaign loads and the co-op lobby stays closed.
 
 ## Marking the moment while you play
 
-Press **F11** when you see something wrong. One line goes into your log and the same line into your
+Press **F10** (on a Mac, **fn + F10**) when you see something wrong. One line goes into your log and the same line into your
 partner's:
 
 ```text
@@ -86,7 +86,7 @@ Cyrillic or CJK note reads as escapes and both logs carry the identical characte
 There is no box in combat, inside a market or in any other dialog. The marker still lands, so say
 the number out loud or write it down and put the words in your post. Both players see
 `marked host#3` or `partner marked host#3` on the link readout for five seconds. Another key can be
-set in the launcher's Settings window under **Log marker key** (an LWJGL key name, `F10` for
+set in the launcher's Settings window under **Log marker key** (an LWJGL key name, `F12` for
 example); the bug report zip carries the markers with the rest of the log.
 
 ## When the launcher cannot run
@@ -124,7 +124,7 @@ brackets.
 - Whether the session ids match, and which connection attempt each report covers if they differ.
 - The full mod list on both PCs, if the mod refused to connect at all.
 
-For a slipstream, wreck, abyssal encounter, light or storm mismatch, press F11, pause and capture both
+For a slipstream, wreck, abyssal encounter, light or storm mismatch, press F10, pause and capture both
 views with the status line visible. Name the location and the object, which player interacted with
 it or used an ability, and whether this followed a load or reconnect. Say whether the difference
 persists after both clients have let time pass and then paused again. The ambient preview still has

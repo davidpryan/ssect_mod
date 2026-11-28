@@ -5,7 +5,7 @@ p2_SELECT_SHIP,Pilot Next Ship,Keycode,210,,,,,Player 2 Controls
 p2_TURN_LEFT,Turn Left,Keycode,75,,,,,Player 2 Controls
 p2_TURN_RIGHT,Turn Right,Keycode,77,,,,,Player 2 Controls
 p2_STRAFE_LEFT,Strafe Left,Keycode,71,,,,,Player 2 Controls
-p2_STRAFE_RIGHT,Strafe Left,Keycode,73,,,,,Player 2 Controls
+p2_STRAFE_RIGHT,Strafe Right,Keycode,73,,,,,Player 2 Controls
 p2_ACCELERATE,Accelerate,Keycode,72,,,,,Player 2 Controls
 p2_ACCELERATE_BACKWARDS,Accelerate Backwards,Keycode,80,,,,,Player 2 Controls
 p2_DECELERATE,Decelerate,Keycode,76,,,,,Player 2 Controls
@@ -28,7 +28,7 @@ p3_SELECT_SHIP,Pilot Next Ship,Keycode,0,,,,,Player 3 Controls
 p3_TURN_LEFT,Turn Left,Keycode,0,,,,,Player 3 Controls
 p3_TURN_RIGHT,Turn Right,Keycode,0,,,,,Player 3 Controls
 p3_STRAFE_LEFT,Strafe Left,Keycode,0,,,,,Player 3 Controls
-p3_STRAFE_RIGHT,Strafe Left,Keycode,0,,,,,Player 3 Controls
+p3_STRAFE_RIGHT,Strafe Right,Keycode,0,,,,,Player 3 Controls
 p3_ACCELERATE,Accelerate,Keycode,0,,,,,Player 3 Controls
 p3_ACCELERATE_BACKWARDS,Accelerate Backwards,Keycode,0,,,,,Player 3 Controls
 p3_DECELERATE,Decelerate,Keycode,0,,,,,Player 3 Controls
@@ -49,3 +49,4 @@ p3_AUTO_PILOT_PARTNER_FLAGSHIP,Auto-pilot my flagship (starsector-coop),Boolean,
 MaxCycleTargets,Max Cycle Targets,Int,12,,How many targets we'll cycle through at a time,6,30,General
 MaxCycleTargetRange,Max Cycle Target Range,Int,3500,,How far we'll look for targets to cycle through (We take the closest 'Max Cycle Targets'),1000,7000,General
 ReticleDotSize,Reticle Pip Size,Double,6.0,,How large other player reticle pips are.  If you are having trouble seeing the pips try making this larger.,3,12,General
+HideKeysFromGame,Hide player keys from the game,Boolean,true,,"While player 2 or 3 flies a ship, the game itself ignores the keys they have bound, so their presses never also work player 1's controls: Enter retreats player 1's flagship at the map edge, and on the Mac layout N, I, M, H and L pick orders in the tactical map. Turn off to let player 1 use those keys as well. Escape always reaches the game.",,,General
