@@ -44,6 +44,11 @@ public final class JoinBattleDialog implements InteractionDialogPlugin, CoopDism
     static final String TEXT_VIEW = "Fly it from here (battle view)";
     /** The battle view's line while the player flies nothing (the ship was lost or let go). */
     static final String VIEW_NO_SHIP = "You fly no ship now. Esc goes back to the list to pick one.";
+
+    /** The battle view's line once the ship this player flew is lost. */
+    static String viewLostLine(String shipName) {
+        return shipName + " was lost. Esc goes back to the list to pick another ship.";
+    }
     static final String TEXT_STREAM = "Watch and fly";
     static final float REDRAW_SECONDS = 1.5f;
     private static final float POLL_SECONDS = 0.25f;
@@ -200,6 +205,10 @@ public final class JoinBattleDialog implements InteractionDialogPlugin, CoopDism
                         String lost = model.takeLostShipName();
                         note = lost.isEmpty() ? "You are not flying a ship now." : lost + " was lost. Pick another ship to keep fighting.";
                         page = Page.PICK;
+                        JointBattleViewPanel open = view.isOpen() ? view.panel() : null;
+                        if (open != null) {
+                            open.setNoShipHint(lost.isEmpty() ? VIEW_NO_SHIP : viewLostLine(lost));
+                        }
                         render();
                     } else if (!flying.equals(drawnFlying)) {
                         render();

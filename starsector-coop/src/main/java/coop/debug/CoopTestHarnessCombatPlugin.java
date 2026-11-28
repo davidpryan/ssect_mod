@@ -5,6 +5,7 @@ import com.fs.starfarer.api.combat.BaseEveryFrameCombatPlugin;
 import com.fs.starfarer.api.combat.CombatEngineAPI;
 import com.fs.starfarer.api.combat.CombatFleetManagerAPI;
 import com.fs.starfarer.api.combat.DamageType;
+import com.fs.starfarer.api.combat.MutableShipStatsAPI;
 import com.fs.starfarer.api.combat.ShipAPI;
 import com.fs.starfarer.api.fleet.FleetMemberAPI;
 import com.fs.starfarer.api.fleet.FleetGoal;
@@ -58,6 +59,9 @@ public final class CoopTestHarnessCombatPlugin extends BaseEveryFrameCombatPlugi
             CoopLog.warn(CoopTestHarnessCombatPlugin.class, "Coop agent bridge combat frame failed", ex);
         }
         showRunnerNotice();
+        if (CoopTestBurst.recording()) {
+            CoopTestBurst.note("amount", amount);
+        }
         CoopTestCombatScript script = CoopTestHarness.armedScript();
         if (script == null && !CoopSelfTest.recording()) {
             return;
@@ -128,6 +132,13 @@ public final class CoopTestHarnessCombatPlugin extends BaseEveryFrameCombatPlugi
                     + script.describe());
         }
         Census census = census(e);
+        if (script.enemyDamage() < 1f) {
+            int softened = soften(e, script.enemyDamage());
+            if (softened > 0) {
+                CoopLog.info(CoopTestHarnessCombatPlugin.class, "Coop harness combat: " + softened
+                        + " enemy ship(s) now deal " + Math.round(script.enemyDamage() * 100f) + "% damage");
+            }
+        }
         if (script.unpauseNow(now, census.paused, census.deploymentDialog, e.isUIShowingDialog())) {
             e.setPaused(false);
             CoopLog.info(CoopTestHarnessCombatPlugin.class, "Coop harness combat unpaused the battle after the"
@@ -189,6 +200,9 @@ public final class CoopTestHarnessCombatPlugin extends BaseEveryFrameCombatPlugi
      */
     @Override
     public void renderInUICoords(com.fs.starfarer.api.combat.ViewportAPI viewport) {
+        if (CoopTestBurst.recording()) {
+            CoopTestBurstFrame.battle(Global.getCombatEngine(), viewport);
+        }
         if (CoopTestScreenshot.isArmed()) {
             CoopTestScreenshot.captureIfArmed("battle (early layer)", CoopTestScreenshot.LATE_GRACE_MILLIS);
         }
@@ -316,6 +330,35 @@ public final class CoopTestHarnessCombatPlugin extends BaseEveryFrameCombatPlugi
         out.put("script", script == null ? "" : script.describe());
         out.put("lastRun", lastRun);
         return out;
+    }
+
+    /** Custom data key on an enemy ship the script has already softened. */
+    static final String SOFTENED_KEY = "coop_test_harness_softened";
+
+    /**
+     * Scales the weapon damage of every enemy ship and fighter on the field that is not yet scaled;
+     * returns how many it changed this frame. Ships that deploy later are caught on their first frame.
+     */
+    private static int soften(CombatEngineAPI e, float share) {
+        int changed = 0;
+        for (ShipAPI ship : e.getShips()) {
+            if (ship == null || ship.getOwner() != 1 || ship.getCustomData().containsKey(SOFTENED_KEY)) {
+                continue;
+            }
+            ship.setCustomData(SOFTENED_KEY, Boolean.TRUE);
+            MutableShipStatsAPI stats = ship.getMutableStats();
+            if (stats == null) {
+                continue;
+            }
+            stats.getBallisticWeaponDamageMult().modifyMult(SOFTENED_KEY, share);
+            stats.getEnergyWeaponDamageMult().modifyMult(SOFTENED_KEY, share);
+            stats.getMissileWeaponDamageMult().modifyMult(SOFTENED_KEY, share);
+            stats.getBeamWeaponDamageMult().modifyMult(SOFTENED_KEY, share);
+            if (!ship.isFighter()) {
+                changed++;
+            }
+        }
+        return changed;
     }
 
     private static Census census(CombatEngineAPI e) {

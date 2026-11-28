@@ -103,7 +103,7 @@ class CoopTestScreenshotTest {
 
     @Test
     void theVerbsAnswerToTheRunnerAndDuringABattle() {
-        for (String verb : new String[]{"screenshot", "screenshotget", "notice"}) {
+        for (String verb : new String[]{"screenshot", "screenshotget", "notice", "burst", "burstget"}) {
             assertTrue(CoopBridgeAccess.TEST_VERBS.contains(verb), verb);
             assertTrue(CoopBridgeAccess.COMBAT_VERBS.contains(verb), verb);
         }
@@ -120,7 +120,8 @@ class CoopTestScreenshotTest {
     void theScreenshotSourcesUseOnlyWhatTheGameLetsAModLoad() throws IOException {
         Pattern javaIo = Pattern.compile("java\\.io\\.([A-Za-z]+)");
         List<String> offenders = new ArrayList<>();
-        for (String name : List.of("CoopTestScreenshot", "CoopTestScreenshotHook", "CoopTestScreenshotCombatPlugin")) {
+        for (String name : List.of("CoopTestScreenshot", "CoopTestScreenshotHook", "CoopTestScreenshotCombatPlugin",
+                "CoopTestBurst", "CoopTestBurstFrame")) {
             Path p = Path.of("src/main/java/coop/debug/" + name + ".java");
             String text = Files.readString(p, StandardCharsets.UTF_8);
             Matcher m = javaIo.matcher(text);

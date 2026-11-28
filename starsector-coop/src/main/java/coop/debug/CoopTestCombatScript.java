@@ -183,6 +183,28 @@ public final class CoopTestCombatScript {
     }
 
     /** Asks the script to lift the pause the battle opens with (the bridge's {@code unpause} argument). */
+    /**
+     * The share of their weapons' damage the enemy ships deal, 0 to 1 (1 leaves them as they are).
+     * A test battle the runner leaves to the script can stand idle for a minute or more while the
+     * partner picks and flies a ship; at full strength two pirate Kites wiped out an idle host fleet
+     * in about 30 seconds, and the host respawned in another system. Softened, the enemies still
+     * fire and hit, and the script ends the fight before anyone is lost.
+     */
+    private float enemyDamage = 1f;
+
+    /** See {@link #enemyDamage()}. A value outside 0..1 or not finite is refused. */
+    public CoopTestCombatScript withEnemyDamage(double share) {
+        if (Double.isNaN(share) || Double.isInfinite(share) || share < 0d || share > 1d) {
+            throw new IllegalArgumentException("enemyDamage must be 0..1, got " + share);
+        }
+        this.enemyDamage = (float) share;
+        return this;
+    }
+
+    public float enemyDamage() {
+        return enemyDamage;
+    }
+
     public CoopTestCombatScript withUnpauseAtStart(boolean on) {
         this.unpauseAtStart = on;
         return this;
@@ -232,6 +254,7 @@ public final class CoopTestCombatScript {
         return "killEnemiesAfter=" + killEnemiesAfter + "s killPartnerShips=" + killPartnerShips
                 + " endAfter=" + endAfter + "s started=" + started() + " enemiesKilled=" + enemiesKilledCount
                 + " partnerKilled=" + partnerKilledIds + " ended=" + ended
-                + (unpauseAtStart ? " unpause=" + (unpauseDone ? "done" : "pending") : "");
+                + (unpauseAtStart ? " unpause=" + (unpauseDone ? "done" : "pending") : "")
+                + (enemyDamage < 1f ? " enemyDamage=" + enemyDamage : "");
     }
 }

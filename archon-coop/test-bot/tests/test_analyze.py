@@ -263,6 +263,19 @@ class AnalyzeTest(unittest.TestCase):
         self.assertEqual(["exception"], [f["kind"] for f in found])
         self.assertIn("CoopFastForwardLock", "\n".join(found[0]["context"]))
 
+    def test_a_connect_retry_the_log_already_explains_is_not_a_problem(self):
+        # The first Mac run's only guest finding: the guest dialled before the host was listening.
+        lines = ["136906 [Thread-3] WARN  coop.net.CoopNetService  - Coop TCP guest failed to connect to "
+                 "127.0.0.1:7777; will retry",
+                 "java.net.ConnectException: Connection refused",
+                 "\tat java.base/sun.nio.ch.Net.pollConnect(Native Method)",
+                 "\tat java.base/sun.nio.ch.SocketChannelImpl.finishConnect(SocketChannelImpl.java:946)",
+                 "\tat coop.net.CoopNetService.pollConnect(CoopNetService.java:512)",
+                 "136950 [Thread-3] INFO  coop.net.CoopNetPump - next"]
+        self.assertEqual([], logscan.problems(lines))
+        lines[0] = "136906 [Thread-3] WARN  coop.net.CoopNetService  - Coop TCP guest gave up"
+        self.assertEqual(["exception"], [f["kind"] for f in logscan.problems(lines)], "without the retry it counts")
+
     def test_the_files_the_analyzer_reads_match_the_mods_names(self):
         # CoopSelfTestPlan.fileName("123", 0) is "coop_selftest_123_0.json"; writeJSONToCommon adds ".data".
         for name in ("coop_selftest_123_0.json.data", "coop_selftest_123_markets.json.data", "coop_selftest_123_0.json"):

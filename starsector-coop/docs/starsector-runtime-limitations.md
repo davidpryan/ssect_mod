@@ -494,6 +494,10 @@ Measured with `coop.util.CoopFrameProfiler` (`-Dcoop.debug.frameProfile=true`) a
 
 ## Debug tooling
 
+### A mod's picture of a battle never has the game's own battle HUD
+
+`CombatEngine` runs every plugin's `renderInUICoords` before it draws its own HUD (ship and weapon panels, minimap) and the deployment screen, and the test screenshot and burst grab the frame from the last-added plugin's call. So the host's battle pictures show the battle and every mod's overlay, but none of the vanilla HUD and no deployment screen. A missing HUD in a host battle picture is not a defect; the guest's battle view is a mod panel and shows all of its own.
+
 ### The agent bridge serves four clients at a time
 
 `-Dcoop.debug.bridge` opens a loopback socket that accepts up to `MAX_CLIENTS` (4) connections. The fifth is closed on connect and logged. Each client carries its own framing buffer, request queue and write queue, and the four-commands-per-frame dispatch budget is spent one request per client per pass, so a client sending a burst cannot starve another. The cap is real: every slot costs a 256 KB framing buffer for the life of the connection, and accept, read, dispatch and write all run on the campaign thread inside `advance()`. Four is sized for one MCP server plus a helper or two.

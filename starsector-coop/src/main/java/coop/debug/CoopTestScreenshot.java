@@ -197,38 +197,78 @@ public final class CoopTestScreenshot {
             return;
         }
         try {
+            Grabbed shot = grabFrame(request.width(), request.quality(), now, false);
+            String encoded = Base64.getEncoder().encodeToString(shot.jpeg());
+            finish(request, where, shot.width(), shot.height(), shot.sourceWidth(), shot.sourceHeight(), encoded, now);
+            CoopLog.info(CoopTestScreenshot.class, "Coop test screenshot " + request.id()
+                    + (request.label().isEmpty() ? "" : " (" + request.label() + ")") + ": " + shot.width() + "x"
+                    + shot.height() + " from " + where + ", " + shot.jpeg().length / 1024 + " KB");
+        } catch (Throwable ex) {
+            String why = ex instanceof GrabFailed ? ex.getMessage() : "the capture threw " + ex.getClass().getSimpleName();
+            fail(request, where, why, now);
+            if (!(ex instanceof GrabFailed)) {
+                CoopLog.warn(CoopTestScreenshot.class, "Coop test screenshot " + request.id() + " failed", ex);
+            }
+        }
+    }
+
+    /** One frame read back and encoded. */
+    record Grabbed(int width, int height, int sourceWidth, int sourceHeight, byte[] jpeg) {
+    }
+
+    /** A frame that could not be read or encoded; the message says why, for the runner's report. */
+    static final class GrabFailed extends RuntimeException {
+        GrabFailed(String why) {
+            super(why);
+        }
+    }
+
+    /**
+     * Reads this game's frame as drawn so far and encodes it as a JPEG {@code width} pixels wide. GL
+     * thread only, from a render hook. {@code keepBuffers} keeps the grab's framebuffers for the next
+     * call (a burst takes one every few frames); otherwise they are let go after the shot.
+     *
+     * @throws GrabFailed when the frame cannot be read or encoded (the grab is dropped)
+     */
+    static Grabbed grabFrame(int width, float quality, long nowMillis, boolean keepBuffers) {
+        try {
             if (grab == null) {
                 grab = new JointScreenGrab(false, "Coop test screenshot");
             }
             if (jpeg == null) {
                 jpeg = new JointJpeg();
             }
-            JointStreamSettings settings = new JointStreamSettings(true, request.width(), JointStreamSettings.MIN_FPS,
-                    request.quality(), 1, false, false);
-            if (!grab.start(settings, now) || !grab.collect(jpeg)) {
+            JointStreamSettings settings = new JointStreamSettings(true, clampWidth(width), JointStreamSettings.MIN_FPS,
+                    clampQuality(quality), 1, false, false);
+            if (!grab.start(settings, nowMillis) || !grab.collect(jpeg)) {
                 String why = grab.failure() != null ? grab.failure() : "the frame could not be read";
-                fail(request, where, why, now);
                 dropGrab();
-                return;
+                throw new GrabFailed(why);
             }
-            JointByteSink sink = jpeg.encode(request.quality());
+            JointByteSink sink = jpeg.encode(clampQuality(quality));
             if (sink == null) {
-                fail(request, where, "the JPEG encoder returned nothing", now);
-                return;
+                throw new GrabFailed("the JPEG encoder returned nothing");
             }
-            String encoded = Base64.getEncoder().encodeToString(sink.toByteArray());
-            finish(request, where, grab.width(), grab.height(), grab.sourceWidth(), grab.sourceHeight(), encoded, now);
-            CoopLog.info(CoopTestScreenshot.class, "Coop test screenshot " + request.id()
-                    + (request.label().isEmpty() ? "" : " (" + request.label() + ")") + ": " + grab.width() + "x"
-                    + grab.height() + " from " + where + ", " + sink.size() / 1024 + " KB");
-        } catch (Throwable ex) {
-            fail(request, where, "the capture threw " + ex.getClass().getSimpleName(), now);
-            CoopLog.warn(CoopTestScreenshot.class, "Coop test screenshot " + request.id() + " failed", ex);
+            return new Grabbed(grab.width(), grab.height(), grab.sourceWidth(), grab.sourceHeight(), sink.toByteArray());
+        } catch (GrabFailed ex) {
+            throw ex;
+        } catch (RuntimeException | LinkageError ex) {
             dropGrab();
+            throw ex;
+        } catch (Exception ex) {
+            dropGrab();
+            throw new GrabFailed("the JPEG encoder threw " + ex.getClass().getSimpleName());
         } finally {
-            if (grab != null) {
+            if (!keepBuffers && grab != null) {
                 grab.release(); // its framebuffers are a few MB; a shot every few seconds can rebuild them
             }
+        }
+    }
+
+    /** Lets go of the grab's framebuffers, after a burst. GL thread only. */
+    static void releaseBuffers() {
+        if (grab != null) {
+            grab.release();
         }
     }
 

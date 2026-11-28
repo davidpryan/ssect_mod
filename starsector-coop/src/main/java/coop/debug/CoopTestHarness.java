@@ -603,7 +603,8 @@ public final class CoopTestHarness {
                 args.optInt("killPartnerShips", 0),
                 args.optDouble("endAfter", 10d),
                 System.currentTimeMillis())
-                .withUnpauseAtStart(args.optBoolean("unpause", false));
+                .withUnpauseAtStart(args.optBoolean("unpause", false))
+                .withEnemyDamage(args.optDouble("enemyDamage", 1d));
 
         CampaignFleetAPI enemy = Global.getFactory().createEmptyFleet(faction, "Test Bot Raiders", true);
         for (String variant : variants) {

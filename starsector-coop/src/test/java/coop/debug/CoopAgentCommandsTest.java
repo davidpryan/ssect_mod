@@ -205,7 +205,8 @@ class CoopAgentCommandsTest {
                         "harness", "archon", "option", "wallet", "xp", "storypoints", "ships", "refit",
                         "gift", "lobby", "dialog", "battle", "combatscript", "cleanup",
                         // the semi-automated test run (CoopTestDrive)
-                        "hello", "connect", "press", "combat", "notice", "moveaway", "screenshot", "screenshotget"),
+                        "hello", "connect", "press", "combat", "notice", "moveaway", "screenshot", "screenshotget",
+                        "burst", "burstget"),
                 new CoopAgentCommands().verbs());
     }
 

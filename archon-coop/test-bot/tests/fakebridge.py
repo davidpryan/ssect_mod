@@ -13,9 +13,15 @@ import socketserver
 import threading
 
 TOKEN = {"host": "host-secret", "guest": "guest-secret"}
-COMBAT_VERBS = {"hello", "combat", "combatscript", "harness", "connect", "notice", "screenshot", "screenshotget"}
-# The verbs this PR added; a build from before it refuses them the way the game does.
-NEW_VERBS = {"notice", "moveaway", "screenshot", "screenshotget"}
+COMBAT_VERBS = {"hello", "combat", "combatscript", "harness", "connect", "notice", "screenshot", "screenshotget",
+                "burst", "burstget"}
+# The verbs the drive runner added after the first Mac build; a build from before them refuses them the
+# way the game does.
+NEW_VERBS = {"notice", "moveaway", "screenshot", "screenshotget", "burst", "burstget"}
+# The game's burst pages (coop.debug.CoopTestBurst).
+BURST_ROWS_PER_FETCH = 1000
+BURST_EVENTS_PER_FETCH = 2000
+BURST_SHOTS_PER_FETCH = 8
 
 
 class World:
@@ -23,7 +29,8 @@ class World:
 
     def __init__(self, host_idle=False, never_hand_over=False, deploy_after=3.0, old_stage=False,
                  start_together=False, guest_moves_after=None, wallet_lag=0.0, no_view=False,
-                 stream_only=False, old_build=False, shots_fail=False):
+                 stream_only=False, old_build=False, shots_fail=False, no_bursts=False, burst_never_ends=False,
+                 jerk_frame=40, real_clock_bursts=False):
         self.lock = threading.RLock()
         self.t = 0.0
         self.host_idle = host_idle            # the host stops answering once the guest connects (the old bug)
@@ -43,6 +50,18 @@ class World:
         self.old_build = old_build
         # Every screenshot comes back failed (a driver with no framebuffer blit).
         self.shots_fail = shots_fail
+        # A build with screenshots but without the burst verbs (PR #25's).
+        self.no_bursts = no_bursts
+        # A window that stops drawing mid-burst: the burst never ends by itself.
+        self.burst_never_ends = burst_never_ends
+        # The frame of each burst where the moving fleet jumps 6 units off its path (None: smooth).
+        self.jerk_frame = jerk_frame
+        # The CLI runs on the real clock while this world's clock stands still: bursts end at once.
+        self.real_clock_bursts = real_clock_bursts
+        self.bursts = {}                      # game -> the latest burst
+        self.burst_log = []                   # (game, label, seconds, fps, where)
+        self.follow = {"host": False, "guest": False}
+        self.pauses = []
         self.notices = []                     # (game, text, yourTurn)
         self.battle_args = None
         self.shots = {}                       # id -> {"game", "label", "gets"}
@@ -120,7 +139,7 @@ class World:
                 return None   # title screen: the bridge does not exist yet
             if name == "host" and self.host_idle and self.guest_tcp() and not self.session:
                 return "hang"
-            if self.old_build and cmd in NEW_VERBS:
+            if (self.old_build and cmd in NEW_VERBS) or (self.no_bursts and cmd in ("burst", "burstget")):
                 return {"ok": False, "error": f"SecurityException: verb '{cmd}' is not allowed here "
                                               "(coop.debug.bridge.verbs=test)"}
             combat = name == "host" and self.in_combat()
@@ -190,7 +209,15 @@ class World:
         if args.get("abilityId") == "coop_teleport" and name == "guest" and self.session:
             self.guest_pos = {"locationId": self.host_pos["locationId"], "x": self.host_pos["x"] + 300,
                               "y": self.host_pos["y"]}
+        if args.get("abilityId") == "coop_follow":
+            if "on" in args:
+                self.follow[name] = bool(args.get("on"))
+            return {"abilityId": "coop_follow", "active": self.follow[name]}
         return {"abilityId": args.get("abilityId"), "active": False}
+
+    def v_pause(self, name, args):
+        self.pauses.append((name, args.get("on")))
+        return {"role": name.upper(), "requested": bool(args.get("on")), "changed": True, "effectivePaused": False}
 
     def v_moveaway(self, name, args):
         if not self.session:
@@ -202,7 +229,8 @@ class World:
         length = (dx * dx + dy * dy) ** 0.5
         ux, uy = (dx / length, dy / length) if length > 1 else (1.0, 0.0)
         pos.update({"x": pos["x"] + ux * distance, "y": pos["y"] + uy * distance})
-        return {"locationId": pos["locationId"], "x": round(pos["x"]), "y": round(pos["y"]), "distance": distance}
+        return {"locationId": pos["locationId"], "x": round(pos["x"]), "y": round(pos["y"]), "distance": distance,
+                "travel": bool(args.get("travel"))}
 
     def v_notice(self, name, args):
         text = " ".join(str(args.get("text", "")).split())[:160]
@@ -232,6 +260,85 @@ class World:
         return {"id": args.get("id"), "state": "ready", "label": shot["label"], "where": where, "width": 1280,
                 "height": 800, "sourceWidth": 2560, "sourceHeight": 1600, "takenAt": 0,
                 "jpegBase64": base64.b64encode(jpeg).decode("ascii")}
+
+    def v_burst(self, name, args):
+        if args.get("stop"):
+            b = self.bursts.get(name)
+            if b:
+                b["end"] = min(b["end"], self.t)
+                b["stopped"] = True
+            return self._burst_status(name)
+        seconds = float(args.get("seconds", 4))
+        fps = float(args.get("fps", 15))
+        if not 0 < seconds <= 15:
+            raise ValueError("seconds must be over 0 and at most 15")
+        where = "battle" if name == "host" and self.in_combat() else "campaign"
+        rows, events, shots = self._burst_frames(name, seconds, fps, where)
+        previous = self.bursts.get(name, {}).get("no", 0)
+        self.bursts[name] = {"no": previous + 1, "label": str(args.get("label", "")), "start": self.t,
+                             "end": self.t + seconds, "rows": rows, "events": events, "shots": shots, "where": where,
+                             "stopped": False}
+        self.burst_log.append((name, str(args.get("label", "")), seconds, fps, where))
+        return self._burst_status(name)
+
+    def _burst_status(self, name):
+        b = self.bursts.get(name)
+        if b is None:
+            return {"burst": 0, "label": "", "state": "idle", "rows": 0, "shots": 0, "events": 0, "where": "",
+                    "width": 640}
+        recording = (self.t < b["end"] and not self.real_clock_bursts) or (self.burst_never_ends and not b["stopped"])
+        share = 1.0 if not recording else 0.0
+        return {"burst": b["no"], "label": b["label"], "state": "recording" if recording else "done",
+                "rows": int(len(b["rows"]) * share), "shots": int(len(b["shots"]) * share),
+                "events": int(len(b["events"]) * share), "where": b["where"], "width": 640}
+
+    def v_burstget(self, name, args):
+        out = self._burst_status(name)
+        b = self.bursts.get(name)
+        rows = b["rows"][:out["rows"]] if b else []
+        events = b["events"][:out["events"]] if b else []
+        shots = b["shots"][:out["shots"]] if b else []
+        r, e, s = int(args.get("rowFrom", 0)), int(args.get("eventFrom", 0)), int(args.get("shotFrom", 0))
+        n = max(0, min(BURST_SHOTS_PER_FETCH, int(args.get("maxShots", BURST_SHOTS_PER_FETCH))))
+        out.update({"rowFrom": r, "rowList": rows[r:r + BURST_ROWS_PER_FETCH],
+                    "eventFrom": e, "eventList": events[e:e + BURST_EVENTS_PER_FETCH],
+                    "shotFrom": s, "shotList": shots[s:s + n]})
+        return out
+
+    def _burst_frames(self, name, seconds, fps, where):
+        """60 frames a second of a partner fleet (or flown ship) moving at 200 units a second, with one
+        frame jumped off its path, snapshots every three frames and a picture every 60/fps frames."""
+        rows, events, shots = [], [], []
+        every = max(1, round(60 / fps)) if fps > 0 else 0
+        view = name == "guest" and self.view == "view" and self.in_combat()
+        for i in range(int(seconds * 60)):
+            t = i * 1000.0 / 60.0
+            jump = 6.0 if self.jerk_frame is not None and i == self.jerk_frame else 0.0
+            x = 1000.0 + 0.2 * t + jump
+            v = {"paused": 0, "focus": 1 if name == "guest" else 0, "cam.x": 0.0, "cam.y": 0.0, "cam.zoom": 1.0,
+                 "follow.on": 1 if self.follow["host"] and name == "host" else 0}
+            if where == "battle":
+                v.update({"own.x": x, "own.y": 0.0, "combatSeconds": t / 1000.0})
+            else:
+                v.update({"own.x": 0.0, "own.y": 0.0, "mirror.x": x, "mirror.y": 0.0,
+                          "tl.gameDt": 1 / 60, "tl.cursor": 100.0 + t / 1000.0, "tl.latest": 100.15 + t / 1000.0,
+                          "tl.delay": 0.2, "tl.deadZone": 0.05, "mirror.samples": 8, "mirror.newest": 100.15 + t / 1000.0,
+                          "mirror.coasting": 0})
+            if view:
+                v.update({"view.pilotX": x, "view.pilotY": 0.0, "view.camX": 0.0, "view.camY": 0.0, "view.zoom": 1.0,
+                          "view.nowMillis": 5000 + t, "view.shownAt": 4800 + t, "view.alpha": 0.5, "view.coasted": 0,
+                          "view.delayMs": 200})
+            shot = bool(every) and i % every == 0
+            rows.append({"frame": i, "tMs": round(t, 3), "dtMs": 0.0 if i == 0 else round(1000 / 60, 3),
+                         "where": where, "v": v, **({"shot": True} if shot else {})})
+            if i % 3 == 0:
+                events.append({"kind": "snapshot.in", "frame": i, "tMs": round(t, 3),
+                               "v": {"sentGameTimeMillis": 100000 + t, "x": x, "y": 0.0, "added": 1}})
+            if shot:
+                jpeg = b"\xff\xd8\xff\xe0" + f"burst {name} {i}".encode() + b"\xff\xd9"
+                shots.append({"n": len(shots) + 1, "frame": i, "tMs": round(t, 3), "width": 640, "height": 400,
+                              "jpegBase64": base64.b64encode(jpeg).decode("ascii")})
+        return rows, events, shots
 
     def v_cleanup(self, name, args):
         self.cleanups += 1

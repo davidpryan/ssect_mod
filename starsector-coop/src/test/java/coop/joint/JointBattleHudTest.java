@@ -137,6 +137,18 @@ class JointBattleHudTest {
     }
 
     @Test
+    void aMissileWithNoAmmoCountSaysSoInsteadOfLookingEmpty() {
+        JointViewFrame.Pilot p = new JointViewFrame.Pilot(2, 70, 85, "", 'r', 0, 0, 0, 0,
+                List.of(new JointViewFrame.Group(2, false)), -1, List.of(), null,
+                List.of(arm(0, "heatseeker", 'm', 0, 0, 0, 3_000, ""), arm(0, "lightac", 'b', 0, 0, 0, 700, "")),
+                List.of());
+        List<JointBattleHud.WeaponRow> rows = JointBattleHud.weaponRows(p,
+                id -> id.equals("heatseeker") ? "Salamander MRM" : "Light Autocannon", false);
+        assertEquals("Salamander MRM   " + JointBattleHud.NO_AMMO_LIMIT, rows.get(1).text());
+        assertEquals("Light Autocannon", rows.get(2).text(), "guns without ammo stay plain");
+    }
+
+    @Test
     void shortOfRoomTheOtherGroupsFold() {
         List<JointBattleHud.WeaponRow> rows = JointBattleHud.weaponRows(pilot(1, null, List.of()), id -> id, true);
         assertEquals(3, rows.size());
@@ -209,6 +221,73 @@ class JointBattleHudTest {
         assertEquals(50f, kept[1], 0.01f);
         JointBattleHud.MapFit unknown = JointBattleHud.MapFit.fit(0f, 0f, 100f, 100f, 0f, Float.NaN);
         assertEquals(100f, unknown.w(), 0.001f, "an unreadable map size is a square");
+    }
+
+    @Test
+    void aMapCanShowOneStretchOfTheBattle() {
+        JointBattleHud.MapFit fit = JointBattleHud.MapFit.fit(0f, 0f, 100f, 100f,
+                new JointBattleHud.Area(2_000f, -5_000f, 4_000f, 4_000f));
+        float[] centre = fit.toMap(2_000f, -5_000f);
+        assertEquals(50f, centre[0], 0.001f, "the area's centre is the box's centre");
+        assertEquals(50f, centre[1], 0.001f);
+        float[] corner = fit.toMap(4_000f, -3_000f);
+        assertEquals(100f, corner[0], 0.01f);
+        assertEquals(100f, corner[1], 0.01f);
+        float[] back = fit.toWorld(25f, 75f);
+        assertEquals(1_000f, back[0], 0.5f);
+        assertEquals(-4_000f, back[1], 0.5f);
+        assertTrue(fit.shows(3_000f, -6_000f));
+        assertFalse(fit.shows(0f, 0f), "the map's middle is off this stretch");
+    }
+
+    @Test
+    void theMapsFitTheFightingNotTheWholeBattlefield() {
+        // Four ships near the bottom edge of a 12,000 x 16,000 map, as a battle starts.
+        float[] xs = {-600f, 400f, 0f, 900f};
+        float[] ys = {-7_000f, -6_800f, -5_200f, -5_000f};
+        JointBattleHud.Area area = JointBattleHud.activeArea(xs, ys, 4, 800f, 4_000f, 1f, 12_000f, 16_000f);
+        assertEquals(4_000f, area.w(), 0.01f, "the ships span 1,500 + 1,600 padding: the least span wins");
+        assertEquals(4_000f, area.h(), 0.01f, "square for a square box");
+        assertEquals(150f, area.cx(), 0.01f);
+        assertEquals(-6_000f, area.cy(), 0.01f, "2,000 above the bottom edge: still on the map");
+        JointBattleHud.MapFit fit = JointBattleHud.MapFit.fit(0f, 0f, 200f, 200f, area);
+        float[] a = fit.toMap(-600f, -7_000f);
+        float[] b = fit.toMap(900f, -5_000f);
+        assertTrue(b[0] - a[0] > 70f, "the ships spread over a third of the minimap, not one dot: " + (b[0] - a[0]));
+
+        JointBattleHud.Area edge = JointBattleHud.activeArea(new float[]{0f}, new float[]{-7_900f}, 1, 800f,
+                4_000f, 1f, 12_000f, 16_000f);
+        assertEquals(-6_000f, edge.cy(), 0.01f, "pushed back inside the map at its edge");
+
+        JointBattleHud.Area shaped = JointBattleHud.activeArea(new float[]{-5_000f, 5_000f}, new float[]{0f, 0f}, 2,
+                800f, 4_000f, 2f, 12_000f, 16_000f);
+        assertEquals(11_600f, shaped.w(), 0.01f);
+        assertEquals(5_800f, shaped.h(), 0.01f, "shaped 2:1 like its box");
+        JointBattleHud.Area wide = JointBattleHud.activeArea(new float[]{-6_000f, 6_000f}, new float[]{0f, 0f}, 2,
+                800f, 4_000f, 2f, 12_000f, 16_000f);
+        assertEquals(12_000f, wide.w(), 0.01f, "never wider than the map");
+        assertEquals(0f, wide.cx(), 0.01f);
+
+        JointBattleHud.Area none = JointBattleHud.activeArea(new float[0], new float[0], 0, 800f, 4_000f, 1f,
+                12_000f, 16_000f);
+        assertEquals(new JointBattleHud.Area(0f, 0f, 12_000f, 16_000f), none, "nothing to fit: the whole map");
+    }
+
+    @Test
+    void aMapAreaEasesTowardItsTarget() {
+        JointBattleHud.Area from = new JointBattleHud.Area(0f, 0f, 4_000f, 4_000f);
+        JointBattleHud.Area to = new JointBattleHud.Area(1_000f, -1_000f, 6_000f, 8_000f);
+        assertEquals(new JointBattleHud.Area(500f, -500f, 5_000f, 6_000f), from.toward(to, 0.5f));
+        assertEquals(to, from.toward(to, 3f));
+        assertEquals(from, from.toward(null, 0.5f));
+    }
+
+    @Test
+    void rangeArcSidesStopShortOfTheScreenEdge() {
+        assertEquals(240f, JointBattleHud.arcSideLength(600), 0.001f);
+        assertEquals(JointBattleHud.ARC_SIDE_MAX, JointBattleHud.arcSideLength(3_000), 0.001f,
+                "a 3,000-unit missile's sides stop at 500");
+        assertEquals(0f, JointBattleHud.arcSideLength(-5), 0.001f);
     }
 
     @Test

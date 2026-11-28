@@ -1,6 +1,6 @@
 # Codebase Map
 
-Orientation map for the Starsector co-op mod. Last checked against the tree on 2026-11-28 (0.2.2 RC9 port plus the Archon-track branch, through `archon/shared-bounties`, Follow Partner smoothing, the usability pass, Teleport to Partner, remote pilot, the battle view, the battle stream, the view-lag pass, the background-run fix, the test bridge's token, allow-list and drive verbs, and the test run's notices, moveaway, one-time unpause and in-game screenshots).
+Orientation map for the Starsector co-op mod. Last checked against the tree on 2026-11-28 (0.2.2 RC9 port plus the Archon-track branch, through `archon/shared-bounties`, Follow Partner smoothing, the usability pass, Teleport to Partner, remote pilot, the battle view, the battle stream, the view-lag pass, the background-run fix, the test bridge's token, allow-list and drive verbs, the test run's notices, moveaway, one-time unpause and in-game screenshots, and its motion bursts).
 
 P26 remains PARTIAL. M1/M2, shared wrecks and M3 are accepted within their recorded scope. M4/M5 have bounded MCP execution, lifecycle and travel evidence; native visual acceptance remains open. Guest-proximity encounter triggering remains unbuilt. Decisions and deferred gates live in [the plan](COOP_MP_IMPLEMENTATION_PLAN_V1.md#phase-26-hyperspace-ambient-world-replication-post-v1--slipstreams--abyssal-encounters); dated M3, M4 and M4/M5 acceptance reports retain the run history.
 
@@ -457,12 +457,16 @@ Owns: every wire type, since the enum lives here.
   the campaign day count (cycle times 360 plus the day into the cycle). Owns `MARK`.
 - **`coop.newgame`** (3) - `CoopNewGameDialogPlugin` (guest-aware New Game dialog),
   `CoopNewGameChoices`, `CoopWorldSettings` (the two settings a sector cannot be asked for later).
-- **`coop.debug`** (17) - `CoopAgentBridge` (dormant localhost TCP listener), `CoopAgentCommands`
+- **`coop.debug`** (20) - `CoopAgentBridge` (dormant localhost TCP listener), `CoopAgentCommands`
   (verb -> handler registry + JSON codec), `CoopBridgeAccess` (launch-line token and verb
   allow-list), `CoopOwnFleetProbe`, `CoopDebugClockAlignment`
   (paused, forward-only clock alignment for paired QA samples), `CoopTestHarness` (Archon test
   verbs), `CoopTestDrive` (the semi-automated run's `hello`/`connect`/`press`/`combat`/`notice`/
-  `moveaway`/`screenshot`/`screenshotget`), `CoopTestScreenshot` + `CoopTestScreenshotHook` +
+  `moveaway`/`screenshot`/`screenshotget`/`burst`/`burstget`), `CoopTestBurst` + `CoopTestBurstFrame`
+  (a few seconds of one trace row per drawn frame plus a small picture every few frames; rows close in
+  the same render hooks as the screenshot, and `CoopTestBurst.note`/`event` are one field read when no
+  burst runs), `CoopTraceRead` (a number off an object by getter or field name, through method
+  handles, so the trace needs no getters in the motion classes), `CoopTestScreenshot` + `CoopTestScreenshotHook` +
   `CoopTestScreenshotCombatPlugin` (one armed shot of the game's own frame, read back with the battle
   stream's `JointScreenGrab` from the topmost campaign layer or a battle's last-added plugin, JPEG in
   Base64 over the bridge), `CoopTestCombatScript` + `CoopTestHarnessCombatPlugin` (armed battle
@@ -673,7 +677,12 @@ src/launcher/java/coop/launcher/   22 classes
   `coopTestHarnessPlugin`), inert until armed; `unpause=true` lifts the pause the battle opens with
   once, within 3 s of the deployment screen closing. `CoopTestDrive`'s `notice` puts the runner's
   line in `coop.ui.CoopTestRunNotice`, drawn as its own `CoopLinkHud` row (even with the HUD hidden)
-  and posted as a battle message; `screenshot` and `screenshotget` also answer during a battle.
+  and posted as a battle message; `screenshot`, `screenshotget`, `burst` and `burstget` also answer
+  during a battle. A burst's trace notes come from where the values live: `CoopNetPump` (timeline
+  cursor, snapshots in and out, frame amount), `CoopFleetMirror` (the partner mirror's pose and
+  samples), `CoopFollowPartnerAbility` (steer or release), `JointViewModel` and
+  `JointBattleViewPanel` (battle-view frames, clock and scene), `JointCommandCombatPlugin` (frames sent).
+  `battle`'s `enemyDamage` (0..1) scales the spawned enemies' weapon damage.
 - **Self-test recorder.** `CoopSelfTest`, a transient campaign script behind `-Dcoop.selftest`:
   `record` samples role, session, rules in force, wallet, XP, story points, position and abilities
   every 2 s, fits every 30 s and market owners every 60 s, plus a battle census from the combat

@@ -52,6 +52,10 @@ public class JointBattleViewPanel implements CustomUIPanelPlugin {
     static final float ROW = 16f;
     static final float SHIP_W = 330f;
     static final float RIGHT_W = 320f;
+    /** How strong a range arc is drawn. */
+    private static final float ARC_ALPHA = 0.16f;
+    /** How opaque the HUD panels are. */
+    static final float PANEL_ALPHA = 0.9f;
 
     private final JointViewSession session;
     private final JointViewSprites sprites = new JointViewSprites();
@@ -73,6 +77,11 @@ public class JointBattleViewPanel implements CustomUIPanelPlugin {
     /** Where the top lines end, so the battle map starts under them. */
     private float hudTopY = Float.NaN;
     private final java.util.Map<String, String> weaponNames = new java.util.HashMap<>();
+    /** The stretch of the battle each map shows, eased toward the fighting a little every frame. */
+    private JointBattleHud.Area miniArea;
+    private JointBattleHud.Area bigArea;
+    /** The ship this player last flew here, so the top line can tell "lost" from "not yet". */
+    private String lastFlown;
 
     public JointBattleViewPanel(JointViewSession session) {
         this.session = session;
@@ -126,7 +135,95 @@ public class JointBattleViewPanel implements CustomUIPanelPlugin {
                 camX = follow.state().x();
                 camY = follow.state().y();
             }
+            if (scene.pilotShip() != null && scene.pilotShip().def() != null) {
+                lastFlown = shipName(scene.pilotShip().def());
+            }
+            if (position != null) {
+                easeMapAreas(amount);
+            }
         }
+        if (coop.debug.CoopTestBurst.recording()) {
+            traceFrame(amount);
+        }
+    }
+
+    /** This frame of the battle view, for the test runner's burst trace. */
+    private void traceFrame(float amount) {
+        JointViewModel model = session.model();
+        coop.debug.CoopTestBurst.note("view.amount", amount);
+        // By name (CoopTraceRead): the clock's getter once it has one, its field until then.
+        double offset = coop.debug.CoopTraceRead.number(model.clock(), "offsetMillis");
+        coop.debug.CoopTestBurst.note("view.offsetMs", Double.isNaN(offset)
+                ? coop.debug.CoopTraceRead.number(model.clock(), "offset") : offset);
+        coop.debug.CoopTestBurst.note("view.playOffsetMs", coop.debug.CoopTraceRead.number(model.clock(),
+                "playOffsetMillis"));
+        coop.debug.CoopTestBurst.note("view.frameMillis", coop.debug.CoopTraceRead.number(session, "frameMillis"));
+        coop.debug.CoopTestBurst.note("view.delayMs", model.clock().delayMillis());
+        coop.debug.CoopTestBurst.note("view.intervalMs", model.clock().intervalMillis());
+        JointViewModel.SceneTrace t = model.lastSceneTrace();
+        if (t != null) {
+            coop.debug.CoopTestBurst.note("view.nowMillis", t.nowMillis());
+            coop.debug.CoopTestBurst.note("view.shownAt", t.shownAt());
+            coop.debug.CoopTestBurst.note("view.aSeq", t.aSeq());
+            coop.debug.CoopTestBurst.note("view.aWall", t.aWall());
+            coop.debug.CoopTestBurst.note("view.bSeq", t.bSeq());
+            coop.debug.CoopTestBurst.note("view.bWall", t.bWall());
+            coop.debug.CoopTestBurst.note("view.alpha", t.alpha());
+            coop.debug.CoopTestBurst.note("view.coasted", t.coasted() ? 1 : 0);
+        }
+        coop.debug.CoopTestBurst.note("view.camX", camX);
+        coop.debug.CoopTestBurst.note("view.camY", camY);
+        coop.debug.CoopTestBurst.note("view.zoom", zoom);
+        JointViewModel.ShownShip me = scene == null ? null : scene.pilotShip();
+        if (me != null) {
+            coop.debug.CoopTestBurst.note("view.pilotX", me.state().x());
+            coop.debug.CoopTestBurst.note("view.pilotY", me.state().y());
+            coop.debug.CoopTestBurst.note("view.pilotFacing", me.state().facing());
+        }
+        coop.debug.CoopTestBurst.note("focus", windowActive() ? 1 : 0);
+    }
+
+    /**
+     * Moves both maps toward the stretch of the battle the fighting covers: every ship still in it
+     * and the camera's view. Eased, so a ship dying at the far edge does not make the map jump.
+     */
+    private void easeMapAreas(float amount) {
+        List<JointViewModel.ShownShip> ships = scene.ships();
+        float[] xs = new float[ships.size() + 4];
+        float[] ys = new float[ships.size() + 4];
+        int n = 0;
+        for (JointViewModel.ShownShip ship : ships) {
+            JointViewFrame.ShipDef def = ship.def();
+            if (def == null || def.has('c') || def.has('m') || ship.state().has('h')) {
+                continue;
+            }
+            xs[n] = ship.state().x();
+            ys[n] = ship.state().y();
+            n++;
+        }
+        float wpu = worldPerUi();
+        float halfW = position.getWidth() / 2f * wpu;
+        float halfH = position.getHeight() / 2f * wpu;
+        for (float[] corner : new float[][]{{-1f, -1f}, {1f, -1f}, {1f, 1f}, {-1f, 1f}}) {
+            xs[n] = camX + corner[0] * halfW;
+            ys[n] = camY + corner[1] * halfH;
+            n++;
+        }
+        float mapW = scene.header().mapWidth();
+        float mapH = scene.header().mapHeight();
+        float[] mini = minimapMapBox();
+        JointBattleHud.Area miniTarget = JointBattleHud.activeArea(xs, ys, n, JointBattleHud.MINIMAP_PAD,
+                JointBattleHud.MINIMAP_SPAN, mini[2] / Math.max(1f, mini[3]), mapW, mapH);
+        float[] big = battleMapInner();
+        JointBattleHud.Area bigTarget = JointBattleHud.activeArea(xs, ys, n, JointBattleHud.BATTLE_MAP_PAD,
+                JointBattleHud.BATTLE_MAP_SPAN, big[2] / Math.max(1f, big[3]), mapW, mapH);
+        float k = 1f - (float) Math.exp(-Math.max(0f, amount) * 2.5f);
+        miniArea = miniArea == null ? miniTarget : miniArea.toward(miniTarget, k);
+        bigArea = bigArea == null ? bigTarget : bigArea.toward(bigTarget, k);
+    }
+
+    private static String shipName(JointViewFrame.ShipDef def) {
+        return def.name().isEmpty() ? def.hullName() : def.name() + " (" + def.hullName() + ")";
     }
 
     // ---- input -----------------------------------------------------------------------------------
@@ -587,8 +684,8 @@ public class JointBattleViewPanel implements CustomUIPanelPlugin {
             }
         } else {
             JointViewModel.ShownShip me = scene.pilotShip();
-            String who = me == null || me.def() == null ? "no ship yet"
-                    : me.def().name().isEmpty() ? me.def().hullName() : me.def().name() + " (" + me.def().hullName() + ")";
+            String who = me == null || me.def() == null ? (lastFlown == null ? "no ship yet" : "no ship")
+                    : shipName(me.def());
             top.add("Flying: " + who + "   picture " + Math.round(1000.0 / Math.max(1.0, model.clock().intervalMillis()))
                     + "/s, " + model.clock().delayMillis() + " ms behind" + (scene.header().paused() ? "   PAUSED" : ""));
             if (scene.sinceFrameMillis() > 1_500L) {
@@ -782,11 +879,21 @@ public class JointBattleViewPanel implements CustomUIPanelPlugin {
 
     // ---- maps ------------------------------------------------------------------------------------
 
-    /** The corner minimap: the whole battle, your camera's box, ships and objectives. */
+    /** Where the corner minimap draws its map, inside its box under the caption. */
+    private float[] minimapMapBox() {
+        float[] box = JointBattleHud.minimapBox(position.getX(), position.getY(), position.getWidth(),
+                position.getHeight());
+        return new float[]{box[0] + 6f, box[1] + 18f, box[2] - 12f, box[3] - 24f};
+    }
+
+    /** The corner minimap: the stretch of the battle the fighting covers, your camera's box, ships and objectives. */
     private void drawMinimap(CoopBitmapFont f, float[] box, float alphaMult) {
         panelBox(box[0], box[1], box[2], box[3], alphaMult);
-        JointBattleHud.MapFit fit = JointBattleHud.MapFit.fit(box[0] + 6f, box[1] + 18f, box[2] - 12f, box[3] - 24f,
-                scene.header().mapWidth(), scene.header().mapHeight());
+        float[] inner = minimapMapBox();
+        JointBattleHud.MapFit fit = miniArea == null
+                ? JointBattleHud.MapFit.fit(inner[0], inner[1], inner[2], inner[3], scene.header().mapWidth(),
+                scene.header().mapHeight())
+                : JointBattleHud.MapFit.fit(inner[0], inner[1], inner[2], inner[3], miniArea);
         drawMapContents(f, fit, false, alphaMult);
         text(f, mapKeyFree() ? "M  battle map" : "minimap", box[0] + 6f, box[1] + 16f, DIM, alphaMult);
     }
@@ -818,9 +925,17 @@ public class JointBattleViewPanel implements CustomUIPanelPlugin {
         return JointBattleHud.battleMapBox(position.getX(), position.getY(), position.getWidth(), topY, SHIP_W + 24f);
     }
 
-    private JointBattleHud.MapFit battleMapFit() {
+    private float[] battleMapInner() {
         float[] box = battleMapBox();
-        return JointBattleHud.MapFit.fit(box[0] + 10f, box[1] + 26f, box[2] - 20f, box[3] - 52f,
+        return new float[]{box[0] + 10f, box[1] + 26f, box[2] - 20f, box[3] - 52f};
+    }
+
+    private JointBattleHud.MapFit battleMapFit() {
+        float[] inner = battleMapInner();
+        if (bigArea != null) {
+            return JointBattleHud.MapFit.fit(inner[0], inner[1], inner[2], inner[3], bigArea);
+        }
+        return JointBattleHud.MapFit.fit(inner[0], inner[1], inner[2], inner[3],
                 scene == null ? 0f : scene.header().mapWidth(), scene == null ? 0f : scene.header().mapHeight());
     }
 
@@ -828,31 +943,34 @@ public class JointBattleViewPanel implements CustomUIPanelPlugin {
     private void drawMapContents(CoopBitmapFont f, JointBattleHud.MapFit fit, boolean big, float alphaMult) {
         untextured();
         GL11.glLineWidth(1f);
+        float left = fit.centreX() - fit.mapWidth() / 2f;
+        float right = fit.centreX() + fit.mapWidth() / 2f;
+        float bottom = fit.centreY() - fit.mapHeight() / 2f;
+        float top = fit.centreY() + fit.mapHeight() / 2f;
         if (big) {
             float step = Math.max(fit.mapWidth(), fit.mapHeight()) > 12_000f ? 2_000f : 1_000f;
             color(DIM, 0.12f * alphaMult);
             GL11.glBegin(GL11.GL_LINES);
-            for (float gx = 0f; gx <= fit.mapWidth() / 2f; gx += step) {
-                for (float sgn : new float[]{-1f, 1f}) {
-                    float[] a = fit.toMap(gx * sgn, -fit.mapHeight() / 2f);
-                    float[] b = fit.toMap(gx * sgn, fit.mapHeight() / 2f);
-                    GL11.glVertex2f(a[0], a[1]);
-                    GL11.glVertex2f(b[0], b[1]);
-                }
+            for (float gx = (float) Math.ceil(left / step) * step; gx <= right; gx += step) {
+                float[] a = fit.toMap(gx, bottom);
+                float[] b = fit.toMap(gx, top);
+                GL11.glVertex2f(a[0], a[1]);
+                GL11.glVertex2f(b[0], b[1]);
             }
-            for (float gy = 0f; gy <= fit.mapHeight() / 2f; gy += step) {
-                for (float sgn : new float[]{-1f, 1f}) {
-                    float[] a = fit.toMap(-fit.mapWidth() / 2f, gy * sgn);
-                    float[] b = fit.toMap(fit.mapWidth() / 2f, gy * sgn);
-                    GL11.glVertex2f(a[0], a[1]);
-                    GL11.glVertex2f(b[0], b[1]);
-                }
+            for (float gy = (float) Math.ceil(bottom / step) * step; gy <= top; gy += step) {
+                float[] a = fit.toMap(left, gy);
+                float[] b = fit.toMap(right, gy);
+                GL11.glVertex2f(a[0], a[1]);
+                GL11.glVertex2f(b[0], b[1]);
             }
             GL11.glEnd();
         }
         color(new Color(80, 130, 180), 0.7f * alphaMult);
         rect(fit.x(), fit.y(), fit.w(), fit.h(), false);
         for (JointTacticalSnapshot.Objective o : scene.objectives()) {
+            if (!fit.shows(o.x(), o.y())) {
+                continue; // off this stretch of the map; clamping it to the edge would put it in the wrong place
+            }
             float[] at = fit.toMap(o.x(), o.y());
             untextured();
             color(o.owner() == 0 ? FRIEND : o.owner() == 1 ? ENEMY : NEUTRAL, 0.85f * alphaMult);
@@ -956,20 +1074,32 @@ public class JointBattleViewPanel implements CustomUIPanelPlugin {
             if (!drawnArcs.add(key)) {
                 continue;
             }
-            color(typeColor(a.type()), 0.16f * alphaMult);
+            Color tint = typeColor(a.type());
             float arc = Math.min(360f, Math.max(1f, a.arc()));
             float start = st.facing() + a.arcFacing() - arc / 2f;
             int segments = Math.max(8, Math.round(arc / 4f));
+            // The reach itself, at full strength.
+            color(tint, ARC_ALPHA * alphaMult);
             GL11.glBegin(arc >= 359f ? GL11.GL_LINE_LOOP : GL11.GL_LINE_STRIP);
-            if (arc < 359f) {
-                GL11.glVertex2f(ox, oy);
-            }
             for (int i = 0; i <= segments; i++) {
                 double t = Math.toRadians(start + arc * i / segments);
                 GL11.glVertex2f(ox + (float) Math.cos(t) * a.range(), oy + (float) Math.sin(t) * a.range());
             }
-            if (arc < 359f) {
+            GL11.glEnd();
+            if (arc >= 359f) {
+                continue;
+            }
+            // The arc's two sides fade out a short way from the mount. Drawn to the full reach, a
+            // narrow hardpoint arc was two long lines across the screen (a 3,000-unit Salamander
+            // ran off the top of every frame).
+            float side = JointBattleHud.arcSideLength(a.range());
+            GL11.glBegin(GL11.GL_LINES);
+            for (float edge : new float[]{start, start + arc}) {
+                double t = Math.toRadians(edge);
+                color(tint, ARC_ALPHA * alphaMult);
                 GL11.glVertex2f(ox, oy);
+                color(tint, 0f);
+                GL11.glVertex2f(ox + (float) Math.cos(t) * side, oy + (float) Math.sin(t) * side);
             }
             GL11.glEnd();
         }
@@ -1041,7 +1171,8 @@ public class JointBattleViewPanel implements CustomUIPanelPlugin {
 
     private static void panelBox(float x, float y, float w, float h, float alphaMult) {
         untextured();
-        GL11.glColor4f(0.02f, 0.03f, 0.06f, 0.72f * alphaMult);
+        // Nearly solid: at 0.72 a blast behind the panel showed through it.
+        GL11.glColor4f(0.02f, 0.03f, 0.06f, PANEL_ALPHA * alphaMult);
         rect(x, y, w, h, true);
         GL11.glColor4f(0.35f, 0.5f, 0.65f, 0.45f * alphaMult);
         GL11.glLineWidth(1f);

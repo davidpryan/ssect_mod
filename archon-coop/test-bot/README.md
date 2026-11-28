@@ -20,7 +20,8 @@ from this folder as `sh coopbot.sh <command>`.
 | `logs` | Problem lines (desyncs, refusals, coop exceptions) in both logs |
 | `runs` | Lists the recordings each copy has |
 | `collect` | Copies both copies' recordings and logs into one folder, to zip and send back |
-| `drive` | The semi-automated test run through both games' test bridges (`../TEST_RUN.md`). Says `YOUR TURN in the HOST/GUEST window` when only you can act, in the Terminal and in that game's window; both games screenshot their own window at every step; the report folder is zipped at the end |
+| `drive` | The semi-automated test run through both games' test bridges (`../TEST_RUN.md`). Says `YOUR TURN in the HOST/GUEST window` when only you can act, in the Terminal and in that game's window; both games screenshot their own window at every step; motion bursts record every frame for a few seconds while a fleet flies and in the battle view (`bursts/`, measured for jerkiness); the report folder is zipped at the end |
+| `burst` | One motion burst now, in both games: every frame for 4 s plus 15 pictures a second, saved with its measurements and a playback page. Set up the motion first (fly, follow, battle view), then run it |
 | `bridge` | Sends one test verb to one game's bridge and prints the answer, for looking at a game by hand |
 
 The copies default to `/Applications/Starsector.app` (host) and `~/Applications/Starsector-Guest.app`
@@ -140,7 +141,7 @@ than passing.
 
 ## Tests
 
-`python3 -m unittest discover -s tests -t .` runs 79 tests: made-up healthy and broken sessions
+`python3 -m unittest discover -s tests -t .` runs 95 tests: made-up healthy and broken sessions
 (lost purchase, double XP, stuck rules, a guest that falls behind, no allies, stock fit, wrong market
 owner, lost supplies, failed step, early quit, story point counted twice), the checklist with scripted
 answers, the doctor on fake app bundles, the commands end to end, and cases from the first real Mac
@@ -150,5 +151,9 @@ campaign after an old one, a ship lost before a retreat). `tests/test_drive.py` 
 against two fake games behind real loopback sockets (`tests/fakebridge.py`): a healthy run, a host
 window that stops running, a wrong token, a ship never handed over, step subsets, the guest moving
 itself away before the teleport, the step and "your turn" lines each game is sent, screenshots at each
-step and through the battle, the report zip, a driver that cannot take screenshots, and a build from
-before those verbs.
+step and through the battle, the report zip, a driver that cannot take screenshots, a build from
+before those verbs, the motion bursts (four scenes, Follow on only for its own, a build without bursts
+moving no fleet, a window that stops drawing mid-burst) and the hand-run `burst` command.
+`tests/test_burst.py` checks the jerk measurements on made-up frames: steady motion, one frame off its
+path, a slow frame at steady speed, a camera that follows, the frame after a picture, clamped frames
+and the timeline's cursor rate.

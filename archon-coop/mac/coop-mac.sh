@@ -12,6 +12,7 @@
 #   coop-mac.sh bridge both on         give both copies the test bridge (loopback only, random token)
 #   coop-mac.sh launch both            start both games, then load the campaign in each
 #   coop-mac.sh drive                  run the test; it says when it needs you and in which window
+#   coop-mac.sh burst                  record every frame both games draw for 4 s (fly or follow first)
 #   coop-mac.sh bridge both off        take the bridge off again when you are done testing
 #
 # Every command:
@@ -25,6 +26,8 @@
 #                                      launch line: 127.0.0.1 only, a fresh random token, the test verbs
 #                                      only (host 7801, guest 7802). Off removes all three flags
 #   coop-mac.sh drive   [OPTIONS]      run the semi-automated test (coopbot drive; --help lists options)
+#   coop-mac.sh burst   [OPTIONS]      one motion burst in both games now, to measure jerkiness
+#                                      (coopbot burst; --help lists options)
 #   coop-mac.sh stream  APP low|medium|high|off|default [thread] [pbo]   battle stream quality on this
 #                                      copy (it only matters on the machine that fights the battle)
 #   coop-mac.sh enable  [APP]          tick the mods (and their libraries) without rebuilding
@@ -508,6 +511,8 @@ case "$cmd" in
   bridge)  bridge_cmd "${1:-}" "${2:-}" "${3:-}" ;;
   drive)   [ -f "$BOT" ] || die "the test bot is missing from this checkout ($BOT). Run git pull"
            sh "$BOT" drive --host "$HOST_APP" --guest "$GUEST_APP" "$@" ;;
+  burst)   [ -f "$BOT" ] || die "the test bot is missing from this checkout ($BOT). Run git pull"
+           sh "$BOT" burst --host "$HOST_APP" --guest "$GUEST_APP" "$@" ;;
   doctor)  [ -f "$BOT" ] || die "the test bot is missing from this checkout ($BOT). Run git pull"
            sh "$BOT" doctor --host "$HOST_APP" --guest "$GUEST_APP" "$@" ;;
   logs)    collect_logs "${1:-}" "${2:-}" ;;

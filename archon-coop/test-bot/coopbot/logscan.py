@@ -34,6 +34,8 @@ PROBLEMS = [
     ("harness-failed", re.compile(r"Coop harness combat step failed")),
 ]
 
+# A warning that names its own retry; the stack trace printed under it is the same event.
+EXPECTED_RETRY = re.compile(r"\bwill retry\b", re.I)
 EXCEPTION_HEAD = re.compile(r"\b([\w$.]+(?:Exception|Error))\b(?::|$)")
 COOP_FRAME = re.compile(r"^\s+at (coop\.|data\.scripts\.coop|com\.fs\.starfarer\.api\.impl\.)")
 ANY_FRAME = re.compile(r"^\s+at [\w$.<>/@-]+\(")   # java.base/java.lang... on Java 9+
@@ -107,6 +109,10 @@ def problems(lines, allow=()):
                 found.append({"kind": kind, "line": line.strip(), "context": []})
                 break
         head = EXCEPTION_HEAD.search(line)
+        if head and index > 0 and EXPECTED_RETRY.search(lines[index - 1]):
+            # The trace under a line that already says it will try again (the guest dialling before the
+            # host listens): older builds printed it, it is not a finding.
+            continue
         if head and not ANY_FRAME.match(line):
             frames = []
             for follow in lines[index + 1:index + 40]:

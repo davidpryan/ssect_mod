@@ -372,6 +372,11 @@ public class CoopNetPump implements EveryFrameScript {
      * {@link #advanceMirrorMotion}; reset on the session edges beside the watermark.
      */
     private final coop.fleet.CoopMotionTimeline motionTimeline = new coop.fleet.CoopMotionTimeline();
+
+    /** The shared render timeline, read-only use (the test runner's burst trace). */
+    public coop.fleet.CoopMotionTimeline motionTimelineForTrace() {
+        return motionTimeline;
+    }
     private CoopFleetMirror fleetMirror = new CoopFleetMirror();
     /**
      * Phase 20 M4 roster split: the remote player's last {@code FLEET_ROSTER}, recombined with each
@@ -3542,6 +3547,9 @@ public class CoopNetPump implements EveryFrameScript {
     }
 
     private void advanceFrame(float amount) {
+        if (coop.debug.CoopTestBurst.recording()) {
+            coop.debug.CoopTestBurst.note("amount", amount);
+        }
         // net-fix-3: the transport's inbound frame and byte budgets are per campaign frame, and this
         // is the one call per frame that opens them. First, before any flushOutbound() below.
         service.beginFrame();
@@ -7263,13 +7271,18 @@ public class CoopNetPump implements EveryFrameScript {
             // Reliable half first: a tick naming a roster the peer has never seen is held, so sending
             // the roster on the same frame the hash changes keeps that window to one round trip.
             maybeSendFleetRoster(snapshot);
+            long stamp = streamClock.gameTimeMillis();
             String datagram = datagramRedundancy.compose(
                     sessionToken(),
                     localSenderToken(),
                     CoopMessages.Type.FLEET_SNAPSHOT,
-                    streamClock.nextEpoch(), streamClock.gameTimeMillis(),
+                    streamClock.nextEpoch(), stamp,
                     CoopFleetSnapshot.Tick.of(snapshot).encode());
             sendStateDatagram(datagram);
+            if (coop.debug.CoopTestBurst.recording()) {
+                coop.debug.CoopTestBurst.event("snapshot.out", "sentGameTimeMillis", stamp, "x", snapshot.x(),
+                        "y", snapshot.y(), "vx", snapshot.velocityX(), "vy", snapshot.velocityY());
+            }
         } catch (RuntimeException | LinkageError ex) {
             CoopLog.warn(CoopNetPump.class, "Failed to capture coop fleet snapshot", ex);
         }
@@ -8041,6 +8054,10 @@ public class CoopNetPump implements EveryFrameScript {
             return;
         }
         if (!acceptSampleStamp(section.sentGameTimeMillis())) {
+            if (coop.debug.CoopTestBurst.recording()) {
+                coop.debug.CoopTestBurst.event("snapshot.refused", "sentGameTimeMillis",
+                        section.sentGameTimeMillis());
+            }
             return;
         }
         CoopFleetSnapshot.Tick tick = CoopFleetSnapshot.Tick.decode(section.body());
@@ -8072,6 +8089,17 @@ public class CoopNetPump implements EveryFrameScript {
     private void advanceMirrorMotion(float amount) {
         double gameDt = isSectorPausedForStream() ? 0.0 : amount;
         double cursor = motionTimeline.advance(gameDt);
+        if (coop.debug.CoopTestBurst.recording()) {
+            coop.debug.CoopTestBurst.note("tl.gameDt", gameDt);
+            coop.debug.CoopTestBurst.note("tl.cursor", cursor);
+            coop.debug.CoopTestBurst.note("tl.delay", motionTimeline.delaySeconds());
+            coop.debug.CoopTestBurst.note("tl.deadZone", motionTimeline.deadZoneSeconds());
+            // Read by name, so these show up as soon as the timeline has them (CoopTraceRead).
+            coop.debug.CoopTestBurst.note("tl.latest", coop.debug.CoopTraceRead.number(motionTimeline, "latestSampleTime"));
+            coop.debug.CoopTestBurst.note("tl.driftEma", coop.debug.CoopTraceRead.number(motionTimeline, "driftEma"));
+            coop.debug.CoopTestBurst.note("tl.timescale", coop.debug.CoopTraceRead.number(motionTimeline, "lastTimescale"));
+            coop.debug.CoopTestBurst.note("tl.streamRate", coop.debug.CoopTraceRead.number(motionTimeline, "streamRate"));
+        }
         if (Double.isNaN(cursor)) {
             return;
         }

@@ -73,8 +73,8 @@ class DriveTest(unittest.TestCase):
         _run(world, games, self.out, fight_seconds=20)
         for game in ("host", "guest"):
             lines = [t for g, t, _ in world.notices if g == game]
-            self.assertIn("Coop test run, step 3 of 10: connecting the two games", lines)
-            self.assertTrue(lines[-1].startswith("Coop test run finished: 10 pass, 0 fail"), lines[-1])
+            self.assertIn("Coop test run, step 3 of 11: connecting the two games", lines)
+            self.assertTrue(lines[-1].startswith("Coop test run finished: 11 pass, 0 fail"), lines[-1])
         turns = [(g, t) for g, t, turn in world.notices if turn]
         self.assertIn(("host", "YOUR TURN in this window: deploy your ships and press Done; the battle then starts "
                                "by itself"), turns)
@@ -83,7 +83,7 @@ class DriveTest(unittest.TestCase):
                                 "starts by itself", False), world.notices)
         after_deploy = world.notices[world.notices.index(("host", "YOUR TURN in this window: deploy your ships and "
                                                                   "press Done; the battle then starts by itself", True)) + 2:]
-        self.assertIn(("host", "Coop test run, step 6 of 10: a test battle on the host", False), after_deploy,
+        self.assertIn(("host", "Coop test run, step 7 of 11: a test battle on the host", False), after_deploy,
                       "once the person has done it, the window goes back to the step's line")
 
     def test_both_games_take_screenshots_at_each_step_and_through_the_battle(self):
@@ -146,6 +146,74 @@ class DriveTest(unittest.TestCase):
         first_connect = next(i for i, (_, cmd, _) in enumerate(world.calls) if cmd == "connect")
         later = [cmd for _, cmd, _ in world.calls[first_connect:] if cmd in ("notice", "screenshot", "moveaway")]
         self.assertEqual([], later, "after one refusal per game the runner stops asking")
+
+    def test_both_games_record_motion_bursts_while_a_fleet_flies_and_in_the_battle_view(self):
+        world, games = self.start()
+        code, run, text = _run(world, games, self.out, fight_seconds=30)
+        self.assertEqual(0, code, text)
+        self.assertEqual(drive.PASS, _statuses(run)["motion"], text)
+        self.assertEqual(["guest-flies", "host-follows", "host-flies", "battle-view"], [b["name"] for b in run.bursts])
+        for b in run.bursts:
+            self.assertEqual({"host", "guest"}, set(b["windows"]), b["name"])
+        travel = [(g, a) for g, cmd, a in world.calls if cmd == "moveaway" and (a or {}).get("travel")]
+        self.assertEqual(["guest", "host"], [g for g, _ in travel], "the guest flies first, then the host")
+        follows = [a.get("on") for g, cmd, a in world.calls if cmd == "ability" and g == "host"
+                   and (a or {}).get("abilityId") == "coop_follow"]
+        self.assertEqual([False, True, False], follows, "Follow on only for its own burst")
+        self.assertFalse(world.follow["host"])
+        battle = [entry for entry in world.burst_log if entry[1] == "battle-view"]
+        self.assertEqual({("host", "battle"), ("guest", "campaign")}, {(g, w) for g, _, _, _, w in battle})
+        folder = os.path.join(self.out, "bursts", "guest-flies", "host")
+        for name in ("trace.csv", "events.csv", "summary.json"):
+            self.assertTrue(os.path.isfile(os.path.join(folder, name)), name)
+        self.assertTrue(any(f.endswith(".jpg") for f in os.listdir(os.path.join(folder, "frames"))))
+        host_saw = run.bursts[0]["windows"]["host"]
+        self.assertGreaterEqual(host_saw["tracks"]["mirror"]["jerkFrames"], 1, "the fake fleet's one jump")
+        self.assertIn("partner fleet", run.steps[[s["step"] for s in run.steps].index("motion")]["detail"])
+        view_saw = run.bursts[3]["windows"]["guest"]
+        self.assertIn("pilot", view_saw["tracks"])
+        with open(os.path.join(self.out, "bursts", "index.html"), encoding="utf-8") as handle:
+            self.assertIn("guest-flies/host/frames/", handle.read())
+        with open(os.path.join(self.out, "report.md"), encoding="utf-8") as handle:
+            self.assertIn("## Motion bursts", handle.read())
+        with open(os.path.join(self.out, "report.json"), encoding="utf-8") as handle:
+            saved = json.load(handle)["bursts"]
+        self.assertEqual(4, len(saved))
+        self.assertNotIn("pictures", saved[0]["windows"]["host"])
+        with zipfile.ZipFile(run.zip_path) as archive:
+            self.assertIn("report/bursts/index.html", archive.namelist())
+        self.assertIn("YOUR TURN in the GUEST window: fly the ship: first hold W", text)
+
+    def test_the_test_battle_asks_for_soft_enemies(self):
+        world, games = self.start()
+        _run(world, games, self.out, fight_seconds=20, steps=["games", "connect", "session", "battle"])
+        self.assertEqual(drive.ENEMY_DAMAGE, world.battle_args.get("enemyDamage"))
+
+    def test_a_build_without_bursts_moves_no_fleet_for_them(self):
+        world, games = self.start(no_bursts=True)
+        code, run, text = _run(world, games, self.out, fight_seconds=20)
+        self.assertEqual(0, code, text)
+        self.assertEqual(drive.SKIP, _statuses(run)["motion"])
+        self.assertEqual([], [a for _, cmd, a in world.calls if cmd == "moveaway" and (a or {}).get("travel")])
+        self.assertEqual([], run.bursts)
+        self.assertEqual(1, sum(1 for g, cmd, _ in world.calls if cmd == "burstget" and g == "host"),
+                         "one question per game, then the runner stops asking")
+
+    def test_bursts_can_be_turned_off(self):
+        world, games = self.start()
+        code, run, text = _run(world, games, self.out, fight_seconds=20, bursts=False)
+        self.assertEqual(0, code, text)
+        self.assertEqual(drive.SKIP, _statuses(run)["motion"])
+        self.assertNotIn("burst", {cmd for _, cmd, _ in world.calls})
+
+    def test_a_burst_in_a_window_that_stopped_drawing_is_stopped_and_kept(self):
+        world, games = self.start(burst_never_ends=True)
+        code, run, text = _run(world, games, self.out, fight_seconds=20,
+                                 steps=["games", "connect", "session", "teleport", "motion"])
+        self.assertEqual(drive.PASS, _statuses(run)["motion"], text)
+        stops = [g for g, cmd, a in world.calls if cmd == "burst" and (a or {}).get("stop")]
+        self.assertIn("host", stops)
+        self.assertGreater(run.bursts[0]["windows"]["host"]["timing"]["frames"], 0)
 
     def test_an_open_lobby_is_not_a_live_session_even_when_the_game_says_so(self):
         # The first Mac run (2026-11-28): the build said session_live at the handshake while the lobby
@@ -232,7 +300,7 @@ class DriveTest(unittest.TestCase):
         # CoopBridgeAccess.TEST_VERBS
         allowed = {"hello", "connect", "status", "screen", "harness", "archon", "ships", "feed", "lobby", "dialog",
                    "press", "battle", "combatscript", "cleanup", "combat", "ability", "pause", "save", "mark",
-                   "notice", "moveaway", "screenshot", "screenshotget"}
+                   "notice", "moveaway", "screenshot", "screenshotget", "burst", "burstget"}
         self.assertTrue(sent <= allowed, sent - allowed)
 
     def test_a_host_that_stops_running_is_named_as_the_connect_failure(self):
@@ -383,6 +451,26 @@ class LaunchLineTest(unittest.TestCase):
             code = cli.main(["bridge", "--host", host, "host", "lobby", "press=ready"])
         self.assertEqual(0, code)
         self.assertIn(("host", "lobby", {"press": "ready"}), world.calls)
+
+    def test_the_burst_command_records_both_games_now(self):
+        world = World(real_clock_bursts=True)
+        world.t = 5
+        world.session = True
+        games = FakeGames(world)
+        self.addCleanup(games.close)
+        host = _bridged_app(self.root, "Host.app", games.port("host"), TOKEN["host"])
+        guest = _bridged_app(self.root, "Guest.app", games.port("guest"), TOKEN["guest"])
+        out_dir = os.path.join(self.root, "reports")
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out):
+            code = cli.main(["burst", "--host", host, "--guest", guest, "--name", "follow by hand", "--seconds", "1",
+                             "--out", out_dir, "--no-zip"])
+        self.assertEqual(0, code, out.getvalue())
+        self.assertEqual({("host", "follow by hand"), ("guest", "follow by hand")},
+                         {(g, label) for g, label, _, _, _ in world.burst_log})
+        (folder,) = os.listdir(out_dir)
+        self.assertTrue(os.path.isfile(os.path.join(out_dir, folder, "bursts", "follow-by-hand", "guest", "trace.csv")))
+        self.assertTrue(os.path.isfile(os.path.join(out_dir, folder, "bursts", "index.html")))
 
 
 if __name__ == "__main__":

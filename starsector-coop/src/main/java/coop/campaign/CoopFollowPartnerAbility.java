@@ -91,6 +91,11 @@ public class CoopFollowPartnerAbility extends BaseToggleAbility {
     }
 
     private static void carryOut(CampaignFleetAPI self, CoopFollowSteering.Command command) {
+        if (coop.debug.CoopTestBurst.recording()) {
+            coop.debug.CoopTestBurst.note("follow.cmd", command.kind().ordinal());
+            coop.debug.CoopTestBurst.note("follow.x", command.x());
+            coop.debug.CoopTestBurst.note("follow.y", command.y());
+        }
         switch (command.kind()) {
             case STEER -> self.setMoveDestinationOverride(command.x(), command.y());
             case RELEASE -> self.setMoveDestination(command.x(), command.y());
