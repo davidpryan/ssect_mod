@@ -155,27 +155,32 @@ def check_session(host, guest):
 
 def check_rules(host, guest):
     origin = host.start
-    checked, failures = 0, []
+    checked, failures, changes = 0, [], []
     for key in RULES:
         previous = None
         for sample in host.session_samples():
             value = _rule(sample, key)
             if previous is not None and value != previous:
                 checked += 1
+                changes.append(sample["t"])
                 reached = any(_rule(g, key) == value for g in guest.samples if sample["t"] <= g["t"] <= sample["t"] + RULE_MS)
                 if not reached:
                     failures.append(f"{key} -> {value} at {_clock(sample['t'], origin)} never reached the guest")
             previous = value
     archon = [s for s in host.session_samples() if _rule(s, "coop.archonMode")]
     if archon:
-        settled = [g for g in guest.session_samples() if g["t"] >= archon[0]["t"] + RULE_MS
-                   and any(abs(g["t"] - h["t"]) <= 3000 for h in archon)]
-        off = sorted({k for g in settled for k in COVERED if not _rule(g, k)})
-        if off:
-            failures.append("with Archon mode on, still off on the guest: " + ", ".join(off))
-        joint = {g.get("jointMode") for g in settled}
-        if settled and joint != {"CO_ADMIRALS"}:
-            failures.append(f"joint mode on the guest under Archon mode: {sorted(map(str, joint))}")
+        # Each rule under Archon mode has its own switch (on by default), so a rule can be off with
+        # Archon mode on. What must hold is that the guest reads every rule the way the host does.
+        settled = [(h, g) for h, g in aligned(host, guest) if _rule(h, "coop.archonMode")
+                   and g["t"] >= archon[0]["t"] + RULE_MS
+                   and not any(0 <= h["t"] - c < RULE_MS for c in changes)]
+        differ = sorted({k for h, g in settled for k in COVERED if _rule(g, k) != _rule(h, k)})
+        if differ:
+            failures.append("with Archon mode on, the guest reads these rules unlike the host: " + ", ".join(differ))
+        joint = sorted({f"{h.get('jointMode')} vs {g.get('jointMode')}" for h, g in settled
+                        if h.get("jointMode") != g.get("jointMode")})
+        if joint:
+            failures.append("joint mode under Archon mode, host vs guest: " + "; ".join(joint))
         checked += 1
     if not checked:
         return result("rules", [15], NOT_SEEN, "no rule changed on the host during the recording")

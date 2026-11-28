@@ -133,40 +133,42 @@
 	"coop.guestColonizationConsent":false,
 
 	# Archon track. true turns on every sharing rule at once (treasury, experience, story points,
-	# free respec, recovery, joint command as CO_ADMIRALS, the guest's quests and the host's
-	# bounties, the guest's faction moves, Nexerelin support). Each rule's own switch still works on
-	# its own. On by default: the host turns it off on the Coop Options page.
+	# free respec, recovery, joint command, the guest's quests and the host's bounties, the guest's
+	# faction moves, Nexerelin support). Each of those has its own switch below, on by default:
+	# false there turns just that rule off. false here turns them all off, whatever their own
+	# switches say. On by default: the host changes it on the Coop Options page.
 	# true|false | applies: immediately | Archon track
 	"coop.archonMode":true,
 
 	# Archon track. true makes the vanilla skill respec free: its story point is given back.
 	# true|false | applies: immediately | Archon track
-	"coop.freeRespec":false,
+	"coop.freeRespec":true,
 
 	# Archon track. true gives both players one story point pool.
 	# true|false | applies: immediately | Archon track
-	"coop.sharedStoryPoints":false,
+	"coop.sharedStoryPoints":true,
 
 	# Archon track. true gives both players one wallet: every credit change on either side is
 	# mirrored to the other. The first session with it on adds the two balances together.
 	# false keeps separate wallets and the send-credits row.
 	# true|false | applies: immediately | Archon track
-	"coop.sharedTreasury":false,
+	"coop.sharedTreasury":true,
 
 	# Archon track. true mirrors every experience gain to the partner, so both players level up
 	# together. The first session brings the player behind up to the one ahead.
 	# true|false | applies: immediately | Archon track
-	"coop.sharedXp":false,
+	"coop.sharedXp":true,
 
 	# Archon track. true offers each player the ships they lost fighting alongside their partner,
 	# to recover as after their own battle. false loses them outright.
 	# true|false | applies: next battle result | Archon track
-	"coop.allyRecovery":false,
+	"coop.allyRecovery":true,
 
 	# Archon track. How the partner commands their own ships in a battle the other player fights.
-	# OWN_SHIPS: hotkeys over the stream. OFF leaves them to the allied admiral.
+	# CO_ADMIRALS: both may order every ship. OWN_SHIPS: hotkeys over the stream. OFF leaves them
+	# to the allied admiral, as does Archon mode off.
 	# OFF|OWN_SHIPS|CO_ADMIRALS|FIGHTER_ADMIRAL|PARTNER_ADMIRAL | applies: next battle | Archon track
-	"coop.joint.mode":"OFF",
+	"coop.joint.mode":"CO_ADMIRALS",
 
 	# Archon track. What a partner order costs in command points.
 	# FREE|VANILLA_POOLS|MOD_LEDGER | applies: next battle | Archon track
@@ -181,7 +183,7 @@
 	# new NPC colonies are copied from the host, the guest stops running Nexerelin's world sims,
 	# and fleets Nexerelin's battle dialog pulls in are put back out. false leaves it unsupported.
 	# true|false | applies: immediately | Archon track
-	"coop.nexerelinCompat":false,
+	"coop.nexerelinCompat":true,
 
 	# Archon track. true lets the guest take quests and bounties on its own game: fleets its own
 	# missions spawn are kept and fought on the guest, and the host sees them as fleets it cannot
@@ -189,12 +191,12 @@
 	# (into shared credits, or on to the guest when credits are not shared). false sweeps every
 	# fleet the host did not send and keeps the host's bounties to the host.
 	# true|false | applies: immediately | Archon track
-	"coop.guestQuests":false,
+	"coop.guestQuests":true,
 
 	# Archon track. true sends faction relation changes the guest's own game makes (Nexerelin
 	# diplomacy and agents, quest outcomes) to the host, which applies and shares them.
 	# true|false | applies: next economy tick | Archon track
-	"coop.guestFactionActions":false,
+	"coop.guestFactionActions":true,
 
 	# Archon track. The shared doctrine for joint battles: retreat ships below a hull or
 	# combat-readiness line, a combat stance, and which fleets it covers. Either player sets it

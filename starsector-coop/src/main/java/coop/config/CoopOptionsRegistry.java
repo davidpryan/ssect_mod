@@ -416,51 +416,59 @@ public final class CoopOptionsRegistry {
                         + " host consent, regardless of this value. Colonization is trusted."));
         // Archon track: on by default (the owner's call, 2026-11-28), so a new co-op campaign plays
         // as one faction; the host turns it off on the Coop Options page. A campaign that already
-        // stored its own value keeps it. Read through effective() on both sides, so the guest follows the host's value as
-        // soon as the options snapshot lands.
+        // stored its own value keeps it. Read through effective() on both sides, so the guest follows
+        // the host's value as soon as the options snapshot lands. Each rule under it has its own
+        // switch, on by default (the owner's call, 2026-11-28 20:17 UTC), and is in force only while
+        // this one is on too: see CoopArchonMode.
         options.add(boolOption(ARCHON_MODE, Tier.POLICY, "true", "Archon track",
                 "immediately", ApplyBoundary.IMMEDIATE,
                 "true turns on every sharing rule at once: shared treasury, shared experience,"
                         + " shared story points, free skill respec, recovery of ships lost alongside"
-                        + " the partner, joint command (coop.joint.mode CO_ADMIRALS unless set"
-                        + " otherwise), the guest's own quests and the host's bounties, the guest's"
-                        + " faction relation changes, and Nexerelin support."
-                        + " Each rule's own switch still works on its own. Experimental joint command"
-                        + " is not included."));
-        options.add(boolOption(SHARED_TREASURY, Tier.POLICY, "false", "Archon track",
+                        + " the partner, joint command (coop.joint.mode), the guest's own quests and the"
+                        + " host's bounties, the guest's faction relation changes, and Nexerelin support."
+                        + " Each of those has its own switch, on by default: turn one off to turn just"
+                        + " that rule off. false turns all of them off, whatever their own switches say."
+                        + " Experimental joint command is not included."));
+        options.add(boolOption(SHARED_TREASURY, Tier.POLICY, "true", "Archon track",
                 "immediately", ApplyBoundary.IMMEDIATE,
                 "true gives both players one shared wallet: every credit change on either side is"
                         + " mirrored to the other. The first session with it on adds the two balances"
-                        + " together. false keeps separate wallets and the send-credits row."));
-        options.add(boolOption(SHARED_XP, Tier.POLICY, "false", "Archon track",
+                        + " together. false keeps separate wallets and the send-credits row."
+                        + " In force only while Archon mode (coop.archonMode) is on."));
+        options.add(boolOption(SHARED_XP, Tier.POLICY, "true", "Archon track",
                 "immediately", ApplyBoundary.IMMEDIATE,
                 "true mirrors every experience gain to the partner, so both players level up"
                         + " together. The first session brings the player behind up to the one ahead."
                         + " Officers in the partner's battles get their vanilla share. false keeps"
-                        + " separate levels."));
-        options.add(boolOption(SHARED_STORY_POINTS, Tier.POLICY, "false", "Archon track",
+                        + " separate levels."
+                        + " In force only while Archon mode (coop.archonMode) is on."));
+        options.add(boolOption(SHARED_STORY_POINTS, Tier.POLICY, "true", "Archon track",
                 "immediately", ApplyBoundary.IMMEDIATE,
                 "true gives both players one story point pool: a point gained or spent on either side"
                         + " is gained or spent on both. The first session keeps the higher of the two."
-                        + " false keeps separate pools."));
-        options.add(boolOption(FREE_RESPEC, Tier.POLICY, "false", "Archon track",
+                        + " false keeps separate pools."
+                        + " In force only while Archon mode (coop.archonMode) is on."));
+        options.add(boolOption(FREE_RESPEC, Tier.POLICY, "true", "Archon track",
                 "immediately", ApplyBoundary.IMMEDIATE,
                 "true makes the vanilla skill respec on the Character screen free: the story point it"
                         + " costs is given back a moment later. Each player still picks their own"
-                        + " skills. false keeps the vanilla cost of one story point."));
-        options.add(boolOption(ALLY_RECOVERY, Tier.POLICY, "false", "Archon track",
+                        + " skills. false keeps the vanilla cost of one story point."
+                        + " In force only while Archon mode (coop.archonMode) is on."));
+        options.add(boolOption(ALLY_RECOVERY, Tier.POLICY, "true", "Archon track",
                 "next battle result", ApplyBoundary.IMMEDIATE,
                 "true offers each player the ships they lost fighting alongside their partner, to"
                         + " recover as after their own battle (damaged, possibly with D-mods). false"
-                        + " loses them outright, as Fight Alongside always has."));
-        options.add(enumOption(JOINT_MODE, Tier.POLICY, "OFF",
+                        + " loses them outright, as Fight Alongside always has."
+                        + " In force only while Archon mode (coop.archonMode) is on."));
+        options.add(enumOption(JOINT_MODE, Tier.POLICY, "CO_ADMIRALS",
                 List.of("OFF", "OWN_SHIPS", "CO_ADMIRALS", "FIGHTER_ADMIRAL", "PARTNER_ADMIRAL"), "Archon track",
                 "next battle", ApplyBoundary.IMMEDIATE,
                 "How the partner commands their own ships in a battle the other player fights."
                         + " OWN_SHIPS: each player orders only their own ships (hotkeys over the stream)."
                         + " CO_ADMIRALS: both may order every ship, latest order wins. FIGHTER_ADMIRAL /"
                         + " PARTNER_ADMIRAL: one player commands both fleets. OFF leaves the partner's"
-                        + " ships to the allied admiral."));
+                        + " ships to the allied admiral."
+                        + " In force only while Archon mode (coop.archonMode) is on."));
         options.add(enumOption(JOINT_CP, Tier.POLICY, "FREE", List.of("FREE", "VANILLA_POOLS", "MOD_LEDGER"),
                 "Archon track", "next battle", ApplyBoundary.IMMEDIATE,
                 "What a partner order costs. FREE: nothing. VANILLA_POOLS: the allied command-point"
@@ -470,14 +478,15 @@ public final class CoopOptionsRegistry {
                 "Experimental. true lets the player fighting a battle order the partner's allied ships"
                         + " from the tactical map, as if they were their own. Read once when each"
                         + " battle starts. false leaves the partner's ships to the allied admiral."));
-        options.add(boolOption(NEXERELIN_COMPAT, Tier.POLICY, "false", "Archon track",
+        options.add(boolOption(NEXERELIN_COMPAT, Tier.POLICY, "true", "Archon track",
                 "immediately", ApplyBoundary.IMMEDIATE,
                 "true makes a campaign with Nexerelin playable in co-op: market owners, market sizes"
                         + " and new NPC colonies are copied from the host, the guest stops running"
                         + " Nexerelin's invasions, diplomacy and colony growth, and fleets pulled into"
                         + " a battle by Nexerelin's dialog are put back out. Guest captures of a market"
-                        + " for the player's faction are kept. false leaves Nexerelin unsupported."));
-        options.add(boolOption(GUEST_QUESTS, Tier.POLICY, "false", "Archon track",
+                        + " for the player's faction are kept. false leaves Nexerelin unsupported."
+                        + " In force only while Archon mode (coop.archonMode) is on."));
+        options.add(boolOption(GUEST_QUESTS, Tier.POLICY, "true", "Archon track",
                 "immediately", ApplyBoundary.IMMEDIATE,
                 "true lets the guest take quests and bounties on its own game: a fleet the guest's"
                         + " missions spawn (marked mission-important, watched by a bounty or quest intel,"
@@ -485,12 +494,14 @@ public final class CoopOptionsRegistry {
                         + " as a fleet it cannot engage. The host's person bounties also show on the"
                         + " guest's intel screen, and a guest kill pays the bounty (into the shared"
                         + " credits, or on to the guest when credits are not shared). false sweeps every"
-                        + " fleet the host did not send and keeps the host's bounties to the host."));
-        options.add(boolOption(GUEST_FACTION_ACTIONS, Tier.POLICY, "false", "Archon track",
+                        + " fleet the host did not send and keeps the host's bounties to the host."
+                        + " In force only while Archon mode (coop.archonMode) is on."));
+        options.add(boolOption(GUEST_FACTION_ACTIONS, Tier.POLICY, "true", "Archon track",
                 "next economy tick", ApplyBoundary.IMMEDIATE,
                 "true sends faction relation changes the guest's own game makes (Nexerelin diplomacy"
                         + " and agent actions, quest outcomes) to the host, which applies them and"
-                        + " shares the result with both players. false keeps the host's relations only."));
+                        + " shares the result with both players. false keeps the host's relations only."
+                        + " In force only while Archon mode (coop.archonMode) is on."));
         options.add(stringOption(JOINT_DOCTRINE, Tier.POLICY, "", true, "Archon track",
                 "next battle", ApplyBoundary.IMMEDIATE,
                 "The shared doctrine for joint battles: retreat ships below a hull or combat-readiness"

@@ -372,7 +372,9 @@ Owns: every wire type, since the enum lives here.
   combat plugins keep their network work going from the render pass if `advance` stops while
   paused.
 - **Archon track, outside `coop.joint`.** `coop.config.CoopArchonMode` (the one switch, on by default; it
-  covers every sharing policy except the experimental `coop.jointCommand`);
+  covers every sharing policy except the experimental `coop.jointCommand`, and each covered policy
+  keeps its own switch, on by default and in force only while Archon mode is on; older saves are
+  moved over once in `CoopOptionsPolicy.ensureSeeded`);
   `coop.campaign.CoopSharedTreasury` (wallet, `xp:` and `sp:` counters), `CoopFreeRespec`, `CoopGift`
   and `CoopExchangeAbility` (`COOP_GIFT`; every sentence it and the receiver's feed show is in
   the engine-free `CoopExchangeText`), `CoopFollowPartnerAbility`, `CoopTeleportAbility` /

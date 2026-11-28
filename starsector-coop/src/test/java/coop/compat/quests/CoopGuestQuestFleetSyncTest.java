@@ -52,13 +52,10 @@ class CoopGuestQuestFleetSyncTest {
         CoopOptionsPolicy.uninstall();
     }
 
-    /** Off means Archon mode off as well, since Archon mode (on by default) covers the option. */
+    /** Archon mode on (the default), the rule set by its own switch. */
     private static void policy(boolean on) {
         CoopOptionsPolicy policy = new CoopOptionsPolicy(() -> true, HashMap::new);
-        policy.set(coop.config.CoopOptionsRegistry.ARCHON_MODE, "false");
-        if (on) {
-            policy.set(CoopGuestQuestFleets.KEY, "true");
-        }
+        policy.set(CoopGuestQuestFleets.KEY, String.valueOf(on));
         CoopOptionsPolicy.install(policy);
     }
 

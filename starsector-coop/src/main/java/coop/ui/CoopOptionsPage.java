@@ -74,7 +74,7 @@ public class CoopOptionsPage extends BaseIntelPlugin {
 
     /**
      * Whether the wallet is shared, so the Send credits block gives way to a note: the shared
-     * treasury rule (or Archon mode) is in force, or the treasury is already running this session.
+     * treasury rule is in force (its own switch and Archon mode), or the treasury is already running.
      */
     static boolean creditsShared(boolean treasuryRunning, boolean ruleInForce) {
         return treasuryRunning || ruleInForce;

@@ -30,7 +30,7 @@ until it is registered:
 
 | Key | Values | Default |
 | --- | --- | --- |
-| `coop.joint.mode` | `OFF`, `OWN_SHIPS`, `CO_ADMIRALS`, `FIGHTER_ADMIRAL`, `PARTNER_ADMIRAL` (`on` = `CO_ADMIRALS`) | `OFF` |
+| `coop.joint.mode` | `OFF`, `OWN_SHIPS`, `CO_ADMIRALS`, `FIGHTER_ADMIRAL`, `PARTNER_ADMIRAL` (`on` = `CO_ADMIRALS`) | `CO_ADMIRALS` as host policy, in force only while `coop.archonMode` is on; `OFF` from `-D` alone |
 | `coop.joint.cp` | `FREE`, `VANILLA_POOLS`, `MOD_LEDGER` | `FREE` |
 | `coop.joint.ledgerMax` / `coop.joint.ledgerSecondsPerPoint` / `coop.joint.ledgerShared` | int / float / bool | 6 / 20 / true |
 | `coop.joint.maxOrdersPerSecond` | 1 to 60 | 4 |

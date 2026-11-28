@@ -57,7 +57,8 @@ class CoopSessionTipsTest {
     @Test
     void hostLinesSayWhereTheRulesAre() {
         List<String> lines = CoopSessionTips.lines(CoopConnectionRole.HOST, "Keito",
-                List.of("Fight Alongside", "Follow Partner", "Partner Exchange"), true);
+                List.of("Fight Alongside", "Follow Partner", "Partner Exchange"), true,
+                List.of("one wallet", "experience", "story points"));
         assertEquals(List.of(
                 "Co-op is live with Keito. Archon mode is on: you share one wallet, experience and story points.",
                 "Co-op abilities on your ability bar: Fight Alongside, Follow Partner and Partner Exchange."
@@ -67,7 +68,7 @@ class CoopSessionTipsTest {
 
     @Test
     void guestLinesSayTheHostSetsTheRules() {
-        List<String> lines = CoopSessionTips.lines(CoopConnectionRole.GUEST, "", List.of("Partner Exchange"), false);
+        List<String> lines = CoopSessionTips.lines(CoopConnectionRole.GUEST, "", List.of("Partner Exchange"), false, List.of());
         assertEquals("Co-op is live with your partner.", lines.get(0));
         assertEquals("Co-op abilities on your ability bar: Partner Exchange. Hover over one to see what it does.",
                 lines.get(1));
@@ -77,6 +78,15 @@ class CoopSessionTipsTest {
 
     @Test
     void noAbilityLineWhenTheFleetHasNone() {
-        assertEquals(2, CoopSessionTips.lines(CoopConnectionRole.GUEST, "Ayo", List.of(), false).size());
+        assertEquals(2, CoopSessionTips.lines(CoopConnectionRole.GUEST, "Ayo", List.of(), false, List.of()).size());
+    }
+
+    @Test
+    void aRuleSwitchedOffAloneIsNotNamedAsShared() {
+        assertEquals("Co-op is live with Ayo. Archon mode is on: you share one wallet and story points.",
+                CoopSessionTips.lines(CoopConnectionRole.HOST, "Ayo", List.of(), true,
+                        List.of("one wallet", "story points")).get(0));
+        assertEquals("Co-op is live with Ayo. Archon mode is on.",
+                CoopSessionTips.lines(CoopConnectionRole.HOST, "Ayo", List.of(), true, List.of()).get(0));
     }
 }

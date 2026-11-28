@@ -125,17 +125,35 @@ class CoopCampaignReplicatorSharedBountiesTest {
     }
 
     @Test
-    void archonModeAloneSharesTheBounties() {
-        policy(false, true);
+    void theDefaultsShareTheBounties() {
+        CoopOptionsPolicy.install(new CoopOptionsPolicy(() -> true, HashMap::new));
         RecordingNetService service = new RecordingNetService(CoopConnectionRole.HOST);
         CoopCampaignReplicator replicator = new CoopCampaignReplicator(service, activeHostSession(), now::get);
         ticks(replicator, 2);
-        assertEquals(1, bountySets(service).size(), "Archon mode, on by default, covers the option");
+        assertEquals(1, bountySets(service).size(), "Archon mode and the rule are both on by default");
+    }
+
+    @Test
+    void archonModeOffStopsTheBountiesWhateverTheRuleSays() {
+        policy(true, false);
+        RecordingNetService service = new RecordingNetService(CoopConnectionRole.HOST);
+        CoopCampaignReplicator replicator = new CoopCampaignReplicator(service, activeHostSession(), now::get);
+        ticks(replicator, 5);
+        assertTrue(bountySets(service).isEmpty());
+    }
+
+    @Test
+    void theRuleOffAloneStopsTheBounties() {
+        policy(false, true);
+        RecordingNetService service = new RecordingNetService(CoopConnectionRole.HOST);
+        CoopCampaignReplicator replicator = new CoopCampaignReplicator(service, activeHostSession(), now::get);
+        ticks(replicator, 5);
+        assertTrue(bountySets(service).isEmpty());
     }
 
     @Test
     void policyOnTheHostSendsItsSetOnceUntilItChanges() {
-        policy(true, false);
+        policy(true, true);
         RecordingNetService service = new RecordingNetService(CoopConnectionRole.HOST);
         CoopCampaignReplicator replicator = new CoopCampaignReplicator(service, activeHostSession(), now::get);
         ticks(replicator, 4);
@@ -146,14 +164,14 @@ class CoopCampaignReplicatorSharedBountiesTest {
 
     @Test
     void turningThePolicyOffClearsTheGuestOnceAndThenGoesQuiet() {
-        policy(true, false);
+        policy(true, true);
         RecordingNetService service = new RecordingNetService(CoopConnectionRole.HOST);
         CoopCampaignReplicator replicator = new CoopCampaignReplicator(service, activeHostSession(), now::get);
         ticks(replicator, 1);
         policy(false, false);
         ticks(replicator, 4);
         assertEquals(2, bountySets(service).size());
-        policy(true, false);
+        policy(true, true);
         ticks(replicator, 1);
         assertEquals(3, bountySets(service).size(), "turned back on, the set goes out again");
     }
@@ -169,7 +187,7 @@ class CoopCampaignReplicatorSharedBountiesTest {
         replicator.creditPartnerBounties(partner);
         assertEquals(0, intelReads.get());
 
-        policy(true, false);
+        policy(true, true);
         replicator.creditPartnerBounties(own);
         assertEquals(0, intelReads.get(), "vanilla already paid the host for its own battle");
 

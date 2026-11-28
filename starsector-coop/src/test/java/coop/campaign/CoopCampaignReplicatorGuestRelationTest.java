@@ -52,16 +52,11 @@ class CoopCampaignReplicatorGuestRelationTest {
         CoopOptionsPolicy.uninstall();
     }
 
-    /** Archon mode off, so each switch is read on its own (Archon mode covers both). */
+    /** Archon mode on (the default), each rule under it set by its own switch. */
     private static void policy(boolean on, boolean nexCompat) {
         CoopOptionsPolicy policy = new CoopOptionsPolicy(() -> true, HashMap::new);
-        policy.set(coop.config.CoopOptionsRegistry.ARCHON_MODE, "false");
-        if (on) {
-            policy.set(CoopGuestRelationWatcher.KEY, "true");
-        }
-        if (nexCompat) {
-            policy.set(coop.config.CoopOptionsRegistry.NEXERELIN_COMPAT, "true");
-        }
+        policy.set(CoopGuestRelationWatcher.KEY, String.valueOf(on));
+        policy.set(coop.config.CoopOptionsRegistry.NEXERELIN_COMPAT, String.valueOf(nexCompat));
         CoopOptionsPolicy.install(policy);
     }
 

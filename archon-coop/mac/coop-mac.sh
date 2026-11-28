@@ -5,6 +5,7 @@
 # Two windows on one Mac, the short way:
 #   coop-mac.sh setup                  first time: build, install, make the guest copy, set both roles
 #   coop-mac.sh launch both            open the host, then the guest, each brought to the front
+#   coop-mac.sh seed new               before a new campaign: one fresh sector seed for both copies
 #   coop-mac.sh install                after a git pull: rebuild; the guest copy is refreshed too
 #   coop-mac.sh logs                   zip both logs and recordings onto the Desktop, to send back
 #
@@ -33,7 +34,10 @@
 #                                      the copy gets the guest role
 #   coop-mac.sh launch  host|guest|both|APP   open that copy and bring its window to the front
 #   coop-mac.sh role    APP host|guest|off [HOST]   host on 7777, join HOST:7777 (default 127.0.0.1), or neither;
-#                                      both roles get one fixed seed
+#                                      the copy keeps its sector seed (or takes the other copy's)
+#   coop-mac.sh seed    [new|show|SEED]   the sector seed a New Game uses, on both copies at once:
+#                                      new rolls a fresh one (setup does too), SEED sets your partner's
+#                                      (MN- and digits). Loading a save ignores it
 #   coop-mac.sh doctor                 the test bot's read-only check of both copies
 #   coop-mac.sh logs    [HOST_APP] [GUEST_APP]   collect both logs and recordings into one zip
 #   coop-mac.sh help                   this list
@@ -47,7 +51,6 @@ COOP_SRC="$REPO/starsector-coop"
 CC_SRC="$REPO/cooperative-combat/CoOpCombat"
 BOT="$REPO/archon-coop/test-bot/coopbot.sh"
 FORKS_MARK="coop-forks.jar"
-SEED="MN-1234567890123456789"   # the same sector seed on both copies, so a New Game matches
 HOST_APP="${COOP_HOST_APP:-/Applications/Starsector.app}"
 GUEST_APP="${COOP_GUEST_APP:-$HOME/Applications/Starsector-Guest.app}"
 
@@ -126,6 +129,7 @@ show() {
     else say "Classpath:    coop-forks.jar is NOT on it yet"; fi
     say "Coop flags:   $(grep -o -- '-Dcoop\.[A-Za-z.]*=[^ ]*' "$LAUNCH" | sed -E 's/(bridge\.token=).*/\1(set)/' | tr '\n' ' ' || true)"
     say "Plays as:     $(plays_as)"
+    say "Sector seed:  $(flag_value newGameSeed || echo 'none (no role)')"
     say "Self-test:    $(flag_value selftest || echo off)"
     if flag_value debug.bridge >/dev/null; then
       say "Test bridge:  on, 127.0.0.1:$(flag_value debug.bridge) ($(flag_value debug.bridge.token >/dev/null && echo 'token set' || echo 'NO token'), verbs=$(flag_value debug.bridge.verbs || echo all))"
@@ -145,6 +149,32 @@ flag_value() {
   v="$(grep -o -- "-Dcoop\.$1=[^ \"']*" "$LAUNCH" | head -1 | cut -d= -f2- || true)"
   [ -n "$v" ] || return 1
   printf '%s' "$v"
+}
+
+# A fresh sector seed: MN- and a random number that fits a signed 64-bit long, the only shape the
+# mod takes (CoopNetStartupConfig.validateNewGameSeed; the launcher's CoopSeeds makes the same).
+new_seed() { python3 -c 'import secrets; print("MN-%d" % secrets.randbits(63))'; }
+
+valid_seed() {
+  python3 -c 'import re, sys; s = sys.argv[1]; sys.exit(0 if re.fullmatch(r"MN-[0-9]{1,19}", s) and int(s[3:]) < 2**63 else 1)' "$1"
+}
+
+# The sector seed on another copy's launch line, or nothing.
+seed_of() {
+  [ -d "$1" ] || return 0
+  ( resolve_app "$1" >/dev/null 2>&1 && flag_value newGameSeed ) 2>/dev/null || true
+}
+
+# The seed a role keeps: this copy's own, else the host copy's or the guest copy's, else a new one.
+# Host and guest must start a New Game on the same seed, so a copy never picks one on its own.
+shared_seed() {
+  local s
+  s="$(flag_value newGameSeed || true)"
+  [ -n "$s" ] && valid_seed "$s" && { printf '%s' "$s"; return 0; }
+  for s in "$(seed_of "$HOST_APP")" "$(seed_of "$GUEST_APP")"; do
+    [ -n "$s" ] && valid_seed "$s" && { printf '%s' "$s"; return 0; }
+  done
+  new_seed
 }
 
 # What this copy does when a New Game or a load starts, in words.
@@ -196,15 +226,18 @@ PY
   say "Classpath:    $entry is first (backup at $LAUNCH.coop-backup)"
 }
 
+# set_role ROLE [ADDRESS] [SEED]: without SEED the copy keeps the seed it shares (shared_seed).
 set_role() {
-  local role="$1" address="${2:-127.0.0.1}"
+  local role="$1" address="${2:-127.0.0.1}" seed="${3:-}"
   case "$address" in *[!A-Za-z0-9.:-]*|"") die "'$address' is not an address" ;; esac
   [ -n "$LAUNCH" ] || die "could not find the file that starts the game"
   [ -f "$LAUNCH.coop-backup" ] || cp "$LAUNCH" "$LAUNCH.coop-backup"
+  [ -n "$seed" ] || seed="$(shared_seed)"
+  valid_seed "$seed" || die "'$seed' is not a sector seed: MN- and digits, at most 9223372036854775807"
   local flags=""
   case "$role" in
-    host)  flags="-Dcoop.hostPort=7777 -Dcoop.newGameSeed=$SEED" ;;
-    guest) flags="-Dcoop.connectHost=$address -Dcoop.connectPort=7777 -Dcoop.newGameSeed=$SEED" ;;
+    host)  flags="-Dcoop.hostPort=7777 -Dcoop.newGameSeed=$seed" ;;
+    guest) flags="-Dcoop.connectHost=$address -Dcoop.connectPort=7777 -Dcoop.newGameSeed=$seed" ;;
     off)   flags="" ;;
     *) die "role must be host, guest or off" ;;
   esac
@@ -221,6 +254,32 @@ if flags:
 open(path, 'w', encoding='utf-8', errors='surrogateescape').write(s)
 PY
   say "Role:         $role (${flags:-no role flags})"
+}
+
+# coop-mac.sh seed [new|show|SEED]: the sector seed on both copies' launch lines at once, so host and
+# guest generate the same sector. A seed only matters at New Game; a loaded save keeps its own.
+seed_cmd() {
+  local arg="${1:-show}" seed="" app host="" guest="" port
+  case "$arg" in
+    show) ;;
+    new)  seed="$(new_seed)" ;;
+    *)    valid_seed "$arg" || die "'$arg' is not a sector seed: MN- and digits, at most 9223372036854775807 (or say new)"
+          seed="$arg" ;;
+  esac
+  for app in "$HOST_APP" "$GUEST_APP"; do
+    [ -d "$app" ] || continue
+    resolve_app "$app"
+    if [ -n "$seed" ]; then
+      if port="$(flag_value hostPort)"; then set_role host 127.0.0.1 "$seed" >/dev/null
+      elif host="$(flag_value connectHost)"; then set_role guest "$host" "$seed" >/dev/null
+      else say "Seed:         $APP has no role, so it plays single player and gets no seed"; continue; fi
+    fi
+    say "Seed:         $(flag_value newGameSeed || echo 'none (no role)') on $APP ($(plays_as))"
+  done
+  [ -n "$seed" ] || return 0
+  say "A New Game in both windows (host first) now makes a sector neither of you has played."
+  say "Loading a save is unaffected. A partner on another computer sets the same seed:"
+  say "  Mac: coop-mac.sh seed $seed    Windows: coop-win.bat seed $seed"
 }
 
 # Sets -Dcoop.selftest on this copy's launch line (record, script) or removes it (off). Same edit as
@@ -479,9 +538,10 @@ case "$cmd" in
            else say "For two windows on this Mac: coop-mac.sh setup"; fi ;;
   setup)   resolve_app "${1:-}"; host="$APP"
            do_install
-           set_role host
+           seed="$(new_seed)"   # a new pair of copies starts a new campaign
+           set_role host 127.0.0.1 "$seed"
            if [ -d "$GUEST_APP" ]; then
-             resolve_app "$GUEST_APP"; set_role guest 127.0.0.1
+             resolve_app "$GUEST_APP"; set_role guest 127.0.0.1 "$seed"
            else
              make_guest_copy "$GUEST_APP"
            fi
@@ -506,6 +566,7 @@ case "$cmd" in
              *)     resolve_app "${1:-}"; launch_one ;;
            esac ;;
   role)    resolve_app "${1:-}"; set_role "${2:-}" "${3:-}"; show ;;
+  seed)    seed_cmd "${1:-}" ;;
   selftest) resolve_app "${1:-}"; set_selftest "${2:-}"; show ;;
   stream)  resolve_app "${1:-}"; shift || true; set_stream "${1:-}" "${@:2}"; show ;;
   bridge)  bridge_cmd "${1:-}" "${2:-}" "${3:-}" ;;
