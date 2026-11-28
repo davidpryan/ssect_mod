@@ -358,6 +358,15 @@ What starsector-coop already does (from its `main` branch):
 
 Each line should get a log line in code so one play session settles several.
 
+Answered from the 0.98.5a-RC9 game code (bytecode read on 2026-11-28; a run should still log them):
+**1** yes, `spawnFleetMember` removes the member from the reserves and adds its deployment points.
+**6** yes, combat plugins advance while combat is paused. **8** not through `ShipAPI.setAlly`: a
+deployed member's ally flag comes from its `FleetMemberAPI`, so flipping the ship moves nothing into
+the war room; whether `FleetMemberAPI.setAlly(false)` before `startBattle` works is still open. Also
+settled: side 0 keeps two separate task managers, `orderFullRetreat` on the fleet manager retreats
+the ships of both, and `ShipAIConfig.personalityOverride` is read live by vanilla ship AI. In RC9,
+spacer's obligation and corruption run only in Survival ("extended") mode, which coop refuses.
+
 | # | Check | Expected | Why it matters |
 | --- | --- | --- | --- |
 | 1 | `spawnFleetMember` on an allied reserve member removes it from `getReservesCopy()` | gone from reserves; no second copy deployed later | double deployment |

@@ -16,7 +16,7 @@ import java.util.Set;
  * decodes it as an unreadable order and skips it.
  *
  * <pre>
- * JP1|seq|sentMillis|actions|aimKind|aimX|aimY|ackSeq
+ * JK1|seq|sentMillis|actions|aimKind|aimX|aimY|ackSeq
  * </pre>
  *
  * <ul>
@@ -31,7 +31,7 @@ import java.util.Set;
 public record JointPilotInput(long seq, long sentMillis, Set<String> actions, char aimKind, float aimX, float aimY,
                               long ackSeq) {
 
-    public static final String TAG = "JP1";
+    public static final String TAG = "JK1"; // JP1 is join any battle's request (JoinBattleWire)
 
     public static final char AIM_NONE = '-';
     public static final char AIM_WORLD = 'w';

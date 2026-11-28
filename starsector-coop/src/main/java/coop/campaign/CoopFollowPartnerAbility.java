@@ -18,9 +18,10 @@ import org.lwjgl.util.vector.Vector2f;
  * class only reads the two fleets and carries out its command. It steers through
  * {@code setMoveDestinationOverride} (on an AI fleet {@code setMoveDestination} is rewritten every
  * frame, per the CampaignFleetAPI javadoc, and the override also beats player input), continuously while the partner is moving and only from
- * outside the follow ring while they are stopped. When it lets go it sets the fleet's own move
- * destination to its last aim point, so the fleet coasts to a stop there instead of turning back to
- * an old click. Any click hands over the helm (see {@link CoopFollowSteering}). It does not follow
+ * outside the follow ring while they are stopped. The override writes the fleet's own move
+ * destination, which persists once steering stops, so on letting go the fleet coasts to a stop at the
+ * last aim point; the release still sets it explicitly. Any click hands over the helm (see
+ * {@link CoopFollowSteering}). It does not follow
  * through a jump point; the follower waits until both fleets are in one location again.
  */
 public class CoopFollowPartnerAbility extends BaseToggleAbility {

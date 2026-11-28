@@ -187,6 +187,8 @@ class CoopAllyBattlePumpTest {
         assertEquals(0.4f, fleet.hullFraction("member-2"), 0.0001f);
         assertEquals(0.3f, fleet.cr("member-2"), 0.0001f);
         assertEquals(1, fleet.finishes, "the applier closed the writes out exactly once");
+        assertEquals("Host", fleet.partnerName,
+                "the pilot's name reaches the fleet, so a ship held for recovery names them");
         assertEquals("Your fleet fought alongside Host. Lost: Wolf ISS Kestrel."
                         + " Damaged: Lasher ISS Tinker.",
                 coop.ui.CoopHudNotice.current(1000L));
@@ -321,6 +323,13 @@ class CoopAllyBattlePumpTest {
         private final Map<String, Float> cr = new LinkedHashMap<>();
         private int removes;
         private int finishes;
+        private String partnerName;
+
+        @Override
+        public CoopAllyLossApplier.PlayerFleetOps forPartner(String partner) {
+            this.partnerName = partner;
+            return this;
+        }
 
         void add(String id, String name, float hullFraction, float combatReadiness) {
             names.put(id, name);

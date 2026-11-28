@@ -940,6 +940,9 @@ public abstract class MockShip implements ShipAPI {
     public boolean isBeingIgnored() {
         return false;
     }
+    public boolean isBeingIgnored(boolean checkParent) {
+        return false;
+    }
     public void setBeingIgnored(boolean beingIgnored) {
 
     }
@@ -1019,6 +1022,32 @@ public abstract class MockShip implements ShipAPI {
 
     }
     public Map<String, Object> getCustomData() {
+        return null;
+    }
+
+    // Added to ShipAPI in 0.98.5a-RC9.
+    @Override
+    public boolean isWasHulk() {
+        return false;
+    }
+
+    @Override
+    public void setWasHulk(boolean wasHulk) {
+
+    }
+
+    @Override
+    public boolean isReallyPhaseShip() {
+        return false;
+    }
+
+    @Override
+    public List<ShipCommand> getCommands2() {
+        return null;
+    }
+
+    @Override
+    public List<ShipCommand> getBlockedCommands2() {
         return null;
     }
 }

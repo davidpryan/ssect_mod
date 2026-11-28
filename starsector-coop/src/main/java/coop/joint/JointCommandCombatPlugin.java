@@ -142,12 +142,13 @@ public class JointCommandCombatPlugin extends BaseEveryFrameCombatPlugin {
             if (partnerInBattle == null) {
                 partnerInBattle = partnerMirrorOnOurSide();
                 CoopLog.info(JointCommandCombatPlugin.class, "Coop joint command " + (partnerInBattle
-                        ? "active: mode " + settings.mode() + ", cp " + settings.cpMode() : "idle: no partner fleet here"));
+                        ? "active: mode " + settings.mode() + ", cp " + settings.cpMode() : "idle: no partner fleet here (a partner who joined still flies)"));
                 if (partnerInBattle) {
                     resolveKeys();
                 }
             }
             if (!partnerInBattle) {
+                flyWithoutJointCommand();
                 return;
             }
             if (engine.isCombatOver()) {
@@ -667,6 +668,23 @@ public class JointCommandCombatPlugin extends BaseEveryFrameCombatPlugin {
      * custom-data contract), or takes it away once it goes stale. A screen aim (from a video of this
      * screen) is placed with this machine's own view.
      */
+    /**
+     * No partner fleet in this battle, so no joint command, but join any battle may still have handed
+     * the partner a ship here as Cooperative Combat player 2: their keys and mouse still count. Every
+     * other line (an order, a map line) needs joint command and is dropped, as it was before.
+     */
+    private void flyWithoutJointCommand() {
+        if (engine.isCombatOver()) {
+            finish();
+            return;
+        }
+        long nowMillis = System.currentTimeMillis();
+        for (String body : JointHooks.drainRemoteOrders()) {
+            remotePilot.offer(body, nowMillis);
+        }
+        publishRemotePilot(nowMillis);
+    }
+
     private void publishRemotePilot(long nowMillis) {
         String key = JointRemotePilot.key(pilotPlayer);
         Map<String, Object> value = remotePilot.publishable(nowMillis, (fx, fy) -> {

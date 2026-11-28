@@ -15,6 +15,8 @@ package coop.ui;
  *   <li>{@link #CONNECTING} — the session does not exist yet.</li>
  *   <li>{@link #MARK} — the log marker's note box, which is the only one of these a player asked
  *   for on purpose and the only one that is safe to simply not show.</li>
+ *   <li>{@link #JOIN_BATTLE} — "join this battle" on the screen of the player who is not fighting;
+ *   it closes for any of the above and comes back when the slot is free.</li>
  *   <li>{@link #JOINT_MAP} — the partner's tactical map during the other player's battle; it closes
  *   for any of the above and comes back when the slot is free.</li>
  * </ol>
@@ -28,6 +30,8 @@ public enum CoopDialogArbiter {
     LOBBY,
     CONNECTING,
     MARK,
+    /** Archon track: join any battle ({@code coop.joint.JoinBattleController}). */
+    JOIN_BATTLE,
     /** Archon track: the partner's tactical map ({@code coop.joint.JointMapController}). */
     JOINT_MAP;
 

@@ -159,9 +159,104 @@ public final class CoOpEveryFrameCombatPlugin extends BaseEveryFrameCombatPlugin
 
     //See if the players have requested to use a different ship than the one they currently have
     private void handleShipChange(CombatEngineAPI engine){
+        handlePilotRequests(engine);
         for(PlayerAiData aiData : _playerAiData){
             playerShipSelect(engine, aiData);
         }
+        publishPilotedShips(engine);
+    }
+
+    /**
+     * starsector-coop pairing, join any battle: starsector-coop asks for a ship on behalf of the other
+     * player, who flies it over a stream with this player's keys (STARSECTOR_COOP_PAIRING.md).
+     * Runs here, in the render pass, so a pick made while combat is paused lands at once.
+     */
+    private void handlePilotRequests(CombatEngineAPI engine){
+        Map<String, Object> data = engine.getCustomData();
+        for (int playerId = 2; playerId <= 3; playerId++) {
+            String requestKey = PartnerShips.PILOT_REQUEST_PREFIX + playerId;
+            Object raw = data.get(requestKey);
+            if (raw == null) continue;
+            PartnerShips.PilotRequest request = PartnerShips.parsePilotRequest(raw);
+            if (request == null) {
+                data.remove(requestKey);
+                continue;
+            }
+            PlayerAiData aiData = aiDataFor(playerId);
+            if (aiData == null) {
+                answerPilotRequest(data, playerId, request.seq, false, "player " + playerId + " has no keys set in Cooperative Combat");
+                continue;
+            }
+            if (request.isRelease()) {
+                ShipAPI old = aiData.currentShip;
+                aiData.currentShip = null;
+                if (old != null) old.resetDefaultAI();
+                aiData.autoPilotDone = true;
+                aiData.pilotRequested = true;
+                answerPilotRequest(data, playerId, request.seq, true, old == null ? "" : old.getId());
+                log.info("Player " + playerId + " let go of " + (old == null ? "no ship" : old.getName()) + " (starsector-coop request " + request.seq + ")");
+                continue;
+            }
+            ShipAPI ship = null;
+            for (ShipAPI s : engine.getShips()) {
+                if (s != null && request.shipId.equals(s.getId())) {
+                    ship = s;
+                    break;
+                }
+            }
+            int flownBy = 0;
+            for (PlayerAiData other : _playerAiData) {
+                if (other != aiData && other.currentShip != null && other.currentShip == ship) {
+                    flownBy = other.playerConfig.playerId;
+                }
+            }
+            PartnerShips.PilotDecision decision = PartnerShips.decidePilot(ship != null, ship != null && ship.isAlive(),
+                    ship != null && ship.getOwner() == 0, ship != null && ship == engine.getPlayerShip(),
+                    ship != null && ship.getAI() != null, flownBy, ship != null && ship == aiData.currentShip);
+            if (decision.waitForAi) continue; // just deployed: try again next frame
+            if (!decision.assign) {
+                answerPilotRequest(data, playerId, request.seq, false, decision.refusal);
+                log.info("Player " + playerId + " cannot take " + request.shipId + ": " + decision.refusal);
+                continue;
+            }
+            if (aiData.currentShip != ship) {
+                ShipAPI old = aiData.currentShip;
+                aiData.currentShip = ship;
+                if (old != null) old.resetDefaultAI();
+                ship.setShipAI(new CoOpShipAI(ship, aiData.playerConfig, getDefaultAutoFireForShip(ship)));
+                Global.getSoundPlayer().playUISound("ui_button_pressed",1f, 0.5f);
+            }
+            // the auto-pilot hand-off and the last-ship restore must not undo the pick
+            aiData.autoPilotDone = true;
+            aiData.pilotRequested = true;
+            answerPilotRequest(data, playerId, request.seq, true, ship.getId());
+            log.info("Player " + playerId + " now flies " + ship.getName() + " (starsector-coop request " + request.seq + ")");
+        }
+    }
+
+    private static void answerPilotRequest(Map<String, Object> data, int playerId, long seq, boolean ok, String detail){
+        data.remove(PartnerShips.PILOT_REQUEST_PREFIX + playerId);
+        data.put(PartnerShips.PILOT_RESULT_PREFIX + playerId, PartnerShips.pilotResult(seq, ok, detail));
+    }
+
+    /** starsector-coop pairing: which ship each player flies, so its ship list can say so. */
+    private void publishPilotedShips(CombatEngineAPI engine){
+        Map<String, Object> data = engine.getCustomData();
+        for (PlayerAiData aiData : _playerAiData) {
+            String key = PartnerShips.PILOTED_SHIP_PREFIX + aiData.playerConfig.playerId;
+            if (aiData.currentShip != null && aiData.currentShip.isAlive() && getCoOpAi(aiData.currentShip) != null) {
+                data.put(key, aiData.currentShip.getId());
+            } else {
+                data.remove(key);
+            }
+        }
+    }
+
+    private static PlayerAiData aiDataFor(int playerId){
+        for (PlayerAiData aiData : _playerAiData) {
+            if (aiData.playerConfig != null && aiData.playerConfig.playerId == playerId) return aiData;
+        }
+        return null;
     }
 
     private void playerShipSelect(CombatEngineAPI engine, PlayerAiData aiData){
@@ -197,7 +292,7 @@ public final class CoOpEveryFrameCombatPlugin extends BaseEveryFrameCombatPlugin
         }
 
         // if the player doesn't have a ship, and it's near the beginning of battle, try to give them the last ship they had
-        else if(aiData.currentShip == null && aiData.lastUsedShipName != null &&
+        else if(aiData.currentShip == null && aiData.lastUsedShipName != null && !aiData.pilotRequested &&
                 engine.getTotalElapsedTime(false) > 1 && engine.getTotalElapsedTime(false) < 2
                 // starsector-coop pairing: not while the partner's flagship hand-off is still to come
                 && PartnerShips.mayRestoreLastShip(aiData.playerConfig.autoPilotPartnerFlagship,
@@ -418,6 +513,8 @@ public final class CoOpEveryFrameCombatPlugin extends BaseEveryFrameCombatPlugin
         _frameCount = 0;
         _playerAiData = new ArrayList<>();
         _shipDefaultAutofire = new HashMap<>();
+        // starsector-coop pairing: this build takes pilot requests (join any battle)
+        engine.getCustomData().put(PartnerShips.PILOT_REQUESTS_KEY, Boolean.TRUE);
 
         try {
             // setup our select ship commands
@@ -475,6 +572,8 @@ public final class CoOpEveryFrameCombatPlugin extends BaseEveryFrameCombatPlugin
         public ShipAPI currentShip;
         /** starsector-coop pairing: the flagship hand-off happens at most once per battle. */
         public boolean autoPilotDone;
+        /** starsector-coop pairing: starsector-coop picked this player's ship; no restore after that. */
+        public boolean pilotRequested;
 
         public PlayerAiData(PlayerConfig playerConfig, KeyToCommand selectShipCommand, KeyToCommand nextTargetCommand, KeyToCommand prevTargetCommand, String lastUsedShipName){
             this.playerConfig = playerConfig;

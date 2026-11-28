@@ -11,7 +11,8 @@ package coop.joint;
  *   <tr><td>{@value #JOINT_ORDER}</td><td>partner to fighter, during combat</td><td>reliable, in order;
  *       must be drained from the combat frame</td><td>{@link JointOrderCodec#encode}, or a
  *       {@link JointMapWatch} or {@link JointViewWatch} line saying whether the partner's map or
- *       battle view is open, or a {@link JointPilotInput} line (the partner's keys and mouse)</td></tr>
+ *       battle view is open, a {@link JointPilotInput} line (the partner's keys and mouse), or a
+ *       {@link JoinBattleWire} request to fly a ship of the battle</td></tr>
  *   <tr><td>{@value #JOINT_ORDER_ACK}</td><td>fighter to partner</td><td>reliable</td>
  *       <td>{@link JointOrderCodec#encodeAck}</td></tr>
  *   <tr><td>{@value #JOINT_TACTICAL}</td><td>fighter to partner, about 7 Hz while the partner's map is

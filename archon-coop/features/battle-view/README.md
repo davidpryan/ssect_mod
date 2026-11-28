@@ -165,7 +165,7 @@ Partner's log:
 | `JointViewWatch` | both | `JW1|open` every 2 s while the view is open, `JW1|closed` when it closes, inside `JOINT_ORDER`; the stream stops 6 s after the last `open` |
 | `JointCommandCombatPlugin` | fighter | streams `JOINT_VIEW` at the set rate while the view is open (also from the paused render pass) |
 | `JointViewSession`, `JointViewModel`, `JointViewClock` | partner | play frames back on the fighter's clock about two frames behind, ships interpolated, shots moved on their velocity, coasting at most 250 ms when frames stop |
-| `JointBattleViewPanel`, `JointViewSprites` | partner | draws with `SpriteAPI` and GL11 in world units under one matrix; sends the keys and mouse as `JP1` lines (`JointPilotSender`) |
+| `JointBattleViewPanel`, `JointViewSprites` | partner | draws with `SpriteAPI` and GL11 in world units under one matrix; sends the keys and mouse as `JK1` lines (`JointPilotSender`) |
 | `RemotePilot`, `KeyToCommand`, `CoOpShipAI` | Cooperative Combat fork | read `coop.remotePilot.p2` as player 2's keys and aim; write `coop.ccPilot.p2` (the ship player 2 flies) |
 
 ## Checks run
