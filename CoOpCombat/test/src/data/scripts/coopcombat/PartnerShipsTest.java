@@ -5,7 +5,9 @@ import org.junit.Test;
 
 import java.util.Arrays;
 import java.util.Collections;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
@@ -55,5 +57,34 @@ public class PartnerShipsTest {
     public void keysMatchStarsectorCoop() {
         assertEquals("coop.partnerShip", PartnerShips.PARTNER_SHIP_KEY);
         assertEquals("coop.partnerFlagship", PartnerShips.PARTNER_FLAGSHIP_KEY);
+        assertEquals("coop.orderModifierKey", PartnerShips.ORDER_MODIFIER_KEY);
+        assertEquals("coop.ccKeys.p", PartnerShips.KEYS_PREFIX);
+    }
+
+    @Test
+    public void orderModifierPausesKeysOnlyWhilePublishedAndHeld() {
+        PartnerShips.KeyState rightCtrlDown = new PartnerShips.KeyState() {
+            @Override
+            public boolean isDown(int keyCode) {
+                return keyCode == 157;
+            }
+        };
+        assertTrue(PartnerShips.orderModifierHeld(157, rightCtrlDown));
+        assertFalse(PartnerShips.orderModifierHeld(29, rightCtrlDown));
+        assertFalse("nothing published: shipped behaviour", PartnerShips.orderModifierHeld(null, rightCtrlDown));
+        assertFalse(PartnerShips.orderModifierHeld("157", rightCtrlDown));
+        assertFalse(PartnerShips.orderModifierHeld(0, rightCtrlDown));
+    }
+
+    @Test
+    public void publishedKeysDropUnsetBindings() {
+        Map<String, Integer> raw = new HashMap<>();
+        raw.put("FIRE", 82);
+        raw.put("VENT_FLUX", 0);
+        raw.put("SELECT_SHIP", null);
+        Map<String, Integer> out = PartnerShips.publishedKeys(raw);
+        assertEquals(1, out.size());
+        assertEquals(Integer.valueOf(82), out.get("FIRE"));
+        assertTrue(PartnerShips.publishedKeys(null).isEmpty());
     }
 }

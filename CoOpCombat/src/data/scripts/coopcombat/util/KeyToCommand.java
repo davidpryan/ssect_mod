@@ -1,5 +1,7 @@
 package data.scripts.coopcombat.util;
 
+import com.fs.starfarer.api.Global;
+import com.fs.starfarer.api.combat.CombatEngineAPI;
 import com.fs.starfarer.api.combat.ShipCommand;
 import org.lwjgl.input.Keyboard;
 
@@ -29,6 +31,12 @@ public class KeyToCommand{
 
     public boolean shouldGiveCommand(){
         boolean keyDown = Keyboard.isKeyDown(keyIndex);
+        // starsector-coop pairing: while its order modifier is held these keys give fleet orders,
+        // so the ship ignores them. Remembering the press keeps a toggle from firing on release.
+        if (orderModifierHeld()) {
+            wasPressed = keyDown;
+            return false;
+        }
         boolean ret = keyDown;
 
         // toggle behavior means we only care the first time we see you pressed (you have to be depressed before you cna be active again)
@@ -38,6 +46,19 @@ public class KeyToCommand{
 
         wasPressed = keyDown;
         return ret;
+    }
+
+    private static boolean orderModifierHeld() {
+        try {
+            CombatEngineAPI engine = Global.getCombatEngine();
+            if (engine == null) {
+                return false;
+            }
+            return PartnerShips.orderModifierHeld(engine.getCustomData().get(PartnerShips.ORDER_MODIFIER_KEY),
+                    Keyboard::isKeyDown);
+        } catch (Throwable t) {
+            return false;
+        }
     }
 
 }

@@ -13,10 +13,21 @@ starsector-coop has not tagged ships, so the mod plays exactly as before unless 
 How it is used: your fleet joins your partner's battle as AI allies (starsector-coop's ally toggle).
 You watch their screen over Parsec or Steam Remote Play, and your keys reach their game as player 2.
 
-The contract is two ship custom-data keys, `coop.partnerShip` and `coop.partnerFlagship`, written by
-starsector-coop. Neither mod depends on the other at compile time.
+Fleet orders on your own keys: with starsector-coop's joint command on, holding **Right Ctrl** and
+pressing one of your player 2 keys gives your AI ships an order instead of flying your ship (for
+example Right Ctrl + your Fire key sends your ships at your target, Right Ctrl + Pilot Next Ship
+deploys your next ship). While Right Ctrl is held this mod ignores every player's keys, so the ship
+you fly does not also fire, turn or vent. In a battle without starsector-coop nothing changes.
 
-Changed files: `util/PartnerShips.java` (new), `settings/PlayerConfig.java`,
+The contract is engine and ship custom data only. Neither mod depends on the other at compile time.
+
+| Key | Written by | What it is |
+| --- | --- | --- |
+| `coop.partnerShip`, `coop.partnerFlagship` (ship custom data, `Boolean.TRUE`) | starsector-coop | the partner's ships and flagship |
+| `coop.ccKeys.p2`, `coop.ccKeys.p3` (engine custom data, `Map<String, Integer>`) | this mod, at combat start | each player's bindings, action name to LWJGL key code, so starsector-coop's orders follow them |
+| `coop.orderModifierKey` (engine custom data, `Integer`) | starsector-coop, when its order keys are live | the key that, while held, pauses this mod's keys |
+
+Changed files: `util/PartnerShips.java` (new), `util/KeyToCommand.java`, `settings/PlayerConfig.java`,
 `CoOpEveryFrameCombatPlugin.java`, `data/config/LunaSettings.csv`, and the test
 `PartnerShipsTest.java`.
 

@@ -343,6 +343,22 @@ public final class CoOpEveryFrameCombatPlugin extends BaseEveryFrameCombatPlugin
         return shipsAndDistance;
     }
 
+    /** starsector-coop pairing: lets it put partner fleet orders on this player's keys. */
+    private static void publishKeysForStarsectorCoop(CombatEngineAPI engine, PlayerConfig playerConfig) {
+        try {
+            java.util.Map<String, Integer> keys = new java.util.HashMap<>();
+            for (java.util.Map.Entry<String, ActionKeyIndex> e : playerConfig.actionToKey.entrySet()) {
+                if (e.getValue() != null) {
+                    keys.put(e.getKey(), e.getValue().index);
+                }
+            }
+            engine.getCustomData().put(PartnerShips.KEYS_PREFIX + playerConfig.playerId,
+                    PartnerShips.publishedKeys(keys));
+        } catch (Throwable t) {
+            log.warn("Could not publish player " + playerConfig.playerId + " keys for starsector-coop", t);
+        }
+    }
+
     @Override
     public void init(CombatEngineAPI engine) {
         this.engine = engine;
@@ -370,6 +386,7 @@ public final class CoOpEveryFrameCombatPlugin extends BaseEveryFrameCombatPlugin
                 PlayerAiData aiData = new PlayerAiData(playerConfig, selectShipCommand, nextTargetCommand, prevTargetCommand, getLastUsedShipName(playerConfig.playerId));
                 _playerAiData.add(aiData);
                 log.info(aiData);
+                publishKeysForStarsectorCoop(engine, playerConfig);
             }
         } catch (Exception e){
             log.error("Error in CoOpEveryFrameCombatPlugin.init  reason: " + e.getMessage(), e);
