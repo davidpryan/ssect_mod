@@ -1,6 +1,6 @@
 # Codebase Map
 
-Orientation map for the Starsector co-op mod. Last checked against the tree on 2026-11-28 (0.2.2 RC9 port plus the Archon-track branch, through `archon/shared-bounties`, Follow Partner smoothing, the usability pass remote pilot and the battle stream).
+Orientation map for the Starsector co-op mod. Last checked against the tree on 2026-11-28 (0.2.2 RC9 port plus the Archon-track branch, through `archon/shared-bounties`, Follow Partner smoothing, the usability pass, remote pilot and the battle stream).
 
 P26 remains PARTIAL. M1/M2, shared wrecks and M3 are accepted within their recorded scope. M4/M5 have bounded MCP execution, lifecycle and travel evidence; native visual acceptance remains open. Guest-proximity encounter triggering remains unbuilt. Decisions and deferred gates live in [the plan](COOP_MP_IMPLEMENTATION_PLAN_V1.md#phase-26-hyperspace-ambient-world-replication-post-v1--slipstreams--abyssal-encounters); dated M3, M4 and M4/M5 acceptance reports retain the run history.
 
@@ -348,8 +348,9 @@ Owns: every wire type, since the enum lives here.
     (`JointJpeg`, `JointStreamEncoder`) and sends `JOINT_FRAME` (coalesced, high frequency) while
     the partner's `JS1` lines (`JointStreamWatch`) say the view is open, at most
     `coop.joint.stream.inFlight` frames unacknowledged (`JointStreamPacer`). The partner's
-    `JointStreamView` decodes and acks, `JointStreamPanel` draws it inside `JointMapDialog`, and
-    `JointStreamPilot` flies through the remote pilot with screen aims. Settings are
+    `JointStreamView` decodes and acks, `JointStreamPanel` draws it inside `JointMapDialog` (Tab to
+    the map) or `JointStreamWindow` (the join prompt, `JoinBattleDialog`), and `JointStreamPilot`
+    flies through the remote pilot with screen aims. Frame bodies are `JI1`, notices `JI0`. Settings are
     `coop.joint.stream.*` on the fighting machine (`JointStreamSettings`).
 
   Host policies are `coop.joint.mode`, `coop.joint.cp` and `coop.joint.doctrine` (the shared
