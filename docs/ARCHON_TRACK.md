@@ -42,9 +42,18 @@ wallets that start equal and apply the same changes stay equal.
 - **Colony income.** Unchanged and still correct: each engine banks the full net and deducts half
   (+50% each); mirrored, each wallet gains the full net.
 - **Gift row.** Refuses with "you share one treasury" while the treasury runs.
-- **Known edges.** Two spends in the same instant can dip below zero for a moment. A fleet wipe's
-  20% respawn loss comes out of the shared pot. Storage unlocks still bill a fee on each engine.
-  Drift is logged (`Coop shared treasury drift`), never corrected.
+- **One whole-number balance.** Every 15 s the host sends its whole balance (`treasury:sync:<n>`)
+  and the guest writes it exactly, as its own never-echoed write. Float rounding above 16,777,216
+  credits, a month-end clamp, or any write the mirror missed is healed there.
+- **Storage fee once.** Storage is shared, so only the host pays it: once per settled month the guest
+  refunds its own storage line (the refund mirrors, so the host nets zero from it).
+- **Month-end debt on the host.** When vanilla clamps the guest's wallet at zero, the clamped-away
+  part goes to the pot as an adjustment and the guest's debt record is cleared, so the pot pays the
+  guest's month exactly once and only the host carries debt. Persistent key
+  `coop.sharedTreasury.settledMonth` stops a reload repeating it.
+- **Fleet wipe.** The respawn's 20% loss happens on the wiped player's machine only and mirrors like
+  any change, so the shared pot loses it once.
+- **Known edge.** Two spends in the same instant can dip below zero for a moment.
 
 ## Shared experience design
 

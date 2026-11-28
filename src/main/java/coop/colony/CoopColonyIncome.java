@@ -237,7 +237,7 @@ public final class CoopColonyIncome {
     }
 
     /** The month vanilla just settled and paid out. Null when there is no campaign to read. */
-    static MonthlyReport settledReport() {
+    public static MonthlyReport settledReport() {
         try {
             if (Global.getSector() == null) {
                 return null;

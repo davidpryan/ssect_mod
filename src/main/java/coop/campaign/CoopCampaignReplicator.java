@@ -7334,9 +7334,64 @@ public final class CoopCampaignReplicator
             return;
         }
         try {
+            if (isGuest()) {
+                settleGuestMonthEnd();
+            }
             sharedTreasury.tick();
+            long nowMillis = System.currentTimeMillis();
+            if (isHost() && nowMillis - lastTreasurySyncMillis >= TREASURY_SYNC_INTERVAL_MILLIS) {
+                if (sharedTreasury.sendSync()) {
+                    lastTreasurySyncMillis = nowMillis;
+                }
+            }
         } catch (RuntimeException | LinkageError ex) {
             CoopLog.warn(CoopCampaignReplicator.class, "Coop shared treasury tick failed", ex);
+        }
+    }
+
+    /** How often the host writes its whole balance to the guest's wallet. */
+    static final long TREASURY_SYNC_INTERVAL_MILLIS = 15_000L;
+    private long lastTreasurySyncMillis;
+
+    /** Persistent-data key: the settled monthly report the guest last corrected. */
+    static final String TREASURY_MONTH_KEY = "coop.sharedTreasury.settledMonth";
+
+    /**
+     * Guest only, once per settled month, so the shared pot is billed the way one player would be.
+     * Storage is shared, so the fee is the host's alone: the guest refunds its own copy (the refund
+     * mirrors like any change, so the host's net from it is zero). Debt is settled on the host: when
+     * vanilla clamped the guest's wallet at zero, the clamped-away part is sent to the pot as an
+     * adjustment and the guest's own debt record is cleared, so next month does not bill it again.
+     */
+    private void settleGuestMonthEnd() {
+        com.fs.starfarer.api.campaign.econ.MonthlyReport report = CoopColonyIncome.settledReport();
+        SectorAPI sector = Global.getSector();
+        if (report == null || sector == null) {
+            return;
+        }
+        long stamp = report.getTimestamp();
+        Object seen = sector.getPersistentData().get(TREASURY_MONTH_KEY);
+        if (!(seen instanceof Long)) {
+            // First frame with the treasury on: the month already settled predates it.
+            sector.getPersistentData().put(TREASURY_MONTH_KEY, stamp);
+            return;
+        }
+        if ((Long) seen == stamp) {
+            return;
+        }
+        sector.getPersistentData().put(TREASURY_MONTH_KEY, stamp);
+        long fee = CoopSharedTreasury.storageFee(report.getRoot() == null ? null
+                : report.getRoot().getChildren().get(com.fs.starfarer.api.campaign.econ.MonthlyReport.STORAGE));
+        if (fee > 0L && new CoopCreditTransfer.LiveEngine().addCredits(fee)) {
+            CoopLog.info(CoopCampaignReplicator.class, "Coop shared treasury: refunded this side's storage"
+                    + " fee of " + fee + "; the host pays storage for both");
+        }
+        int debt = report.getDebt();
+        if (debt > 0) {
+            sharedTreasury.addAdjustment(-debt);
+            report.setDebt(0);
+            CoopLog.info(CoopCampaignReplicator.class, "Coop shared treasury: moved this side's month-end"
+                    + " debt of " + debt + " to the shared pot (the host settles it)");
         }
     }
 
@@ -7386,6 +7441,24 @@ public final class CoopCampaignReplicator
         @Override
         public boolean addCredits(long delta) {
             return wallet.addCredits(delta);
+        }
+
+        @Override
+        public boolean setValue(long value) {
+            try {
+                SectorAPI sector = Global.getSector();
+                com.fs.starfarer.api.campaign.CampaignFleetAPI fleet =
+                        sector == null ? null : sector.getPlayerFleet();
+                com.fs.starfarer.api.campaign.CargoAPI cargo = fleet == null ? null : fleet.getCargo();
+                if (cargo == null || cargo.getCredits() == null) {
+                    return false;
+                }
+                cargo.getCredits().set(value);
+                return true;
+            } catch (RuntimeException | LinkageError ex) {
+                CoopLog.warn(CoopCampaignReplicator.class, "Coop shared treasury: could not write " + value, ex);
+                return false;
+            }
         }
 
         @Override

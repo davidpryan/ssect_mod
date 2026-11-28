@@ -37,6 +37,7 @@ Everything the mod writes into the sector's persistent data is in the table belo
 | `coop.options.<key>`, `coop.optionsPolicyVersion` | `coop.config.CoopOptionsPolicy.persist` (host only) | `CoopOptionsPolicy.ensureSeeded`, where a stored value beats the install default |
 | `coop.sharedTreasury.seeded` | `CoopCampaignReplicator.TreasuryEngine.markSeeded`, on both clients, the first session the shared treasury runs | `TreasuryEngine.seeded`, so a reload never merges the two wallets a second time |
 | `coop.sharedXp.seeded` | `CoopCampaignReplicator.XpEngine.markSeeded`, on both clients, the first session shared experience runs | `XpEngine.seeded`, so a reload never repeats the catch-up |
+| `coop.sharedTreasury.settledMonth` | `CoopCampaignReplicator.settleGuestMonthEnd` (guest only): the settled monthly report it last corrected | the same method, so a reload never refunds a storage fee or moves a debt twice |
 
 Two sector-memory flags ride alongside: `$coopStatsPinned` (`CoopSessionStatsIntel`) and `$coopOptionsPinned` (`CoopOptionsPage`) remember whether the player pinned those intel pages.
 
