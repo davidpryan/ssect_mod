@@ -1,3 +1,4 @@
+import base64
 import contextlib
 import io
 import json
@@ -155,12 +156,22 @@ class CliTest(unittest.TestCase):
                         os.path.join(app, "Contents", "Resources", "Java", "starsector.log"))
         with open(os.path.join(host, "saves", "common", "coop_viewcheck.json.data"), "w") as handle:
             handle.write("{}")
+        # Record mode (issue #132): a base64 JPEG shot, a junk one, and a rolled log.
+        with open(os.path.join(guest, "saves", "common", "coop_rec_1_0000.jpg.b64.data"), "w") as handle:
+            handle.write(base64.b64encode(b"\xff\xd8\xff\xe0 fake jpeg").decode("ascii"))
+        with open(os.path.join(guest, "saves", "common", "coop_rec_1_0001.jpg.b64.data"), "w") as handle:
+            handle.write("not a picture")
+        with open(os.path.join(host, "Contents", "Resources", "Java", "starsector.log.1"), "w") as handle:
+            handle.write("older\n")
         out = os.path.join(self.root, "c")
         code, said = self.run_cli("collect", "--host", host, "--guest", guest, "--out", out)
         self.assertEqual(0, code, said)
         collected = os.path.join(out, os.listdir(out)[0])
         self.assertTrue(os.path.isfile(os.path.join(collected, "host", "coop_viewcheck.json.data")),
                         "the battle view check's report rides in the logs zip")
+        shots = os.path.join(collected, "guest", "record-shots")
+        self.assertEqual(["coop_rec_1_0000.jpg"], os.listdir(shots), "record shots come back as .jpg files")
+        self.assertTrue(os.path.isfile(os.path.join(collected, "host", "starsector.log.1")), "rolled logs too")
         code, said = self.run_cli("analyze", "--host", os.path.join(collected, "host"),
                                   "--guest", os.path.join(collected, "guest"), "--out", out)
         self.assertEqual(0, code, said)

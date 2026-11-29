@@ -72,6 +72,9 @@ public final class CoopSelfTest implements EveryFrameScript {
         }
         active = null;
         CoopSelfTestPlan.Mode mode = CoopSelfTestPlan.parse(System.getProperty(CoopSelfTestPlan.PROPERTY));
+        if (mode == CoopSelfTestPlan.Mode.OFF && CoopRecordMode.on()) {
+            mode = CoopSelfTestPlan.Mode.RECORD; // record mode keeps the state timeline too (issue #132)
+        }
         if (mode == CoopSelfTestPlan.Mode.OFF) {
             return;
         }

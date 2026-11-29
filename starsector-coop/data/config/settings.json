@@ -8,7 +8,8 @@
 		"coopJointProbePlugin":"coop.joint.JointCommandProbePlugin",
 		"coopJointStreamPlugin":"coop.joint.JointStreamCombatPlugin",
 		"coopTestHarnessPlugin":"coop.debug.CoopTestHarnessCombatPlugin",
-		"coopViewCheckPlugin":"coop.joint.JointViewCheckCombatPlugin"
+		"coopViewCheckPlugin":"coop.joint.JointViewCheckCombatPlugin",
+		"coopRecordPlugin":"coop.debug.CoopRecordCombatPlugin"
 	},
 	"graphics":{
 		"coop_abilities":{
@@ -26,5 +27,6 @@
 	"comment_coopJointStreamPlugin":"Archon track battle stream: while the partner's Watch and fly view is open, grabs this screen, JPEG-encodes it and sends it to the partner (JOINT_FRAME). Inert while coop.joint.mode is OFF, outside campaign battles, or until the partner asks; -Dcoop.joint.stream=false turns it off.",
 	"comment_coopJointProbePlugin":"Archon track: one-battle probe of how vanilla treats allied ships under orders. Inert unless -Dcoop.joint.probe is set.",
 	"comment_coopTestHarnessPlugin":"Test bot (archon-coop/test-bot): runs the combat script the agent bridge's battle verb armed (destroy enemies, optionally a partner ship, end the battle) and logs a census. Inert unless a script is armed, which needs -Dcoop.debug.bridge.",
+	"comment_coopRecordPlugin":"Issue #132 record mode for real play: a screenshot every 20 s of a battle into saves/common. Inert unless -Dcoop.record=1.",
 	"comment_coopViewCheckPlugin":"Archon track battle view content check: in the first Simulator or mission battle with -Dcoop.viewcheck=1, fires one shot of every weapon at a clear spot and checks the partner's view can draw it. A campaign battle only after the bridge verb viewcheck armed it."
 }

@@ -450,6 +450,9 @@ public class CoopModPlugin extends BaseModPlugin {
         // archon-coop/test-bot: dormant unless -Dcoop.selftest=record|script; a transient recorder that
         // writes this copy's state timeline into saves/common for the offline analyzer.
         coop.debug.CoopSelfTest.install(Global.getSector());
+        // Issue #132: record mode for real play (-Dcoop.record=1): debug logging, the state timeline and
+        // a screenshot now and then into saves/common. Checks, drives and changes nothing; dormant when off.
+        coop.debug.CoopRecordMode.onGameLoad(Global.getSector());
         // Archon track: the battle view's content check over every weapon, hull, wing and system.
         // Dormant unless -Dcoop.viewcheck=1; writes saves/common/coop_viewcheck.json once per launch.
         coop.joint.JointViewCheck.onGameLoad();
