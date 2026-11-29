@@ -84,6 +84,13 @@
     },
     {
       "sev": "scope",
+      "sevLabel": "Archon track",
+      "head": "Live-check hidden bases and guest support fleets",
+      "state": "built and unit-tested; never run in a game",
+      "body": "Open a pirate or Pather base's system on both games. Pass: same spot, same name. The guest calls a resupply fleet and a task force. Pass: one fleet on the host, shown on both intel screens, that follows, resupplies and takes orders from either player. Steps: <code>ARCHON_TRACK.md</code> checks HB1 to HB4 and SF1 to SF11."
+    },
+    {
+      "sev": "scope",
       "sevLabel": "before public listing",
       "head": "Publication follow-ups: forum-thread metadata and the COOP TEST start",
       "state": "post-sign-off reminders; Phase 23 is complete",

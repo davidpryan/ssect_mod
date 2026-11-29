@@ -2579,12 +2579,18 @@ class CoopNetPumpTest {
      * reconnect may hold a mirrored faction the host no longer has, and nothing else on the wire
      * ever corrects it. So every host pump in this file emits one extra {@code WORLD_DELTA} on its
      * first advance, which has nothing to do with what these rows pin.
+     *
+     * <p>The support fleet set is sent the same way and for the same reason: once on the first
+     * tick, empty or not, so a guest whose save still holds a stand-in for a fleet that is gone
+     * drops it. That one {@code COLONY_MGMT} with the {@code sfleet} field is left out here too.
      */
     static List<CoopMessages.Message> sentWithoutCommissionBaseline(RecordingNetService service) {
         return service.sent.stream()
                 .filter(m -> m.type() != CoopMessages.Type.WORLD_DELTA
                         || !coop.campaign.CoopWorldDelta.Kind.COMMISSION.name()
                                 .equals(CoopMessages.requiredPayloadString(m, "kind")))
+                .filter(m -> m.type() != CoopMessages.Type.COLONY_MGMT
+                        || CoopMessages.optionalPayloadString(m, CoopMessages.SUPPORT_FLEET_FIELD, null) == null)
                 .toList();
     }
 
