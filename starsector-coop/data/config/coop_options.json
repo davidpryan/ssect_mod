@@ -274,6 +274,12 @@
 	# true|false | applies: within a few seconds | Archon track
 	"coop.sharedContacts":true,
 
+	# Archon track. true shows the guest a read-only copy of the host's colony crisis meter for the
+	# shared colonies (progress, what is coming, the factors and the hardest-hit systems). The crises
+	# still run only in the host's game. false shows the guest only the warnings for attacks on the way.
+	# true|false | applies: within a few seconds | Archon track
+	"coop.sharedCrisisMeter":true,
+
 	# Archon track. true lets a player watch the partner's conversations: while one of you talks to
 	# someone, trades or meets a fleet, the other gets a message-feed line and can press the
 	# listen-in key (coop.listenKey, L) to open a read-only copy that follows the text, the options

@@ -3,9 +3,12 @@ package coop.config;
 import org.json.JSONException;
 import org.json.JSONObject;
 import org.junit.jupiter.api.Test;
+import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.LinkedHashMap;
+import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -164,28 +167,46 @@ class CoopArchonModeTest {
         assertFalse(CoopArchonMode.on(policy(), CoopOptionsRegistry.SHARED_XP));
     }
 
+    /**
+     * Every old combination that can behave differently. The move reads, for each rule, only Archon
+     * mode, the joint mode, whether any rule was on, and that rule's own switch; so no rules on, each
+     * rule alone, every pair (each rule off beside another that is on) and all of them cover every
+     * path. Trying all 2^n combinations instead doubled this test's time with every new rule (over six
+     * minutes at 22), and would overflow the mask at 31.
+     */
     @Test
     void theMoveKeepsWhatWasInForceForEveryOldCombination() {
         String[] modes = {"OFF", "OWN_SHIPS"};
-        for (int mask = 0; mask < (1 << (CoopArchonMode.COVERED_ORDER.size() + 1)); mask++) {
-            for (String mode : modes) {
-                Map<String, String> old = new HashMap<>();
-                old.put(CoopOptionsRegistry.ARCHON_MODE, String.valueOf((mask & 1) != 0));
-                for (int i = 0; i < CoopArchonMode.COVERED_ORDER.size(); i++) {
-                    old.put(CoopArchonMode.COVERED_ORDER.get(i), String.valueOf((mask & (2 << i)) != 0));
+        List<String> rules = CoopArchonMode.COVERED_ORDER;
+        List<Set<String>> onSets = new ArrayList<>();
+        onSets.add(Set.of());
+        onSets.add(Set.copyOf(rules));
+        for (int i = 0; i < rules.size(); i++) {
+            onSets.add(Set.of(rules.get(i)));
+            for (int j = i + 1; j < rules.size(); j++) {
+                onSets.add(Set.of(rules.get(i), rules.get(j)));
+            }
+        }
+        for (Set<String> on : onSets) {
+            for (boolean archonOld : new boolean[] {false, true}) {
+                for (String mode : modes) {
+                    Map<String, String> old = new HashMap<>();
+                    old.put(CoopOptionsRegistry.ARCHON_MODE, String.valueOf(archonOld));
+                    for (String rule : rules) {
+                        old.put(rule, String.valueOf(on.contains(rule)));
+                    }
+                    old.put(CoopOptionsRegistry.JOINT_MODE, mode);
+                    Map<String, String> moved = CoopArchonMode.migrateFromEitherRule(old);
+                    boolean archonNew = Boolean.parseBoolean(moved.get(CoopOptionsRegistry.ARCHON_MODE));
+                    for (String key : rules) {
+                        boolean before = on.contains(key) || archonOld;
+                        boolean after = Boolean.parseBoolean(moved.get(key)) && archonNew;
+                        assertEquals(before, after, key + " for " + old);
+                    }
+                    String jointBefore = archonOld && "OFF".equals(mode) ? "CO_ADMIRALS" : mode;
+                    String jointAfter = archonNew ? moved.get(CoopOptionsRegistry.JOINT_MODE) : "OFF";
+                    assertEquals(jointBefore, jointAfter, "joint mode for " + old);
                 }
-                old.put(CoopOptionsRegistry.JOINT_MODE, mode);
-                Map<String, String> moved = CoopArchonMode.migrateFromEitherRule(old);
-                boolean archonOld = Boolean.parseBoolean(old.get(CoopOptionsRegistry.ARCHON_MODE));
-                boolean archonNew = Boolean.parseBoolean(moved.get(CoopOptionsRegistry.ARCHON_MODE));
-                for (String key : CoopArchonMode.COVERED_ORDER) {
-                    boolean before = Boolean.parseBoolean(old.get(key)) || archonOld;
-                    boolean after = Boolean.parseBoolean(moved.get(key)) && archonNew;
-                    assertEquals(before, after, key + " for " + old);
-                }
-                String jointBefore = archonOld && "OFF".equals(mode) ? "CO_ADMIRALS" : mode;
-                String jointAfter = archonNew ? moved.get(CoopOptionsRegistry.JOINT_MODE) : "OFF";
-                assertEquals(jointBefore, jointAfter, "joint mode for " + old);
             }
         }
     }
