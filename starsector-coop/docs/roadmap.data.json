@@ -1103,7 +1103,7 @@
       "theme": "economy",
       "track": "v1",
       "status": "built",
-      "summary": "Host-canonical storage, black market and military submarket on the same snapshot-on-open plus guest-delta path the open market uses. Shared storage at every market is how the two players park and exchange ships; ship listings gained weapon groups, hull damage, display name and module loadouts so a refitted ship survives the round trip. Hidden-base markets are paired across the two engines, and credits move between players from the Coop Options page.",
+      "summary": "Host-canonical storage, black market and military submarket on the same snapshot-on-open plus guest-delta path the open market uses. Shared storage at every market is how the two players park and exchange ships; ship listings gained weapon groups, hull damage, display name and module loadouts so a refitted ship survives the round trip. Entity-only abandoned-station markets resolve by exact market id (#111). Hidden-base markets are paired across the two engines, and credits move between players from the Coop Options page.",
       "introduces": [
         "submarketId on MARKET_OPEN / MARKET_SNAPSHOT / MARKET_TXN",
         "submarketCargo allowlist accessor (open, black, military, storage; local_resources denied)",
@@ -1114,6 +1114,7 @@
         "CREDITS_GRANT + Send credits row on the options page (addition B)"
       ],
       "residue": [
+        "#111: AS1–AS7 at Corvus, Yma and Mairaath; current-build diagnosis, reconnect and old guest-stock recovery remain unrun (#129/#52)",
         "two-instance smoke pending: refit round trip, non-colony unlock, black-market leftovers, commission-gated item, deposit across a cut, pirate base both ways, credits both ways",
         "red-team smoke additions: storage reconcile keeps identity, host killed mid-gift refunds, unlock right after a blip, commission ended while the guest is away, 30+ hull locker",
         "smuggling suspicion, blueprint learn-from-sale and price impact stay per engine",

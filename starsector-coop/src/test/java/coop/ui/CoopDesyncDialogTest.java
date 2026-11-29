@@ -82,6 +82,20 @@ class CoopDesyncDialogTest {
     // ------------------------------------------------------------- seed body
 
     @Test
+    void buildMismatchFeedNamesBothBuildsAndTheRemedy() {
+        for (String raw : List.of("coopGitCommit: host=abcdef123456 guest=123456abcdef-dirty",
+                "coopForksBuild: host=0.2.2/abcdef123456 guest=0.2.2/123456abcdef",
+                "coopBuildVersion: host=0.2.2 guest=0.2.1")) {
+            CoopDesyncReason reason = CoopDesyncReason.classify(raw, CoopDesyncReason.Source.HANDSHAKE);
+            String line = CoopDesyncDialog.feedLine(reason);
+            assertTrue(line.contains("host " + reason.hostCoopBuild()), line);
+            assertTrue(line.contains("guest " + reason.guestCoopBuild()), line);
+            assertTrue(line.contains("COOP-MODS"), line);
+            assertTrue(line.contains("install the same build on both games and restart"), line);
+        }
+    }
+
+    @Test
     void theSeedDialogGivesBothRemediesInOrderAndBothFingerprintsShort() {
         RecordingDialog panel = show(dialogFor(seedReason()));
         String body = String.join("\n", panel.text.paragraphs);

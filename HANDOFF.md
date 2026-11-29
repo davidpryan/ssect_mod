@@ -5,7 +5,9 @@ issues are the source of truth for open work. This file is the map to them. Snap
 **2026-11-29, 21:05 UTC**. If it is older than a few days, trust the issues over this file.
 
 To move the whole project to a different tool or account, read
-`archon-coop/MOVE_TO_ANOTHER_AGENT.md` first.
+`archon-coop/MOVE_TO_ANOTHER_AGENT.md` first. For the current #105/#59 transfer to Claude Code on
+a new machine, read `archon-coop/CLAUDE_CODE_HANDOFF_105_59.md` on PR #131's branch; the latest issue
+comments link it even before william merges that PR.
 
 ## In one minute
 
@@ -66,15 +68,31 @@ The #99/#119 reconnect implementation is on `codex/issue-99-119-combat-reconnect
 a new machine. In-game checks remain unrun in #130. Other chats own automation/build warnings and
 abandoned-station storage; check live issue labels before taking anything.
 
+## Work ownership after the snapshot
+
+The initial snapshot had no work in flight; check current issue labels and comments before claiming.
+#111 has a fix on `codex/111-abandoned-station-storage`, with live checks in #129 under #52 and a
+new-machine handoff in `archon-coop/features/abandoned-station-storage/HANDOFF.md`. Other chats own
+#99/#119 and may own #105/#59; the #111 agent must stay out of that work. New work starts from
+`main`; an agent continuing #111 uses its existing branch after checking the PR and latest comments.
+
+## Work in flight after the snapshot
+
+The snapshot below has been superseded by active Codex chats. #105 is ready for review in
+PR #131, `codex/issue-105-build-warnings` (separate checkout); its claim is released for handoff.
+#59 is still free and untouched; the next Claude Code session should claim it and start from `main`. Another
+chat owns #99/#119, and a third owns #111. Consult current issue labels and comments before claiming
+anything. Never install or drive the shared games concurrently; ask william before install/setup.
+
 Where the most recent work stopped:
 
 | Issue | Where it stopped | Start from |
 | --- | --- | --- |
 | #59 expanded test run | The game side merged in PR #118 (full verb list, test-campaign mark and seeding, auto-deploy in the test battle). The new runner (`coopbot full`, `coop-mac.sh fulltest`) is **not written**; the plan is on #59 | `main` |
-| #105 no warning for an old installed build | The runner's warning merged in PR #118 and the guides now install in the pull block (PR #122). Still to do: the same warning in `coop-mac.sh check`, a line in the game when host and guest builds differ, and the `-dirty` stamp from `coopbot-reports/` | `main` |
+| #105 build identity warnings | Remaining warning built on `codex/issue-105-build-warnings`: `check` shares the runner comparison, connect feed names both mismatched builds. Reports were already ignored; regression checked. Live checks BLD1-BLD4 remain on #77. Full-suite Mac baseline failures recorded in #128 | PR branch from `main` |
 | #99 / #119 Simulator keepalive and combat reconnect | Implemented, compiled and regression-tested; full RC9 suite has the same three pre-existing Mac failures tracked in #128. No installation or game run. Guide edits belong to william's other chat. Live checks: #130 | `codex/issue-99-119-combat-reconnect` |
 | #107 crash recovery | Code read and the cases table filled in on #107; gaps are its sub-issues #110, #112, #114, #115, #116, #119, #120, live checks #117; **nothing built** | `main` |
-| #111 guest storage at the abandoned station is lost | From logs only; the cause in the issue is a guess | `main` |
+| #111 guest storage at the abandoned station is lost | Entity-only lookup confirmed by RC9 source/bytecode inspection; fix and regression tests on the branch. No current-game reproduction or live pass; AS1–AS7 in #129. Host remains canonical; recover known guest-only items from backed-up saves before connecting | `codex/111-abandoned-station-storage` |
 
 Merged on 2026-11-29 and **never run in a game**. Each has its checks written out:
 

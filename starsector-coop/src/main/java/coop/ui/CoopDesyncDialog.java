@@ -144,6 +144,11 @@ public abstract class CoopDesyncDialog implements InteractionDialogPlugin, CoopD
         CoopDesyncReason value = reason == null
                 ? CoopDesyncReason.classify(null, CoopDesyncReason.Source.OTHER)
                 : reason;
+        if (value.coopBuildMismatch()) {
+            return "Co-op: builds differ: host " + value.hostCoopBuild() + ", guest "
+                    + value.guestCoopBuild() + " (" + value.code()
+                    + ") - install the same build on both games and restart.";
+        }
         return "Co-op: " + shortCause(value) + " (" + value.code() + ") - see the dialog";
     }
 

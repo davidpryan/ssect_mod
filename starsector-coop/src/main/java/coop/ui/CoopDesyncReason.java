@@ -623,9 +623,12 @@ public final class CoopDesyncReason {
                 builder.hostGameVersion = sides[0];
                 builder.guestGameVersion = sides[1];
                 matched = true;
-            } else if (line.startsWith("coopBuildVersion:") || line.startsWith("coopGitCommit:")) {
+            } else if (line.startsWith("coopBuildVersion:") || line.startsWith("coopGitCommit:")
+                    || line.startsWith("coopForksBuild:")) {
                 String[] sides = parseHostGuest(line.substring(line.indexOf(':') + 1));
-                if (builder.hostCoopBuild.isEmpty()) {
+                // Prefer the commit when both version and commit differ: versions alone can hide
+                // two different builds of the same release from the connect feed.
+                if (builder.hostCoopBuild.isEmpty() || line.startsWith("coopGitCommit:")) {
                     builder.hostCoopBuild = sides[0];
                     builder.guestCoopBuild = sides[1];
                 }

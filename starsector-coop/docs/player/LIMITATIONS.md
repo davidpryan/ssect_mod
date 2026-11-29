@@ -324,6 +324,17 @@ fee; with it off, each game bills its own fee against the same contents, so one 
 fees. And it opens from the trade screen, which serves one of you at a time even when you are both
 docked, so you take turns.
 
+**Upgrading after storing items at an abandoned station on an older build (#111).** The host's
+locker is authoritative, including Corvus, Yma and Mairaath. Your first dock after connecting on
+the fixed build replaces the guest's old local quantities and ship listing with the host's. There
+is no automatic merge: some items may already be shared, including Corvus's initial Hermes.
+Keep both saves backed up before connecting. Using disposable copies first, recover only items
+known to exist solely in the old guest locker while disconnected, save them in the guest's fleet,
+then connect and deposit them again. Compare with the host so you do not recover shared items
+twice. If you already saved over the guest locker, recover from the retained old guest save;
+without it, the host cannot infer what the guest used to store. This recovery procedure has not
+yet been checked in a live game (AS6 in issue #129); ask william before setting up that check.
+
 **The black market and the military submarket are shared as well.** You buy from the same shelf your
 partner does, refreshed from the host's game each time either of you docks, so what they bought is
 gone when you get there. What a trade *causes* stays local: your smuggling suspicion, your odds of

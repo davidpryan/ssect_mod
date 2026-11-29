@@ -71,6 +71,18 @@ The `Misc` fork binds its field and logs its `[COOP-FORK] Misc fork active...` p
 
 **Mutability contract.** `marketSize` and `factionId` are mutable campaign state and are in the fingerprint deliberately: it is re-validated on every session start, including loaded-save reconnects, so those fields prove both saves evolved identically. Any feature that mutates market size, faction ownership or market existence must ship with replication of that mutation to the guest's save, or the next reconnect hard-rejects with no heal path. Player colonization (Phase 24) and decivilization (`WORLD_DELTA(DECIV)`) are the vanilla vectors. Content mods add more: Nexerelin moves owners and sizes of NPC markets and founds NPC colonies all campaign long, which the Archon track replicates with `WORLD_DELTA(MARKET_OWNER / MARKET_SIZE / MARKET_CREATED)` under `coop.nexerelinCompat`; with that policy off, a Nexerelin campaign fails its next reconnect. The fix for a tripped fingerprint is always to add the missing replication, never to relax the check; splitting structural and mutable fingerprints was considered in Phase 6b and rejected for that reason. Related: seeds are gen-time only, runtime RNG is replicated and never re-seeded (per-script audit in plan Phase 13).
 
+## Entity-attached markets are not necessarily economy markets (#111)
+
+RC9's `Misc.setAbandonedStationMarket` attaches an unlocked storage market to a station without
+calling `EconomyAPI.addMarket`. Corvus, Yma and Mairaath's abandoned stations use it. Resolving
+market traffic through `getEconomy().getMarket(id)` alone misses those lockers.
+`CoopMarketLookup` checks the economy first, then the exact market id on entities in
+`SectorAPI.getAllLocations()` (systems and hyperspace); both the campaign replicator and the
+storage-unlock live adapter use it. Wire/local id translation still belongs to `CoopMarketIds`.
+No engine reference is cached across a rebuild or a save load. This was checked against the RC9
+source and bytecode in place; fresh-game confirmation remains AS7 in issue #129. Old guest-only
+stock is not merged automatically: see `ARCHON_TRACK.md`, "Abandoned-station storage".
+
 ## Save serialization
 
 Persistent campaign scripts are serialized into saves by XStream. A persistent `CoopNetPump` made XStream walk into runtime networking state (`AtomicReference` among others) and every new game failed with:

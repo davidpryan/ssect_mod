@@ -57,9 +57,9 @@ git pull
 git status --short
 ```
 
-`git status --short` must print nothing. On Mac A it often lists `coopbot-reports/`, the runner's
-reports from guide 1: move them out with `mv coopbot-reports ~/Desktop/`. A `.DS_Store` file left by
-Finder counts too: delete it. Then, on both:
+`git status --short` must print nothing. The runner's `coopbot-reports/` and Finder's `.DS_Store`
+are already ignored and do not make the build `-dirty`. Resolve any actual source edits or other
+untracked files before building. Then, on both:
 
 ```sh
 ./archon-coop/mac/coop-mac.sh install

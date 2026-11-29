@@ -67,6 +67,7 @@ still owed, and it has not yet been played Mac to Windows over the internet.
 | Support fleets for both players: a guest's resupply fleet or task force is carried out once on the host's game; every support fleet shows on both intel screens; it follows whoever last told it to, resupplies whoever talks to it, and takes follow, hold, extend and go-home orders from either player (issue #50) | `coop.campaign.CoopSupportFleets` (+ `Entry`, `Record`, `HostLive`, `GuestLive`), `CoopPartnerSupportFleetIntel` (host), `CoopRemoteSupportFleetIntel` (guest), `COLONY_MGMT` field `sfleet`, host policy `coop.guestSupportFleets` | on (Archon mode) |
 | Guardians beaten and landmarks repaired count on both games: a salvage site's beaten guardians, the repaired hypershunt and the opened cryosleeper (and the colony bonuses they give), so nobody fights the same guardians or pays the repair twice | skeleton poll in `CoopCampaignReplicator`, `WORLD_DELTA` kind `SITE_STATE` | always in a session |
 | NPC fleets talk to the guest as they do to the host: ships in distress, distress-call responders (the guest's own call included) and scavengers; helping a ship or taking a responder's help ends it on the host too | `coop.fleet.CoopFleetTalk`, an optional `fleetTalk` field on `EXPEDITION_WARNING`, guest outcomes as `WORLD_DELTA` kind `FLEET_TALK` | always in a session |
+| Shared abandoned-station storage, including Corvus, Yma and Mairaath (#111) | `coop.campaign.CoopMarketLookup`, used by the market replicator and storage-unlock adapter | always in a session |
 
 Everything already shared stays as shipped: planets, colonies and raids, station storage (also how
 ships move between fleets), reputation, markets, the clock and fast-forward, and the Phase 33
@@ -725,6 +726,40 @@ Compiled against the RC9 game jars; unit-tested (`CoopSkeletonMutationWatcherTes
 `CoopSkeletonMutationReplicatorTest`, `CoopWorldDeltaTest`, `CoopFleetTalkTest`,
 `CoopCampaignReplicatorFleetTalkTest`). Not yet run in a game: checks GS1 to GS7 below.
 
+## Abandoned-station storage (#111)
+
+RC9 inspection on 2026-11-29 confirms the lookup gap in the code: vanilla's
+`Misc.setAbandonedStationMarket` creates an already-unlocked storage market and attaches it to
+the station with `setMarket`; it never registers it in the economy. The shipped Corvus, Yma and
+Mayasura world scripts call it with `corvus_abandoned_station_market`,
+`yma_abandoned_station_market` and `mairaath_abandoned_station1_market`. Corvus also starts with
+a stored Hermes. These findings came from the API source/bytecode and world scripts read in place,
+not from running the game. The reported failure used old build `5973f6d`; current-build reproduction
+and a fresh host's actual economy lookup are still owed (AS7).
+
+`CoopMarketLookup` first checks the economy, then matches the exact market id on entities in every
+system and hyperspace. The replicator translates wire ids through `CoopMarketIds` before using it;
+the storage-unlock adapter uses the same resolver. No suffix guessing, economy registration, cached
+engine objects, new message, policy or saved state. The existing reliable `MARKET_TXN` and
+`senderId#seq` ledger still deliver and apply a guest's action once across a reconnect grace.
+
+**Existing guest-only storage is not merged automatically.** The host stays canonical, and the first
+storage snapshot reconciles the guest locker to the host's quantities and ship listing. There is no
+old baseline identifying missed deposits or withdrawals, so summing the two lockers could duplicate
+shared cargo and the initial Hermes. Keep backups of both saves before the first patched connection.
+While disconnected, recover only known guest-only cargo/ships from the old guest locker into the
+guest fleet and save, then reconnect and deposit them into shared storage. Do not recover items the
+host already has. If a snapshot was already saved over the local locker, use the retained old guest
+save after reconciling the item list with the host; the host cannot reconstruct missing local stock
+without it. This recovery procedure needs the disposable-save check AS6 before use on a real pair.
+
+Compiled and unit-tested against the RC9 jars: `CoopEntityMarketStorageTest` exercises real
+transaction capture and the host/guest adapters with fake worlds, including duplicate delivery after
+baseline rearming, fresh identical actions, unlocks without an economy, and old-stock replacement.
+The new regressions failed on the economy-only implementation before the fix. No live check passed
+in this work. Owed checks AS1–AS7 are in [#129](https://github.com/whryan/ssect_mod/issues/129),
+under [#52](https://github.com/whryan/ssect_mod/issues/52).
+
 ## Joint battle flow
 
 1. Partner turns on `coop_ally` (Fight Alongside) and `coop_follow` (Follow Partner). Either
@@ -847,6 +882,20 @@ ended.` with Close, and the copy goes by itself after 2.5 s. The partner's battl
 `<name> stopped listening.` A session teardown closes it silently. Nothing is saved.
 
 ## Live checks still owed
+
+Abandoned-station storage (#111, [live-check #129](https://github.com/whryan/ssect_mod/issues/129)).
+All AS checks below are **not run**. Ask william before installation/setup or driving shared games;
+both games must use the same current build. Use disposable save copies for recovery and link cuts.
+
+| # | Check | Pass looks like |
+| --- | --- | --- |
+| AS1 | Guest docks at Corvus's abandoned station and deposits 10 supplies | a storage `MARKET_SNAPSHOT` arrives without `market sync gate timed out`; host logs one applied storage transaction with `qty=-10`, no `MARKET_TXN dropped` |
+| AS2 | Host docks there and opens storage | exactly 10 supplies added |
+| AS3 | Host takes 5; guest docks again, then takes the last 5; host docks again | guest first sees 5, host finally sees none; no duplicate transaction or echo |
+| AS4 | Interrupt and resume the link within grace during a guest deposit/withdrawal; save/reload the pair and make a fresh action | every action affects host stock once; any replay is logged as a duplicate; next dock agrees; no replay of old frames into a new session |
+| AS5 | Repeat AS1–AS3 at Yma's abandoned station and Mairaath's Abandoned Astropolis | snapshots and storage agree at both |
+| AS6 | Copies of an old pair with known guest-only supplies and a refitted stored ship; recover while disconnected before the patched connection, as described above | recovered cargo/ship stays in the guest fleet; host baseline does not sum duplicate stock; redeposit arrives once with the refit intact; untouched backup retains the original locker |
+| AS7 | On a fresh current host before docking, inspect the Corvus station's entity market and economy lookup | entity has `corvus_abandoned_station_market`, economy lookup is null; record both build identities and evidence; this confirms the code-inspection diagnosis in game |
 
 | # | Check | Pass looks like |
 | --- | --- | --- |
@@ -1316,3 +1365,14 @@ Fake-link unit tests and RC9 jar inspection are not in-game evidence.
 | SIM4 | Pause inside Simulator for at least 30 seconds, either role | keepalive and ping replies continue; partner stays connected |
 | CR-B1 | Two computers: host fights for more than two minutes; guest link off for 20 seconds, then restored | same session resumes within seconds while combat continues; no expiry; queued campaign actions apply once after combat |
 | CR-B2 | Repeat CR-B1 with guest fighting | same in reverse; reconnect text names last known battle/save activity, or says the cause is unknown |
+
+Build identity warnings (issue #105; owed checks on #77). The runner warning and the report ignore
+rule were already merged. `check` now reads the installed jar manifest and uses the runner's same
+comparison; a rejected connect names both builds in the feed. Not observed in a game.
+
+| # | Check | Pass looks like |
+| --- | --- | --- |
+| BLD1 | Pull a mod change, skip install, run `coop-mac.sh check` for each copy | warning names installed and checkout commits and says `coop-mac.sh install` and restart |
+| BLD2 | Install one clean build in both copies with old `coopbot-reports/` still present, then run `drive` | both `hello.build` stamps match the checkout without `-dirty` |
+| BLD3 | Re-run the hand checks previously made on the old PR #31 build | only checks observed passing on the current build are ticked under #52 |
+| BLD4 | Connect different builds, then matching builds | different: refused as before, both feeds name host and guest builds with `COOP-MODS` and the reinstall/restart remedy; matching: no mismatch feed |

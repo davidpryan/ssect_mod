@@ -18,7 +18,7 @@ import shutil
 import sys
 import time
 
-from coopbot import __version__, analyze, bridge, checklist, doctor, drive, logscan, report, selftest
+from coopbot import __version__, analyze, bridge, buildcheck, checklist, doctor, drive, logscan, report, selftest
 from coopbot.util import BotError, say, stamp
 
 RUN_MARKER = " on: writing saves/common/coop_selftest_"
@@ -111,6 +111,11 @@ def cmd_doctor(args):
         say(doctor.text(host, guest, pair))
     bad = [f for f in host.findings + (guest.findings if guest else []) + pair if f["status"] == doctor.FAIL]
     return 1 if bad else 0
+
+
+def cmd_buildcheck(args):
+    say(buildcheck.check_installed(args.installed, args.copy))
+    return 0
 
 
 def cmd_analyze(args):
@@ -320,6 +325,11 @@ def parser():
                                   formatter_class=argparse.RawDescriptionHelpFormatter, epilog=__doc__)
     top.add_argument("--version", action="version", version=f"coopbot {__version__}")
     sub = top.add_subparsers(dest="command", required=True)
+
+    p = sub.add_parser("buildcheck", help="compare an installed mod's jar stamp with this checkout (reads only)")
+    p.add_argument("--installed", required=True, help="installed coop mod folder")
+    p.add_argument("--copy", default="game", help="copy name or path for the warning")
+    p.set_defaults(fn=cmd_buildcheck)
 
     p = sub.add_parser("drive", help="run the semi-automated test through both games' test bridges")
     _add_copies(p)

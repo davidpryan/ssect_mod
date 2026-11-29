@@ -274,8 +274,8 @@ class CoopDesyncReasonTest {
         assertEquals("0.98a-RC8", reason.hostGameVersion());
         assertEquals("0.97a-RC11", reason.guestGameVersion());
         assertTrue(reason.coopBuildMismatch());
-        assertEquals("0.1.0", reason.hostCoopBuild());
-        assertEquals("0.1.1", reason.guestCoopBuild());
+        assertEquals("commit-a", reason.hostCoopBuild());
+        assertEquals("commit-b", reason.guestCoopBuild());
     }
 
     @Test
