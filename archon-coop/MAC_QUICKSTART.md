@@ -151,8 +151,10 @@ Run `./archon-coop/mac/coop-mac.sh logs` and send the zip.
 | 7 | Guest: **Fight Alongside**; host attacks a small pirate fleet nearby | The banner says the partner's fleet joined | No banner |
 | 8 | Fly the two fleets apart until the partner is off screen | Under the status line, `Partner <name> · <system>, ... su <direction>`; a blue arrow at the screen edge points at the partner | No partner line or arrow |
 
-The longer test plan, with 25 checks, is in `INSTALL_AND_TEST.md`. When a check fails, run
-`./archon-coop/mac/coop-mac.sh logs` and send the zip with the check's number.
+The step-by-step test guides are `TEST_GUIDE_ONE_MAC.md` (both windows on this Mac, the automated
+run first) and `TEST_GUIDE_TWO_MACS.md` (a second Mac on the same Wi-Fi). The longer test plan, with
+25 checks, is in `INSTALL_AND_TEST.md`. When a check fails, run `./archon-coop/mac/coop-mac.sh logs`
+and send the zip with the check's number.
 
 ## 6. A partner on a Windows PC
 

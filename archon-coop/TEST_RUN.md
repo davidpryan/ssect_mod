@@ -68,8 +68,7 @@ In Terminal, with both games closed:
 
 ```sh
 cd ~/ssect_mod
-git fetch origin
-git checkout claude/project-thread-d7udns
+git checkout main
 git pull
 ./archon-coop/mac/coop-mac.sh install           # builds and installs into both copies
 ./archon-coop/mac/coop-mac.sh bridge both on    # test bridge on both copies (host 7801, guest 7802)
