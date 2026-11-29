@@ -1845,6 +1845,19 @@ the wire as `Float.toString` and back exactly. Two real gaps, both fixed:
   games apply to something shared (`SHARED_RULE_KEYS`), refusing with `content rules` and logging
   `Coop shared rules:` on both sides. Decided not to fix: console and dev-mode world edits on the
   guest (documented; cheat on the host). Live check WS13.
+- Guest gaps sweep (2026-11-29, william: "take a proactive look at anything else like the missing
+  bases or support fleets where there might be some missing functionality"). Hidden bases and
+  support fleets are their own thread. Two gaps fixed, both always on in a session: salvage sites
+  (`WORLD_DELTA(SITE_STATE)` on the both-sides skeleton poll: `$defenderFleetDefeated` and `$usable`,
+  set-only, so guardians, the hypershunt repair and the cryosleeper are one per sector), and NPC
+  fleet conversations (`coop.fleet.CoopFleetTalk`: `$distress`, `$distressTurnHostile`,
+  `$distressResponse` and `$isScavenger` host to guest on `EXPEDITION_WARNING`'s `fleetTalk`
+  field, the guest's `undistress`, `crew` and `unrespond` back as `WORLD_DELTA(FLEET_TALK)`).
+  Left open as issues: the guest's own random distress calls (`NearbyEventsEvent` rolls around the
+  host only), stations the guest destroys, and a hidden base the guest destroys coming back.
+  Already covered: derelicts and salvage, gates, comm relays, survey data, storms and the abyss,
+  sensor ghosts, bounties and missions, mercenaries, administrators, abandoned station storage.
+  Live checks GS1 to GS7.
 
 ## Phase 17: Fleet Wipe — Harden the Vanilla Respawn for Coop
 

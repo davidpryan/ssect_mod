@@ -47,6 +47,11 @@ import java.util.Objects;
  * academy questline) is exactly the state a joining guest is missing. Objectives have no comparable
  * "default", and there are hundreds of them, so their seed pass stays silent.
  *
+ * <p>Salvage sites (beaten guardians, the repaired hypershunt, the opened cryosleeper) are the
+ * second exception, and go further: a site this watcher has not seen always counts as default, so the
+ * caller feeds only the few sites that are not, and the first poll reports them (see
+ * {@link #diffSiteStates}).
+ *
  * <p>Entities that appear after the baseline is seeded are recorded silently as well: a war-sim
  * <em>built</em> objective is a brand-new entity whose engine id is minted per client and therefore
  * would never resolve on the other side. Only gen-time entities that change state are reported.
@@ -69,6 +74,29 @@ public final class CoopSkeletonMutationWatcher {
     /** A gate nobody has scanned, in a campaign where gates are not active: nothing to report. */
     public static final String DEFAULT_GATE_STATE = encodeGateState(false, false, false, false);
 
+    /** Decoded {@link #encodeSiteState} payload. */
+    public record SiteState(boolean defendersDefeated, boolean usable) {
+    }
+
+    /**
+     * Vanilla's entity-memory flag for "this site's guardians were beaten", set by
+     * {@code SalvageDefenderInteraction} on an outright win (api_src
+     * {@code rulecmd/salvage/SalvageDefenderInteraction.java:110-113}) and read by
+     * {@code SalvageGenFromSeed} before it rolls defenders (line 405).
+     */
+    public static final String SITE_DEFEATED_FLAG = "$defenderFleetDefeated";
+
+    /**
+     * Vanilla's entity-memory flag for a site brought online: rules.csv sets it when the hypershunt
+     * is repaired ({@code cTapRepairSel}) and when the cryosleeper is first opened after its
+     * guardian ({@code cryo_infoText}). {@code PopulationAndInfrastructure} and {@code Cryorevival}
+     * read it for the colony bonuses, and {@code CoronalTapParticleScript} for the tap's effect.
+     */
+    public static final String SITE_USABLE_FLAG = "$usable";
+
+    /** A site nobody has beaten or repaired: the state every site starts in. */
+    public static final String DEFAULT_SITE_STATE = encodeSiteState(false, false);
+
     /**
      * Vanilla's market-memory flag for "somebody has already salvaged this planet's ruins", set by
      * the {@code salRuins_postSalvagePerform} rules.csv command and read by mission generation
@@ -81,6 +109,7 @@ public final class CoopSkeletonMutationWatcher {
     private final Map<String, String> gateStates = new LinkedHashMap<>();
     private final Map<String, String> surveyLevels = new LinkedHashMap<>();
     private final Map<String, String> ruinsExplored = new LinkedHashMap<>();
+    private final Map<String, String> siteStates = new LinkedHashMap<>();
     private boolean objectivesSeeded;
     private boolean gatesSeeded;
     private boolean surveyLevelsSeeded;
@@ -132,6 +161,18 @@ public final class CoopSkeletonMutationWatcher {
     }
 
     /**
+     * Diffs {@code siteId -> } {@link #encodeSiteState} against the remembered map. Unlike every other
+     * diff here, a site this watcher has not seen is always taken to have been in the default state,
+     * seeded or not, so the caller may feed only the sites that are <em>not</em> default (a handful
+     * out of the sector's thousand-odd salvage sites). That also makes the first poll report a site
+     * beaten or repaired before the session began, which is what a partner whose save never heard of
+     * it is missing, exactly as with gates.
+     */
+    public List<Flip> diffSiteStates(Map<String, String> current) {
+        return diff(siteStates, current, false, DEFAULT_SITE_STATE);
+    }
+
+    /**
      * @param seedBaseline the value a not-yet-seen entity is assumed to have held, or {@code null} to
      *                     treat every not-yet-seen entity as silently new.
      */
@@ -164,6 +205,7 @@ public final class CoopSkeletonMutationWatcher {
         gateStates.clear();
         surveyLevels.clear();
         ruinsExplored.clear();
+        siteStates.clear();
         objectivesSeeded = false;
         gatesSeeded = false;
         surveyLevelsSeeded = false;
@@ -188,6 +230,11 @@ public final class CoopSkeletonMutationWatcher {
     /** Last {@code $ruinsExplored} value this watcher recorded, or {@code null}. Tests + diagnostics. */
     public String ruinsExplored(String planetId) {
         return ruinsExplored.get(planetId);
+    }
+
+    /** Last site state this watcher recorded, or {@code null} for a default site. Tests + diagnostics. */
+    public String siteState(String siteId) {
+        return siteStates.get(siteId);
     }
 
     // ---- Guest-apply decisions ----------------------------------------------------------------
@@ -263,6 +310,24 @@ public final class CoopSkeletonMutationWatcher {
                 desired.canScanGates() && !canScanGatesNow);
     }
 
+    /** The writes a {@link CoopWorldDelta.Kind#SITE_STATE} still needs, given local state. */
+    public record SiteApply(boolean setDefeated, boolean setUsable) {
+        public boolean isNoOp() {
+            return !setDefeated && !setUsable;
+        }
+    }
+
+    /**
+     * Set-only, like the gates and for the same two reasons: neither flag ever goes back in vanilla,
+     * and a union is what lets two independently polling engines converge. A delta that would only
+     * clear a flag asks for nothing.
+     */
+    public static SiteApply decideSite(SiteState desired, boolean defeatedNow, boolean usableNow) {
+        Objects.requireNonNull(desired, "desired");
+        return new SiteApply(desired.defendersDefeated() && !defeatedNow,
+                desired.usable() && !usableNow);
+    }
+
     // ---- Payload encodings --------------------------------------------------------------------
     //
     // The envelope parser is flat (no JSON arrays), so every payload here is a single delimited
@@ -295,6 +360,19 @@ public final class CoopSkeletonMutationWatcher {
                 fields.size() > 1 && Boolean.parseBoolean(fields.get(1)),
                 fields.size() > 2 && Boolean.parseBoolean(fields.get(2)),
                 fields.size() > 3 && Boolean.parseBoolean(fields.get(3)));
+    }
+
+    /** {@code defendersDefeated|usable}. */
+    public static String encodeSiteState(boolean defendersDefeated, boolean usable) {
+        return defendersDefeated + "|" + usable;
+    }
+
+    /** Tolerant of a missing trailing field, so a short payload decodes as "flag not set". */
+    public static SiteState decodeSiteState(String payload) {
+        List<String> fields = CoopDelimited.split(CoopDelimited.normalize(payload));
+        return new SiteState(
+                fields.size() > 0 && Boolean.parseBoolean(fields.get(0)),
+                fields.size() > 1 && Boolean.parseBoolean(fields.get(1)));
     }
 
     /** Separates the {@code fullDestroy} flag from the occurrence stamp. */
