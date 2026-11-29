@@ -90,7 +90,10 @@ class CoopMessageTypePolicyTest {
             // The periodic state check: a digest and its relation set are coalesced whole state; a
             // repair request is in no table (not reliable, not replayed past a drop).
             CoopMessages.Type.STATE_DIGEST, CoopMessages.Type.STATE_REPAIR,
-            CoopMessages.Type.FACTION_REL_SET);
+            CoopMessages.Type.FACTION_REL_SET,
+            // Archon track Listen in: the view and the listen flag are coalesced whole state; the
+            // suggestion is a one-shot ping. None is reliable or allowed during the grace window.
+            CoopMessages.Type.CONVO_VIEW, CoopMessages.Type.CONVO_LISTEN, CoopMessages.Type.CONVO_SUGGEST);
 
     // ---- table: CoopNetService.coalesceKey(Message) ------------------------------------------
     // Whitelist of whole-state snapshots that may supersede a queued copy of themselves; every
@@ -109,7 +112,9 @@ class CoopMessageTypePolicyTest {
             // Archon track: the newer shared-knowledge state holds everything the older did.
             CoopMessages.Type.KNOWLEDGE_SET,
             // The state check: the newest digest and the newest relation set are the only ones worth sending.
-            CoopMessages.Type.STATE_DIGEST, CoopMessages.Type.FACTION_REL_SET);
+            CoopMessages.Type.STATE_DIGEST, CoopMessages.Type.FACTION_REL_SET,
+            // Archon track Listen in: the newest view and listen flag replace older ones.
+            CoopMessages.Type.CONVO_VIEW, CoopMessages.Type.CONVO_LISTEN);
 
     // ---- table: CoopNetService.isConnectionScopedControl(Type) -------------------------------
     // The lobby round and the verdicts that end it: meaning is scoped to the TCP connection that
@@ -251,7 +256,10 @@ class CoopMessageTypePolicyTest {
             // The state check's relation set: the host's world, true after the drop.
             CoopMessages.Type.FACTION_REL_SET,
             // Archon track: each side's own missions, the same shape from either direction.
-            CoopMessages.Type.MISSION_SET);
+            CoopMessages.Type.MISSION_SET,
+            // Archon track Listen in: the partner's conversation as it stood. The listen flag and
+            // a suggestion do not survive: the drop closed the copy they were about.
+            CoopMessages.Type.CONVO_VIEW);
 
     // ---- table: CoopNetPump.isTerminalRejectType(Type) ---------------------------------------
     // The peer's verdicts on a join, dispatched a few lines early out of the pre-drop drain so
@@ -279,7 +287,9 @@ class CoopMessageTypePolicyTest {
             CoopMessages.Type.STORM_GRID, CoopMessages.Type.STORM_CONTROL,
             CoopMessages.Type.STREAM_ADD,
             CoopMessages.Type.BATTLE_STATUS, CoopMessages.Type.JOINT_TACTICAL, CoopMessages.Type.JOINT_VIEW,
-            CoopMessages.Type.JOINT_FRAME);
+            CoopMessages.Type.JOINT_FRAME,
+            // Listen in: ten views a second while listened, a listen flag every five seconds.
+            CoopMessages.Type.CONVO_VIEW, CoopMessages.Type.CONVO_LISTEN);
 
     private static CoopMessages.Message message(CoopMessages.Type type) {
         return new CoopMessages.Message(type, "session-a", 1L, 0L, "{}");

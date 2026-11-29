@@ -183,6 +183,44 @@ class CampaignStepsTest(unittest.TestCase):
         self.assertEqual(campaign.SKIP, self.check(run, "missions")["status"])
         self.assertFalse(any(cmd == "missionseed" for _, cmd, _ in world.calls), "nothing posted with the rule off")
 
+    def test_the_host_listens_in_while_the_guest_is_docked(self):
+        world, run, text = self.run_steps(["trade"])
+        self.assertEqual(drive.PASS, self.status(run, "trade"), text)
+        row = self.check(run, "listen in")
+        self.assertEqual(campaign.PASS, row["status"], text)
+        self.assertIn("the suggestion 'Trade or hire' reached the guest", row["detail"])
+        self.assertIn("Stop listening closed the copy", row["detail"])
+        self.assertEqual({"host": None, "guest": None}, world.listening)
+        self.assertIn(("host", "convo", {"listen": False}), world.calls)
+        self.assertEqual(campaign.PASS, self.check(run, "host trade")["status"], "the host docked after")
+
+    def test_listen_in_is_skipped_on_a_build_without_it_or_with_the_rule_off(self):
+        _, run, text = self.run_steps(["trade"], convo=False)
+        self.assertEqual(campaign.SKIP, self.check(run, "listen in")["status"], text)
+        self.assertEqual(drive.PASS, self.status(run, "trade"), text)
+        _, run, text = self.run_steps(["trade"], rules={"coop.listenIn": False})
+        row = self.check(run, "listen in")
+        self.assertEqual(campaign.SKIP, row["status"], text)
+        self.assertIn("Listen in is off", row["detail"])
+
+    def test_a_copy_that_never_fills_fails_and_still_stops_listening(self):
+        world, run, text = self.run_steps(["trade"], convo="deaf")
+        row = self.check(run, "listen in")
+        self.assertEqual(campaign.FAIL, row["status"], text)
+        self.assertIn("never filled", row["detail"])
+        self.assertIsNone(world.listening["host"], "the finally stopped listening")
+        self.assertEqual(campaign.PASS, self.check(run, "host trade")["status"], text)
+
+    def test_a_lost_suggestion_or_a_copy_that_will_not_close_fails(self):
+        _, run, text = self.run_steps(["trade"], convo="lost")
+        row = self.check(run, "listen in")
+        self.assertEqual(campaign.FAIL, row["status"], text)
+        self.assertIn("the guest heard 'nothing'", row["detail"])
+        _, run, text = self.run_steps(["trade"], convo="sticky")
+        row = self.check(run, "listen in")
+        self.assertEqual(campaign.FAIL, row["status"], text)
+        self.assertIn("Stop listening left the copy open", row["detail"])
+
     def test_a_guest_trade_the_hosts_shop_never_sees_fails(self):
         world, run, text = self.run_steps(["trade"], stock_not_synced=True)
         row = self.check(run, "guest trade")

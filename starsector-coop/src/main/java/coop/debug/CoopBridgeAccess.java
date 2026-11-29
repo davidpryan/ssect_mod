@@ -45,7 +45,7 @@ public final class CoopBridgeAccess {
             "hello", "connect", "status", "screen", "harness", "archon", "ships", "feed",
             "lobby", "dialog", "press", "battle", "combatscript", "cleanup", "combat",
             "ability", "pause", "save", "mark", "notice", "moveaway", "screenshot", "screenshotget", "burst",
-            "burstget", "missions")));
+            "burstget", "missions", "convo")));
 
     /**
      * The shared-campaign checks ({@code coopbot drive}, steps shared and trade): a bounded wallet,

@@ -55,6 +55,7 @@ still owed, and it has not yet been played Mac to Windows over the internet.
 | Shared custom production: one order book either player edits; the host's game produces and pays it once | `coop.colony.CoopProductionShare` + `CoopProductionHold`, host policy `coop.sharedProduction` | on (Archon mode) |
 | Shared colony administrators: one roster either player hires from, lets go or assigns; salaries paid once | `coop.colony.CoopAdminShare`, host policy `coop.sharedAdmins` | on (Archon mode) |
 | A construction the engine drops from a colony's queue refunds once between both games, not once per game | `coop.colony.CoopConstructionRefunds` | always in a session |
+| Listen in: while one player is in a conversation (a bar visit, a contact, a mission talk, a market or planet dialog, a fleet encounter), the other presses L to open a live, read-only copy of it: the text as it comes, who is talking, the options, and the partner's pick as it happens. Clicking an option in the copy suggests it; it flashes on the partner's screen with a line saying so | `coop.convo` (`CoopConvo` ticked by the pump, `CoopConvoMirrorDialog` the copy), `CONVO_VIEW` / `CONVO_LISTEN` / `CONVO_SUGGEST`, host policy `coop.listenIn`, client key `coop.listenKey` | on (Archon mode) |
 
 Everything already shared stays as shipped: planets, colonies and raids, station storage (also how
 ships move between fleets), reputation, markets, the clock and fast-forward, and the Phase 33
@@ -562,6 +563,65 @@ joiner's log says why once. The contract gains `coop.ccPilotRequests`, `coop.pil
 `coop.pilotResult.p<N>` and `coop.pilotedShip.p<N>`, pinned in `CoopPartnerPilotTest` and the fork's
 `PartnerShipsTest`.
 
+## Listen in design (`coop.convo`, `coop.listenIn`)
+
+Like a party game's shared conversations: one player talks, the other watches it live and can point
+at an option, but only the talking player chooses. Both games are both sides at once:
+`CoopConvoSpeaker` streams this player's own dialog, `CoopConvoListener` follows the partner's, and
+`CoopConvo` (ticked from `CoopNetPump.tickConvo`, after the joint map) joins them to the wire. The
+rules are pure; `CoopConvoLive` is the only class that touches the game, and `CoopConvoMirrorDialog`
+is the copy.
+
+**Reading a dialog.** The API has no call for a dialog's text or its options. Both panels are
+`UIPanelAPI`, so `CoopConvoLive` walks `getChildrenCopy2()`: each `LabelAPI` under the text panel is a
+paragraph (its text and base colour; blank ones skipped), each `ButtonAPI` under the option panel is an
+option (its text, with a leading `3. ` dropped when it matches the button's place, and whether it is
+enabled). Buttons inside the text panel (tooltips, inline links) are not options. The walk stops at
+depth 8 or 2000 nodes. Who is talking is the target's active person, or a fleet's commander; the
+place is the target's name. A dialog whose plugin is one of this mod's own (`coop.` classes: the copy,
+Coop Options, the joint dialog) is never streamed. The dialog is read every 500 ms while nobody
+listens (title and person only) and every 100 ms while the partner does.
+
+**Picks.** There is no event for "the player chose an option". Vanilla echoes the chosen option's
+text as a new paragraph (`InteractionDialogAPI.addOptionSelectedText`, which
+`RuleBasedInteractionDialogPluginImpl.optionSelected` calls first), so the first of up to three new
+paragraphs that reads like one of the options on screen a poll earlier is the pick. A dialog that
+does not echo still mirrors its text and options and shows no "chose" moment; a Leave that closes the
+dialog shows only the end.
+
+**Wire.** Three types, all whole state or harmless to lose, none reliable one-shots:
+
+| Type | Direction | What | Tables |
+| --- | --- | --- | --- |
+| `CONVO_VIEW` | speaker to listener | a header (id, rev, state, title, screen, person) while nobody listens; the full view (up to 80 paragraphs and 24,000 characters from the end, 40 options, the pick sequence) while the partner does. Sent on change and again every 5 s (header) or 3 s (full); an `ENDED` view closes it | coalesced, survives the drop edge, high frequency |
+| `CONVO_LISTEN` | listener to speaker | "I am listening to dialog `<id>`" or "I stopped"; re-sent every 5 s. A speaker that hears nothing for 15 s goes back to headers | coalesced, dropped on the drop edge, high frequency |
+| `CONVO_SUGGEST` | listener to speaker | option index and text, at most one every 400 ms | dropped on the drop edge |
+
+The body is versioned (`CV1`), one record per line, and every text field goes through `CoopDelimited`. Each dialog object gets an
+id `<side>-<n>`; its views count up in `rev`, and an older rev never replaces a newer one.
+
+**The copy.** The key (`coop.listenKey`, L) is a `CampaignInputListener` installed for a live
+session. It takes the press only while it means something: a partner conversation is going and this
+player is on the campaign map with nothing of its own open (no dialog, menu or core tab). Any other
+press goes on to the game, so a binding on the same key still works the rest of the time. Pressed with
+a partner conversation going, it sends `CONVO_LISTEN` and opens `CoopConvoMirrorDialog` through a
+`CoopDialogController` (it waits for a free dialog slot). The copy is an ordinary interaction dialog,
+so it pauses this player's map the way any dialog does; the clock is already paused while the partner
+talks. It shows a blue header line, then the partner's paragraphs in their colours (new ones are
+appended, not rebuilt), the partner's portrait (a temporary `PersonAPI` built from the view) or the
+planet, then the partner's options and Stop listening (also Escape). Disabled options stay greyed.
+Clicking an option sends `CONVO_SUGGEST`; the speaker flashes the matching button (by index, or by
+text when the options moved) with the HUD notice `<name> suggests: <option>`. When the partner picks,
+the copy flashes that option, holds 700 ms, then moves on. Behind a trade, refit or fleet screen the
+options grey with `<name> is trading.` and a HUD notice says the conversation goes on when they are
+back.
+
+**Endings.** The conversation ending (or a new one replacing it) shows `<name>'s conversation has
+ended.` with Close, and the copy goes by itself after 2.5 s. The partner's battle closes it with
+`<name> went into battle.`; a dropped link with `Lost the link to <name>.`; the rule going off with
+`Listen in was switched off.`; Stop listening closes it at once and the speaker sees
+`<name> stopped listening.` A session teardown closes it silently. Nothing is saved.
+
 ## Live checks still owed
 
 | # | Check | Pass looks like |
@@ -758,6 +818,37 @@ none is set; `Faction.addKnownShip` marks a priority when auto-enable is on.
 | F8 | Guest installs an Alpha Core as a colony's administrator | the host's colony shows an AI core administrator with the same bonuses |
 | F9 | A queued construction the engine drops (a queued upgrade whose base industry was removed, or a colony that shrank below its industry limit) | both logs `Coop construction refunds: ... aborted by the engine`; the shared wallet rises by the refund once |
 | F10 | Turn each of the four rules off in turn on Coop Options; repeat F1, F3 and F5 | that rule's change stays on its own game; with production off each game produces its own orders again |
+
+Listen in (2026-11-29): watching the partner's conversation live, with suggestions. Compiled and
+unit-tested against the RC9 game jars; not yet run in a game. The checks are tagged LI so they do
+not collide with other open branches' numbers.
+
+| # | Check | Pass looks like |
+| --- | --- | --- |
+| LI1 | Session live; the host opens a market dialog while the guest is on the campaign map | guest feed `<host> is talking to <person> at <market>. Press L to listen in.` once, not again while that dialog lasts; the guest's log has `Coop listen-in key is L (code 38)` |
+| LI2 | The guest presses L | a dialog opens on the guest with the blue `Listening in: ...` line, the host's paragraphs in their colours, the host's portrait or the planet, the host's options (disabled ones greyed) and Stop listening; the host sees the notice `<guest> is listening in.` |
+| LI3 | The host reads on, then picks an option | new paragraphs appear in the copy within about 0.2 s, appended with no flicker; the picked option flashes in the copy, then the copy moves to the new options |
+| LI4 | The guest clicks an option in the copy | the guest sees `You suggested: <option>. Only <host> can choose.`; the host's matching button flashes with the notice `<guest> suggests: <option>`; nothing is picked for the host |
+| LI5 | The guest presses Stop listening (or Escape) | the copy closes at once; the host sees `<guest> stopped listening.`; L opens it again |
+| LI6 | The host leaves the dialog while the guest listens | the copy shows `<host>'s conversation has ended.` with Close and goes by itself after about 2.5 s |
+| LI7 | The host opens Trade from the dialog, then comes back | the copy's options grey with `<host> is trading.` and a HUD line says the conversation goes on when they are back; on return the options light again |
+| LI8 | Bar visit, a contact's mission talk and a fleet encounter, each listened to | the copy follows each one; a pick in the fleet encounter flashes too, or (a dialog that does not echo picks) the copy just moves on |
+| LI9 | The host starts a battle from the encounter while the guest listens | the guest's copy closes with `<host> went into battle.` |
+| LI10 | Cut the link (quit the host's network) while the guest listens | the copy closes with `Lost the link to <host>.`; after the reconnect a new conversation gets a fresh feed line |
+| LI11 | With no partner conversation, the guest presses L on the map and in its own cargo screen | the press goes on to the game both times (nothing opens, no line); with a partner conversation going and the guest's cargo screen open, L still goes to the game, and nothing opens |
+| LI12 | The host switches `Listen in on partner conversations` off (or Archon mode off) mid-copy; then on again | the copy closes with `Listen in was switched off.`; while off, no feed line and L does nothing; on again, the next dialog gets its feed line |
+| LI13 | The same both ways: the guest talks, the host listens | every line above reads the same with the names swapped |
+| LI14 | `./archon-coop/mac/coop-mac.sh drive` with the bridge on (`verbs=test,campaign`) | the trade step passes its Listen in part: the host's copy of the guest's market dialog has the same text and options, the suggestion reaches the guest, and Stop listening closes the copy |
+
+Unverified until checks LI1 to LI14 run: that `getChildrenCopy2()` lists the paragraphs and buttons in
+their on-screen order; that an option button's `getText()` has no number in front, or the number the
+reader drops; that `ButtonAPI.flash()` shows on an option button; that `showPersonInfo` takes a
+temporary `PersonAPI` that is in no market or comm board; that L is free in the vanilla campaign
+bindings (it is the default; `coop.listenKey` moves it); that the campaign input listener still sees
+the key with PR 35's input blocker installed; and that `optionSelected` on vanilla fleet encounters
+echoes the pick the way rule-based dialogs do. Checked: the whole tree compiles against the
+0.98.5a-RC9 game jars, and in the RC9 jar `addOptionSelectedText(Object, boolean)` adds the option's
+own text as a paragraph in the button's colour.
 
 Checked against the API source: `spawnFleetMember(member, location, facing, initialBurnDur)`,
 `CombatUIAPI.addMessage(int, Object...)`, `ShipAPI.setAlly(boolean)`, `CampaignFleetAPI.setMoveDestination`.

@@ -1201,7 +1201,10 @@ public class CoopNetService {
                  // Archon track: the newer shared-knowledge state holds everything the older did.
                  KNOWLEDGE_SET,
                  // The state check's digest and its relation set: whole state, the newest wins.
-                 STATE_DIGEST, FACTION_REL_SET -> {
+                 STATE_DIGEST, FACTION_REL_SET,
+                 // Archon track, Listen in: the newest view and the newest listen flag replace older
+                 // ones. A suggestion is not here: two clicks are two suggestions.
+                 CONVO_VIEW, CONVO_LISTEN -> {
                 return message.type().name();
             }
             case STATE_DATAGRAM -> {

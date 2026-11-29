@@ -274,6 +274,14 @@
 	# true|false | applies: within a few seconds | Archon track
 	"coop.sharedContacts":true,
 
+	# Archon track. true lets a player watch the partner's conversations: while one of you talks to
+	# someone, trades or meets a fleet, the other gets a message-feed line and can press the
+	# listen-in key (coop.listenKey, L) to open a read-only copy that follows the text, the options
+	# and the pick live. Only the player in the conversation chooses; clicking an option in the copy
+	# flashes it on the partner's screen as a suggestion. false sends nothing.
+	# true|false | applies: immediately | Archon track
+	"coop.listenIn":true,
+
 	# Archon track. The shared doctrine for joint battles: retreat ships below a hull or
 	# combat-readiness line, a combat stance, and which fleets it covers. Either player sets it
 	# on the Coop Options page. Empty means none.
@@ -313,6 +321,13 @@
 	# press fn with an F-key); an unknown name is warned about in starsector.log and falls back to F10.
 	# text | applies: next game load | Log markers
 	"coop.markKey":"F10",
+
+	# Archon track. Which key opens the read-only copy of your partner's conversation
+	# (coop.listenIn), and closes it. An LWJGL key name - L, F9, HOME and so on; an unknown name is
+	# warned about in starsector.log and falls back to L. The key is taken only while your partner is
+	# in a conversation and you are on the map with nothing of your own open.
+	# text | applies: next game load | Archon track
+	"coop.listenKey":"L",
 
 	# Archon track. A second HUD line under the link line: where your partner is (their system, or
 	# the distance and direction in yours), what they are doing and how many ships they have.

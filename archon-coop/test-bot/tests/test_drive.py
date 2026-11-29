@@ -358,7 +358,7 @@ class DriveTest(unittest.TestCase):
         # CoopBridgeAccess.TEST_VERBS
         allowed = {"hello", "connect", "status", "screen", "harness", "archon", "ships", "feed", "lobby", "dialog",
                    "press", "battle", "combatscript", "cleanup", "combat", "ability", "pause", "save", "mark",
-                   "notice", "moveaway", "screenshot", "screenshotget", "burst", "burstget", "missions"}
+                   "notice", "moveaway", "screenshot", "screenshotget", "burst", "burstget", "missions", "convo"}
         # CoopBridgeAccess.CAMPAIGN_VERBS, which coop-mac.sh bridge both on adds (verbs=test,campaign)
         allowed |= {"wallet", "xp", "storypoints", "gift", "rep", "intel", "cargo", "market", "dock", "trade",
                     "factionshare", "blueprint", "savedesign", "production", "missionseed"}

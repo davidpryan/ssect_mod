@@ -182,6 +182,17 @@ What it does not cover: a hidden base, a market hostile to you and colony manage
 player at a time, and Teleport to Partner while your partner is in any other dialog or menu is still
 refused.
 
+**You can listen in on your partner's conversation.** When your partner starts talking to someone
+(a bar visit, a contact, a mission, a market, a fleet), your feed says so; press **L** on the
+campaign map to open a live copy of it. You see the text as it comes, who they are talking to, their
+options and which one they pick. Only your partner can choose: click an option in the copy to
+suggest it, and it flashes on their screen. Stop listening (or Escape) closes the copy; it also
+closes by itself when the conversation ends or your partner goes into battle. The host can turn this
+off with `Listen in on partner conversations`, and you can move the key with `Listen in key`, both on
+Coop Options. Its limits: some dialogs do not show the moment of a pick, only what comes after it;
+coloured words inside a paragraph show in the paragraph's colour; you cannot see what your partner
+hovers over; and a very long conversation shows only its last 80 paragraphs.
+
 ---
 
 ## Shared, per-player, and neither
