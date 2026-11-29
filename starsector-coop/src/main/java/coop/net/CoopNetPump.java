@@ -888,6 +888,13 @@ public class CoopNetPump implements EveryFrameScript {
      * Constructing it touches no engine state; it resolves its handles lazily on first enforcement.
      */
     private final CoopFastForwardLock fastForwardLock = new CoopFastForwardLock();
+    /** Archon track: this player's fast-forward key, as a request on the shared speed. */
+    private final coop.time.CoopFastForwardKeys fastForwardKeys = new coop.time.CoopFastForwardKeys();
+    /**
+     * Whether a key is still down in a window that still has the keyboard. A seam: the engine answer
+     * is LWJGL's, which throws before the keyboard exists (unit tests), and that reads as "not down".
+     */
+    private java.util.function.IntPredicate fastForwardKeyDown = CoopNetPump::lwjglKeyStillDown;
     /**
      * Phase 7c: guest-side campaign-clock drift reconciler. Owns every write to the campaign clock
      * (cal + the cached timestamp field) and nothing else — in particular it never touches the dt
@@ -1029,6 +1036,7 @@ public class CoopNetPump implements EveryFrameScript {
         this.timeLock = Objects.requireNonNull(timeLock, "timeLock");
         this.timeLock.setPauseCoordinator(pauseCoordinator);
         this.timeLock.setFastForwardLock(fastForwardLock);
+        this.timeLock.setFastForwardKeys(fastForwardKeys);
         this.npcFleetRegistry = new CoopFleetMirrorRegistry(CoopFleetMirror::new, clockMillis);
         this.questFleets = new coop.compat.quests.CoopGuestQuestFleetSync(clockMillis);
         this.sharedKnowledge = new coop.campaign.CoopSharedKnowledge(
@@ -3775,6 +3783,7 @@ public class CoopNetPump implements EveryFrameScript {
         maybeSendOptionsApplied();
         t = profiler.split(SECTION_SHARED_PAUSE, t);
         syncFastForwardLock();
+        tickFastForwardKeys();
         t = profiler.split(SECTION_TIME_FAST_FORWARD, t);
         maybeApplyTimeSnapshot();
         t = profiler.split(SECTION_TIME_APPLY, t);
@@ -7242,8 +7251,17 @@ public class CoopNetPump implements EveryFrameScript {
         CoopMessages.Payload payload = CoopMessages.payload(message);
         CoopMessages.PauseSource source = CoopMessages.PauseSource.valueOf(
                 payload.requiredString("source"));
-        boolean paused = Boolean.parseBoolean(payload.requiredString("paused"));
         long intentSeq = payload.requiredLong("intentSeq");
+        if (source == CoopMessages.PauseSource.FAST_FORWARD) {
+            boolean fastForward = Boolean.parseBoolean(payload.requiredString("fastForward"));
+            if (pauseCoordinator.acceptGuestFastForwardIntent(intentSeq)) {
+                fastForwardLock.writeFastForward(fastForward);
+                CoopLog.info(CoopNetPump.class, "Coop guest fast-forward request applied fastForward="
+                        + fastForward + " intentSeq=" + intentSeq);
+            }
+            return;
+        }
+        boolean paused = Boolean.parseBoolean(payload.requiredString("paused"));
         boolean applied = source == CoopMessages.PauseSource.SCREEN
                 ? pauseCoordinator.applyGuestScreenPauseIntent(paused, intentSeq)
                 : pauseCoordinator.applyGuestKeyPauseIntent(paused, intentSeq);
@@ -7626,6 +7644,80 @@ public class CoopNetPump implements EveryFrameScript {
         } else {
             fastForwardLock.restoreDefaultsIfEnforcing();
         }
+    }
+
+    /**
+     * Archon track: either player's fast-forward key changes the shared speed, in the way that player
+     * has it set (tap or hold; see {@link coop.time.CoopFastForwardKeys}). The host writes its own
+     * hold-mode request onto its game (a tap is vanilla's own toggle, as before); the guest sends its
+     * request as a {@code PAUSE_INTENT} the host applies. The host's next {@code TIME_SNAPSHOT}, pushed
+     * at once on the edge, brings both games to the result.
+     */
+    private void tickFastForwardKeys() {
+        boolean live = service.isConnected() && isGameplaySessionActive()
+                && service.role() != CoopConnectionRole.NONE;
+        if (!live) {
+            fastForwardKeys.reset();
+            return;
+        }
+        Boolean desired;
+        try {
+            int key = fastForwardKeys.heldKeyCode();
+            desired = fastForwardKeys.tick(fastForwardLock.playerKeyMode(), localFastForward(),
+                    key >= 0 && fastForwardKeyDown.test(key));
+        } catch (RuntimeException | LinkageError ex) {
+            CoopLog.warn(CoopNetPump.class, "Coop could not read the fast-forward key", ex);
+            fastForwardKeys.reset();
+            return;
+        }
+        if (desired == null) {
+            return;
+        }
+        if (service.role() == CoopConnectionRole.HOST) {
+            fastForwardLock.writeFastForward(desired);
+        } else {
+            sendFastForwardIntent(desired);
+        }
+    }
+
+    /** Whether this game is fast-forwarding now (the guest's mirrors the host's). */
+    private static boolean localFastForward() {
+        try {
+            SectorAPI sector = Global.getSector();
+            CampaignUIAPI ui = sector == null ? null : sector.getCampaignUI();
+            return ui != null && ui.isFastForward();
+        } catch (RuntimeException | LinkageError ex) {
+            return false;
+        }
+    }
+
+    private static boolean lwjglKeyStillDown(int keyCode) {
+        try {
+            return org.lwjgl.opengl.Display.isActive() && org.lwjgl.input.Keyboard.isKeyDown(keyCode);
+        } catch (RuntimeException | LinkageError ex) {
+            return false;
+        }
+    }
+
+    /** Test seam for {@link #fastForwardKeyDown}. */
+    void setFastForwardKeyDownForTest(java.util.function.IntPredicate keyDown) {
+        this.fastForwardKeyDown = Objects.requireNonNull(keyDown, "keyDown");
+    }
+
+    /** Test seam: the fast-forward key state the input listeners record into. */
+    coop.time.CoopFastForwardKeys fastForwardKeysForTest() {
+        return fastForwardKeys;
+    }
+
+    private void sendFastForwardIntent(boolean fastForward) {
+        CoopMessages.Message message = CoopMessages.fastForwardIntent(
+                sessionState.sessionId(),
+                service.nextSeq(),
+                clockMillis.getAsLong(),
+                fastForward,
+                pauseCoordinator.nextLocalSeq());
+        service.send(message);
+        log("outbound", message);
     }
 
     // ---- Phase 17: fleet wipe --------------------------------------------------------------------

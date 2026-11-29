@@ -1226,6 +1226,87 @@ class CoopNetPumpTest {
                 lastOfType(service, CoopMessages.Type.PAUSE_INTENT), "paused"));
     }
 
+    /**
+     * Archon track: the guest's fast-forward key used to do nothing (the blocker swallowed it). A
+     * press now asks the host for the opposite of the speed the guest sees, and the host's snapshot
+     * brings both games to it.
+     */
+    @Test
+    void aGuestFastForwardTapAsksTheHostForTheOtherSpeed() {
+        RecordingNetService service = new RecordingNetService(CoopConnectionRole.GUEST);
+        CoopSessionState session = activeGuestSession();
+        RecordingCampaignUi ui = new RecordingCampaignUi(null);
+        Global.setSector(new RecordingSector(false, ui).proxy());
+        CoopNetPump pump = pumpWithTimeLock(service, session, () -> 1000L, new RecordingTimeLock(
+                new CoopTimeLock.TimeSnapshot(false, false, 222333444L, 17L, 1000L, "")));
+        pump.setFastForwardKeyDownForTest(key -> true);
+
+        pump.advance(0f);
+        assertEquals(0, countOfType(service, CoopMessages.Type.PAUSE_INTENT), "no key, no request");
+
+        pump.fastForwardKeysForTest().recordPress(42);
+        pump.advance(0f);
+
+        assertEquals(1, countOfType(service, CoopMessages.Type.PAUSE_INTENT));
+        CoopMessages.Message intent = lastOfType(service, CoopMessages.Type.PAUSE_INTENT);
+        assertEquals("FAST_FORWARD", CoopMessages.requiredPayloadString(intent, "source"));
+        assertEquals("true", CoopMessages.requiredPayloadString(intent, "fastForward"));
+
+        pump.advance(0f);
+        assertEquals(1, countOfType(service, CoopMessages.Type.PAUSE_INTENT), "a tap asks once");
+
+        ui.fastForward = true;
+        pump.fastForwardKeysForTest().recordPress(42);
+        pump.advance(0f);
+        CoopMessages.Message off = lastOfType(service, CoopMessages.Type.PAUSE_INTENT);
+        assertEquals("false", CoopMessages.requiredPayloadString(off, "fastForward"));
+        assertTrue(CoopMessages.payload(off).requiredLong("intentSeq")
+                        > CoopMessages.payload(intent).requiredLong("intentSeq"),
+                "speed requests ride the pause intents' one counter");
+    }
+
+    @Test
+    void aFastForwardPressFromBeforeTheSessionAsksForNothing() {
+        RecordingNetService service = new RecordingNetService(CoopConnectionRole.GUEST);
+        // Connected, but the handshake has not finished, so there is no session to ask yet.
+        CoopSessionState session = new CoopSessionState(() -> "guest-player");
+        session.startGuest("Guest");
+        session.guestAcceptLobby("lobby-a", new CoopPlayerInfo("host-player", "Host"));
+        Global.setSector(new RecordingSector(false, new RecordingCampaignUi(null)).proxy());
+        CoopNetPump pump = pumpWithTimeLock(service, session, () -> 1000L, new RecordingTimeLock(
+                new CoopTimeLock.TimeSnapshot(false, false, 222333444L, 17L, 1000L, "")));
+        pump.setFastForwardKeyDownForTest(key -> true);
+        pump.fastForwardKeysForTest().recordPress(42);
+
+        pump.advance(0f);
+        session.guestAcceptHandshake("session-a");
+        session.recordSeedLock(123456789L, "coop-seed", "fingerprint-host");
+        session.releaseLobby();
+        pump.advance(0f);
+
+        assertEquals(0, countOfType(service, CoopMessages.Type.PAUSE_INTENT),
+                "a press made with no session live is dropped, not sent later");
+    }
+
+    @Test
+    void theHostTakesAGuestFastForwardRequestWithoutTouchingThePause() {
+        RecordingNetService service = new RecordingNetService(CoopConnectionRole.HOST);
+        CoopSessionState session = activeHostSession();
+        Global.setSector(new RecordingSector(false, new RecordingCampaignUi(null)).proxy());
+        CoopNetPump pump = new CoopNetPump(service, session, () -> 1000L);
+
+        service.inbound.add(CoopMessages.fastForwardIntent("session-a", 1L, 1000L, true, 3L));
+        service.inbound.add(CoopMessages.ping("session-a", 2L, 1000L));
+        pump.advance(0f);
+
+        assertTrue(service.sent.stream().anyMatch(m -> m.type() == CoopMessages.Type.PONG),
+                "the request is handled and dispatch goes on");
+        assertFalse(pump.pauseCoordinatorForBridge().guestKeyPauseIntent(),
+                "a speed request is not a pause request");
+        assertFalse(pump.pauseCoordinatorForBridge().acceptGuestFastForwardIntent(3L),
+                "the request moved the guest's intent watermark");
+    }
+
     @Test
     void hostHoldsInboundClaimsForTheDebugLatencyLever() {
         String saved = System.getProperty(coop.util.CoopDebug.INTERACTION_DELAY_PROPERTY);
@@ -5903,6 +5984,8 @@ class CoopNetPumpTest {
     private static final class RecordingCampaignUi {
         private RecordingEntity target;
         private boolean showingMenu;
+        /** Archon track: whether this game shows fast-forward on (the guest's mirrors the host's). */
+        private boolean fastForward;
         /** Phase 28: a vanilla core tab (map/fleet/cargo/...) being open, or null for none. */
         private Object coreTab;
         private int disallowInteractionCount;
@@ -5947,6 +6030,9 @@ class CoopNetPumpTest {
                             }
                             case "isShowingMenu" -> {
                                 return showingMenu;
+                            }
+                            case "isFastForward" -> {
+                                return fastForward;
                             }
                             case "getCurrentCoreTab" -> {
                                 return coreTab;

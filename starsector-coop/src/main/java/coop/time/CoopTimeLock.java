@@ -25,6 +25,9 @@ public class CoopTimeLock {
     // Phase 7b: owns every MethodHandles touch of the engine's fast-forward state. Null until the
     // pump injects it (and in legacy/unit paths), in which case apply() simply mirrors no speed.
     private CoopFastForwardLock fastForwardLock;
+    // Archon track: where either role's fast-forward key presses go (see CoopFastForwardKeys). Null
+    // until the pump injects it, in which case the listeners leave the key as they always did.
+    private CoopFastForwardKeys fastForwardKeys;
 
     public CoopTimeLock() {
         this(Global::getSector);
@@ -40,6 +43,16 @@ public class CoopTimeLock {
 
     public void setFastForwardLock(CoopFastForwardLock fastForwardLock) {
         this.fastForwardLock = fastForwardLock;
+    }
+
+    public void setFastForwardKeys(CoopFastForwardKeys fastForwardKeys) {
+        this.fastForwardKeys = fastForwardKeys;
+    }
+
+    /** Whether this player works the fast-forward key as a hold this session. */
+    private boolean holdModeKey() {
+        return fastForwardLock != null
+                && fastForwardLock.playerKeyMode() == CoopFastForwardKeys.Mode.HOLD;
     }
 
     /**
@@ -109,7 +122,7 @@ public class CoopTimeLock {
 
         boolean installed = listeners.hasListenerOfClass(CoopCampaignInputBlocker.class);
         if (active && !installed) {
-            listeners.addListener(new CoopCampaignInputBlocker(pauseCoordinator), true);
+            listeners.addListener(new CoopCampaignInputBlocker(pauseCoordinator, fastForwardKeys), true);
         } else if (!active && installed) {
             listeners.removeListenerOfClass(CoopCampaignInputBlocker.class);
         }
@@ -134,7 +147,8 @@ public class CoopTimeLock {
         }
         boolean installed = listeners.hasListenerOfClass(CoopHostPauseInputListener.class);
         if (active && !installed) {
-            listeners.addListener(new CoopHostPauseInputListener(pauseCoordinator), true);
+            listeners.addListener(new CoopHostPauseInputListener(pauseCoordinator, fastForwardKeys,
+                    this::holdModeKey), true);
         } else if (!active && installed) {
             listeners.removeListenerOfClass(CoopHostPauseInputListener.class);
         }

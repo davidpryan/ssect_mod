@@ -168,9 +168,10 @@ public final class CoopFastForwardLock {
     }
 
     /**
-     * Guest side: mirror the host's {@code fastForward} field. Idempotent-on-change, the same
-     * discipline {@link CoopTimeLock#apply} uses for pause. No-op when unavailable — the fallback
-     * multiplier already has both clients pinned at 1x.
+     * Writes this game's {@code fastForward} field. The guest mirrors the host's field with it, and the
+     * host applies a fast-forward request with it (its own hold-mode key, or the guest's request).
+     * Idempotent-on-change, the same discipline {@link CoopTimeLock#apply} uses for pause. No-op when
+     * unavailable — the fallback multiplier already has both clients pinned at 1x.
      */
     public void writeFastForward(boolean desired) {
         if (!ensureResolved()) {
@@ -183,6 +184,17 @@ public final class CoopFastForwardLock {
         } catch (Throwable ex) {
             fail("Failed to mirror the host fast-forward state", ex);
         }
+    }
+
+    /**
+     * Archon track: how this player works the fast-forward key while the session forces toggle mode.
+     * Hold when the player's own setting (read before the session forced it) is vanilla's hold mode,
+     * tap otherwise, and tap before the first {@link #enforceSessionState()} has read it.
+     */
+    public CoopFastForwardKeys.Mode playerKeyMode() {
+        return originalToggleKnown && !originalToggle
+                ? CoopFastForwardKeys.Mode.HOLD
+                : CoopFastForwardKeys.Mode.TAP;
     }
 
     /** Test/diagnostic seam: whether the session-active branch ran without a matching restore. */

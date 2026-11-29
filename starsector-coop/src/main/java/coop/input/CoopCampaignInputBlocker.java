@@ -2,6 +2,7 @@ package coop.input;
 
 import com.fs.starfarer.api.campaign.listeners.CampaignInputListener;
 import com.fs.starfarer.api.input.InputEventAPI;
+import coop.time.CoopFastForwardKeys;
 import coop.time.CoopSharedPauseCoordinator;
 
 import java.util.List;
@@ -13,9 +14,10 @@ public class CoopCampaignInputBlocker implements CampaignInputListener {
     // The engine resolves these via Enum.valueOf on the obfuscated control enum in
     // starfarer_obf.jar. An unknown name throws IllegalArgumentException.
     private static final String GENERAL_PAUSE = "GENERAL_PAUSE";
+    private static final String FAST_FORWARD = "FAST_FORWARD";
     private static final Set<String> LOCKED_CONTROLS = Set.of(
             GENERAL_PAUSE,
-            "FAST_FORWARD");
+            FAST_FORWARD);
 
     // Phase 11 shared pause: instead of unconditionally swallowing GENERAL_PAUSE, a guest pause-key
     // press flips the shared-pause intent here; the host folds it into effectivePaused and the
@@ -23,12 +25,24 @@ public class CoopCampaignInputBlocker implements CampaignInputListener {
     // still consumed so vanilla never pauses the guest's clock directly. Null in legacy/unit paths.
     private final CoopSharedPauseCoordinator pauseCoordinator;
 
+    // Archon track: the guest's fast-forward key is a request on the shared speed, the same way its
+    // pause key is a request on the shared pause. The press edge is recorded here and the pump sends
+    // it to the host; the event is still consumed, so vanilla never changes the guest's speed locally.
+    // Null in legacy/unit paths, which keeps the old "the guest cannot fast-forward" behaviour.
+    private final CoopFastForwardKeys fastForwardKeys;
+
     public CoopCampaignInputBlocker() {
         this(null);
     }
 
     public CoopCampaignInputBlocker(CoopSharedPauseCoordinator pauseCoordinator) {
+        this(pauseCoordinator, null);
+    }
+
+    public CoopCampaignInputBlocker(CoopSharedPauseCoordinator pauseCoordinator,
+                                    CoopFastForwardKeys fastForwardKeys) {
         this.pauseCoordinator = pauseCoordinator;
+        this.fastForwardKeys = fastForwardKeys;
     }
 
     // Phase 9 interaction gate: while the remote player holds an interaction claim, the local player
@@ -84,6 +98,8 @@ public class CoopCampaignInputBlocker implements CampaignInputListener {
             // so vanilla never pauses the guest's clock locally.
             if (pauseCoordinator != null && matchesControlDown(event, GENERAL_PAUSE)) {
                 pauseCoordinator.recordGuestPauseKeyPress();
+            } else if (fastForwardKeys != null && matchesControlDown(event, FAST_FORWARD)) {
+                fastForwardKeys.recordPress(event.getEventValue());
             }
             event.consume();
         }

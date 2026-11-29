@@ -70,6 +70,13 @@
     },
     {
       "sev": "scope",
+      "sevLabel": "Archon track",
+      "head": "Live-check fast-forward keys and Remnant patrols near the guest",
+      "state": "built and unit-tested; never run in a game",
+      "body": "Hold Shift on the guest, then on the host, with the toggle setting off; tap it with the setting on. Pass: both games speed up and stop together, each player in their own mode. Then send the guest alone into a Remnant system. Pass: its patrols meet the guest. Steps: <code>ARCHON_TRACK.md</code> checks WS1 to WS6."
+    },
+    {
+      "sev": "scope",
       "sevLabel": "before public listing",
       "head": "Publication follow-ups: forum-thread metadata and the COOP TEST start",
       "state": "post-sign-off reminders; Phase 23 is complete",

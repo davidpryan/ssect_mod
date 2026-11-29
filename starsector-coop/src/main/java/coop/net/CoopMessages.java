@@ -1044,10 +1044,15 @@ public final class CoopMessages {
                         + "\"pausedBy\":\"" + escapeJson(pausedBy == null ? "" : pausedBy) + "\"}");
     }
 
-    /** Source of a guest pause intent: {@code KEY} = manual pause-key, {@code SCREEN} = open screen. */
+    /**
+     * Source of a guest pause intent: {@code KEY} = manual pause-key, {@code SCREEN} = open screen,
+     * {@code FAST_FORWARD} = the guest's fast-forward key (Archon track), which asks for the shared
+     * speed rather than the pause and carries it in {@code fastForward}.
+     */
     public enum PauseSource {
         KEY,
-        SCREEN
+        SCREEN,
+        FAST_FORWARD
     }
 
     /**
@@ -1062,6 +1067,21 @@ public final class CoopMessages {
         return new Message(Type.PAUSE_INTENT, requireText(sessionId, "sessionId"), seq, sentAtMillis,
                 "{\"source\":\"" + source.name() + "\","
                         + "\"paused\":\"" + paused + "\","
+                        + "\"intentSeq\":" + intentSeq + "}");
+    }
+
+    /**
+     * Archon track: the guest asks for fast-forward on or off. Rides {@code PAUSE_INTENT} with source
+     * {@link PauseSource#FAST_FORWARD} and the same {@code intentSeq} counter as the pause intents, so
+     * the host's last-writer-wins watermark orders it against them. {@code paused} is always
+     * {@code false}: it is there only so every {@code PAUSE_INTENT} parses the same way.
+     */
+    public static Message fastForwardIntent(String sessionId, long seq, long sentAtMillis,
+                                            boolean fastForward, long intentSeq) {
+        return new Message(Type.PAUSE_INTENT, requireText(sessionId, "sessionId"), seq, sentAtMillis,
+                "{\"source\":\"" + PauseSource.FAST_FORWARD.name() + "\","
+                        + "\"paused\":\"false\","
+                        + "\"fastForward\":\"" + fastForward + "\","
                         + "\"intentSeq\":" + intentSeq + "}");
     }
 

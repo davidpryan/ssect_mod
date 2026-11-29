@@ -1,6 +1,6 @@
 # Codebase Map
 
-Orientation map for the Starsector co-op mod. Last checked against the tree on 2026-11-29 (0.2.2 RC9 port plus the Archon-track branch, through `archon/shared-bounties`, Follow Partner smoothing, the usability pass, Teleport to Partner, remote pilot, the battle view, the battle stream, the view-lag pass, the background-run fix, the test bridge's token, allow-list and drive verbs, the test run's notices, moveaway, one-time unpause and in-game screenshots, its motion bursts, its campaign checks' dock and trade verbs, two players at one station with Join partner at station, and shared knowledge over `KNOWLEDGE_SET`, and its campaign checks' dock and trade verbs, and the save pairing check plus the periodic state check, and the shared faction: blueprints, saved designs, custom production and administrators, and shared missions with the `missions` and `missionseed` verbs, and Listen in on the partner's conversations, and the state check over shared knowledge, the faction share and shared missions, and the guest's read-only colony crisis meter, and the Nexerelin two-player pass: the guest's commission, host-only Nexerelin options and the Nexerelin new-game record).
+Orientation map for the Starsector co-op mod. Last checked against the tree on 2026-11-29 (0.2.2 RC9 port plus the Archon-track branch, through `archon/shared-bounties`, Follow Partner smoothing, the usability pass, Teleport to Partner, remote pilot, the battle view, the battle stream, the view-lag pass, the background-run fix, the test bridge's token, allow-list and drive verbs, the test run's notices, moveaway, one-time unpause and in-game screenshots, its motion bursts, its campaign checks' dock and trade verbs, two players at one station with Join partner at station, and shared knowledge over `KNOWLEDGE_SET`, and its campaign checks' dock and trade verbs, and the save pairing check plus the periodic state check, and the shared faction: blueprints, saved designs, custom production and administrators, and shared missions with the `missions` and `missionseed` verbs, and Listen in on the partner's conversations, and the state check over shared knowledge, the faction share and shared missions, and the guest's read-only colony crisis meter, and the Nexerelin two-player pass: the guest's commission, host-only Nexerelin options and the Nexerelin new-game record, and the weak-spot pass: the `SeededFleetManager` presence fork and either player's fast-forward key in tap or hold).
 
 P26 remains PARTIAL. M1/M2, shared wrecks and M3 are accepted within their recorded scope. M4/M5 have bounded MCP execution, lifecycle and travel evidence; native visual acceptance remains open. Guest-proximity encounter triggering remains unbuilt. Decisions and deferred gates live in [the plan](COOP_MP_IMPLEMENTATION_PLAN_V1.md#phase-26-hyperspace-ambient-world-replication-post-v1--slipstreams--abyssal-encounters); dated M3, M4 and M4/M5 acceptance reports retain the run history.
 
@@ -465,9 +465,10 @@ Owns: every wire type, since the enum lives here.
   `handleNpcFleetSet` routes the guest's set to it. Its sibling for faction relations is
   `coop.campaign.CoopGuestRelationWatcher` (host policy `coop.guestFactionActions`,
   `GUEST_REP_DELTA` target type `FACTION_PAIR`, ticked by `CoopCampaignReplicator.tickGuestRelations`).
-- **`coop.time`** (4) - shared clock. `CoopTimeLock` captures the host clock for `TIME_SNAPSHOT` and
+- **`coop.time`** (5) - shared clock. `CoopTimeLock` captures the host clock for `TIME_SNAPSHOT` and
   installs the input listeners; `CoopSharedPauseCoordinator` computes the effective pause;
   `CoopFastForwardLock` owns every `MethodHandles` touch of the engine's fast-forward state;
+  `CoopFastForwardKeys` turns either player's fast-forward key (tap or hold) into a speed request;
   `CoopClockReconciler` converges the guest's clock. Owns `TIME_SNAPSHOT`, `PAUSE_INTENT`.
 - **`coop.combat`** (18) - own-fleet battles plus the Phase 33 AI ally. `CoopBattleBridge`;
   `CoopBattleStatus` + `CoopBattleStatusCombatPlugin`; `CoopPartnerPilot` +
@@ -664,6 +665,10 @@ host: effectivePaused = hostPauseIntent || guestKeyPauseIntent
   `CoopMarkInputListener` on both.
 - `CoopFastForwardLock` (Phase 7b) makes campaign fast-forward a shared time speed: vanilla's
   toggle-FF mode makes the flag consumable and settable through `MethodHandles`.
+- Either player's fast-forward key sets that speed (`CoopNetPump.tickFastForwardKeys`, right after
+  `syncFastForwardLock`). `CoopFastForwardKeys` plays back each player's own mode: tap flips, hold is
+  on at the press and off when a poll reads the key up. The host writes its request; the guest sends
+  `PAUSE_INTENT` with source `FAST_FORWARD` on the same `intentSeq` counter and watermark.
 - `CoopClockReconciler` (Phase 7c) converges the guest's clock on the drift signal the
   `TIME_SNAPSHOT` stream carries. `-Dcoop.clock.disable=true` turns it off (guest only).
 - **The input blocker is suspended while a blocking screen owns the keyboard**

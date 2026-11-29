@@ -362,7 +362,7 @@ Seed derivation: SHA-256 over UTF-8 text, first 8 bytes big-endian, sign bit mas
 
 ### 7.5 The forks that shipped
 
-*Superseded 2026-05-29 and again 2026-09-03.* The original plan here was a long list of Layer B files to fork for RNG seeding, graded HIGH / MEDIUM / LOW. Most of that list is **retired**: replication (§7.3) made the fleet, economy and combat entries unnecessary, and each retired fork is one less file to re-apply on an engine update. Ten files are forked, in two families.
+*Superseded 2026-05-29 and again 2026-09-03.* The original plan here was a long list of Layer B files to fork for RNG seeding, graded HIGH / MEDIUM / LOW. Most of that list is **retired**: replication (§7.3) made the fleet, economy and combat entries unnecessary, and each retired fork is one less file to re-apply on an engine update. Eleven files are forked, in two families.
 
 **RNG determinism, so both clients generate the same one-time world content:**
 
@@ -377,7 +377,7 @@ Seed derivation: SHA-256 over UTF-8 text, first 8 bytes big-endian, sign bit mas
 | Fork | Why |
 |---|---|
 | `impl/campaign/fleets/RouteManager.java` | Spawn and despawn tests become "nearest player" rather than "the host", and `daysSinceSeenByPlayer` resets for fleets the guest sees. |
-| `impl/campaign/fleets/SourceBasedFleetManager.java`, `DisposableFleetManager.java` | Same min-over-players change, so the system the guest is in keeps its population. `DisposableFleetManager` also fixes a spawn position set synchronously by the AI constructor. |
+| `impl/campaign/fleets/SourceBasedFleetManager.java`, `DisposableFleetManager.java`, `SeededFleetManager.java` | Same min-over-players change, so the system the guest is in keeps its population. `SeededFleetManager` is the base of the Remnant system patrols. `DisposableFleetManager` also fixes a spawn position set synchronously by the AI constructor. |
 | `impl/campaign/fleets/PlayerVisibleFleetManager.java` | A fleet the guest can see is being watched by a real player and must not be culled. |
 | `impl/campaign/intel/events/DisposableHostileActivityFleetManager.java`, `impl/combat/threat/DisposableThreatFleetManager.java` | The same rule for the two event-driven managers. |
 
