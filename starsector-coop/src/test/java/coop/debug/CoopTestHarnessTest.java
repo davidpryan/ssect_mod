@@ -1,7 +1,16 @@
 package coop.debug;
 
+import com.fs.starfarer.api.campaign.FleetEncounterContextPlugin.FleetMemberData;
+import com.fs.starfarer.api.campaign.FleetEncounterContextPlugin.Status;
+import com.fs.starfarer.api.fleet.FleetMemberAPI;
+import org.json.JSONArray;
 import org.json.JSONObject;
 import org.junit.jupiter.api.Test;
+
+import java.lang.reflect.Proxy;
+import java.util.Arrays;
+import java.util.HashMap;
+import java.util.List;
 
 import java.util.LinkedHashMap;
 import java.util.Map;
@@ -118,5 +127,47 @@ class CoopTestHarnessTest {
                 () -> CoopTestHarness.boundedLong(new JSONObject("{\"add\":11}"), "add", 10));
         assertThrows(IllegalArgumentException.class,
                 () -> CoopTestHarness.boundedLong(new JSONObject("{}"), "add", 10));
+    }
+
+    // ---- after a battle --------------------------------------------------------------------------
+
+    private static FleetMemberAPI member(String name, boolean ally) {
+        return (FleetMemberAPI) Proxy.newProxyInstance(FleetMemberAPI.class.getClassLoader(),
+                new Class<?>[]{FleetMemberAPI.class}, (proxy, method, args) -> switch (method.getName()) {
+                    case "isAlly" -> ally;
+                    case "getShipName" -> name;
+                    case "hashCode" -> System.identityHashCode(proxy);
+                    case "equals" -> proxy == args[0];
+                    default -> null;
+                });
+    }
+
+    @Test
+    void onlyOwnShipsDisabledOrDestroyedCountAsLostForRecovery() {
+        List<FleetMemberData> casualties = Arrays.asList(
+                new FleetMemberData(Status.DISABLED, member("Hammer", false)),
+                new FleetMemberData(Status.DESTROYED, member("Anvil", false)),
+                new FleetMemberData(Status.NORMAL, member("Spear", false)),
+                new FleetMemberData(Status.DISABLED, member("Partner's Mule", true)),
+                null,
+                new FleetMemberData(Status.DISABLED, null));
+        JSONArray names = new JSONArray();
+        assertEquals(2, CoopTestHarness.ownLosses(casualties, names));
+        assertEquals("[\"Hammer\",\"Anvil\"]", names.toString());
+        assertEquals(0, CoopTestHarness.ownLosses(null, names));
+        assertEquals(0, CoopTestHarness.ownLosses(List.of(new FleetMemberData(Status.NORMAL, member("x", false))), null));
+    }
+
+    @Test
+    void player2InputIsLiveOnlyWhileThePilotMapIsPublished() throws Exception {
+        assertFalse(CoopTestHarnessCombatPlugin.player2Input(null).getBoolean("live"));
+        Map<String, Object> data = new HashMap<>();
+        assertFalse(CoopTestHarnessCombatPlugin.player2Input(data).getBoolean("live"));
+        data.put(coop.joint.JointRemotePilot.key(2), Map.of("actions", List.of("ACCELERATE"), "atMillis", 5L));
+        JSONObject live = CoopTestHarnessCombatPlugin.player2Input(data);
+        assertTrue(live.getBoolean("live"));
+        assertEquals("[\"ACCELERATE\"]", live.getJSONArray("held").toString());
+        data.put(coop.joint.JointRemotePilot.key(2), "not a map");
+        assertFalse(CoopTestHarnessCombatPlugin.player2Input(data).getBoolean("live"));
     }
 }

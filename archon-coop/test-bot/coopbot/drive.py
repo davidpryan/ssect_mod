@@ -91,8 +91,34 @@ VIEW_TEXT = {"view": "Fly it from here (battle view)", "stream": "Watch and fly"
 ENGAGE_OPTIONS = ["ENGAGE", "CONTINUE_INTO_BATTLE", "FORCE_ENGAGE", "INITIATE_BATTLE"]
 # After the fight: options that close the encounter without opening the loot screen.
 LEAVE_OPTIONS = ["LEAVE", "CONTINUE_LEAVE", "LET_THEM_GO"]
+# The rest of vanilla's post-battle pages, in the order the runner presses them (FleetInteractionDialogPlugin-
+# Impl.winningPath): the text after a victory, the ship recovery offer (declined: only when none of the
+# host's own ships was lost, else the person decides), then "Pick through the wreckage", whose loot screen
+# the runner closes without taking anything. Leave comes only when there is no loot.
+AFTER_PRESSES = [(name, "pressed Leave") for name in LEAVE_OPTIONS] + [
+    ("CONTINUE_FROM_VICTORY_TRIGGERS", "pressed Continue after the victory text"),
+    ("RECOVERY_CONTINUE", "declined ship recovery (Continue)"),
+    ("CONTINUE_LOOT", "opened the loot screen (Pick through the wreckage)"),
+]
 AFTER_CANDIDATES = ENGAGE_OPTIONS + LEAVE_OPTIONS + [
-    "CONTINUE", "CONTINUE_LOOT", "CONTINUE_FROM_VICTORY_TRIGGERS", "PURSUE", "GO_TO_MAIN"]
+    "CONTINUE", "CONTINUE_LOOT", "CONTINUE_FROM_VICTORY_TRIGGERS", "RECOVERY_SELECT", "RECOVERY_CONTINUE",
+    "PURSUE", "GO_TO_MAIN"]
+ENCOUNTER_PLUGIN = "FleetInteractionDialogPluginImpl"
+# The message-feed line that follows a "YOUR TURN" once the game shows it was done.
+TURN_DONE = "Done, thanks: the run carries on by itself"
+# What the person is asked when the runner cannot finish the post-battle screens: (text, short=...).
+AFTER_TODO = {
+    "recovery": ("one of your own ships was disabled: press Consider ship recovery and recover it, then Continue. "
+                 "The runner closes the loot screen after that by itself",
+                 "recover your disabled ship (Consider ship recovery), then Continue"),
+    "loot": ("close the loot screen (Escape or its close button); taking the loot or leaving it is fine",
+             "close the loot screen (Escape)"),
+    None: ("finish the post-battle screens: Continue to skip ship recovery, then Pick through the wreckage (or "
+           "Leave) and close the loot screen with Escape",
+           "finish the post-battle screens: Continue, then close the loot screen"),
+}
+# Tries at closing the loot screen before the runner asks the person to.
+LOOT_CLOSE_TRIES = 2
 
 
 class Stop(Exception):
@@ -235,10 +261,12 @@ class Run(CampaignSteps):
         start = self.clock()
         shown = None
         value = None
+        done = False
         try:
             while True:
                 value = check()
                 if value:
+                    done = True
                     return value, "ok"
                 if describe is not None:
                     text = describe()
@@ -257,7 +285,13 @@ class Run(CampaignSteps):
                 self.sleep(self.every)
         finally:
             if self._turn is not None:
-                # Whatever the person was asked to do is done (or skipped): back to the step's line.
+                # Whatever the person was asked to do is done (or skipped): back to the step's line. When it
+                # is done, the window's message feed also says so, or its last line stays the old request.
+                if done:
+                    names = ("host", "guest") if self._turn == "both" else (self._turn,)
+                    for b in self.bridges():
+                        if b.name in names:
+                            self._notice(b, TURN_DONE, turn=True)
                 self._turn = None
                 self._show_step_line()
 
@@ -1089,24 +1123,28 @@ class Run(CampaignSteps):
         # for one that is not there.
         no_battle = "battle" in getattr(self, "wanted", STEP_ORDER) and not self.facts.get("battleRan")
         cleared = True
+        self._after_done = []
+        self._loot_tries = 0
         if no_battle:
             self.console.line("      no battle ran, so there is no post-battle screen to close")
         else:
             self.shot("post-battle")
-            cleared, how = self.wait(self._close_host_encounter, 60.0,
-                                     lambda: "closing the host's post-battle dialog")
-        if not cleared:
-            self.todo("host", "finish the post-battle screens (Continue / Leave), skipping the loot if offered",
-                      short="finish the post-battle screens (Continue / Leave)")
-            cleared, how = self.wait(lambda: not (self.host.poll("dialog")[0] or {}).get("open"), 180.0,
-                                     lambda: "waiting for the host's post-battle dialog to close")
+            result, how = self.wait(lambda: self._close_host_encounter(ask=True), 60.0,
+                                    lambda: "closing the host's post-battle screens")
+            cleared = result is True
+            if not cleared:
+                need = result.get("person") if isinstance(result, dict) else None
+                self.todo("host", *AFTER_TODO.get(need, AFTER_TODO[None]))
+                result, how = self.wait(lambda: self._close_host_encounter(ask=False), 180.0,
+                                        lambda: "waiting for the host's post-battle screens to close")
+                cleared = result is True
         self.host.poll("cleanup")
         hs, herr = self.host.poll("status")
         gs, gerr = self.guest.poll("status")
         join_left = self._join_dialog()
         self.shot("after")
         evidence = {"host": _brief_status(hs) if hs else herr, "guest": _brief_status(gs) if gs else gerr,
-                    "guestJoinPromptStillOpen": bool(join_left)}
+                    "guestJoinPromptStillOpen": bool(join_left), "postBattle": list(self._after_done)}
         problems = []
         if not hs or not hs.get("sessionActive"):
             problems.append("the host lost the session")
@@ -1120,21 +1158,46 @@ class Run(CampaignSteps):
             return self.record("after", FAIL, "; ".join(problems), evidence)
         if no_battle:
             return self.record("after", WARN, "no battle ran; both games are still in the session", evidence)
+        done = f" The runner {', '.join(self._after_done)} on the host." if self._after_done else ""
         return self.record("after", PASS, "after the battle both games are still in the session and the guest's "
-                           "join prompt is gone", evidence)
+                           "join prompt is gone." + done, evidence)
 
-    def _close_host_encounter(self):
+    def _close_host_encounter(self, ask):
+        """One press through the host's post-battle pages. True once the dialog is closed; with `ask`, a
+        {"person": why} when only the person can go on (their own ships to recover, a loot screen that would
+        not close); else None to poll again."""
         data, _ = self.host.poll("dialog", candidates=AFTER_CANDIDATES)
         if data is None:
             return None
         if not data.get("open"):
             return True
         present = data.get("options") or []
-        for name in LEAVE_OPTIONS:
-            if name in present:
-                self.host.poll("dialog", select=name)
-                self.console.line(f"      pressed {name} on the host's encounter")
-                return None
+        lost = (data.get("postBattle") or {}).get("ownLost") or 0
+        for name, said in AFTER_PRESSES:
+            if name not in present:
+                continue
+            if name == "RECOVERY_CONTINUE" and lost:
+                # Continue would lose the host's own disabled ships for good; recovering them is the
+                # person's call (the recovery picker is not something the bridge drives).
+                return {"person": "recovery"} if ask else None
+            got, why = self.host.poll("dialog", select=name)
+            if got:
+                self._after_done.append(said)
+                self.console.line(f"      {said} on the host")
+            else:
+                self.console.line(f"      could not press {name} on the host: {why}")
+            return None
+        if data.get("hasOptions") is False and ENCOUNTER_PLUGIN in str(data.get("plugin", "")):
+            # The encounter clears its options while its loot screen is up.
+            if self._loot_tries >= LOOT_CLOSE_TRIES:
+                return {"person": "loot"} if ask else None
+            self._loot_tries += 1
+            got, why = self.host.poll("dialog", closeCore=True)
+            if got and got.get("closedCore"):
+                self._after_done.append("closed the loot screen, leaving the salvage")
+                self.console.line("      closed the loot screen on the host, leaving the salvage")
+            else:
+                self.console.line(f"      could not close the loot screen on the host: {why}")
         return None
 
     # 11 -----------------------------------------------------------------------------------------------

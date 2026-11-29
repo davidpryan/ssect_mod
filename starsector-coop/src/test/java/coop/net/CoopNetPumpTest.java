@@ -1595,6 +1595,128 @@ class CoopNetPumpTest {
         assertEquals(123456789L, session.seedLong());
     }
 
+    // ---- Save pairing at the seed lock (coop.save.CoopSavePairing) ----------------------------------
+
+    private static final long DAY = coop.save.CoopSavePairing.DAY_MILLIS;
+
+    @Test
+    void theHostsSeedLockCarriesItsSaveTagAndAnOlderGuestSaveIsExplainedToTheHost() {
+        java.util.concurrent.atomic.AtomicReference<String> stored = new java.util.concurrent.atomic.AtomicReference<>("camp");
+        RecordingNetService service = new RecordingNetService(CoopConnectionRole.HOST);
+        CoopSessionState session = hostSessionReadyForSeedLock("session-a");
+        CoopNetPump pump = pumpForHostSeedLock(service, session, stored);
+        List<String> notices = new ArrayList<>();
+        pump.setSavePairingForTest(() -> new coop.save.CoopSavePairing.Stamp("host-b", 20 * DAY, 20 * DAY),
+                notices::add);
+
+        pump.advance(0f);
+        CoopMessages.Message request = seedLockRequestIn(service);
+        assertEquals("host-b", CoopMessages.requiredPayloadString(request, "pairTag"));
+        assertEquals(20 * DAY, CoopMessages.requiredPayloadLong(request, "pairTagClock"));
+
+        service.inbound.add(CoopMessages.seedLockAck("session-a", 9L, 14100L, "fingerprint-host",
+                new coop.save.CoopSavePairing.Stamp("host-a", 10 * DAY, 10 * DAY)));
+        pump.advance(0f);
+
+        assertEquals(coop.save.CoopSavePairing.Verdict.GUEST_OLDER, pump.lastSavePairingVerdictForTest());
+        assertEquals(1, notices.size());
+        assertTrue(notices.get(0).contains("Guest loaded an older save than yours"), notices.get(0));
+        assertEquals(123456789L, session.seedLong(), "a warning, never a block");
+    }
+
+    @Test
+    void aMatchingPairIsQuiet() {
+        java.util.concurrent.atomic.AtomicReference<String> stored = new java.util.concurrent.atomic.AtomicReference<>("camp");
+        RecordingNetService service = new RecordingNetService(CoopConnectionRole.HOST);
+        CoopNetPump pump = pumpForHostSeedLock(service, hostSessionReadyForSeedLock("session-a"), stored);
+        List<String> notices = new ArrayList<>();
+        coop.save.CoopSavePairing.Stamp stamp = new coop.save.CoopSavePairing.Stamp("pair", 20 * DAY, 20 * DAY);
+        pump.setSavePairingForTest(() -> stamp, notices::add);
+        pump.advance(0f);
+        service.inbound.add(CoopMessages.seedLockAck("session-a", 9L, 14100L, "fingerprint-host", stamp));
+        pump.advance(0f);
+        assertEquals(coop.save.CoopSavePairing.Verdict.MATCHED, pump.lastSavePairingVerdictForTest());
+        assertTrue(notices.isEmpty());
+    }
+
+    @Test
+    void aGuestBuildWithoutPairTagsIsNotJudged() {
+        java.util.concurrent.atomic.AtomicReference<String> stored = new java.util.concurrent.atomic.AtomicReference<>("camp");
+        RecordingNetService service = new RecordingNetService(CoopConnectionRole.HOST);
+        CoopSessionState session = hostSessionReadyForSeedLock("session-a");
+        CoopNetPump pump = pumpForHostSeedLock(service, session, stored);
+        List<String> notices = new ArrayList<>();
+        pump.setSavePairingForTest(() -> new coop.save.CoopSavePairing.Stamp("host-b", 20 * DAY, 20 * DAY),
+                notices::add);
+        pump.advance(0f);
+        service.inbound.add(CoopMessages.seedLockAck("session-a", 9L, 14100L, "fingerprint-host"));
+        pump.advance(0f);
+        assertNull(pump.lastSavePairingVerdictForTest());
+        assertTrue(notices.isEmpty());
+        assertEquals(123456789L, session.seedLong());
+    }
+
+    @Test
+    void theGuestAnswersWithItsOwnTagAndIsToldItsSaveIsOlder() {
+        java.util.concurrent.atomic.AtomicReference<String> stored = new java.util.concurrent.atomic.AtomicReference<>("campaign-1");
+        RecordingNetService service = new RecordingNetService(CoopConnectionRole.GUEST);
+        CoopSessionState session = guestSessionReadyForSeedLock();
+        service.inbound.add(CoopMessages.seedLockRequest("session-a", 4L, 13000L, 123456789L, "coop-seed",
+                "fingerprint-host", "campaign-1", false,
+                new coop.save.CoopSavePairing.Stamp("host-b", 20 * DAY, 21 * DAY)));
+        CoopNetPump pump = pumpForGuestSeedLock(service, session, stored, false, true, "fingerprint-host", () -> "");
+        List<String> notices = new ArrayList<>();
+        pump.setSavePairingForTest(() -> new coop.save.CoopSavePairing.Stamp("host-a", 10 * DAY, 10 * DAY),
+                notices::add);
+
+        pump.advance(0f);
+
+        CoopMessages.Message ack = service.sent.stream()
+                .filter(m -> m.type() == CoopMessages.Type.SEED_LOCK_ACK).findFirst().orElseThrow();
+        assertEquals("host-a", CoopMessages.requiredPayloadString(ack, "pairTag"));
+        assertEquals(coop.save.CoopSavePairing.Verdict.GUEST_OLDER, pump.lastSavePairingVerdictForTest());
+        assertEquals(1, notices.size());
+        assertTrue(notices.get(0).startsWith("Co-op: your save is older than the host's."), notices.get(0));
+    }
+
+    @Test
+    void aFingerprintRejectBetweenTwoSavesOfOneCampaignSaysWhichIsOlder() {
+        java.util.concurrent.atomic.AtomicReference<String> stored = new java.util.concurrent.atomic.AtomicReference<>("campaign-1");
+        RecordingNetService service = new RecordingNetService(CoopConnectionRole.GUEST);
+        CoopSessionState session = guestSessionReadyForSeedLock();
+        service.inbound.add(CoopMessages.seedLockRequest("session-a", 4L, 13000L, 123456789L, "coop-seed",
+                "fingerprint-host", "campaign-1", false,
+                new coop.save.CoopSavePairing.Stamp("host-b", 20 * DAY, 21 * DAY)));
+        CoopNetPump pump = pumpForGuestSeedLock(service, session, stored, false, true, "fingerprint-guest", () -> "");
+        pump.setSavePairingForTest(() -> new coop.save.CoopSavePairing.Stamp("host-a", 10 * DAY, 10 * DAY),
+                notice -> { });
+
+        pump.advance(0f);
+
+        CoopMessages.Message reject = service.sent.stream()
+                .filter(m -> m.type() == CoopMessages.Type.SEED_LOCK_REJECT).findFirst().orElseThrow();
+        String reason = CoopMessages.requiredPayloadString(reject, "reason");
+        assertTrue(reason.startsWith("sectorFingerprint: host=fingerprint-host guest=fingerprint-guest"), reason);
+        coop.save.CoopSavePairing.Stamp[] stamps = coop.save.CoopSavePairing.parseReasonLine(
+                coop.save.CoopSavePairing.findReasonLine(reason));
+        assertEquals("host-b", stamps[0].tag());
+        assertEquals("host-a", stamps[1].tag());
+        assertTrue(coop.ui.CoopDesyncReason.classify(reason, coop.ui.CoopDesyncReason.Source.SEED_LOCK)
+                .savesFromDifferentPoints(), reason);
+    }
+
+    @Test
+    void theSaveCheckpointCarriesTheHostsTagToTheGuest() {
+        RecordingNetService service = new RecordingNetService(CoopConnectionRole.GUEST);
+        CoopSessionState session = guestSessionReadyForSeedLock();
+        session.recordSeedLock(123456789L, "coop-seed", "fingerprint-host");
+        CoopNetPump pump = livePump(service, session, () -> 20_000L);
+        service.inbound.add(CoopMessages.saveCheckpoint("session-a", 5L, 19_000L, 1L, "host save",
+                new coop.save.CoopSavePairing.Stamp("host-b", 20 * DAY, 20 * DAY)));
+        pump.advance(0f);
+        assertEquals("host-b", pump.saveCheckpointForTest().pendingPairTag());
+    }
+
     @Test
     void freshCampaignCannotSilentlyJoinAnInFlightCampaign() {
         // The replay hole itself, found live in the 6b smoke test: a fresh same-seed New Game has no

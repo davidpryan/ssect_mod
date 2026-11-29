@@ -326,13 +326,20 @@ Offer selection runs through a `WeightedRandomPicker` with a null `Random`, whic
 
 **Acceptance is detected by disappearance, not by a listener.** The engine fires no "mission accepted" event; every acceptance path funnels through `BarEventManager.notifyWasInteractedWith(event)`, which removes the offer from `PortsideBarData`. `CoopBarAcceptanceWatcher` polls the local pool every 2 s and treats an offer that was present last poll and is gone now as accepted, raising the first-come claim (`MISSION_CLAIM_REQUEST`), with `BarEventManager.getCreatorFor(event)` on the retained reference as the discriminator between an acceptance and an expiry. Two readings it cannot make: accept-then-expire inside one poll interval reads as expiry, and a poll that lands after the manager's orphan sweep sees the offer gone with no creator and reads it as expiry. `CoopInteractionGate` claims are keyed by entity id; with two players at one station (`coop.shareStations`) both can be in the same bar, so the first-come `MISSION_CLAIM_REQUEST` is what keeps one offer to one player, and `visibleEntriesFor` keeps any recorded claim out of the injected set.
 
-**Contacts, contact-board missions and person bounties stay per-player (user-accepted).** Only bar events ride the pool. Contact lists, `BaseMissionHub` missions and `PersonBountyManager` are untouched, and `PersonBountyManager` is one of the scripts the Phase 9 suppressor removes guest-side, so a guest has no person bounties of its own. On the Archon track, `coop.guestQuests` shows the guest the host's person bounties (`BOUNTY_SET`) and pays the guest's kill on the host (`docs/ARCHON_TRACK.md`, "Shared host bounties design").
+**Contacts, contact-board missions and person bounties stay per-player (user-accepted).** Only bar events ride the pool. Contact lists, `BaseMissionHub` missions and `PersonBountyManager` are untouched, and `PersonBountyManager` is one of the scripts the Phase 9 suppressor removes guest-side, so a guest has no person bounties of its own. On the Archon track, `coop.guestQuests` shows the guest the host's person bounties (`BOUNTY_SET`) and pays the guest's kill on the host (`docs/ARCHON_TRACK.md`, "Shared host bounties design"), and `coop.sharedMissions` shows each player the other's accepted missions as read-only entries; each mission still runs only on the game that took it.
 
 **A bounty fleet is neutral away from the player, and a partner's kill ends it unpaid.** `PersonBountyIntel.advanceImpl` sets the target fleet's faction to pirates only while the local player fleet is in its location, and back to neutral otherwise, so a guest mirror of the host's target reads neutral unless the host is there. And the bounty pays only from `reportBattleOccurred` with a battle the local player is in; once the flagship is gone or its captain is not the bounty's person, the next advance ends it `END_OTHER` with no reward. A kill made on the partner's engine must therefore be paid on the host before the battle result's reconcile removes the dead ships, which is what the Archon-track pre-reconcile hook does.
 
-### System bounties are posted per engine (planned fix: Phase 34)
+### System bounties are the host's
 
-`SystemBountyManager` (`CoreLifecyclePluginImpl.java:722`, a `BaseEventManager` sector script) spawns no fleets, only `SystemBountyIntel` entries, so the Phase 13 spawner filter never caught it. Each engine posts its own system bounties from its own rolls, and `SystemBountyIntel.reportBattleOccurred` pays the local player from the local intel for local kills. The guest is paid by its own game for bounties the host never saw and sees none of the host's. Phase 34 replicates the host's set and suppresses the guest's manager; person bounties are the other half of that phase.
+`SystemBountyManager` (`CoreLifecyclePluginImpl.java:722`, a `BaseEventManager` sector script) spawns no fleets, only `SystemBountyIntel` entries. Its name ends in `BountyManager`, so the guest's spawner filter removes it with `PersonBountyManager`, and the guest's game posts no system bounties of its own. Without `coop.sharedMissions` the guest sees none of the host's and earns nothing from them. With it, the host's show on the guest and the host pays the guest's kills (next section). Entries an older guest save still holds are ended once per session, because nothing on the guest would ever age them out and they would pay the guest a second time.
+
+### A mission hears only about battles on its own engine
+
+Every vanilla mission payout or step that follows a fight reads a battle the local player was in:
+`SystemBountyIntel`, `PirateSystemBounty` and `FactionCommissionIntel` pay per ship from `reportBattleOccurred` (`getNonPlayerSideSnapshot` and `Misc.getSnapshotMembersLost`, the first two only when `Misc.isNear(primaryWinner, market hyperspace location)`); a contact bounty (`BaseCustomBounty`) sets its `$<id>_completed` flag from `reportBattleOccurred` and its `$<id>_failed` flag from a despawn while it has no result; `PirateBaseIntel` and `LuddicPathBaseIntel` pay only from `reportFleetDespawnedToListener` with `DESTROYED_BY_BATTLE` and a `BattleAPI` param with the player involved. The guest's battle against a host fleet happens on the guest's engine against a mirror, so on the host none of this ran, and the battle-result reconcile's despawn (param null) failed a contact bounty outright. On the Archon track the host now runs the same calls itself before the reconcile (`CoopPartnerBattleCredit`): a fresh `FleetDataAPI` snapshot, the partner's losses taken out, the listeners told with a stand-in `BattleAPI` whose player side is the partner's mirror, each mission's `checkStageChangesAndTriggers`, then the destroyed mission fleets despawned with that battle as the param.
+
+A defeat trigger (`Misc.getDefeatTriggers`, used by the Galatia Academy, Askonia, Luddic and Planetkiller story fleets) fires as a rules dialog on the victory screen of the game that fought. On the partner's game there is no mission behind it, so a partner's win would remove the fleet with the story step never taken; those fleets keep the guest's engagement shield up. And a mirror carries none of the owner fleet's memory: `$cfai_makeHostile` and `$lowRepImpact`, which a mission puts on its target, are set on the guest's mirror by the guest (`CoopSharedMissionSync.styleTargets`), or the target reads neutral and attacking it costs full standing.
 
 ## Storage and shared submarkets
 
@@ -344,7 +351,7 @@ Either player's 5000 credits opens a market's storage for both, and after that e
 
 ### The guest holds the host's commission and none of what it pays
 
-The host's commission faction is mirrored to the guest as the `$fcm_faction` memory key, which is the one thing the military submarket reads to decide whether a commission-gated item is buyable. The salary, the commission bounties and the `FactionCommissionIntel` entry stay on the host, because instantiating the intel on the guest would run a second salary and a second termination. The guest cannot sign or resign a commission of its own: `cmsn_askForCommissionOpt` and `cmsn_resignCommissionOpt` are replaced in `rules.csv` with `!$global.coopIsGuest` appended (the mirrored key otherwise makes vanilla offer the guest the chance to resign the host's commission).
+The host's commission faction is mirrored to the guest as the `$fcm_faction` memory key, which is the one thing the military submarket reads to decide whether a commission-gated item is buyable. The salary, the commission bounties and the `FactionCommissionIntel` entry stay on the host, because instantiating the intel on the guest would run a second salary and a second termination. With `coop.sharedMissions` the guest sees a read-only copy of the entry, and the host's commission pays for the guest's kills too. The guest cannot sign or resign a commission of its own: `cmsn_askForCommissionOpt` and `cmsn_resignCommissionOpt` are replaced in `rules.csv` with `!$global.coopIsGuest` appended (the mirrored key otherwise makes vanilla offer the guest the chance to resign the host's commission).
 
 ### Size limits
 
@@ -494,6 +501,31 @@ The host is canonical. Worth revisiting only if a shortage sticks on one side lo
 ### The colony editor is claimed whole
 
 The colony screen reached from the command tab (`CoreUITabId.OUTPOSTS`) docks nothing and fires no market callback, so `CoopInteractionGate`, which keys claims on the entity a dialog opened, had nothing to key on. No engine call reports which colony that tab shows, and the tab reached from the command UI has no dialog whose core screen could be closed, so the claim is taken for the synthetic entity id `coop:colony-management`: while either player has the tab open, the other sees "<partner> is managing a colony. Time is paused, but your own screens still work." and is bounced to the INTEL tab. The lockout is global (the second player cannot edit a different colony either) and the bounce is a tab switch, not a closed screen.
+
+### Faction state outside the colony screen lives on each engine
+
+Blueprints, saved ship designs, the custom production book and the administrator roster are each
+engine's own: `FactionAPI` known and priority sets, `SectorAPI.getAutofitVariants()` (RC9's
+`CampaignEngine.savedVariantData`: per base hull a `visible` array of four `VariantResolver` slots
+and a `recent` set, both private, reached with method handles), `FactionProductionAPI`, and
+`CharacterDataAPI.getAdmins()`. The Archon rules `coop.sharedBlueprints`, `coop.sharedDesigns`,
+`coop.sharedProduction` and `coop.sharedAdmins` copy them (`coop.colony.CoopFactionShare`). Engine
+facts those rules depend on, read from the RC9 jars:
+
+- `SavedVariantData.getVisible(hull)` creates a hull's entry on first look, seeded with the first
+  four of `getStockGoalVariants(hull)`; a saved design is a `HullVariantSpec` with an `svd_` id and
+  source `REFIT`, kept in `variantMap` by id. The refit screen saves and removes through
+  `addToVisible(int, HullVariantSpec)` and `removeFromVisible(int, HullVariantSpec)`.
+- `CoreScript.doCustomProduction` runs at the month end only, and returns at once when the
+  gathering point is null; the month's last economy step fires `EconomyTickListener.reportEconomyTick`
+  just before. Both engines would otherwise produce and charge the same orders.
+- `BaseIndustry.buildNextInQueue` refunds a queued item it cannot build to the local player, so both
+  engines pay the refund.
+- `Market.getAdmin()` creates a default person when none is set (and returns the player for a
+  player-governed colony); the governor is read from the private `admin` field instead.
+  `Market.setAdmin` clears the old administrator's `AdminData.market` but never sets the new one's.
+- Administrator salaries are in the monthly report's `ADMIN` node under `OUTPOSTS`
+  (`Misc.getAdminSalary`, from the person's `$ome_adminTier`).
 
 ## Story content gated off the guest
 

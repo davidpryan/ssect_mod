@@ -20,7 +20,7 @@ from this folder as `sh coopbot.sh <command>`.
 | `logs` | Problem lines (desyncs, refusals, coop exceptions) in both logs |
 | `runs` | Lists the recordings each copy has |
 | `collect` | Copies both copies' recordings and logs into one folder, to zip and send back |
-| `drive` | The semi-automated test run through both games' test bridges (`../TEST_RUN.md`). Says `YOUR TURN in the HOST/GUEST window` when only you can act, in the Terminal and in that game's window; both games screenshot their own window at every step; motion bursts record every frame for a few seconds while a fleet flies and in the battle view (`bursts/`, measured for jerkiness); the shared, trade and save steps (`coopbot/campaign.py`) move a little of each shared thing in one game and check the other follows: wallet, story points, experience, Partner Exchange supplies and a ship, a faction standing, bounties, a trade at a market in each game (with the host listening in on the guest's market dialog) and a co-op save; the report folder is zipped at the end |
+| `drive` | The semi-automated test run through both games' test bridges (`../TEST_RUN.md`). Says `YOUR TURN in the HOST/GUEST window` when only you can act, in the Terminal and in that game's window; both games screenshot their own window at every step; motion bursts record every frame for a few seconds while a fleet flies and in the battle view (`bursts/`, measured for jerkiness); the shared, trade and save steps (`coopbot/campaign.py`) move a little of each shared thing in one game and check the other follows: wallet, story points, experience, Partner Exchange supplies and a ship, a faction standing, bounties and missions, a weapon blueprint, a saved ship design, a custom production order (each undone again, and then both games' shared-faction digests compared), a trade at a market in each game (with the host listening in on the guest's market dialog) and a co-op save; the report folder is zipped at the end |
 | `burst` | One motion burst now, in both games: every frame for 4 s plus 15 pictures a second, saved with its measurements and a playback page. Set up the motion first (fly, follow, battle view), then run it |
 | `bridge` | Sends one test verb to one game's bridge and prints the answer, for looking at a game by hand |
 
@@ -141,14 +141,16 @@ than passing.
 
 ## Tests
 
-`python3 -m unittest discover -s tests -t .` runs 115 tests: made-up healthy and broken sessions
+`python3 -m unittest discover -s tests -t .` runs 131 tests: made-up healthy and broken sessions
 (lost purchase, double XP, stuck rules, a guest that falls behind, no allies, stock fit, wrong market
 owner, lost supplies, failed step, early quit, story point counted twice), the checklist with scripted
 answers, the doctor on fake app bundles, the commands end to end, and cases from the first real Mac
 session (saves outside Contents, a copied host run inside the guest app, a one-credit rounding gap, a
 partner quitting mid-battle, Java 9 stack traces) and the second (the host following the guest, a new
 campaign after an old one, a ship lost before a retreat). `tests/test_drive.py` runs `drive` end to end
-against two fake games behind real loopback sockets (`tests/fakebridge.py`): a healthy run, a host
+against two fake games behind real loopback sockets (`tests/fakebridge.py`): a healthy run, the host's
+post-battle screens (recovery declined and the loot screen closed, victory text then Leave, the host's own
+ship to recover left to the person, a loot screen that will not close, screens nobody closes), a host
 window that stops running, a wrong token, a ship never handed over, step subsets, the guest moving
 itself away before the teleport, the step and "your turn" lines each game is sent, screenshots at each
 step and through the battle, the report zip, a driver that cannot take screenshots, a build from
@@ -156,7 +158,7 @@ before those verbs, the motion bursts (four scenes, Follow on only for its own, 
 moving no fleet, a window that stops drawing mid-burst) and the hand-run `burst` command.
 `tests/test_campaign.py` runs the shared, trade and save steps against the same fakes, with one bug
 planted at a time: experience that never reaches the other game, a rule turned off (the other wallet
-must stay put), a ship gift that loses its D-mods, standings that never reach the guest, a guest trade
+must stay put), a ship gift that loses its D-mods, standings that never reach the guest, a host mission that never reaches the guest or never ends there, a guest trade
 the host's shop never sees, a market in another system (reached by a jump), a bridge on the plain test
 list, a host save the guest's log never pairs, the partner line under the coop HUD before and
 after the teleport, and Listen in (a build without the `convo` verb, the rule off, a copy that never

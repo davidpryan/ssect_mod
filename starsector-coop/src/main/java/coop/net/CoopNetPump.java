@@ -161,6 +161,7 @@ public class CoopNetPump implements EveryFrameScript {
     private static final String FEED_SAVE_DEFERRED = "saveDeferred";
     private static final String FEED_SAVE_CAUGHT_UP = "saveCaughtUp";
     private static final String FEED_SAVE_ABANDONED = "saveAbandoned";
+    private static final String FEED_SAVE_PAIRING = "savePairing";
     private static final String FEED_PARTNER_LEFT = "partnerLeft";
     private static final String FEED_DESYNC = "desync";
     private static final String FEED_OPTIONS = "options";
@@ -360,6 +361,18 @@ public class CoopNetPump implements EveryFrameScript {
     private long nextGuestSnapshotAtMillis;
     private CoopTimeLock.TimeSnapshot latestTimeSnapshot;
     private final CoopSaveCheckpoint saveCheckpoint = new CoopSaveCheckpoint();
+    /** This game's save pair stamp ({@code coop.save.CoopSavePairing}); a seam for tests. */
+    private java.util.function.Supplier<coop.save.CoopSavePairing.Stamp> savePairingStamp =
+            coop.save.CoopSavePairingStore::current;
+    /**
+     * Where a save pairing notice goes: a message dialog on the first clear campaign frame. Ten
+     * minutes to find one, because the lobby and connect dialogs come first.
+     */
+    private java.util.function.Consumer<String> savePairingNotice = message ->
+            coop.ui.CoopCampaignNotice.install(sectorOrNull(), message, SAVE_PAIRING_NOTICE_GIVE_UP_MILLIS);
+    static final long SAVE_PAIRING_NOTICE_GIVE_UP_MILLIS = 600_000L;
+    /** The last save pairing verdict this pump computed at a seed lock; tests and the bridge. */
+    private coop.save.CoopSavePairing.Verdict lastSavePairingVerdict;
     /**
      * Phase 29 M1 wire prerequisite: outbound stream stamping, sender-side redundancy, and the
      * receive-side epoch watermark for the UDP state streams. The stream clock advances by campaign
@@ -751,6 +764,8 @@ public class CoopNetPump implements EveryFrameScript {
      * shares the pump's injected clock.
      */
     private coop.compat.quests.CoopGuestQuestFleetSync questFleets;
+    /** Archon track: abilities, map, topography, the faction's look and doctrine, contacts. */
+    private coop.campaign.CoopSharedKnowledge sharedKnowledge;
     /**
      * Archon track, shared host bounties: pays a bounty whose target the guest's battle killed,
      * before the reconcile. The campaign replicator's, read at call time; a test seam replaces it.
@@ -1016,6 +1031,8 @@ public class CoopNetPump implements EveryFrameScript {
         this.timeLock.setFastForwardLock(fastForwardLock);
         this.npcFleetRegistry = new CoopFleetMirrorRegistry(CoopFleetMirror::new, clockMillis);
         this.questFleets = new coop.compat.quests.CoopGuestQuestFleetSync(clockMillis);
+        this.sharedKnowledge = new coop.campaign.CoopSharedKnowledge(
+                new coop.campaign.CoopSharedKnowledgeLive(() -> service.role() == CoopConnectionRole.HOST));
         // The sweep asks only about fleets it would remove; with the policy off the answer is no.
         this.npcFleetSuppressor.setKeeper(questFleets::keepLocal);
         this.campaignReplicator = new CoopCampaignReplicator(service, sessionState, clockMillis);
@@ -1106,6 +1123,30 @@ public class CoopNetPump implements EveryFrameScript {
         this.saveCheckpoint.setSender(this::sendSaveCheckpoint);
         // 0.1.1: and the answer, so a host that ordered a save learns whether it happened.
         this.saveCheckpoint.setResultReporter(this::sendSaveCheckpointResult);
+        // Save pair tags: the host mints one into every save it writes, and the guest's coordinated
+        // autosave carries the host's, so the next connect can tell whether the two saves are a pair.
+        this.saveCheckpoint.setPairTags(new CoopSaveCheckpoint.PairTags() {
+            @Override
+            public boolean mintsOnSave() {
+                return service.role() == CoopConnectionRole.HOST;
+            }
+
+            @Override
+            public void mint() {
+                coop.save.CoopSavePairingStore.mintIntoCurrentSector();
+            }
+
+            @Override
+            public String currentTag() {
+                coop.save.CoopSavePairing.Stamp stamp = savePairingStamp.get();
+                return stamp == null ? "" : stamp.tag();
+            }
+
+            @Override
+            public void adopt(String tag, long tagClock) {
+                coop.save.CoopSavePairingStore.adoptIntoCurrentSector(tag, tagClock);
+            }
+        });
         CoopSaveCheckpoint.setActive(this.saveCheckpoint);
         // Red-team B4: the other half of the save exemption, which both roles send.
         CoopStallNotice.setActive(this::sendStallNotice);
@@ -1463,6 +1504,17 @@ public class CoopNetPump implements EveryFrameScript {
     /** Test read: whether the connecting dialog is being asked for. */
     coop.ui.CoopConnectingDialog.View connectingViewForTest() {
         return connectingView();
+    }
+
+    /** Test seam: this game's save pair stamp, and where a pairing notice goes. */
+    void setSavePairingForTest(java.util.function.Supplier<coop.save.CoopSavePairing.Stamp> stamp,
+                               java.util.function.Consumer<String> notice) {
+        this.savePairingStamp = java.util.Objects.requireNonNull(stamp, "stamp");
+        this.savePairingNotice = java.util.Objects.requireNonNull(notice, "notice");
+    }
+
+    coop.save.CoopSavePairing.Verdict lastSavePairingVerdictForTest() {
+        return lastSavePairingVerdict;
     }
 
     /** Test read: the guest's coordinated-save checkpoint state. */
@@ -3783,6 +3835,8 @@ public class CoopNetPump implements EveryFrameScript {
         campaignReplicator.tickPlayerRepSync();
         // Archon track (coop.guestFactionActions): the guest's own relation moves, to the host.
         campaignReplicator.tickGuestRelations();
+        // Host: a digest of the shared state each minute, so a slow drift gets found and resent.
+        campaignReplicator.tickStateDigest();
         t = profiler.split(SECTION_REPLICATOR_REP_SYNC, t);
         // Before tickBarPool on purpose: the acceptance watcher names the offer that vanished
         // from the local pool, and on the host the claim it raises has to land while that
@@ -3794,6 +3848,9 @@ public class CoopNetPump implements EveryFrameScript {
         campaignReplicator.tickColonyLifecycle();
         t = profiler.split(SECTION_REPLICATOR_COLONY, t);
         campaignReplicator.tickColonyManagement();
+        // Archon track: blueprints, saved designs, custom production and administrators, on the
+        // colony-management cadence. Timed with that section rather than adding one the profiler pins.
+        campaignReplicator.tickFactionShare();
         t = profiler.split(SECTION_REPLICATOR_COLONY_MGMT, t);
         campaignReplicator.tickColonyIncome();
         // Archon track: inert unless coop.sharedTreasury is on. Timed with the income section, its
@@ -3807,6 +3864,11 @@ public class CoopNetPump implements EveryFrameScript {
         // Archon track: the host's person bounties on the guest. Inert unless coop.guestQuests is on.
         // Timed with the expedition warnings, the same kind of set, so the profiler pins nothing new.
         campaignReplicator.tickSharedBounties();
+        // Archon track: abilities, map, topography, the faction's look and doctrine, contacts. Inert
+        // unless one of its rules is in force; timed with the same section for the same reason.
+        tickSharedKnowledge();
+        // Archon track: each side's missions on the other's intel screen (coop.sharedMissions).
+        campaignReplicator.tickSharedMissions();
         t = profiler.split(SECTION_REPLICATOR_EXPEDITIONS, t);
         // Phase 20 M6: runs after the inbound drain that would have applied the snapshot, so a
         // snapshot that arrived this frame releases the gate before the options are re-asserted.
@@ -4505,6 +4567,10 @@ public class CoopNetPump implements EveryFrameScript {
                     campaignReplicator.forceResendPlayerRepSnapshot();
                     overflowSnapshotResendsForced.add(type);
                 }
+                case FACTION_REL_SET -> {
+                    campaignReplicator.forceResendFactionRelations();
+                    overflowSnapshotResendsForced.add(type);
+                }
                 default -> {
                     // TIME_SNAPSHOT, LINK_STATUS, STATE_DATAGRAM: the next tick sends another.
                 }
@@ -4836,7 +4902,8 @@ public class CoopNetPump implements EveryFrameScript {
                  RAID_RESULT, SHIP_LOST,
                  COLONY_FOUNDED, COLONY_ABANDONED, COLONY_MGMT, COLONY_INCOME, EXPEDITION_WARNING,
                  // Archon track: the host's bounties are a world fact; the edge does not undo them.
-                 BOUNTY_SET,
+                 // A player's missions likewise.
+                 BOUNTY_SET, MISSION_SET,
                  MISSION_POOL_SNAPSHOT, MISSION_CLAIM_REQUEST, MISSION_CLAIM_ACCEPT,
                  MISSION_CLAIM_REJECT,
                  REP_DELTA, GUEST_REP_DELTA, PLAYER_REP_SNAPSHOT, FACTION_REL_DELTA,
@@ -4879,6 +4946,10 @@ public class CoopNetPump implements EveryFrameScript {
                  FLEET_REFIT,
                  // Archon track: a doctrine edit is still the player's wish after the drop.
                  JOINT_DOCTRINE,
+                 // Archon track: what the partner had learned is still true after the drop.
+                 KNOWLEDGE_SET,
+                 // The state check's relation set is the host's world, true after the drop.
+                 FACTION_REL_SET,
                  // Archon track, Listen in: the partner's open conversation as it stood, the best
                  // picture there is. Listen in itself ends on the drop and starts again on its own.
                  CONVO_VIEW,
@@ -4901,6 +4972,9 @@ public class CoopNetPump implements EveryFrameScript {
                  TELEPORT_REQUEST, TELEPORT_RESULT,
                  // Archon track battle view and stream: a picture of a moment the drop already ended.
                  JOINT_FRAME,
+                 // The state check compares the two games as they are now; a digest or a repair
+                 // request from before the drop would count against state the drop edge has reset.
+                 STATE_DIGEST, STATE_REPAIR,
                  // Archon track, Listen in: the drop closed the listener's copy, so a "listening"
                  // from before it would have the speaker stream to nobody, and a suggestion points at
                  // a conversation that has moved on.
@@ -5088,6 +5162,8 @@ public class CoopNetPump implements EveryFrameScript {
             // it is here so the guest branch gets it too.
             lastSentRosterHash = "";
             rosterCache.reset();
+            // Archon track: both roles owe the partner their whole learned state again.
+            sharedKnowledge.rearm();
             if (previous == CoopReconnectCoordinator.State.HOST_WAIT) {
                 forceFullRebroadcast();
             } else {
@@ -5724,6 +5800,11 @@ public class CoopNetPump implements EveryFrameScript {
                     campaignReplicator.handleTeleport(message);
                 }
             }
+            case KNOWLEDGE_SET -> {
+                if (isGameplaySessionActive()) {
+                    receiveSharedKnowledge(CoopMessages.parseBody(message));
+                }
+            }
             case CONVO_VIEW, CONVO_LISTEN, CONVO_SUGGEST -> {
                 if (isGameplaySessionActive()) {
                     convo.onMessage(message.type(), CoopMessages.parseBody(message), clockMillis.getAsLong());
@@ -6312,7 +6393,8 @@ public class CoopNetPump implements EveryFrameScript {
                     lockedSeed.seedString(),
                     lockedSeed.sectorFingerprint(),
                     campaignId.id(),
-                    campaignId.minted());
+                    campaignId.minted(),
+                    currentSavePairingStamp());
             service.send(request);
             seedLockRequestSent = true;
             log("outbound", request);
@@ -6510,8 +6592,16 @@ public class CoopNetPump implements EveryFrameScript {
             return;
         }
 
+        coop.save.CoopSavePairing.Stamp hostPairing = CoopMessages.pairingStamp(message);
+        coop.save.CoopSavePairing.Stamp guestPairing = currentSavePairingStamp();
         String mismatch = CoopSeedSync.fingerprintMismatch(hostFingerprint, guestFingerprint);
         if (!mismatch.isEmpty()) {
+            // Same campaign, same seed, different markets: the two saves are from different points
+            // of the campaign far more often than from different sectors. The pairing line lets the
+            // dialog say which save is older instead of showing two hashes.
+            if (hostPairing != null) {
+                mismatch = mismatch + "\n" + coop.save.CoopSavePairing.reasonLine(hostPairing, guestPairing);
+            }
             String correlationId = desyncCorrelationId();
             sessionState.rejectHandshake(mismatch, true);
             CoopMessages.Message reject = CoopMessages.seedLockReject(
@@ -6539,13 +6629,17 @@ public class CoopNetPump implements EveryFrameScript {
                 message.sessionId(),
                 service.nextSeq(),
                 clockMillis.getAsLong(),
-                guestFingerprint);
+                guestFingerprint,
+                guestPairing);
         service.sendTo(message.senderId(), ack);
         log("outbound", ack);
         CoopLog.info(CoopNetPump.class,
                 "Coop seed lock accepted seedLong=" + seedLong
                         + " seedString=" + seedString
                         + " sectorFingerprint=" + hostFingerprint);
+        if (hostPairing != null) {
+            announceSavePairing(hostPairing, guestPairing, false);
+        }
     }
 
     /**
@@ -6656,7 +6750,12 @@ public class CoopNetPump implements EveryFrameScript {
         }
 
         String guestFingerprint = CoopMessages.requiredPayloadString(message, "sectorFingerprint");
+        coop.save.CoopSavePairing.Stamp guestPairing = CoopMessages.pairingStamp(message);
+        coop.save.CoopSavePairing.Stamp hostPairing = currentSavePairingStamp();
         String mismatch = CoopSeedSync.fingerprintMismatch(sessionState.sectorFingerprint(), guestFingerprint);
+        if (!mismatch.isEmpty() && guestPairing != null) {
+            mismatch = mismatch + "\n" + coop.save.CoopSavePairing.reasonLine(hostPairing, guestPairing);
+        }
         if (!mismatch.isEmpty()) {
             String correlationId = desyncCorrelationId();
             // Host side, so not terminal: the host rewinds to HOST_WAITING and keeps its lobby open.
@@ -6685,8 +6784,65 @@ public class CoopNetPump implements EveryFrameScript {
         commitMintedCampaignId();
         CoopLog.info(CoopNetPump.class,
                 "Coop seed lock accepted by guest sectorFingerprint=" + guestFingerprint);
+        if (guestPairing != null) {
+            announceSavePairing(hostPairing, guestPairing, true);
+        }
         if (CoopDebug.diagnosticsEnabled()) {
             dumpCanonicalFingerprint("host seed lock accepted");
+        }
+    }
+
+    /** This game's save pair stamp, never null. */
+    private coop.save.CoopSavePairing.Stamp currentSavePairingStamp() {
+        try {
+            coop.save.CoopSavePairing.Stamp stamp = savePairingStamp.get();
+            return stamp == null ? coop.save.CoopSavePairing.Stamp.none(0L) : stamp;
+        } catch (RuntimeException | LinkageError ex) {
+            CoopLog.warn(CoopNetPump.class, "Coop could not read this game's save pair tag", ex);
+            return coop.save.CoopSavePairing.Stamp.none(0L);
+        }
+    }
+
+    /**
+     * After a seed lock both sides accepted: says, on this side's screen, whether the two saves are a
+     * pair ({@code coop.save.CoopSavePairing}). A mismatch is a message dialog plus a feed line; a
+     * matched pair with a clock gap of a day or more is a feed line; anything else is one log line.
+     * Warns, never blocks: the lobby is still paused, so a player who loaded the wrong save can quit
+     * and load the right one before anything has moved. Never throws.
+     */
+    private void announceSavePairing(coop.save.CoopSavePairing.Stamp host, coop.save.CoopSavePairing.Stamp guest,
+                                     boolean forHost) {
+        try {
+            coop.save.CoopSavePairing.Verdict verdict = coop.save.CoopSavePairing.compare(host, guest);
+            lastSavePairingVerdict = verdict;
+            String logLine = coop.save.CoopSavePairing.logLine(verdict, host, guest);
+            String partner = remoteDisplayName();
+            String paired = "";
+            if (!forHost && verdict == coop.save.CoopSavePairing.Verdict.GUEST_OLDER) {
+                coop.save.CoopSaveIndexSchema.Row row = coop.save.CoopSavePairing.pairedSave(
+                        coop.save.CoopSaveIndex.readRows(), storedCampaignIdSupplier.get(), host.tagClock());
+                paired = row == null ? "" : coop.save.CoopCampaignGuard.describe(row);
+            }
+            String notice = coop.save.CoopSavePairing.notice(verdict, host, guest, forHost, partner,
+                    coop.save.CoopSavePairingStore::formatDate, paired);
+            long now = clockMillis.getAsLong();
+            if (!notice.isEmpty()) {
+                CoopLog.warn(CoopNetPump.class, logLine);
+                CoopLog.warn(CoopNetPump.class, notice);
+                savePairingNotice.accept(notice);
+                postFeed(FEED_SAVE_PAIRING, now, forHost
+                        ? "Co-op: your save and " + partner + "'s are from different points; see the message."
+                        : "Co-op: your save and the host's are from different points; see the message.",
+                        FEED_WARN_COLOR);
+                return;
+            }
+            CoopLog.info(CoopNetPump.class, logLine);
+            String clockLine = coop.save.CoopSavePairing.clockLine(verdict, host, guest, forHost, partner);
+            if (!clockLine.isEmpty()) {
+                postFeed(FEED_SAVE_PAIRING, now, clockLine, FEED_WARN_COLOR);
+            }
+        } catch (RuntimeException | LinkageError ex) {
+            CoopLog.warn(CoopNetPump.class, "Coop could not compare the two saves", ex);
         }
     }
 
@@ -7260,7 +7416,13 @@ public class CoopNetPump implements EveryFrameScript {
             return;
         }
         ScreenTargets targets = screenTargets();
-        npcFleetRegistry.assertEngagementShields(targets.engagementTarget(), now);
+        Object engage = targets.engagementTarget();
+        // Archon track, shared missions: a host story fight keeps its shield up on the guest; the
+        // scene after it plays only on the host's game, so the host starts it and the guest joins.
+        if (engage != null && campaignReplicator.sharedMissionStoryLocked(engage)) {
+            engage = null;
+        }
+        npcFleetRegistry.assertEngagementShields(engage, now);
         // 2026-09-13: the other half of the same sector read. While a dialog IS open the registry
         // holds structural rebuilds of the mirror it opened on — a roster rebuilt underneath an open
         // encounter dialog reads 0% CR for every ship (see CoopFleetMirrorRegistry's class doc).
@@ -7669,7 +7831,7 @@ public class CoopNetPump implements EveryFrameScript {
         try {
             CoopMessages.Message message = CoopMessages.saveCheckpoint(
                     sessionState.sessionId(), service.nextSeq(), clockMillis.getAsLong(),
-                    checkpointId, reason);
+                    checkpointId, reason, currentSavePairingStamp());
             service.send(message);
             log("outbound", message);
             service.flushOutbound();
@@ -7692,9 +7854,12 @@ public class CoopNetPump implements EveryFrameScript {
             // own coordinated autosave, and so, right now, is the host.
             lastSaveCheckpointAtMillis = clockMillis.getAsLong();
             CoopMessages.Payload payload = CoopMessages.payload(message);
+            coop.save.CoopSavePairing.Stamp pairing = CoopMessages.pairingStamp(message);
             saveCheckpoint.onCheckpointReceived(
                     payload.requiredLong("checkpointId"),
                     payload.requiredString("reason"),
+                    pairing == null ? "" : pairing.tag(),
+                    pairing == null ? 0L : pairing.tagClock(),
                     clockMillis.getAsLong());
         } catch (RuntimeException ex) {
             CoopLog.warn(CoopNetPump.class, "Failed to apply SAVE_CHECKPOINT", ex);
@@ -10039,7 +10204,8 @@ public class CoopNetPump implements EveryFrameScript {
                     payload.requiredString("body"));
             // Archon track, shared host bounties: before the reconcile despawns the target or takes
             // its flagship out (which would end the bounty as "someone else got him"), pay any bounty
-            // whose target the guest killed. A battle already applied is not looked at again.
+            // whose target the guest killed, then let the host's missions hear about the battle
+            // (coop.sharedMissions). A battle already applied is not looked at again.
             if (!battleResultReconciler.hasApplied(result.battleId())) {
                 partnerBountyCredit.accept(result);
             }
@@ -10482,6 +10648,41 @@ public class CoopNetPump implements EveryFrameScript {
         }
     }
 
+    /**
+     * Archon track shared knowledge, both roles while a gameplay session is live: sends this side's
+     * whole learned state when it changed, every half minute and at once after a session edge.
+     */
+    private void tickSharedKnowledge() {
+        if (!isGameplaySessionActive() || service.role() == CoopConnectionRole.NONE) {
+            return;
+        }
+        try {
+            String body = sharedKnowledge.tick(clockMillis.getAsLong(), sessionState.sessionId());
+            if (body != null) {
+                service.send(CoopMessages.bodyMessage(CoopMessages.Type.KNOWLEDGE_SET, sessionState.sessionId(),
+                        service.nextSeq(), clockMillis.getAsLong(), body));
+            }
+        } catch (RuntimeException | LinkageError ex) {
+            CoopLog.warn(CoopNetPump.class, "Failed to tick coop shared knowledge", ex);
+        }
+    }
+
+    private void receiveSharedKnowledge(String body) {
+        try {
+            coop.campaign.CoopSharedKnowledge.Applied applied = sharedKnowledge.receive(body);
+            if (applied.any()) {
+                CoopLog.info(CoopNetPump.class, "Coop KNOWLEDGE_SET applied " + applied.summary());
+            }
+        } catch (RuntimeException | LinkageError ex) {
+            CoopLog.warn(CoopNetPump.class, "Failed to apply a coop KNOWLEDGE_SET", ex);
+        }
+    }
+
+    /** The shared-knowledge rules' state, for the test bridge. */
+    public coop.campaign.CoopSharedKnowledge sharedKnowledge() {
+        return sharedKnowledge;
+    }
+
     private void tickNpcThreatWatcher() {
         if (!shouldStreamFleet() || service.role() != CoopConnectionRole.HOST) {
             return;
@@ -10830,11 +11031,19 @@ public class CoopNetPump implements EveryFrameScript {
 
     private void creditPartnerBounties(CoopBattleResult result) {
         campaignReplicator.creditPartnerBounties(result);
+        // Archon track, shared missions: then the host's other missions, system bounties and
+        // commission hear about the partner's battle, before the reconcile despawns the dead.
+        campaignReplicator.creditPartnerMissions(result);
     }
 
     /** Test seam: what the host does with a guest battle result before reconciling it. */
     void installPartnerBountyCreditForTest(java.util.function.Consumer<CoopBattleResult> credit) {
         this.partnerBountyCredit = Objects.requireNonNull(credit, "credit");
+    }
+
+    /** Archon track: shared knowledge over a fake engine. */
+    void installSharedKnowledgeForTest(coop.campaign.CoopSharedKnowledge knowledge) {
+        this.sharedKnowledge = Objects.requireNonNull(knowledge, "knowledge");
     }
 
     /** Archon track: a quest-fleet sync over headless mirrors; re-binds the sweep's exception too. */

@@ -212,7 +212,11 @@ class CoopAgentCommandsTest {
                         "hello", "connect", "press", "combat", "notice", "moveaway", "screenshot", "screenshotget",
                         "burst", "burstget",
                         // the test run's trade check (CoopTestCampaign)
-                        "dock", "trade"),
+                        "dock", "trade",
+                        // the test run's shared-faction check (CoopTestFactionShare)
+                        "factionshare", "blueprint", "savedesign", "production",
+                        // the test run's shared-missions check (CoopTestMissions)
+                        "missions", "missionseed"),
                 new CoopAgentCommands().verbs());
     }
 

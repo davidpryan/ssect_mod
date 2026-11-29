@@ -392,6 +392,12 @@ public final class CoopMessages {
          */
         BOUNTY_SET,
         /**
+         * Archon track, shared missions: one player's whole set of the missions, bounties and story
+         * steps its own game holds, either direction, set-reconciled like {@code BOUNTY_SET}
+         * ({@code coop.missions.CoopSharedMission}).
+         */
+        MISSION_SET,
+        /**
          * Archon track: a guest asks the host to jump its fleet beside the host's
          * ({@code coop.campaign.CoopTeleport}). The guest waits a few seconds for the answer.
          */
@@ -405,6 +411,31 @@ public final class CoopMessages {
          * at most a few unacknowledged frames in flight, so the queue never backs up behind it.
          */
         JOINT_FRAME,
+        /**
+         * Archon track shared knowledge ({@code coop.campaign.CoopSharedKnowledge}): the sender's
+         * whole learned state (abilities, explored systems and discoveries, topography readings, the
+         * faction's look and doctrine, contacts), both directions. Whole state that only merges
+         * forward: coalesced, resent on change and every half minute, never replayed.
+         */
+        KNOWLEDGE_SET,
+        /**
+         * The periodic state check ({@code coop.campaign.CoopStateDigest}), host &rarr; guest once a
+         * minute: one short fingerprint per shared part of the game. Whole state, latest wins:
+         * coalesced, not reliable, and not replayed past a drop (the next one is a minute away).
+         */
+        STATE_DIGEST,
+        /**
+         * Guest &rarr; host: the parts of the game that disagreed with two digests in a row, and the
+         * ones the guest is now warning about. The host answers each with that part's whole state.
+         * Not reliable and not replayed: a lost request is asked again after the next two digests.
+         */
+        STATE_REPAIR,
+        /**
+         * Host &rarr; guest: every faction-to-faction relation, player faction aside. Sent when a
+         * session starts and as a state-check repair; the per-change {@link #FACTION_REL_DELTA} still
+         * carries ordinary moves. Whole state, latest wins, and a world fact that survives a drop.
+         */
+        FACTION_REL_SET,
         /**
          * Archon track, Listen in ({@code coop.convo}): the sender's open conversation, sender to
          * partner. A header (which conversation, its title, still going or ended) while nobody
@@ -443,7 +474,8 @@ public final class CoopMessages {
      *   <li><b>Snapshots and periodic streams</b> ({@code TIME_SNAPSHOT}, {@code NPC_FLEET_SET},
      *   {@code ORBIT_SNAPSHOT}, {@code FLEET_*}, {@code BASE_SET}, {@code PLAYER_REP_SNAPSHOT},
      *   {@code MISSION_POOL_SNAPSHOT}, {@code LOBBY_STATUS}, {@code SESSION_STATS},
-     *   {@code COLONY_INCOME}, {@code EXPEDITION_WARNING}, {@code BOUNTY_SET}, {@code STATE_DATAGRAM}) — the producer
+     *   {@code COLONY_INCOME}, {@code EXPEDITION_WARNING}, {@code BOUNTY_SET}, {@code MISSION_SET},
+     *   {@code STATE_DATAGRAM}) — the producer
      *   sends another one, and the resume forces a full rebroadcast. Replaying a stale copy behind
      *   the fresh one would be strictly worse than losing it.</li>
      *   <li><b>{@code MARKET_OPEN} / {@code MARKET_SNAPSHOT}</b> — scoped to one open of one market.
@@ -517,14 +549,20 @@ public final class CoopMessages {
                  // Whole state, latest wins, and the options snapshot is the durable copy.
                  JOINT_DOCTRINE,
                  // Archon track: a whole set, resent by its producer on change and on every session
-                 // edge, like EXPEDITION_WARNING.
-                 BOUNTY_SET,
+                 // edge, like EXPEDITION_WARNING. MISSION_SET is the same shape, from either side.
+                 BOUNTY_SET, MISSION_SET,
                  // Archon track: a request and its answer with a local timeout, like MISSION_CLAIM_*.
                  // A request replayed after the guest gave up would move nobody, and a replayed
                  // answer is ignored by id, so a resend only costs the host a log line.
                  TELEPORT_REQUEST, TELEPORT_RESULT,
                  // Archon track battle stream: a video frame is stale a tenth of a second later.
                  JOINT_FRAME,
+                 // Archon track: whole state that only merges forward, resent by its producer on
+                 // change, every half minute and on every session edge.
+                 KNOWLEDGE_SET,
+                 // The state check: a digest is resent every minute, a lost repair request is asked
+                 // again after two more digests, and a relation set is whole state.
+                 STATE_DIGEST, STATE_REPAIR, FACTION_REL_SET,
                  // Archon track, Listen in: the view and the listen flag are whole state resent by
                  // their producers; a suggestion is advisory and stale a moment later.
                  CONVO_VIEW, CONVO_LISTEN, CONVO_SUGGEST,
@@ -892,19 +930,67 @@ public final class CoopMessages {
     public static Message seedLockRequest(String sessionId, long seq, long sentAtMillis, long seedLong,
                                           String seedString, String sectorFingerprint, String campaignId,
                                           boolean campaignIdMinted) {
+        return seedLockRequest(sessionId, seq, sentAtMillis, seedLong, seedString, sectorFingerprint,
+                campaignId, campaignIdMinted, null);
+    }
+
+    /**
+     * {@code pairing} is the host's save pair stamp ({@code coop.save.CoopSavePairing}); null leaves the
+     * three fields off, which a reader takes as "a save from before pair tags".
+     */
+    public static Message seedLockRequest(String sessionId, long seq, long sentAtMillis, long seedLong,
+                                          String seedString, String sectorFingerprint, String campaignId,
+                                          boolean campaignIdMinted, coop.save.CoopSavePairing.Stamp pairing) {
         return new Message(Type.SEED_LOCK_REQUEST, requireText(sessionId, "sessionId"), seq, sentAtMillis,
                 "{\"seedLong\":" + seedLong + ","
                         + "\"seedString\":\"" + escapeJson(requireText(seedString, "seedString")) + "\","
                         + "\"sectorFingerprint\":\""
                         + escapeJson(requireText(sectorFingerprint, "sectorFingerprint")) + "\","
                         + "\"campaignId\":\"" + escapeJson(requireText(campaignId, "campaignId")) + "\","
-                        + "\"campaignIdMinted\":\"" + campaignIdMinted + "\"}");
+                        + "\"campaignIdMinted\":\"" + campaignIdMinted + "\""
+                        + pairingFields(pairing) + "}");
     }
 
     public static Message seedLockAck(String sessionId, long seq, long sentAtMillis, String sectorFingerprint) {
+        return seedLockAck(sessionId, seq, sentAtMillis, sectorFingerprint, null);
+    }
+
+    /** {@code pairing}: the guest's save pair stamp, as on {@link #seedLockRequest}. */
+    public static Message seedLockAck(String sessionId, long seq, long sentAtMillis, String sectorFingerprint,
+                                      coop.save.CoopSavePairing.Stamp pairing) {
         return new Message(Type.SEED_LOCK_ACK, requireText(sessionId, "sessionId"), seq, sentAtMillis,
                 "{\"sectorFingerprint\":\""
-                        + escapeJson(requireText(sectorFingerprint, "sectorFingerprint")) + "\"}");
+                        + escapeJson(requireText(sectorFingerprint, "sectorFingerprint")) + "\""
+                        + pairingFields(pairing) + "}");
+    }
+
+    /** The save pair stamp's three fields with a leading comma, or {@code ""} for none. */
+    private static String pairingFields(coop.save.CoopSavePairing.Stamp pairing) {
+        if (pairing == null) {
+            return "";
+        }
+        return ",\"" + coop.save.CoopSavePairing.FIELD_TAG + "\":\"" + escapeJson(pairing.tag()) + "\","
+                + "\"" + coop.save.CoopSavePairing.FIELD_TAG_CLOCK + "\":" + pairing.tagClock() + ","
+                + "\"" + coop.save.CoopSavePairing.FIELD_CLOCK_NOW + "\":" + pairing.clockNow();
+    }
+
+    /**
+     * The save pair stamp a {@code SEED_LOCK_REQUEST}, {@code SEED_LOCK_ACK} or {@code SAVE_CHECKPOINT}
+     * carries, or null when it carries none (a build from before pair tags). Never throws.
+     */
+    public static coop.save.CoopSavePairing.Stamp pairingStamp(Message message) {
+        try {
+            Payload payload = payload(message);
+            if (!payload.raw().containsKey(coop.save.CoopSavePairing.FIELD_TAG)) {
+                return null;
+            }
+            return new coop.save.CoopSavePairing.Stamp(
+                    payload.optionalString(coop.save.CoopSavePairing.FIELD_TAG, ""),
+                    payload.optionalLong(coop.save.CoopSavePairing.FIELD_TAG_CLOCK, 0L),
+                    payload.optionalLong(coop.save.CoopSavePairing.FIELD_CLOCK_NOW, 0L));
+        } catch (RuntimeException ex) {
+            return null;
+        }
     }
 
     public static Message seedLockReject(String sessionId, long seq, long sentAtMillis, String reason) {
@@ -1277,6 +1363,22 @@ public final class CoopMessages {
     }
 
     /**
+     * Archon track: one report of the shared faction's own state (blueprints, saved designs, custom
+     * production, administrators; see {@code coop.colony.CoopFactionShare}). It rides
+     * {@code COLONY_MGMT} under its own {@code share} field rather than a new message type, so it is
+     * reliable, resent across a reconnect and held through the grace window like every colony
+     * edit, and it reaches no colony code: the replicator routes a {@code share} body before it
+     * reads {@code mgmt}.
+     */
+    public static Message factionShare(String sessionId, long seq, long sentAtMillis, String report) {
+        return new Message(Type.COLONY_MGMT, requireText(sessionId, "sessionId"), seq, sentAtMillis,
+                "{\"" + FACTION_SHARE_FIELD + "\":\"" + escapeJson(requireText(report, "report")) + "\"}");
+    }
+
+    /** The {@code COLONY_MGMT} payload field that carries a {@link #factionShare} report. */
+    public static final String FACTION_SHARE_FIELD = "share";
+
+    /**
      * Phase 24 milestone 3: the host's canonical colony net for a finished economy month (reliable
      * TCP, host&rarr;guest). <b>Carries no money.</b> Credits are per-player local state and are never
      * transferred: both engines run the same replicated colonies, each pays its own player the full
@@ -1323,6 +1425,17 @@ public final class CoopMessages {
     public static Message bountySet(String sessionId, long seq, long sentAtMillis, String encodedSet) {
         return new Message(Type.BOUNTY_SET, requireText(sessionId, "sessionId"), seq, sentAtMillis,
                 "{\"bounties\":\"" + escapeJson(encodedSet == null ? "" : encodedSet) + "\"}");
+    }
+
+    /**
+     * Archon track, shared missions: either direction, one player's whole set of the missions its
+     * own game holds as one {@link coop.missions.CoopSharedMission#encodeSet} blob under
+     * {@code missions}. Sent when the set hash changes and on every session edge; the empty set
+     * clears the partner's entries.
+     */
+    public static Message missionSet(String sessionId, long seq, long sentAtMillis, String encodedSet) {
+        return new Message(Type.MISSION_SET, requireText(sessionId, "sessionId"), seq, sentAtMillis,
+                "{\"missions\":\"" + escapeJson(encodedSet == null ? "" : encodedSet) + "\"}");
     }
 
     public static Message abilityActivate(String sessionId, long seq, long sentAtMillis,
@@ -2031,6 +2144,30 @@ public final class CoopMessages {
                 "{\"body\":\"" + escapeJson(body == null ? "" : body) + "\"}");
     }
 
+    /** Host &rarr; guest: one state-check digest ({@code coop.campaign.CoopStateDigest#encode}). */
+    public static Message stateDigest(String sessionId, long seq, long sentAtMillis, String digest) {
+        return new Message(Type.STATE_DIGEST, requireText(sessionId, "sessionId"), seq, sentAtMillis,
+                "{\"digest\":\"" + escapeJson(digest == null ? "" : digest) + "\"}");
+    }
+
+    /**
+     * Guest &rarr; host: domains to repair, domains the guest is now warning about, and warned
+     * domains that came back into step. Each is a {@code CoopStateDigest#encodeDomains} list.
+     */
+    public static Message stateRepair(String sessionId, long seq, long sentAtMillis, String domains,
+                                      String warn, String recovered) {
+        return new Message(Type.STATE_REPAIR, requireText(sessionId, "sessionId"), seq, sentAtMillis,
+                "{\"domains\":\"" + escapeJson(domains == null ? "" : domains) + "\","
+                        + "\"warn\":\"" + escapeJson(warn == null ? "" : warn) + "\","
+                        + "\"recovered\":\"" + escapeJson(recovered == null ? "" : recovered) + "\"}");
+    }
+
+    /** Host &rarr; guest: every faction-to-faction relation ({@code CoopStateDigest#encodeRelations}). */
+    public static Message factionRelSet(String sessionId, long seq, long sentAtMillis, String pairs) {
+        return new Message(Type.FACTION_REL_SET, requireText(sessionId, "sessionId"), seq, sentAtMillis,
+                "{\"pairs\":\"" + escapeJson(pairs == null ? "0" : pairs) + "\"}");
+    }
+
     /**
      * Host &rarr; guest: the host just saved (manual, autosave, or session end). The guest takes its
      * own vanilla autosave as soon as no screen is open, keeping the two saves temporally aligned.
@@ -2039,9 +2176,20 @@ public final class CoopMessages {
      */
     public static Message saveCheckpoint(String sessionId, long seq, long sentAtMillis,
                                          long checkpointId, String reason) {
+        return saveCheckpoint(sessionId, seq, sentAtMillis, checkpointId, reason, null);
+    }
+
+    /**
+     * {@code pairing}: the host save's pair tag ({@code coop.save.CoopSavePairing}), which the guest
+     * writes into its coordinated autosave. Null leaves the fields off.
+     */
+    public static Message saveCheckpoint(String sessionId, long seq, long sentAtMillis,
+                                         long checkpointId, String reason,
+                                         coop.save.CoopSavePairing.Stamp pairing) {
         return new Message(Type.SAVE_CHECKPOINT, requireText(sessionId, "sessionId"), seq, sentAtMillis,
                 "{\"checkpointId\":" + checkpointId + ","
-                        + "\"reason\":\"" + escapeJson(reason == null ? "" : reason) + "\"}");
+                        + "\"reason\":\"" + escapeJson(reason == null ? "" : reason) + "\""
+                        + pairingFields(pairing) + "}");
     }
 
     // ---- Phase 17: fleet wipe ---------------------------------------------------------------------

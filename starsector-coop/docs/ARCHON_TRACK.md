@@ -40,9 +40,21 @@ still owed, and it has not yet been played Mac to Windows over the internet.
 | Nexerelin support: market owners, sizes and new NPC colonies copied from the host; the guest stops running Nexerelin's world sims; mirrors Nexerelin's battle dialog pulls in are put back out | `coop.compat.nex`, host policy `coop.nexerelinCompat` | on (Archon mode) |
 | The guest's own quests and bounties: fleets its own missions spawn are kept and fought on the guest, and shown to the host as unengageable mirrors | `coop.compat.quests`, host policy `coop.guestQuests` | on (Archon mode) |
 | Shared host bounties: the host's person bounties show on the guest's intel screen, and the guest's kill of a target pays (the shared wallet, or the guest's own with separate wallets) | `coop.campaign.CoopBountyAuthority` / `CoopBountySync` / `CoopPersonBountyIntel`, `BOUNTY_SET`, host policy `coop.guestQuests` | on (Archon mode) |
+| Shared missions and bounties: each player's missions, bounties, commission and story steps on the other's intel screen; the guest's battles count for the host's; one payout | `coop.missions` (`CoopSharedMissions`, `CoopMissionCapture`, `CoopSharedMissionIntel`, `CoopPartnerBattleCredit`), `MISSION_SET`, host policy `coop.sharedMissions` | on (Archon mode) |
 | The guest's own faction moves: NPC relation changes the guest's game makes (Nexerelin agents and peace, quest outcomes) are folded in by the host and shared | `coop.campaign.CoopGuestRelationWatcher`, `GUEST_REP_DELTA` type `FACTION_PAIR`, host policy `coop.guestFactionActions` | on (Archon mode) |
 | Two players at one station: while one player is docked at a market open to the player, Teleport to Partner docks the other there too; the dialog, bar and missions serve both, the shop (cargo, fleet, refit) one at a time | `coop.interaction.CoopInteractionGate` shared claims and `CoopSharedStation` shop ids, `CoopTeleport` `JOIN` answers, host policy `coop.shareStations` | on (Archon mode) |
 | The waiting player's own screens: while the partner is in a dialog or menu the world stays paused, but intel, map, cargo, fleet, refit and character open; only campaign map clicks are held | `coop.input.CoopCampaignInputBlocker` (map clicks, in `processCampaignInputPreFleetControl`) | always |
+| Shared abilities: each player learns every campaign ability the other has (Transverse Jump from the host's Galatia Academy story, Reverse Polarity and Generate Slipsurge, any a mod grants); nothing is taken away | `coop.campaign.CoopSharedKnowledge`, `KNOWLEDGE_SET`, host policy `coop.sharedAbilities` | on (Archon mode) |
+| Shared map: star systems either player has entered, and the derelicts, caches, probes, beacons and stations either has discovered, show on both maps with no second discovery XP | same, host policy `coop.sharedMapKnowledge` | on (Archon mode) |
+| Shared hyperspace topography: every reading moves both bars and each stage's reward comes to both; the Topographic Data for a full bar goes to the player whose reading fills it, and both bars restart together | same, host policy `coop.sharedTopography` | on (Archon mode) |
+| Shared faction look: the faction screen's name, flag and colours, latest edit wins | same, host policy `coop.sharedFactionIdentity` | on (Archon mode) |
+| Shared fleet doctrine: the doctrine screen's composition, quality, numbers, size and aggression, latest edit wins | same, host policy `coop.sharedFleetDoctrine` | on (Archon mode) |
+| Shared contacts: a contact either player develops becomes the other's too, at the same market | same, host policy `coop.sharedContacts` | on (Archon mode) |
+| Shared blueprints: a blueprint either player learns is known on both games, and the Doctrine and Blueprints screen's priority marks and auto-enable switches are one set | `coop.colony.CoopBlueprintShare`, host policy `coop.sharedBlueprints` | on (Archon mode) |
+| Shared saved ship designs: a design saved or removed on either refit screen is on both, under the same id | `coop.colony.CoopDesignShare`, host policy `coop.sharedDesigns` | on (Archon mode) |
+| Shared custom production: one order book either player edits; the host's game produces and pays it once | `coop.colony.CoopProductionShare` + `CoopProductionHold`, host policy `coop.sharedProduction` | on (Archon mode) |
+| Shared colony administrators: one roster either player hires from, lets go or assigns; salaries paid once | `coop.colony.CoopAdminShare`, host policy `coop.sharedAdmins` | on (Archon mode) |
+| A construction the engine drops from a colony's queue refunds once between both games, not once per game | `coop.colony.CoopConstructionRefunds` | always in a session |
 | Listen in: while one player is in a conversation (a bar visit, a contact, a mission talk, a market or planet dialog, a fleet encounter), the other presses L to open a live, read-only copy of it: the text as it comes, who is talking, the options, and the partner's pick as it happens. Clicking an option in the copy suggests it; it flashes on the partner's screen with a line saying so | `coop.convo` (`CoopConvo` ticked by the pump, `CoopConvoMirrorDialog` the copy), `CONVO_VIEW` / `CONVO_LISTEN` / `CONVO_SUGGEST`, host policy `coop.listenIn`, client key `coop.listenKey` | on (Archon mode) |
 
 Everything already shared stays as shipped: planets, colonies and raids, station storage (also how
@@ -371,9 +383,132 @@ both players see the host's bounties and either one's kill pays.
   and nowhere else: not coalesced (a set replaces the last one anyway, and the guest acts on the newest
   sequence), not a reliable one-shot.
 
-Out of scope for this pass: system bounties (each game still posts its own; the plan's
-`SystemBountyManager` suppression is not done), a MagicLib bounty the host took (the partner's kill of
-its target still pays nobody), and a host bounty the guest kills while the host is not connected.
+Out of scope for this pass: a host bounty the guest kills while the host is not connected. System
+bounties, contact bounties and mod bounties are the shared-missions design's (below); the guest's
+`SystemBountyManager` was already removed by the spawner filter's `BountyManager` suffix rule.
+
+## Shared missions design (`coop.sharedMissions`, `MISSION_SET`)
+
+The owner's ask: both players see every mission at once, and if it completes for either it completes
+for both, with one payout. Coverage by mission family, and what cannot be covered, is in
+`archon-coop/research/SHARED_MISSIONS.md`.
+
+| State | Owner | How it crosses |
+| --- | --- | --- |
+| A mission, bounty, commission or story step | the game of the player who took it (one copy only: a vanilla mission is stages, triggers, memory flags and fleet listeners that cannot run twice) | that game's whole set as `MISSION_SET`, either direction: `CoopSharedMission` records, polled every 2 s (`CoopMissionCapture`) and sent when the hash changes; resent in full at session start; survives the drop edge |
+| Which intel entries count | `CoopMissionRules.classify` | a vanilla mission class (`BaseHubMission`, `BaseMissionIntel`, the bounty and commission intels, the bar specials) or vanilla's job tags (Missions, Accepted, Bounties, Story, Commission), so a mod's job counts too; never coop's own intel, contacts, events, bases (`BASE_SET`), logs, or a board offer still `POSTED`. With `coop.guestQuests` on the host's person bounties stay on `BOUNTY_SET` |
+| The words | the owner's game | the entry draws its list line and description into `CoopTextTooltip`, a `TooltipMakerAPI` that records text (with `%s` filled, highlights, bullets, headings, grid pairs) instead of drawing; refreshed every 10 s or on a stage change; at most 64 missions, 40 lines each, 400 K characters a set (descriptions dropped from the oldest first) |
+| The partner's entries | the other game | one `CoopSharedMissionIntel` per record, reconciled every 3 s (`CoopSharedMissionSync`); the ending is announced once; an entry the owner dropped fades out; 10 days with no session update ends it; a session end removes them all |
+| The guest's battle against host fleets | the host | before the battle result's reconcile, `CoopPartnerBattleCredit`: snapshot the fleets, take out the partner's kills, tell their listeners and the global ones with `CoopPartnerBattle` (a stand-in `BattleAPI`, the partner's mirror as primary), `checkStageChangesAndTriggers` on each mission told, despawn the destroyed mission fleets with that battle as the param, then read what the host's wallet gained. Once per battle id |
+| The payout | vanilla, on the owner's game | shared treasury on: the host's wallet is the shared one. Off: what the guest's battle earned goes on as `CREDITS_GRANT` reason `mission:<battleId>` |
+
+- **Attackable targets on the guest.** A mission puts `$cfai_makeHostile` and `$lowRepImpact` on its
+  target; the guest's mirror carries none of the host fleet's memory. Each record lists its target
+  fleets (the fleets the mission listens to, and those it made `$missionImportant`) and which carry
+  each flag, and the guest sets them on the mirrors in its location once a second, under its own
+  markers so it only ever clears what it set.
+- **Story fights stay the owner's.** A target with a vanilla defeat trigger (other than the "go home"
+  one) is locked: its scene plays on the victory screen of the game that fought, so on the guest the
+  engagement shield stays up (`CoopNetPump.assertMirrorEngagementShields`) with a one-time feed line.
+- **One contract, one holder.** Both players see a shared contact's first offers. When both games
+  hold the same contact's same job at the same place, the later acceptance is handed back through
+  vanilla's abandon stage (inside the no-penalty day); a tie goes to the host. Story missions never.
+- **The guest's own leftovers.** A guest save can hold `SystemBountyIntel` entries from before; with
+  the policy on they are ended once per session, because nothing on the guest ages them.
+- **The host cannot fight the guest's targets.** No battle result travels host to guest, so the
+  guest's quest mirrors keep their shield on the host, as before; the host joins with Fight Alongside.
+- **Off.** With `coop.sharedMissions` off a game reads no intel and sends nothing; turned off
+  mid-session it sends one empty set and the partner's entries go.
+- **One new message type.** `MISSION_SET` is in `CoopMessageTypePolicyTest`'s known and drop-edge
+  tables and nowhere else, like `BOUNTY_SET`.
+- **Saves.** `CoopSharedMissionIntel` is saved under its own class name with no alias; it holds the
+  record as one encoded string (`README_DEV.md`, "Save-Visible State").
+
+## Shared knowledge design (`KNOWLEDGE_SET`)
+
+What each player has learned or set for the shared faction, beyond the wallet and the levels. One
+pure core, `CoopSharedKnowledge`, holds every rule and talks to the game only through its `Engine`;
+`CoopSharedKnowledgeLive` is the adapter. The pump ticks it after the shared bounties, every 2 s.
+
+| State | Owner | How it crosses |
+| --- | --- | --- |
+| Learned abilities (`CharacterDataAPI.getAbilities`, minus the mod's own `coop_` ones) | each player; a grow-only set | the whole set; the receiver runs vanilla's `AddAbility` for each one it lacks. Reverse Polarity and Generate Slipsurge go on the in-hyperspace bar, as the topography event puts them |
+| Systems entered (`StarSystemAPI.isEnteredByPlayer`) | each player; grow-only | ids; gen-time system ids match on both engines |
+| Discoveries: custom entities whose spec is discoverable and which are no longer waiting | each player; grow-only | `CoopEntityIds` key plus entity type; the receiver clears `discoverable` and the sensor profile itself (no XP, no listeners), and adds the warning-beacon intel for a beacon. Runtime-spawned entities are skipped: their ids differ per engine |
+| Topography bar (`HyperspaceTopographyEventIntel`) | each player's own readings, counted in the save (`own`, `cycles`) | each side sends its own count; the receiver adds the partner's new readings through vanilla `setProgress` (so a stage's reward fires there), capped one below the top. Only a player's own reading fills the bar; when the partner's fill count rises, this bar restarts at the partner's new value |
+| Faction look (`FactionAPI` name, article, ship and person prefixes, logo, crest, secondary colour and segments, description) | a register; latest edit wins, a tie goes to the host | the value and a version; a value that differs from the last one this side saw is a local edit and takes a version above both sides' highest. The main colour has no setter, so it is not shared |
+| Fleet doctrine (`FactionDoctrineAPI` eight numbers) | the same register rule | the same; ship priorities belong to the shared blueprints rule (colonies thread) |
+| Developed contacts (`ContactIntel`, not potential, not lost) | each player; grow-only | person id, market id and the person's look; the receiver finds the person (important people, then the market) or makes them, adds them to the market, and develops the contact, or suspends it when it would go over the local limit |
+
+- **One message, the whole state.** `KNOWLEDGE_SET` is a body message (`KS1` header, one escaped
+  record per line). It is sent at a session's start and on resume, whenever the state changes, and
+  every 30 s anyway, so a lost copy heals itself: coalesced, not a reliable one-shot, and it survives
+  the drop edge. A side that knows nothing yet (no sector) sends nothing. Unknown or broken lines cost
+  only themselves, so a later build can add parts.
+- **Each rule has its own switch.** A rule that is off on a side neither sends that part nor merges
+  it. Each is under Archon mode on the Coop Options page.
+- **No echo, no double pay.** A value learned from the partner is recorded as seen, so the next poll
+  does not count it as news; discovery XP and Topographic Data are paid only to the player whose own
+  action earned them.
+- **First session.** Sets are unioned, the two topography bars are added together, and the host's look
+  and doctrine stand unless the guest edited its own after the rule first read it.
+
+Known limits: if both players' own readings fill the bar in the same few seconds, both get a
+Topographic Data. Losing a contact, its priority and its suspension stay each player's own. Loading an
+older save on one side can count the partner's topography readings a second time, because the
+watermark lives in that save.
+## Shared faction design (`coop.sharedBlueprints`, `coop.sharedDesigns`, `coop.sharedProduction`, `coop.sharedAdmins`)
+
+Colonies were already co-owned through `COLONY_MGMT`: either player builds, upgrades, installs items
+and AI cores, queues construction, sets free port and immigration, and abandons, and income and upkeep
+go through the 50/50 colony split, which the shared wallet then holds once. Raids and decivilising go
+through the world-delta channel. What still lived on one game was the faction's state outside the
+colony screen. `coop.colony.CoopFactionShare` moves it: every 2 s each source reads its state as a
+few sections (a key and a canonical text body), and a section whose body differs from the last one
+both games held is sent whole in a `COLONY_MGMT` message under its own `share` field. So it gets acks,
+resend across a reconnect and the grace hold with no new message type, and the replicator routes it
+before the colony decoder. A section is either taken as it is (LATEST) or merged (MERGE).
+
+- Start of a session (or a rule switched on): the host sends every section and a done marker; the
+  guest sends nothing for that source until the marker lands, then sends what only it has. A guest
+  whose rule starts later asks, and the host answers with a fresh baseline.
+- Two edits inside one poll: the host answers every guest section it takes with what it now holds,
+  so both games end on one copy instead of swapping. A merged section converges by itself; a union is
+  never sent twice in a session, so an entry one game cannot take (a mod only the other runs) stays
+  where it is instead of bouncing. A section the engine could not take is retried twice and is never
+  sent back half-applied.
+- Blueprints (`bp`): `known` is a union of ships, weapons, fighters, hull mods, industries and the
+  hull mods the player character learned; a sync never forgets one. `priority` is the priority marks
+  plus the four auto-enable switches, LATEST. `Faction.addKnownShip` marks a new ship as a priority
+  when auto-enable is on, on both games, so that needs no second message.
+- Saved designs (`design`): one section per base hull, the four visible slots of RC9's
+  `SavedVariantData` (stock variant id, saved design, or empty), LATEST. A saved design keeps its
+  `svd_` id on both games and is rebuilt from its `CoopShipDetail`; the same id is never rebuilt
+  twice. A hull still on the stock goal variants the engine seeds it with is not sent. The
+  recently-removed list and the autofit options stay each player's own. A design whose hull or
+  weapons this game lacks leaves that hull's slots as they were.
+- Custom production (`prod`): the order book and gathering point, LATEST. Only the host's game
+  produces: in the guest's month-end economy step `CoopProductionHold` clears the guest's gathering
+  point, so `CoreScript.doCustomProduction` returns before it charges or delivers, and puts it back
+  straight after. The host charges the cost (once for both with the shared wallet; the host alone with
+  separate wallets) and delivers into the gathering point's storage, which both players share.
+- Administrators (`admin`): `roster` is a set with removals: hired on either side is hired on both,
+  let go on either is let go on both and stays gone (`coop.sharedAdmins.dismissed` in the save). Each
+  administrator travels as a `CoopPersonDetail` kept in their memory (`$coop_sharedAdminDetail`), so
+  both games send the same text. `gov` is per colony: the player (`@self`, each game's own player
+  character, as vanilla), a rostered administrator, or an AI core (rebuilt from the core's admin
+  plugin). Both games now pay every salary, so with this rule on the colony split counts the
+  `ADMIN` node, and each player pays half: once in total.
+- Construction refunds: when the engine drops a queued construction it can no longer build,
+  `BaseIndustry.buildNextInQueue` refunds its cost to the local player, on both engines.
+  `CoopConstructionRefunds` sees an item leave a queue while no industry of that id appears, outside
+  the colony screen and while the game runs, and takes the partner's half back out, so the refund
+  lands once between both games (with separate wallets each player keeps half).
+
+Compiled against the RC9 game jars; unit-tested (`CoopFactionShareTest`, `CoopFactionSourcesTest`,
+`CoopColonyShareEdgesTest`, a mutation twin for each rule); the test run's shared step checks a
+blueprint, a design and an order both ways (`coopbot drive`, verbs `factionshare`, `blueprint`,
+`savedesign`, `production`). Not yet run in a game.
 
 ## Joint battle flow
 
@@ -583,6 +718,35 @@ when the host's value changes, and the style tick puts it back within a second).
 against the 0.98.5a-RC9 game jars, `CoopPartnerKillBattle` included, and the bounty tests pass
 against them, including the mapping of every RC9 `BountyResultType` to a stage.
 
+Shared missions (2026-11-28): `coop.sharedMissions`, one rule under Archon mode, on by default.
+Compiled and unit-tested against the RC9 game jars (61 tests in `coop.missions`, every rule with a
+mutation twin); not yet run in a game. The test runner's shared step checks M1's system bounty both
+ways (`missions`, `missionseed`).
+
+| # | Check | Pass looks like |
+| --- | --- | --- |
+| M1 | The host takes a contact mission (a delivery) | within about 3 s the guest's intel screen shows it under Missions with the host's title, bullets, days left and reward, marked `Your partner's mission`; host log `Coop sent MISSION_SET missions=N` |
+| M2 | The guest takes a contact mission | the same on the host, marked as the partner's |
+| M3 | The host finishes the M1 delivery | the guest's entry reads `Completed by your partner` with one notice, then fades; the reward lands once (both wallets with the shared treasury) |
+| M4 | A system bounty in a system with pirates; the guest kills two pirate ships there, the host elsewhere | host log `Coop credited the partner's battle to the host's missions ... paid=<bounty>`; with the shared treasury both wallets rise once; with it off the guest's do and the host's do not, guest feed `Mission payout for your battle` |
+| M5 | The host holds a commission; the guest kills ships of the commission's enemy | the host's commission pays per ship as for its own kills; the guest sees the commission entry read-only |
+| M6 | The host takes a contact bounty (a pirate or deserter); the guest kills the target | the bounty reads completed on both, it pays once, and it does not read failed |
+| M7 | A contact bounty on a station, or a pirate base; the guest destroys the station | the bounty pays once on the host (`despawned=1` in the credit line) |
+| M8 | The host's mission target in the guest's system, of a faction the guest is not hostile to | the guest's map shows it hostile; attacking costs the same standing the host's attack would |
+| M9 | The host is on a Galatia Academy or Askonia step whose fleet has a defeat trigger; the guest tries to engage it | refused, with the feed line about the partner's story; the host engages it and the guest joins with Fight Alongside; the scene plays on the host |
+| M10 | Both take the same job from the same contact, one after the other | the second gets the handed-back feed line, its copy turns over, the first keeps theirs; neither loses standing |
+| M11 | Nexerelin or MagicLib on both: the host takes one of their bounties; the guest kills the target | it pays once on the host, or (a failure to report) the host log shows the credit line with `paid=0` |
+| M12 | Shared missions turned off mid-session, then a save and reload of the guest | the partner's entries go within about 3 s; the reload loads cleanly with none left |
+
+Unverified until checks M1 to M12 run: that every vanilla family draws its list line and description
+through the recorder the way it draws for the intel screen; that `SystemBountyIntel`,
+`PirateSystemBounty`, `FactionCommissionIntel` and the contact bounties accept `CoopPartnerBattle` and
+read nothing from it that differs from a real battle; that despawning a destroyed base station before
+the reconcile pays its bounty and leaves nothing for the reconcile to trip on; that the guest can engage
+a station mirror at all. Checked: the tree compiles against the RC9 jars, and the RC9 source of each
+payout path above is what the design follows (`SystemBountyIntel.reportBattleOccurred`,
+`PirateBaseIntel.reportFleetDespawnedToListener`, `BaseCustomBounty`'s battle and despawn hooks).
+
 Unverified until checks 19 to 24 run: that `ListenerManagerAPI.removeListenerOfClass` removes a
 listener registered as that exact class; that the guest's `NexFleetInteractionDialogPluginImpl` is the
 dialog plugin that pulls mirrors in (it is `ExerelinCampaignPlugin`'s pick at `MOD_GENERAL`); that
@@ -627,6 +791,32 @@ able to fly with no stray mirror (73), that `showInteractionDialog` docks right 
 | 78 | One player docked; the other, not docked, opens the map, cargo, fleet, refit and character screens, then clicks the campaign map | each screen opens and works; the click does not move the fleet; feed `<name> is docked at <market>. Time is paused, but your own screens still work, and Teleport to Partner docks you there too.` |
 | 79 | One player in colony management, or at a hidden pirate base; the other presses Teleport to Partner | refused with `Your partner is in a dialog or menu`; nothing moves; the button is ready at once |
 | 80 | `Two players at one station` off on Coop Options; one docks, the other presses Teleport to Partner | refused as before; the waiting player's screens still open |
+Shared faction (2026-11-28): checks F1 to F10. Unverified until they run: that the refit and custom
+production screens show a partner's change while they are open (they may need reopening); that the
+engine's `VariantResolver(HullVariantSpec)` keeps the spec it is given, so the guest reads the host's
+design text back (if not, the designs still work but the digests differ); that vanilla's hire and
+assign screens do nothing beyond `CharacterDataAPI.addAdmin` and `Market.setAdmin`; that nothing else
+reads the guest's gathering point in the month-end step it is cleared for; that an AI core
+administrator rebuilt with `createPerson(core, "player", 0)` gives the same bonuses. Checked in the
+RC9 bytecode: `SectorAPI.getAutofitVariants()` returns `CampaignEngine.savedVariantData`, whose
+`visible` map holds four slots per base hull and seeds a new hull from `getStockGoalVariants`;
+`FactionProduction.removeItem` keeps an item with build progress for 30 days and `addItem` restores
+it; the month's last economy step (`doEndOfStepStuff`) runs right before `doEndOfMonthStuff`, which
+calls `CoreScript` and then the economy listeners; `Market.getAdmin` creates a default person when
+none is set; `Faction.addKnownShip` marks a priority when auto-enable is on.
+
+| # | Check | Pass looks like |
+| --- | --- | --- |
+| F1 | Host learns a blueprint (a blueprint package from cargo, or the bridge's `blueprint` verb) | within a few seconds the guest's Doctrine and Blueprints screen lists it; no `did not apply` warning in either log |
+| F2 | Guest marks a ship as a priority and turns weapon auto-enable off on that screen | the host's screen shows both after reopening it |
+| F3 | Host saves a design on the refit screen; the guest opens the refit screen on a ship of that hull | the design is in the guest's list with the same name and fit; refitting a guest ship from it gives that fit |
+| F4 | Guest removes that design | gone from the host's list; the host's recently-removed list does not change |
+| F5 | Guest places a custom production order, the host adds a line to it; let the month end | both screens show one book; only the host's game produces: one delivery into the gathering point's storage, one charge in the shared wallet; guest log `the host produces this month's orders` |
+| F6 | Guest hires an administrator at a comm board; the host assigns them to a colony | the host's roster has them; the colony shows them on both games; at the month's end the shared wallet pays that salary once |
+| F7 | Host lets that administrator go; then save, quit and reload both | gone from the guest's roster, their colony falls back to the player on both, and they stay gone after the reload |
+| F8 | Guest installs an Alpha Core as a colony's administrator | the host's colony shows an AI core administrator with the same bonuses |
+| F9 | A queued construction the engine drops (a queued upgrade whose base industry was removed, or a colony that shrank below its industry limit) | both logs `Coop construction refunds: ... aborted by the engine`; the shared wallet rises by the refund once |
+| F10 | Turn each of the four rules off in turn on Coop Options; repeat F1, F3 and F5 | that rule's change stays on its own game; with production off each game produces its own orders again |
 
 Listen in (2026-11-29): watching the partner's conversation live, with suggestions. Compiled and
 unit-tested against the RC9 game jars; not yet run in a game. The checks are tagged LI so they do
@@ -704,3 +894,37 @@ two machines' wall clocks, and text, numbers and case are locale-free. Two thing
 shows were fixed. Held keys in the battle view now survive a TCP retransmit (the pilot limits are 600
 and 700 ms, up from 300 and 400). The battle view's delay grows with measured arrival jitter instead of
 assuming a clean link. Live checks 65 and 66.
+
+Shared knowledge (2026-11-28): abilities, map, topography, faction look, doctrine and contacts. Each
+has its own switch under Archon mode on the Coop Options page, all on by default. Compiled and
+unit-tested against the RC9 game jars; not yet run in a game. The open questions are whether vanilla's
+`AddAbility` puts Transverse Jump on a free slot outside a dialog, whether a partner-made contact
+person keeps its portrait after a reload, and whether a doctrine change reaches the colonies' next
+patrol on the guest; checks K1, K6 and K5 settle them. The bridge's `archon` verb reports
+`knowledge.mine` and `knowledge.partner`.
+
+| # | Check | Pass looks like |
+| --- | --- | --- |
+| K1 | Host finishes the Galatia Academy story (or `AddAbility fracture_jump` in the console) | within a few seconds the guest's feed says `Co-op: you learned Transverse Jump from your partner`, the ability is on its bar and works; the guest's log has `Coop KNOWLEDGE_SET applied` |
+| K2 | Guest enters a system the host never visited, and finds a derelict probe there | the host's map shows the system explored and the probe as discovered (no "Unknown" icon); the host's experience bar does not move |
+| K3 | Both go to hyperspace; the guest takes a few topography readings (Sensor Burst near a pulsar, a slipstream, a storm) | the host's topography bar rises by the same amount within a few seconds; passing 250 gives the host Reverse Polarity too |
+| K4 | Guest's own readings fill the bar to 1000 | only the guest gets the Topographic Data in its cargo; the host's bar stays below 1000 and then restarts at the guest's new value; both bars equal |
+| K5 | Guest renames the faction and changes the flag (faction screen); then the host changes the doctrine's aggression | the host's faction screen shows the guest's name and flag; the guest's doctrine screen shows the host's aggression; feed lines on the side that changed |
+| K6 | Host develops a contact at a market; then both save, quit and reload | the guest has the same person as a contact at that market, with the same portrait, before and after the reload |
+| K7 | Switch `coop.sharedAbilities` off on Coop Options, then the host learns another ability | the guest does not get it; switching it back on brings it within a few seconds |
+
+Save pairing and the state check (2026-11-28). Core mod, not an Archon rule, so there is no switch;
+the ledger is the Phase 16 entry in `docs/COOP_MP_IMPLEMENTATION_PLAN_V1.md`. Every host save writes
+a pair tag into its file and the guest's coordinated autosave carries the same tag, so at connect
+each side can say whether the two loaded saves are a pair and, if not, which is older by game date.
+It warns and never blocks. The host also sends every faction-to-faction relation at each session
+start and resume, and once a minute a digest of the shared state, which the guest compares and asks
+to repair after two misses in a row. Compiled and unit-tested against the RC9 game jars; not yet run
+in a game.
+
+| # | Check | Pass looks like |
+| --- | --- | --- |
+| 81 | Host saves (F5) with the guest connected, both quit, both load their newest co-op save, connect | no pairing message on either screen; host log `Coop save pairing MATCHED`; host log `Coop sent FACTION_REL_SET (session start): N faction pairs` and guest log `Coop applied FACTION_REL_SET: 0 of N` |
+| 82 | Same, but the guest loads the co-op save before that one | both get a message once the lobby closes: the guest's says `your save is older than the host's` with both game dates and names its matching save; the host's says `<guest> loaded an older save than yours`; the session still starts; log `Coop save pairing GUEST_OLDER` |
+| 83 | The host loads an older save than the guest's newest | the host reads `you loaded an older save than <guest>` and the guest `the host loaded an older save than yours`, each naming the save from the later date |
+| 84 | Play 20 minutes together, then search the guest log for `Coop state check` | no `still differing` line; any `differ from the host this time` line is followed within a minute by quiet, or by `repair requested` and then `back in step` |

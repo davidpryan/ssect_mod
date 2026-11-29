@@ -267,6 +267,17 @@ public final class CoopOptionsRegistry {
     public static final String SHARED_XP = "coop.sharedXp";
     /** Archon track: offer to recover ships lost fighting alongside the partner. */
     public static final String ALLY_RECOVERY = "coop.allyRecovery";
+    /** Archon track: saved ship designs (the refit screen's saved variants) are the same on both games. */
+    public static final String SHARED_DESIGNS = "coop.sharedDesigns";
+    /**
+     * Archon track: one set of known blueprints (ships, weapons, fighters, industries, hull mods),
+     * with the Doctrine and Blueprints screen's priority and auto-enable flags.
+     */
+    public static final String SHARED_BLUEPRINTS = "coop.sharedBlueprints";
+    /** Archon track: one custom production order book, produced once, by the host. */
+    public static final String SHARED_PRODUCTION = "coop.sharedProduction";
+    /** Archon track: one roster of colony administrators, and who governs which colony. */
+    public static final String SHARED_ADMINS = "coop.sharedAdmins";
     /** Archon track: how the partner commands their own ships in a joint battle (coop.joint). */
     public static final String JOINT_MODE = "coop.joint.mode";
     /** Archon track: what partner orders cost in command points. */
@@ -279,6 +290,12 @@ public final class CoopOptionsRegistry {
      * back out. Read by {@code coop.compat.nex.CoopNexCompat}.
      */
     public static final String NEXERELIN_COMPAT = "coop.nexerelinCompat";
+    /**
+     * Archon track: shared missions. Each game sends the missions, bounties and story steps its own
+     * player holds ({@code MISSION_SET}), the partner sees them on its intel screen, and the host
+     * credits its missions for the partner's battles against its fleets ({@code coop.missions}).
+     */
+    public static final String SHARED_MISSIONS = "coop.sharedMissions";
     /**
      * Archon track: quests and bounties for the guest. The guest keeps the fleets its own missions
      * spawn instead of sweeping them, and the host shows them as mirrors
@@ -300,6 +317,22 @@ public final class CoopOptionsRegistry {
      * ({@code coop.interaction.CoopSharedStation}). Read by the host when it rules on a dock claim.
      */
     public static final String SHARE_STATIONS = "coop.shareStations";
+    /**
+     * Archon track: every campaign ability either player learns (Transverse Jump, Reverse Polarity,
+     * Generate Slipsurge, mod abilities) is learned by the other. Read by
+     * {@code coop.campaign.CoopSharedKnowledge}, like the five rules below.
+     */
+    public static final String SHARED_ABILITIES = "coop.sharedAbilities";
+    /** Archon track: star systems either player entered, and what either discovered, on both maps. */
+    public static final String SHARED_MAP_KNOWLEDGE = "coop.sharedMapKnowledge";
+    /** Archon track: one hyperspace topography bar, fed by both players' readings. */
+    public static final String SHARED_TOPOGRAPHY = "coop.sharedTopography";
+    /** Archon track: the player faction's name, flag and colours, latest edit wins. */
+    public static final String SHARED_FACTION_IDENTITY = "coop.sharedFactionIdentity";
+    /** Archon track: the doctrine screen's numbers for the player faction's fleets, latest edit wins. */
+    public static final String SHARED_FLEET_DOCTRINE = "coop.sharedFleetDoctrine";
+    /** Archon track: a contact either player develops is the other's contact too. */
+    public static final String SHARED_CONTACTS = "coop.sharedContacts";
     /**
      * Archon track, Listen in: while one player is in a conversation, the other can open a read-only
      * copy of it and watch it live, and point at an option ({@code coop.convo.CoopConvo}). Read on
@@ -483,6 +516,32 @@ public final class CoopOptionsRegistry {
                         + " recover as after their own battle (damaged, possibly with D-mods). false"
                         + " loses them outright, as Fight Alongside always has."
                         + " In force only while Archon mode (coop.archonMode) is on."));
+        options.add(boolOption(SHARED_DESIGNS, Tier.POLICY, "true", "Archon track",
+                "immediately", ApplyBoundary.IMMEDIATE,
+                "true shares the refit screen's saved ship designs: a design either player saves,"
+                        + " replaces or removes shows the same for both. false keeps each player's own."
+                        + " In force only while Archon mode (coop.archonMode) is on."));
+        options.add(boolOption(SHARED_BLUEPRINTS, Tier.POLICY, "true", "Archon track",
+                "immediately", ApplyBoundary.IMMEDIATE,
+                "true gives both players one set of known blueprints: a ship, weapon, fighter,"
+                        + " industry or hull mod either player learns is known to both, and the"
+                        + " Doctrine and Blueprints screen's priority and auto-enable choices are shared."
+                        + " false keeps each player's own."
+                        + " In force only while Archon mode (coop.archonMode) is on."));
+        options.add(boolOption(SHARED_PRODUCTION, Tier.POLICY, "true", "Archon track",
+                "immediately", ApplyBoundary.IMMEDIATE,
+                "true gives both players one custom production order book and delivery point:"
+                        + " either player can order or cancel, and the host's game produces the orders"
+                        + " once a month and charges them once. false keeps each player's own orders"
+                        + " (the guest's are delivered to storage the host's copy then replaces)."
+                        + " In force only while Archon mode (coop.archonMode) is on."));
+        options.add(boolOption(SHARED_ADMINS, Tier.POLICY, "true", "Archon track",
+                "immediately", ApplyBoundary.IMMEDIATE,
+                "true gives both players one roster of colony administrators: an administrator"
+                        + " either player hires or lets go is hired or let go for both, either player"
+                        + " can choose who governs each colony, and salaries are split like colony"
+                        + " upkeep instead of being paid by both. false keeps each player's own roster."
+                        + " In force only while Archon mode (coop.archonMode) is on."));
         options.add(enumOption(JOINT_MODE, Tier.POLICY, "CO_ADMIRALS",
                 List.of("OFF", "OWN_SHIPS", "CO_ADMIRALS", "FIGHTER_ADMIRAL", "PARTNER_ADMIRAL"), "Archon track",
                 "next battle", ApplyBoundary.IMMEDIATE,
@@ -509,6 +568,16 @@ public final class CoopOptionsRegistry {
                         + " a battle by Nexerelin's dialog are put back out. Guest captures of a market"
                         + " for the player's faction are kept. false leaves Nexerelin unsupported."
                         + " In force only while Archon mode (coop.archonMode) is on."));
+        options.add(boolOption(SHARED_MISSIONS, Tier.POLICY, "true", "Archon track",
+                "immediately", ApplyBoundary.IMMEDIATE,
+                "true shares missions: each player's missions, bounties, commission and story steps"
+                        + " show on the other's intel screen and map, and end there when they end."
+                        + " The mission still runs on the game of the player who took it and pays once."
+                        + " A battle the guest fights against the host's fleets counts for the host's"
+                        + " missions, system bounties and commission, the way the host's own would."
+                        + " Two players who take the same job from the same contact keep one copy."
+                        + " false keeps each player's missions to themselves."
+                        + " In force only while Archon mode (coop.archonMode) is on."));
         options.add(boolOption(GUEST_QUESTS, Tier.POLICY, "true", "Archon track",
                 "immediately", ApplyBoundary.IMMEDIATE,
                 "true lets the guest take quests and bounties on its own game: a fleet the guest's"
@@ -532,6 +601,48 @@ public final class CoopOptionsRegistry {
                         + " too. The station's shop (trade, ships, refit, storage) serves one player at"
                         + " a time; the other's shop options wait, greyed, until it is free. Time stays"
                         + " paused while either player is in a menu. false keeps one player per station."
+                        + " In force only while Archon mode (coop.archonMode) is on."));
+        options.add(boolOption(SHARED_ABILITIES, Tier.POLICY, "true", "Archon track",
+                "within a few seconds", ApplyBoundary.IMMEDIATE,
+                "true teaches each player every campaign ability the other has learned: Transverse"
+                        + " Jump from the Galatia Academy story (which only the host can play),"
+                        + " Reverse Polarity and Generate Slipsurge from hyperspace topography, and any"
+                        + " a mod grants. Nothing is ever taken away. false keeps each player's own."
+                        + " In force only while Archon mode (coop.archonMode) is on."));
+        options.add(boolOption(SHARED_MAP_KNOWLEDGE, Tier.POLICY, "true", "Archon track",
+                "within a few seconds", ApplyBoundary.IMMEDIATE,
+                "true puts what either player has explored on both maps: the star systems they have"
+                        + " entered, and the derelicts, caches, probes, beacons and stations they have"
+                        + " discovered. No discovery experience is paid twice. false keeps each map"
+                        + " to its own player. In force only while Archon mode (coop.archonMode) is on."));
+        options.add(boolOption(SHARED_TOPOGRAPHY, Tier.POLICY, "true", "Archon track",
+                "within a few seconds", ApplyBoundary.IMMEDIATE,
+                "true gives both players one hyperspace topography survey: every reading either takes"
+                        + " moves both bars, and each stage's reward comes to both. The Topographic Data"
+                        + " for a full bar goes to the player whose own reading fills it, and both bars"
+                        + " then start again together. The first session adds the two bars together."
+                        + " false keeps separate surveys."
+                        + " In force only while Archon mode (coop.archonMode) is on."));
+        options.add(boolOption(SHARED_FACTION_IDENTITY, Tier.POLICY, "true", "Archon track",
+                "within a few seconds", ApplyBoundary.IMMEDIATE,
+                "true keeps one name, flag and colours for the shared faction: whichever player sets"
+                        + " them last in the faction screen sets them for both. At the start the host's"
+                        + " stand. false lets each player name their own."
+                        + " In force only while Archon mode (coop.archonMode) is on."));
+        options.add(boolOption(SHARED_FLEET_DOCTRINE, Tier.POLICY, "true", "Archon track",
+                "within a few seconds", ApplyBoundary.IMMEDIATE,
+                "true keeps one fleet doctrine (the doctrine screen's fleet composition, officer and"
+                        + " ship quality, numbers, ship size and aggression) for the shared faction's"
+                        + " patrols and fleets: whichever player changes it last sets it for both. At the"
+                        + " start the host's stands. Ship priorities belong to shared blueprints."
+                        + " false keeps the host's doctrine for the colonies' fleets and the guest's as"
+                        + " its own. In force only while Archon mode (coop.archonMode) is on."));
+        options.add(boolOption(SHARED_CONTACTS, Tier.POLICY, "true", "Archon track",
+                "within a few seconds", ApplyBoundary.IMMEDIATE,
+                "true makes a contact either player develops a contact of the other too, at the same"
+                        + " market (suspended when that would go over the other's contact limit)."
+                        + " Priority and suspension stay each player's own, and so does losing a contact."
+                        + " false keeps separate contacts."
                         + " In force only while Archon mode (coop.archonMode) is on."));
         options.add(boolOption(LISTEN_IN, Tier.POLICY, "true", "Archon track",
                 "immediately", ApplyBoundary.IMMEDIATE,

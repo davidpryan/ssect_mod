@@ -1198,6 +1198,10 @@ public class CoopNetService {
                  JOINT_TACTICAL, JOINT_VIEW, FLEET_REFIT, JOINT_DOCTRINE,
                  // Archon track battle stream: only the newest video frame is worth sending.
                  JOINT_FRAME,
+                 // Archon track: the newer shared-knowledge state holds everything the older did.
+                 KNOWLEDGE_SET,
+                 // The state check's digest and its relation set: whole state, the newest wins.
+                 STATE_DIGEST, FACTION_REL_SET,
                  // Archon track, Listen in: the newest view and the newest listen flag replace older
                  // ones. A suggestion is not here: two clicks are two suggestions.
                  CONVO_VIEW, CONVO_LISTEN -> {

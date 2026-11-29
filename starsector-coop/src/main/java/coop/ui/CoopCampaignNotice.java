@@ -39,13 +39,19 @@ public final class CoopCampaignNotice implements EveryFrameScript {
 
     private final String message;
     private final long startedAtMillis;
+    private final long giveUpMillis;
 
     private int ticks;
     private boolean done;
 
     CoopCampaignNotice(String message, long startedAtMillis) {
+        this(message, startedAtMillis, GIVE_UP_MILLIS);
+    }
+
+    CoopCampaignNotice(String message, long startedAtMillis, long giveUpMillis) {
         this.message = message == null ? "" : message;
         this.startedAtMillis = startedAtMillis;
+        this.giveUpMillis = giveUpMillis <= 0L ? GIVE_UP_MILLIS : giveUpMillis;
     }
 
     /**
@@ -53,13 +59,21 @@ public final class CoopCampaignNotice implements EveryFrameScript {
      * hand over whatever the guard returned without checking it first.
      */
     public static void install(SectorAPI sector, String message) {
+        install(sector, message, GIVE_UP_MILLIS);
+    }
+
+    /**
+     * {@link #install(SectorAPI, String)} with its own give-up time: the save pairing notice arrives
+     * mid-connect, behind the lobby's dialogs, and may need longer than a load-time notice does.
+     */
+    public static void install(SectorAPI sector, String message, long giveUpMillis) {
         if (sector == null || message == null || message.trim().isEmpty()) {
             return;
         }
         try {
             sector.removeScriptsOfClass(CoopCampaignNotice.class);
             sector.removeTransientScriptsOfClass(CoopCampaignNotice.class);
-            sector.addTransientScript(new CoopCampaignNotice(message, System.currentTimeMillis()));
+            sector.addTransientScript(new CoopCampaignNotice(message, System.currentTimeMillis(), giveUpMillis));
         } catch (Exception | LinkageError ex) {
             CoopLog.warn(CoopCampaignNotice.class,
                     "Coop could not queue the campaign notice; it is in the log above instead", ex);
@@ -87,11 +101,11 @@ public final class CoopCampaignNotice implements EveryFrameScript {
             return;
         }
         try {
-            if (System.currentTimeMillis() - startedAtMillis >= GIVE_UP_MILLIS) {
+            if (System.currentTimeMillis() - startedAtMillis >= giveUpMillis) {
                 done = true;
                 CoopLog.warn(CoopCampaignNotice.class,
                         "Coop gave up showing the campaign notice: nothing let a message dialog"
-                                + " through in " + (GIVE_UP_MILLIS / 1000L) + " seconds");
+                                + " through in " + (giveUpMillis / 1000L) + " seconds");
                 return;
             }
             CampaignUIAPI ui = Global.getSector() == null ? null : Global.getSector().getCampaignUI();

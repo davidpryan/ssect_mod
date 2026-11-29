@@ -7,9 +7,10 @@ import java.util.Set;
 
 /**
  * Archon track: one host switch, {@code coop.archonMode}, on by default, that turns on every sharing
- * rule at once: the shared-faction rules, joint command, the guest's own quests and the host's
- * bounties, the guest's faction moves, two players at one station, and Nexerelin support (harmless
- * without Nexerelin). The owner
+ * rule at once: the shared-faction rules, joint command, shared missions, the guest's own quests
+ * and the host's bounties, the guest's faction moves, two players at one station, Nexerelin support
+ * (harmless without Nexerelin), and the shared knowledge of {@code coop.campaign.CoopSharedKnowledge}
+ * (abilities, map, hyperspace topography, the faction's name and flag, fleet doctrine, contacts). The owner
  * asked for everything as shared as possible by default (2026-11-28), and then for a switch per rule
  * under the Archon switch (2026-11-28 20:17 UTC): "make it all in one, but then also toggles".
  *
@@ -38,10 +39,21 @@ public final class CoopArchonMode {
             CoopOptionsRegistry.SHARED_STORY_POINTS,
             CoopOptionsRegistry.FREE_RESPEC,
             CoopOptionsRegistry.ALLY_RECOVERY,
+            CoopOptionsRegistry.SHARED_DESIGNS,
+            CoopOptionsRegistry.SHARED_BLUEPRINTS,
+            CoopOptionsRegistry.SHARED_PRODUCTION,
+            CoopOptionsRegistry.SHARED_ADMINS,
+            CoopOptionsRegistry.SHARED_MISSIONS,
             CoopOptionsRegistry.GUEST_QUESTS,
             CoopOptionsRegistry.GUEST_FACTION_ACTIONS,
             CoopOptionsRegistry.SHARE_STATIONS,
             CoopOptionsRegistry.NEXERELIN_COMPAT,
+            CoopOptionsRegistry.SHARED_ABILITIES,
+            CoopOptionsRegistry.SHARED_MAP_KNOWLEDGE,
+            CoopOptionsRegistry.SHARED_TOPOGRAPHY,
+            CoopOptionsRegistry.SHARED_FACTION_IDENTITY,
+            CoopOptionsRegistry.SHARED_FLEET_DOCTRINE,
+            CoopOptionsRegistry.SHARED_CONTACTS,
             CoopOptionsRegistry.LISTEN_IN);
 
     /** The boolean rules Archon mode turns on. */

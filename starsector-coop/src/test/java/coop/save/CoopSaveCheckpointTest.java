@@ -303,6 +303,166 @@ class CoopSaveCheckpointTest {
         assertTrue(checkpoint.isAutosavePending());
     }
 
+    // ---- Save pair tags (CoopSavePairing) --------------------------------------------------------
+    // The host mints a tag into every save it writes; the guest's coordinated autosave carries the
+    // host's. These pin the order: mint before the file is written, adopt on the frame the autosave
+    // really runs and never before, the newest checkpoint's tag wins.
+
+    private static class RecordingTags implements CoopSaveCheckpoint.PairTags {
+        private boolean host;
+        private String current = "";
+        private int minted;
+        private final List<String> adopted = new ArrayList<>();
+        private final List<Integer> autosavesAtAdopt = new ArrayList<>();
+        private ScriptedTarget target;
+
+        @Override
+        public boolean mintsOnSave() {
+            return host;
+        }
+
+        @Override
+        public void mint() {
+            minted++;
+            current = "tag-" + minted;
+        }
+
+        @Override
+        public String currentTag() {
+            return current;
+        }
+
+        @Override
+        public void adopt(String tag, long tagClock) {
+            adopted.add(tag + "@" + tagClock);
+            current = tag;
+            if (target != null) {
+                autosavesAtAdopt.add(target.autosaves);
+            }
+        }
+    }
+
+    @Test
+    void theHostMintsBeforeTheSaveAndTheGuestDoesNot() {
+        CoopSaveCheckpoint checkpoint = new CoopSaveCheckpoint();
+        RecordingTags tags = new RecordingTags();
+        checkpoint.setPairTags(tags);
+
+        checkpoint.beforeLocalSave();
+        assertEquals(0, tags.minted, "a guest save keeps the host's tag it adopted");
+
+        tags.host = true;
+        checkpoint.beforeLocalSave();
+        assertEquals(1, tags.minted);
+        assertEquals("tag-1", tags.currentTag());
+    }
+
+    @Test
+    void aThrowingMintNeverStopsTheSave() {
+        CoopSaveCheckpoint checkpoint = new CoopSaveCheckpoint();
+        checkpoint.setPairTags(new RecordingTags() {
+            @Override
+            public boolean mintsOnSave() {
+                return true;
+            }
+
+            @Override
+            public void mint() {
+                throw new IllegalStateException("no sector");
+            }
+        });
+        checkpoint.beforeLocalSave(); // must not throw
+        new CoopSaveCheckpoint().beforeLocalSave(); // no tags at all: nothing happens
+    }
+
+    @Test
+    void aSaveWithANewTagIsSentEvenInsideTheDebounce() {
+        CoopSaveCheckpoint checkpoint = new CoopSaveCheckpoint();
+        RecordingSender sender = new RecordingSender();
+        RecordingTags tags = new RecordingTags();
+        tags.host = true;
+        checkpoint.setSender(sender);
+        checkpoint.setPairTags(tags);
+
+        checkpoint.beforeLocalSave();
+        assertTrue(checkpoint.onLocalGameSaved("host save", 10_000L));
+        assertFalse(checkpoint.onLocalGameSaved("host save", 10_500L), "the same save twice is one event");
+
+        checkpoint.beforeLocalSave(); // a second save, with a fresh tag in its file
+        assertTrue(checkpoint.onLocalGameSaved("host save", 11_000L),
+                "the guest's save must carry the tag the host's newest file has");
+        assertEquals(List.of(1L, 2L), sender.ids);
+    }
+
+    @Test
+    void theGuestAdoptsTheHostsTagOnTheFrameItAutosavesAndNotBefore() {
+        CoopSaveCheckpoint checkpoint = new CoopSaveCheckpoint();
+        RecordingTags tags = new RecordingTags();
+        ScriptedTarget target = new ScriptedTarget();
+        tags.target = target;
+        checkpoint.setPairTags(tags);
+        target.canAutosave = false;
+
+        checkpoint.onCheckpointReceived(1L, "host save", "host-a", 500L, 1_000L);
+        assertEquals("host-a", checkpoint.pendingPairTag());
+        checkpoint.tick(target, 1_016L);
+        assertTrue(tags.adopted.isEmpty(), "a parked autosave has not written anything yet");
+
+        target.canAutosave = true;
+        assertTrue(checkpoint.tick(target, 1_032L));
+        assertEquals(List.of("host-a@500"), tags.adopted);
+        assertEquals(List.of(0), tags.autosavesAtAdopt, "the tag is in place before the autosave runs");
+        assertEquals(1, target.autosaves);
+        assertEquals("", checkpoint.pendingPairTag());
+    }
+
+    @Test
+    void aSupersedingCheckpointCarriesTheNewestTag() {
+        CoopSaveCheckpoint checkpoint = new CoopSaveCheckpoint();
+        RecordingTags tags = new RecordingTags();
+        ScriptedTarget target = new ScriptedTarget();
+        checkpoint.setPairTags(tags);
+        target.canAutosave = false;
+
+        checkpoint.onCheckpointReceived(1L, "host save", "host-a", 500L, 1_000L);
+        checkpoint.onCheckpointReceived(2L, "host save", "host-b", 600L, 1_100L);
+        checkpoint.onCheckpointReceived(3L, "host save", "", 0L, 1_200L); // an older host build
+        target.canAutosave = true;
+        checkpoint.tick(target, 1_300L);
+        assertEquals(List.of("host-b@600"), tags.adopted);
+    }
+
+    @Test
+    void anAbandonedAutosaveLeavesTheOlderTagStanding() {
+        CoopSaveCheckpoint checkpoint = new CoopSaveCheckpoint();
+        RecordingTags tags = new RecordingTags();
+        ScriptedTarget target = new ScriptedTarget();
+        checkpoint.setPairTags(tags);
+        target.canAutosave = false;
+
+        checkpoint.onCheckpointReceived(1L, "host save", "host-a", 500L, 1_000L);
+        checkpoint.tick(target, 1_000L + CoopSaveCheckpoint.SAFETY_CAP_MILLIS + 1L);
+        assertFalse(checkpoint.isAutosavePending());
+        target.canAutosave = true;
+        checkpoint.tick(target, 1_000L + CoopSaveCheckpoint.SAFETY_CAP_MILLIS + 20L);
+        assertTrue(tags.adopted.isEmpty(), "this save never happened, so it never pairs with the host's");
+        assertEquals(0, target.autosaves);
+    }
+
+    @Test
+    void theSessionEndNoticeParksNoTag() {
+        CoopSaveCheckpoint checkpoint = new CoopSaveCheckpoint();
+        RecordingTags tags = new RecordingTags();
+        ScriptedTarget target = new ScriptedTarget();
+        checkpoint.setPairTags(tags);
+        target.canAutosave = true;
+
+        checkpoint.onCheckpointReceived(1L, CoopSaveCheckpoint.REASON_SESSION_END, "host-a", 500L, 1_000L);
+        checkpoint.tick(target, 1_016L);
+        assertTrue(tags.adopted.isEmpty());
+        assertEquals(0, target.autosaves);
+    }
+
     private static final class ScriptedTarget implements CoopSaveCheckpoint.AutosaveTarget {
         private boolean canAutosave;
         private boolean throwOnAutosave;
