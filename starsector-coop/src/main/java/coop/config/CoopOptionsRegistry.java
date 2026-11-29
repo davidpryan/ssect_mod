@@ -294,6 +294,13 @@ public final class CoopOptionsRegistry {
      */
     public static final String GUEST_FACTION_ACTIONS = "coop.guestFactionActions";
     /**
+     * Archon track: two players at one station. A player docked at a station their partner is already
+     * docked at stands in the same dialog, Teleport to Partner offers Join partner at station, and the
+     * station's shop (trade, ship market, refit, storage) serves one of them at a time
+     * ({@code coop.interaction.CoopSharedStation}). Read by the host when it rules on a dock claim.
+     */
+    public static final String SHARE_STATIONS = "coop.shareStations";
+    /**
      * Archon track: the shared doctrine, {@code coop.joint.JointDoctrine}'s {@code JD1} line. Either
      * player edits it on the options page (design J8); a guest's edit reaches the host as
      * {@code JOINT_DOCTRINE}.
@@ -509,6 +516,14 @@ public final class CoopOptionsRegistry {
                 "true sends faction relation changes the guest's own game makes (Nexerelin diplomacy"
                         + " and agent actions, quest outcomes) to the host, which applies them and"
                         + " shares the result with both players. false keeps the host's relations only."
+                        + " In force only while Archon mode (coop.archonMode) is on."));
+        options.add(boolOption(SHARE_STATIONS, Tier.POLICY, "true", "Archon track",
+                "next dock", ApplyBoundary.IMMEDIATE,
+                "true lets both players dock at one station at the same time: while your partner is"
+                        + " docked, Teleport to Partner takes you to the station and docks you there"
+                        + " too. The station's shop (trade, ships, refit, storage) serves one player at"
+                        + " a time; the other's shop options wait, greyed, until it is free. Time stays"
+                        + " paused while either player is in a menu. false keeps one player per station."
                         + " In force only while Archon mode (coop.archonMode) is on."));
         options.add(stringOption(JOINT_DOCTRINE, Tier.POLICY, "", true, "Archon track",
                 "next battle", ApplyBoundary.IMMEDIATE,

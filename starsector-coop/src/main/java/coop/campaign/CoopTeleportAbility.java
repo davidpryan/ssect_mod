@@ -81,8 +81,11 @@ public class CoopTeleportAbility extends BaseDurationAbility {
         tooltip.addTitle("Teleport to Partner");
         tooltip.addPara("Jump your fleet straight to your co-op partner's fleet, in this system, in"
                 + " another one or out in hyperspace. Free: no fuel, supplies or combat readiness.", 10f);
-        tooltip.addPara("Not while either of you is in a battle, a dialog or a menu. After a jump it"
-                + " needs a day to recharge; a jump that does not happen costs nothing.", 10f);
+        tooltip.addPara("Join partner at station: while your partner is docked at a market, it takes"
+                + " you there and docks you too, so you can both use it. The shop serves one of you at a"
+                + " time.", 10f);
+        tooltip.addPara("Otherwise not while either of you is in a battle, a dialog or a menu. After a"
+                + " jump it needs a day to recharge; a jump that does not happen costs nothing.", 10f);
         CoopTeleport teleport = CoopTeleport.active();
         if (teleport != null && teleport.waiting()) {
             tooltip.addPara("Waiting for your partner's game to answer.", 10f);

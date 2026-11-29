@@ -47,6 +47,17 @@ class CoopTestHarnessTest {
     }
 
     @Test
+    void archonReportsEveryRuleUnderTheArchonSwitch() {
+        Set<String> rules = Set.of(CoopTestHarness.RULES);
+        assertEquals(CoopTestHarness.RULES.length, rules.size(), "no rule listed twice");
+        assertTrue(rules.contains(coop.config.CoopOptionsRegistry.ARCHON_MODE));
+        assertTrue(rules.contains(coop.config.CoopOptionsRegistry.JOINT_COMMAND));
+        for (String key : coop.config.CoopArchonMode.COVERED_ORDER) {
+            assertTrue(rules.contains(key), key + " is under Archon mode, so the archon verb reports it");
+        }
+    }
+
+    @Test
     void noVerbShadowsAnExistingOne() {
         Map<String, CoopAgentCommands.Handler> existing = new LinkedHashMap<>(CoopAgentCommands.liveHandlers());
         Map<String, CoopAgentCommands.Handler> harness = new LinkedHashMap<>();

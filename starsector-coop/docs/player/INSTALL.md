@@ -443,9 +443,12 @@ are, once per load.
   out, its tooltip says why. Both of you see what was sent, by name and count.
 - **Teleport to Partner**, an ability bar button. Your fleet jumps straight to your partner's fleet,
   in the same system, in another one or out in hyperspace, and lands just beside it (behind it if
-  it is moving). It is free: no fuel, supplies or combat readiness. It does not work while either of
-  you is in a battle, a dialog or a menu, and the message feed says why. After a jump it needs a day
-  to recharge; a jump that does not happen costs nothing. The host's game approves each jump.
+  it is moving). It is free: no fuel, supplies or combat readiness. While your partner is docked at a
+  market that is not hostile to you, it lands you beside that station and docks you there too, so you
+  can both be in the dialog at once (see "While your partner is in a menu" in `LIMITATIONS.md`).
+  Otherwise it does not work while either of you is in a battle, a dialog or a menu, and the message
+  feed says why. After a jump it needs a day to recharge; a jump that does not happen costs nothing.
+  The host's game approves each jump.
   Fight Alongside, Follow Partner, Partner Exchange and Teleport to Partner always go on the first
   ability bar; when it is full, its last game ability moves to bar 2 and the message feed names it.
 - **Shared doctrine**, its own block on the Coop Options page, which both of you can change. It
@@ -606,9 +609,10 @@ campaign already in progress; use the options page for that.
 | `coop.lootSplit` | `equal` | How salvage from a jointly fought battle is divided. No effect in this build. |
 | `coop.incomeSplit` | `equal` | `equal` splits colony income 50/50; `host-banks` pays it all to the host. No effect in this build. |
 | `coop.guestColonizationConsent` | `false` | `true` makes a guest founding a colony ask the host first. No effect in this build. |
-| `coop.archonMode` | `true` | Archon track. One switch for every sharing rule: the shared wallet, experience, story points, free respec, ship recovery, joint command (`coop.joint.mode`), and the three rows below. Each of those keeps its own switch, `true` by default, and is in force only while both are on: set one rule `false` to stop just that rule. With Archon mode `false` all of them are off, whatever their own value says. The Coop Options page shows them in their own Archon mode section. A campaign saved by an older build is moved over once on its first load, with every rule kept as it was. |
+| `coop.archonMode` | `true` | Archon track. One switch for every sharing rule: the shared wallet, experience, story points, free respec, ship recovery, joint command (`coop.joint.mode`), and the four rows below. Each of those keeps its own switch, `true` by default, and is in force only while both are on: set one rule `false` to stop just that rule. With Archon mode `false` all of them are off, whatever their own value says. The Coop Options page shows them in their own Archon mode section. A campaign saved by an older build is moved over once on its first load, with every rule kept as it was. |
 | `coop.guestQuests` | `true` (needs Archon mode) | Archon track. `true` lets the guest take quests and bounties on its own game. A fleet the guest's own missions spawn (marked mission-important, watched by a bounty or quest intel, or opted in by a mod with `$coopGuestOwned`) is kept instead of swept, and the guest fights it on its own game; the host sees it on the map as a fleet it cannot engage, and can join the fight with Fight Alongside. Turning it off removes those fleets on the guest within a second, which fails their quests. The same option shares the host's person bounties: the guest sees them on its intel screen, and its kill of a target pays once (to the shared wallet, or to the guest alone with `coop.sharedTreasury` off). |
 | `coop.guestFactionActions` | `true` (needs Archon mode) | Archon track. `true` sends relation changes the guest's own game makes between NPC factions (a Nexerelin agent, a peace the guest brokered, a quest outcome) to the host, which applies them and shares the result with both players. With Nexerelin installed it also needs `coop.nexerelinCompat`, so the guest's own Nexerelin diplomacy never counts. |
+| `coop.shareStations` | `true` (needs Archon mode) | Archon track. `true` lets both players be docked at one market at once: while one of you is docked at a market that is not hostile to the player faction, the other's Teleport to Partner lands beside it and docks too. The dialog, bar and missions are open to both; the shop (trade, ships, refit) serves one of you at a time. `false` keeps the old rule, one player per dock. Takes effect at the next dock. |
 | `coop.nexerelinCompat` | `true` (needs Archon mode) | Archon track. `true` makes a Nexerelin campaign playable in co-op: market owners, market sizes and new NPC colonies are copied from the host, the guest stops running Nexerelin's invasions, diplomacy and colony growth, and fleets Nexerelin's battle dialog pulls in are put back out. A guest's own capture of a market for the player's faction is kept. Turning it off stops the copying at once; the guest's Nexerelin sims come back at its next load. |
 
 **Your preferences.** Local, never sent to your partner.

@@ -49,6 +49,13 @@
     },
     {
       "sev": "scope",
+      "sevLabel": "Archon track",
+      "head": "Live-check shared docks and the waiting player's screens",
+      "state": "built and unit-tested; never run in a game",
+      "body": "Dock one player, then press Teleport to Partner on the other, in the same system and from another. Pass: both share the dialog, the shop serves one at a time, the joiner flies normally after leaving, and the waiting player's own screens open while map clicks stay held. Steps: <code>ARCHON_TRACK.md</code> checks 72 to 80."
+    },
+    {
+      "sev": "scope",
       "sevLabel": "before public listing",
       "head": "Publication follow-ups: forum-thread metadata and the COOP TEST start",
       "state": "post-sign-off reminders; Phase 23 is complete",
@@ -379,18 +386,18 @@
       "theme": "interaction",
       "track": "v1",
       "status": "built",
-      "summary": "Adds host arbitration of shared interactions (first-click-wins) and locks guest world interaction while blocked, showing a remote-player status message.",
+      "summary": "Adds host arbitration of shared interactions (first-click-wins). While the partner is busy the guest's map clicks are held but its own screens stay open; on the Archon track two players can share a market's dock, its shop one at a time.",
       "introduces": [
         "CoopInteractionGate",
-        "CoopInteractionClaim",
         "INTERACTION_CLAIM/ACCEPT/REJECT/RELEASE",
         "hostSeq first-come",
-        "setDisallowPlayerInteractionsForOneFrame",
-        "CoopCampaignInputBlocker",
+        "map-click lock, own screens free",
+        "shared docks (coop.shareStations)",
         "presence HUD text"
       ],
       "residue": [
         "PENDING two-instance smoke test: click the same market/fleet from both clients to confirm one accepted, other blocked",
+        "Shared docks and Join partner at station unsmoked: ARCHON_TRACK.md checks 72 to 80",
         "Commit deferred, resolved by 2026-06-10 catch-up commit"
       ]
     },
