@@ -30,6 +30,22 @@ class JointHooksTest {
     }
 
     @Test
+    void partnerOnThisComputerIsFalseUnlessTheModSaysSoAndNeverThrows() {
+        assertFalse(JointHooks.partnerSameComputer(), "unwired: no test-run AI");
+        JointHooks.setPartnerSameComputer(() -> true);
+        assertTrue(JointHooks.partnerSameComputer());
+        JointHooks.setPartnerSameComputer(() -> {
+            throw new IllegalStateException("no peer");
+        });
+        assertFalse(JointHooks.partnerSameComputer());
+        JointHooks.setPartnerSameComputer(() -> true);
+        JointHooks.reset();
+        assertFalse(JointHooks.partnerSameComputer(), "a new session starts with no partner");
+        JointHooks.setPartnerSameComputer(null);
+        assertFalse(JointHooks.partnerSameComputer());
+    }
+
+    @Test
     void systemPropertiesWorkForAProbeBattle() {
         System.setProperty(JointCommandSettings.KEY_MODE, "CO_ADMIRALS");
         assertEquals(JointCommandMode.CO_ADMIRALS, JointHooks.settings().mode());

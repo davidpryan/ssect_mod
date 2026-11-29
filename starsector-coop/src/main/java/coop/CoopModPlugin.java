@@ -63,6 +63,7 @@ public class CoopModPlugin extends BaseModPlugin {
         publishStormRole();
         keepCoopLaunchRunningInBackground();
         checkGameVersion();
+        warnAboutTestTools();
         String newGameSeed = CoopNetStartupConfig.newGameSeedFromSystemProperties();
         if (!newGameSeed.isEmpty()) {
             CoopLog.info(CoopModPlugin.class,
@@ -88,6 +89,25 @@ public class CoopModPlugin extends BaseModPlugin {
         }
         if (role != coop.net.CoopConnectionRole.NONE) {
             coop.ui.CoopBackgroundRun.keepRunningInBackground("launched as " + role);
+        }
+    }
+
+    /**
+     * One WARN line on a launch with a test switch on ({@link coop.debug.CoopTestTools}): the copy a
+     * person tests with is the copy they play with, so a log sent from real play should say at once
+     * that the test bridge or the self-test was still on. Silent on every other launch.
+     */
+    static void warnAboutTestTools() {
+        try {
+            java.util.List<String> tools = coop.debug.CoopTestTools.activeInThisLaunch();
+            if (!tools.isEmpty()) {
+                CoopLog.warn(CoopModPlugin.class, "Coop test tools are on in this launch: "
+                        + String.join(", ", tools) + ". They are for test runs only; take their -Dcoop"
+                        + " flags off the launch line before playing for real (coop-mac.sh testoff,"
+                        + " coop-win.bat bridge off)");
+            }
+        } catch (RuntimeException | LinkageError ex) {
+            // Advisory only: a launch whose properties cannot be read loses the line, nothing else.
         }
     }
 

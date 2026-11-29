@@ -221,6 +221,17 @@ class JointRemotePilotTest {
         assertEquals("coop.remotePilot.p2", JointRemotePilot.key(2));
     }
 
+    @Test
+    void theAiMayFlyAQuietPartnersShipOnlyInATestRun() {
+        assertEquals("coop.remotePilot.testAiWhenAway", JointRemotePilot.KEY_TEST_AI_WHEN_AWAY,
+                "the key Cooperative Combat's RemotePilot.KEY_TEST_AI_WHEN_AWAY reads");
+        assertEquals(Boolean.TRUE, JointRemotePilot.testAiWhenAway(true, true));
+        assertNull(JointRemotePilot.testAiWhenAway(false, true), "a normal game never lets the AI take the ship");
+        assertNull(JointRemotePilot.testAiWhenAway(false, false));
+        assertNull(JointRemotePilot.testAiWhenAway(true, false),
+                "a bridge flag left on for a real partner on another computer never lets the AI take their ship");
+    }
+
     private static String line(long seq, Set<String> actions, char kind, float x, float y) {
         return new JointPilotInput(seq, 0L, actions, kind, x, y, 0L).encode();
     }

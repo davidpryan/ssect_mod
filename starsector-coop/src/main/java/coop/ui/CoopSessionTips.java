@@ -24,6 +24,10 @@ import java.util.function.LongSupplier;
  * first reads {@code session active} (so a guest has the host's rules by then), and only on a
  * campaign frame with no dialog over the map. A load that never goes live never shows them.
  *
+ * <p>When a test tool is on in this launch (the test bridge, the self-test recorder or script, and
+ * the other {@code -D} test switches, see {@link coop.debug.CoopTestTools}), two more lines in orange
+ * name them and say how to turn them off before playing for real.
+ *
  * <p>The ability list is read off the player's fleet (every ability whose id starts {@code coop_}, in
  * the abilities.csv sort order), so an ability added later is named without touching this class.
  * Transient: installed on every load, never written into a save. Every engine call is wrapped.
@@ -32,6 +36,9 @@ public final class CoopSessionTips implements EveryFrameScript {
 
     /** How long the session must have been live before the lines go out. */
     static final long SETTLE_MILLIS = 3_000L;
+
+    /** The "test tools are on" lines: the feed's warning orange, so they do not read as a tip. */
+    static final java.awt.Color TEST_TOOLS_COLOR = new java.awt.Color(255, 150, 60);
 
     private final LongSupplier clock;
     private long liveSinceMillis = -1L;
@@ -140,6 +147,11 @@ public final class CoopSessionTips implements EveryFrameScript {
             for (String line : lines(model.localRole(), model.partnerName(), coopAbilityNames(), archonOn(),
                     sharedInForce())) {
                 ui.addMessage(line);
+            }
+            // A test flag left on the launch line after a test run is the one way test tooling reaches
+            // real play, so a session that has one says so, in the warning colour, every time.
+            for (String line : coop.debug.CoopTestTools.noticeLines(coop.debug.CoopTestTools.activeInThisLaunch())) {
+                ui.addMessage(line, TEST_TOOLS_COLOR);
             }
             CoopLog.info(CoopSessionTips.class, "Coop session tips shown");
         } catch (Exception | LinkageError ex) {

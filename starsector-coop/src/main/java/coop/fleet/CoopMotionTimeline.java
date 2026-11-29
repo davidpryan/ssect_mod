@@ -9,8 +9,10 @@ package coop.fleet;
  *
  * <p>Drift between the cursor and its target is absorbed by <em>time-scaling with a dead zone</em>,
  * never positional blending: inside ±one send interval ({@link #deadZoneSeconds()}) the timescale is exactly 1 (Mirror's
- * documented anti-ping-pong guard), outside it the cursor runs 2% fast or 4% slow — imperceptible at
- * campaign speeds. A drift beyond {@link #RESEAT_SECONDS} (reconnect outage, session hiccup) re-seats
+ * documented anti-ping-pong guard), outside it the cursor runs 2% fast or 4% slow at the band's edge,
+ * and faster or slower in proportion to how far past the edge the drift is, up to
+ * {@link #MAX_CATCHUP_TIMESCALE} and down to {@link #MIN_SLOWDOWN_TIMESCALE} (see the 2026-11-28 note
+ * below). A drift beyond {@link #RESEAT_SECONDS} (reconnect outage, session hiccup) re-seats
  * the cursor outright: replaying or slow-absorbing 30 s of motion is worse than the one visible jump
  * the mirrors' own teleport guard already handles.
  *
@@ -28,7 +30,7 @@ package coop.fleet;
  * advance by exactly the local frame dt, which assumes both games turn one wall second into the same
  * amount of game time. Two games on one Mac break that: a window in the background is frame-capped,
  * its capped dt makes its game time run slow, and the other game's stamps then arrive faster or
- * slower than the cursor moves. The ±dead-zone correction only covers -4% to +2%, so a bigger
+ * slower than the cursor moves. The ±dead-zone correction then covered only -4% to +2%, so a bigger
  * mismatch turned into stop-and-go: the cursor ran dry and the mirrors coasted, decayed and parked,
  * then a new sample started them again, or the cursor fell a second behind and re-seated with a
  * jump. The timeline now fits the sender's stamps against its own accumulated frame time (the median
@@ -37,6 +39,17 @@ package coop.fleet;
  * within {@link #RATE_SNAP} of 1 is taken as exactly 1, so two games running at the same pace behave
  * exactly as before. A pause, a hole in the stream or a step in the stamps restarts the fit and keeps
  * the last rate, since none of them changes how fast either game runs.
+ *
+ * <p><b>The correction grows with the drift (2026-11-28).</b> A fixed 2% catch-up absorbs 0.1 s of lag
+ * every 5 s, so a cursor left half a second behind (a stall on either machine, a narrowed delay, the
+ * rate fit still learning) drew the partner that far behind for half a minute: the test run of
+ * 2026-11-28 measured the host's mirror of the guest 0.3 to 0.9 s behind its stamps against a 0.18 s
+ * delay. Past the dead zone the timescale is now {@link #CATCHUP_TIMESCALE} plus
+ * {@link #CATCHUP_GAIN} per second of drift beyond the band (and the mirror image below it), clamped to
+ * [{@link #MIN_SLOWDOWN_TIMESCALE}, {@link #MAX_CATCHUP_TIMESCALE}], so 0.7 s of lag is caught up in
+ * about 8 s instead of 30. The gain is held under 1 / (4 x {@link #DRIFT_EMA_SECONDS}) so the drift
+ * EMA and the correction never overshoot into the opposite path: the loop is overdamped. Drift just
+ * past the band still gets exactly the old 2% and 4%, and inside the band nothing changed.
  *
  * <p>Pure math, no engine types; the pump owns one per remote peer (exactly one in v1).
  */
@@ -65,8 +78,19 @@ public final class CoopMotionTimeline {
      * 100 ms, exactly as before the top tier was enabled.
      */
     static final double DEAD_ZONE_SECONDS = 0.100;
+    /** The timescale just past the dead zone's leading edge (the cursor is behind its target). */
     static final double CATCHUP_TIMESCALE = 1.02;
+    /** The timescale just past the dead zone's trailing edge (the cursor is ahead of its target). */
     static final double SLOWDOWN_TIMESCALE = 0.96;
+    /**
+     * Extra timescale per second of smoothed drift beyond the dead zone. Kept below
+     * 1 / (4 x {@link #DRIFT_EMA_SECONDS}) so the correction cannot overshoot (an overdamped loop).
+     */
+    static final double CATCHUP_GAIN = 0.2;
+    /** The fastest the cursor runs to catch up: 10% over the stream's pace. */
+    static final double MAX_CATCHUP_TIMESCALE = 1.10;
+    /** The slowest it runs to let its target catch up: 10% under the stream's pace. */
+    static final double MIN_SLOWDOWN_TIMESCALE = 0.90;
     /** Drift EMA horizon, in game seconds. */
     static final double DRIFT_EMA_SECONDS = 1.0;
     /** Drift beyond this re-seats the cursor at the target instead of time-scaling toward it. */
@@ -113,7 +137,8 @@ public final class CoopMotionTimeline {
      *
      * <p><b>No teleport.</b> Changing the delay moves the <em>target</em>, not the cursor, so the
      * move is absorbed by the same time-scaling that absorbs ordinary drift: a widening delay pulls
-     * the target back and the cursor runs at ×{@link #SLOWDOWN_TIMESCALE} until it has caught down.
+     * the target back and the cursor runs at ×{@link #SLOWDOWN_TIMESCALE} or slower (in proportion to
+     * the step, down to ×{@link #MIN_SLOWDOWN_TIMESCALE}) until it has caught down.
      * A step smaller than the dead zone is simply absorbed into it and produces no correction at all,
      * which is the desirable outcome — the delay is a buffer target, not a position. The pump's own
      * hysteresis keeps steps at least 25 ms and five seconds apart, so the cursor never chases a
@@ -181,13 +206,7 @@ public final class CoopMotionTimeline {
         if (gameDtSeconds > 0.0) {
             double alpha = Math.min(1.0, gameDtSeconds / DRIFT_EMA_SECONDS);
             driftEma += (drift - driftEma) * alpha;
-            double timescale = 1.0;
-            if (driftEma > deadZoneSeconds) {
-                timescale = CATCHUP_TIMESCALE;
-            } else if (driftEma < -deadZoneSeconds) {
-                timescale = SLOWDOWN_TIMESCALE;
-            }
-            lastTimescale = streamRate * timescale;
+            lastTimescale = streamRate * correction(driftEma, deadZoneSeconds);
             // The cursor never runs more than one re-seat window past its target: with the stream
             // starved the target stands still, and an unbounded cursor would walk off it forever.
             // Monotonic on purpose — min() alone would rewind the cursor whenever a widened delay
@@ -197,6 +216,22 @@ public final class CoopMotionTimeline {
                     Math.max(cursor, target + RESEAT_SECONDS));
         }
         return cursor;
+    }
+
+    /**
+     * The dead-zone timescale for a smoothed drift (target minus cursor, game seconds): exactly 1
+     * inside ±{@code deadZone}, {@link #CATCHUP_TIMESCALE} or {@link #SLOWDOWN_TIMESCALE} at its edges,
+     * then {@link #CATCHUP_GAIN} more per second past them, clamped to
+     * [{@link #MIN_SLOWDOWN_TIMESCALE}, {@link #MAX_CATCHUP_TIMESCALE}].
+     */
+    static double correction(double drift, double deadZone) {
+        if (drift > deadZone) {
+            return Math.min(MAX_CATCHUP_TIMESCALE, CATCHUP_TIMESCALE + CATCHUP_GAIN * (drift - deadZone));
+        }
+        if (drift < -deadZone) {
+            return Math.max(MIN_SLOWDOWN_TIMESCALE, SLOWDOWN_TIMESCALE + CATCHUP_GAIN * (drift + deadZone));
+        }
+        return 1.0;
     }
 
     /**

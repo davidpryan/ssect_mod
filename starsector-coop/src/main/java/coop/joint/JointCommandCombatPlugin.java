@@ -101,6 +101,11 @@ public class JointCommandCombatPlugin extends BaseEveryFrameCombatPlugin {
     private final JointRemotePilot remotePilot = new JointRemotePilot();
     private int pilotPlayer = JointRemotePilot.DEFAULT_PLAYER;
     private Boolean pilotActiveLogged;
+    /**
+     * {@link JointRemotePilot#KEY_TEST_AI_WHEN_AWAY} for this battle: TRUE only in a test run (the
+     * bridge on and the partner on this computer), read once at {@link #init}, else null.
+     */
+    private Boolean testAiWhenAway;
     /** Whether the partner's battle view is open; the view streams only then. */
     private final JointViewWatch viewWatch = new JointViewWatch();
     private final JointViewCapture viewCapture = new JointViewCapture();
@@ -125,6 +130,12 @@ public class JointCommandCombatPlugin extends BaseEveryFrameCombatPlugin {
             authority = new JointOrderAuthority(settings, new JointCommandPoints(settings));
             battleId = Long.toString(System.currentTimeMillis(), 36);
             pilotPlayer = JointRemotePilot.player(JointHooks.rawSettings());
+            boolean bridge = coop.debug.CoopAgentBridge.installed();
+            testAiWhenAway = JointRemotePilot.testAiWhenAway(bridge, bridge && JointHooks.partnerSameComputer());
+            if (bridge && testAiWhenAway == null) {
+                CoopLog.warn(JointCommandCombatPlugin.class, "Coop joint remote pilot: the test bridge is on"
+                        + " but the partner is on another computer, so the AI never flies their ship");
+            }
             viewIntervalMillis = JointViewWatch.intervalMillis(JointHooks.rawSettings());
             int stale = JointHooks.drainRemoteOrders().size();
             if (stale > 0) {
@@ -785,6 +796,12 @@ public class JointCommandCombatPlugin extends BaseEveryFrameCombatPlugin {
             data.remove(key);
         } else {
             data.put(key, value);
+        }
+        // Test runs only: lets Cooperative Combat's AI fly a partner ship whose pilot has gone quiet.
+        if (testAiWhenAway == null) {
+            data.remove(JointRemotePilot.KEY_TEST_AI_WHEN_AWAY);
+        } else {
+            data.put(JointRemotePilot.KEY_TEST_AI_WHEN_AWAY, Boolean.TRUE);
         }
         boolean active = value != null;
         if (pilotActiveLogged == null ? active : pilotActiveLogged != active) {
