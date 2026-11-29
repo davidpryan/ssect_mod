@@ -33,11 +33,13 @@ quickstart's single-window check ends, and adds what two Macs and the full check
 On **each** Mac, from the `ssect_mod` folder:
 
 ```sh
-git log -1 --oneline                 # must print the same commit on both Macs
-./archon-coop/mac/coop-mac.sh check  # add your app's path if it is not /Applications/Starsector.app
+git log -1 --oneline
+./archon-coop/mac/coop-mac.sh check
 ./archon-coop/mac/coop-mac.sh install
 ```
 
+- `git log -1 --oneline` must print the same commit on both Macs. If your app is not
+  `/Applications/Starsector.app`, add its path after `check`.
 - Both Macs must build the **same commit** from a clean checkout. The handshake compares the build's
   commit, and a checkout with local changes is stamped `-dirty`. If in doubt, build on one Mac and
   copy its `mods/coop` and `mods/CoOpCombat` folders to the other.
@@ -56,12 +58,17 @@ is for 0.98.5a-RC8; RC9 is a hotfix of the same release, so the launcher is expe
 game's launch line. Both Macs need the same seed for a New Game, so the host rolls one and the guest
 copies it.
 
+On the host Mac, the role, then a fresh seed for this campaign (it prints the line for the guest):
+
 ```sh
-# host Mac: the role, then a fresh seed for this campaign (it prints the line for the guest)
 ./archon-coop/mac/coop-mac.sh role /Applications/Starsector.app host
 ./archon-coop/mac/coop-mac.sh seed new
+```
 
-# guest Mac: the last word is the host Mac's address, then the seed the host's `seed new` printed
+On the guest Mac, the last word is the host Mac's address, then the seed the host's `seed new`
+printed:
+
+```sh
 ./archon-coop/mac/coop-mac.sh role /Applications/Starsector.app guest HOST_ADDRESS
 ./archon-coop/mac/coop-mac.sh seed MN-4870681211207173261
 ```

@@ -32,6 +32,10 @@
 #   coop-mac.sh setup   [APP]          install, then make the guest copy if there is none, then set the
 #                                      host and guest roles
 #   coop-mac.sh selftest APP record|script|off   the test bot's recorder flag (see archon-coop/test-bot)
+#   coop-mac.sh viewcheck [host|guest|both|APP] on|off   the battle view's content check
+#                                      (-Dcoop.viewcheck=1; default host): load a save, start a Simulator
+#                                      battle, then send saves/common/coop_viewcheck.json.data. testoff
+#                                      takes it off too
 #   coop-mac.sh bridge  host|guest|both|APP on|basic|off [PORT]   the mod's in-game test bridge on this
 #                                      copy's launch line: 127.0.0.1 only, a fresh random token (host 7801,
 #                                      guest 7802). On allows the runner's verbs and the campaign checks'
@@ -148,6 +152,10 @@ show() {
   say "Game jars:    $CORE"
   say "Mods folder:  $MODS"
   say "Launch file:  ${LAUNCH:-NOT FOUND}"
+  if ! launch_head_ok; then
+    say "Launch file:  BROKEN: its first line does not start with #!, so macOS will not open the game"
+    say "              (\"incorrect executable format\"). Run: coop-mac.sh testoff  (it repairs stray -Dcoop flags there)"
+  fi
   say "Game Java:    ${JAVA_BIN:-NOT FOUND}"
   if [ -n "$JAVA_BIN" ]; then "$JAVA_BIN" -version 2>&1 | head -1 | sed 's/^/              /' || true; fi
   check_libs
@@ -322,6 +330,65 @@ seed_cmd() {
   say "  Mac: coop-mac.sh seed $seed    Windows: coop-win.bat seed $seed"
 }
 
+# True unless the launch file is a script in Contents/MacOS whose first bytes are not "#!". macOS
+# refuses to open an app whose executable script lost its first line ("incorrect executable
+# format"); a flag typed at the top of the file by hand does exactly that.
+launch_head_ok() {
+  [ -n "$LAUNCH" ] || return 0
+  case "$LAUNCH" in */Contents/MacOS/*) ;; *) return 0 ;; esac
+  [ "$(head -c 2 "$LAUNCH" 2>/dev/null)" = "#!" ]
+}
+
+# Python that every launch-line edit below runs first: -Dcoop flags that ended up in front of the
+# script's "#!" line (typed there by hand) are taken off again, so the script starts with "#!".
+HEAL_HEAD_PY='
+def heal_head(s):
+    m = re.match(r"(?:\s*-Dcoop\.\S+)+\s*(?=#!)", s)
+    return s[m.end():] if m else s
+'
+
+# Sets -Dcoop.viewcheck=1 on this copy's launch line (on) or removes it (off). Same edit as
+# set_selftest; it also repairs a launch file whose first line a hand edit broke.
+set_viewcheck() {
+  local mode="$1"
+  case "$mode" in on|off) ;; *) die "viewcheck must be on or off" ;; esac
+  [ -n "$LAUNCH" ] || die "could not find the file that starts the game"
+  [ -f "$LAUNCH.coop-backup" ] || cp "$LAUNCH" "$LAUNCH.coop-backup"
+  local flag=""; [ "$mode" = off ] || flag="-Dcoop.viewcheck=1"
+  python3 - "$LAUNCH" "$flag" "$HEAL_HEAD_PY" <<'PY'
+import re, sys
+path, flag, heal = sys.argv[1], sys.argv[2], sys.argv[3]
+exec(heal)
+s = open(path, encoding='utf-8', errors='surrogateescape').read()
+s = heal_head(s)
+s = re.sub(r'(?<![^\s])-Dcoop\.viewcheck=\S*[ \t]*', '', s)
+if flag:
+    s, n = re.subn(r'(\s)(-classpath|-cp)(\s)', lambda m: m.group(1) + flag + ' ' + m.group(2) + m.group(3), s, count=1)
+    if n != 1:
+        sys.exit('STOP: no -classpath or -cp found in ' + path)
+open(path, 'w', encoding='utf-8', errors='surrogateescape').write(s)
+PY
+  launch_head_ok || die "the first line of $LAUNCH still does not start with #!. Copy $LAUNCH.coop-backup over it, then run install and role again"
+  say "View check:   $mode on $APP"
+}
+
+viewcheck_cmd() {
+  local which="${1:-host}" mode="${2:-}"
+  case "$which" in on|off) mode="$which"; which=host ;; esac
+  case "$which" in
+    host)  resolve_app "$HOST_APP"; set_viewcheck "$mode" ;;
+    guest) need_guest_copy; resolve_app "$GUEST_APP"; set_viewcheck "$mode" ;;
+    both)  resolve_app "$HOST_APP"; set_viewcheck "$mode"
+           if [ -d "$GUEST_APP" ]; then resolve_app "$GUEST_APP"; set_viewcheck "$mode"; fi ;;
+    *)     resolve_app "$which"; set_viewcheck "$mode" ;;
+  esac
+  if [ "$mode" = on ]; then
+    say "Start the game, load a save, open a ship's refit screen and start a Simulator battle. About"
+    say "20 seconds in, a battle message says the check is done. The report is saves/common/coop_viewcheck.json.data"
+    say "inside the app. coop-mac.sh testoff (or viewcheck ... off) takes the flag off again."
+  fi
+}
+
 # Sets -Dcoop.selftest on this copy's launch line (record, script) or removes it (off). Same edit as
 # set_role: any earlier value goes, whatever whitespace precedes it, and the new one goes before
 # -classpath. The role flags are left alone.
@@ -421,16 +488,19 @@ PY3
 set_testoff() {
   [ -n "$LAUNCH" ] || die "could not find the file that starts the game"
   local before; before="$(test_flags)"
-  if [ -z "$before" ]; then say "Test tools:   none on $APP"; return 0; fi
+  if [ -z "$before" ] && launch_head_ok; then say "Test tools:   none on $APP"; return 0; fi
   [ -f "$LAUNCH.coop-backup" ] || cp "$LAUNCH" "$LAUNCH.coop-backup"
-  python3 - "$LAUNCH" <<'PY4'
+  python3 - "$LAUNCH" "$HEAL_HEAD_PY" <<'PY4'
 import re, sys
-path = sys.argv[1]
+path, heal = sys.argv[1], sys.argv[2]
+exec(heal)
 s = open(path, encoding='utf-8', errors='surrogateescape').read()
-s = re.sub(r'(?<=\s)-Dcoop\.(debug\.[A-Za-z.]+|selftest|viewcheck|joint\.probe)=\S*[ \t]*', '', s)
+s = heal_head(s)
+s = re.sub(r'(?<![^\s])-Dcoop\.(debug\.[A-Za-z.]+|selftest|viewcheck|joint\.probe)=\S*[ \t]*', '', s)
 open(path, 'w', encoding='utf-8', errors='surrogateescape').write(s)
 PY4
-  say "Test tools:   off on $APP (took off: $before)"
+  launch_head_ok || die "the first line of $LAUNCH still does not start with #!. Copy $LAUNCH.coop-backup over it, then run install and role again"
+  say "Test tools:   off on $APP (took off: ${before:-nothing; repaired the first line})"
 }
 
 testoff_cmd() {
@@ -564,6 +634,7 @@ launch_one() {
     say "Test tools ON in $APP: $tf"
     say "  They are for test runs. Playing with your partner for real? Quit it and run: coop-mac.sh testoff"
   fi
+  launch_head_ok || die "macOS cannot open $APP: the first line of $LAUNCH does not start with #! (a hand edit put text in front of it). Run: coop-mac.sh testoff, then launch again"
   open -n "$APP"
   say "Started $APP ($(plays_as)). Waiting for its window..."
   sleep "${COOP_LAUNCH_WAIT:-8}"
@@ -797,6 +868,7 @@ case "$cmd" in
   role)    resolve_app "${1:-}"; set_role "${2:-}" "${3:-}"; show ;;
   seed)    seed_cmd "${1:-}" ;;
   selftest) resolve_app "${1:-}"; set_selftest "${2:-}"; show ;;
+  viewcheck) viewcheck_cmd "${1:-}" "${2:-}" ;;
   stream)  resolve_app "${1:-}"; shift || true; set_stream "${1:-}" "${@:2}"; show ;;
   bridge)  bridge_cmd "${1:-}" "${2:-}" "${3:-}" ;;
   testoff) testoff_cmd "${1:-}" ;;

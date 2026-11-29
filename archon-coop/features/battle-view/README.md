@@ -119,8 +119,9 @@ cd ~/ssect_mod
 git fetch origin
 git checkout archon/battle-view
 ./archon-coop/mac/coop-mac.sh install
-./archon-coop/mac/coop-mac.sh install ~/Applications/Starsector-Guest.app   # the second window, if you use one
 ```
+
+If you use a second window, also run `./archon-coop/mac/coop-mac.sh install ~/Applications/Starsector-Guest.app`.
 
 `install` builds both mods from the branch you have checked out and copies them into the game. Run
 it again after every `git pull`. To go back, `git checkout main` and run `install` again.
@@ -188,8 +189,8 @@ address>` on the partner's (section 4 of `MAC_QUICKSTART.md`). Also check:
 A check that goes through everything the game (and any content mod) has and says how the battle
 view handles each one. It runs on one game; no partner is needed.
 
-1. Add `-Dcoop.viewcheck=1` to the launch line (`Contents/MacOS/starsector_mac.sh`, next to the
-   other `-Dcoop` flags) and start the game.
+1. Run `./archon-coop/mac/coop-mac.sh viewcheck host on` (it puts `-Dcoop.viewcheck=1` on the launch
+   line; `testoff` takes it off again) and start the game.
 2. Load any save. The data half runs once, right away: every weapon, hull (stations and modules
    included), fighter wing and ship system spec, through the same rules the view uses. The log says
    `Coop view check (data): N checks: a ok, b notes, c warnings, d failures`, then one line per

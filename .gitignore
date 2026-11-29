@@ -1,2 +1,6 @@
 *.pyc
 __pycache__/
+# macOS Finder files and the test runner's reports: an untracked file stamps the build "-dirty",
+# and the other computer then refuses the connect.
+.DS_Store
+coopbot-reports/
