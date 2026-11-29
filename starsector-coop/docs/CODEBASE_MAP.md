@@ -506,7 +506,7 @@ Owns: every wire type, since the enum lives here.
   `Intel` (`coop.sharedCrisisMeter`: the host's colony crisis meter as a read-only guest page, riding
   `EXPEDITION_WARNING`'s optional `crisis` field), and `CoopPatherCells` + `CoopMirroredCellsIntel`
   (the host's Luddic Path cells on the guest's markets, under the optional `cells` field: vanilla's
-  cells class with its incident rolls off). Archon track, the faction's
+  cells class with its incident rolls off, taking the host's incidents instead). Archon track, the faction's
   state outside the colony screen: `CoopFactionShare` (pure: polls each source's sections, sends the
   changed ones whole, host baseline then guest sections, a host echo for crossing edits) with its
   sources `CoopBlueprintShare` (`coop.sharedBlueprints`), `CoopDesignShare` (`coop.sharedDesigns`),

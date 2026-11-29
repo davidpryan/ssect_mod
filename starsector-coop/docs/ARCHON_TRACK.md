@@ -61,7 +61,7 @@ still owed, and it has not yet been played Mac to Windows over the internet.
 | Either player's fast-forward key sets the shared speed (the guest's used to do nothing), and Shift keeps each player's own tap or hold setting; the last press wins | `coop.time.CoopFastForwardKeys`, guest presses over `PAUSE_INTENT` source `FAST_FORWARD` | always in a session |
 | Remnant system patrols come out for a guest flying alone, and stay while either player is near | `SeededFleetManager` presence fork in `coop-forks.jar` | always in a session |
 | The host's NPC wars on the guest's intel screen: the same "Hostilities" entry when two NPC factions go to war, and "Hostilities Ended" at peace | `coop.campaign.CoopHostilities` + `CoopHostilitiesIntel`, an optional `hostilities` field on `EXPEDITION_WARNING` | always in a session |
-| Luddic Path cells on the guest's game: the host's cells on every market, the guest's colonies included, with the same stability cost and intel entry; what the cells do stays on the host's game | `coop.colony.CoopPatherCells` + `CoopMirroredCellsIntel`, an optional `cells` field on `EXPEDITION_WARNING` | always in a session |
+| Luddic Path cells on the guest's game: the host's cells on every market, the guest's colonies included, with the same stability cost and intel entry, and their sabotage and attacks copied from the host's | `coop.colony.CoopPatherCells` + `CoopMirroredCellsIntel`, an optional `cells` field on `EXPEDITION_WARNING` | always in a session |
 
 Everything already shared stays as shipped: planets, colonies and raids, station storage (also how
 ships move between fleets), reputation, markets, the clock and fast-forward, and the Phase 33
@@ -591,14 +591,18 @@ higher than the host's. Both now ride `EXPEDITION_WARNING` as optional whole-set
   ended, and vanilla restarted its three opening wars on every guest load. A session's first set adds without feed
   lines; a later war announces itself, and peace shows `Hostilities Ended`. Session end removes the
   copies, and a save loaded alone ends them after 10 days.
-- Cells (`cells`): one record per market, sleeper or active. The guest builds
-  `CoopMirroredCellsIntel`, vanilla's cells class with its incident step off, so the condition, its
-  stability cost and the entry are vanilla's. The cells stay in the guest's save between sessions.
-- Not copied: what the host's cells do (sabotage disrupting an industry and its stability hit), an
-  important trade fleet's departure notice, and Nexerelin's entries.
+- Cells (`cells`): one record per market, sleeper or active, with its last incident. The guest
+  builds `CoopMirroredCellsIntel`, vanilla's cells class with its incident step off, so the
+  condition, its stability cost and the entry are vanilla's; its own vanilla cells are replaced. The
+  cells stay in the guest's save between sessions.
+- Incidents: the host's cells roll them; the record carries the type, the outcome, the sabotaged
+  industry, the host's clock time and the disruption's end. The guest's copy records it once: the
+  disruption ends when the host's does, and within 3 days of the incident the unrest lands and the
+  "Incident" line shows. A guest that missed it gets the disruption and the record only.
+- Not copied: an important trade fleet's departure notice and Nexerelin's entries.
 
 Compiled against the RC9 game jars; unit-tested (`CoopHostilitiesTest`, `CoopPatherCellsTest`,
-`CoopCampaignReplicatorWorldNewsTest`). Not yet run in a game: checks WS7 to WS10 below.
+`CoopCampaignReplicatorWorldNewsTest`, `CoopMirroredCellsIntelTest`). Not yet run in a game: checks WS7 to WS12 below.
 
 ## Joint battle flow
 
@@ -1067,7 +1071,7 @@ jars; not yet run in a game. Nexerelin 0.12.3 on both computers, `coop.nexerelin
 | NX15 | Host turns `coop.nexerelinCompat` off in Coop Options | the guest's commission options are gone again, and Nexerelin's options run Nexerelin's own commands on the guest's game only, as without co-op support |
 
 Weak-spot pass (2026-11-29): Remnant patrols for the guest, either player's fast-forward key, and
-the host's NPC wars and Luddic Path cells on the guest. Compiled and unit-tested against the RC9 game
+the host's NPC wars and Luddic Path cells (with their incidents) on the guest. Compiled and unit-tested against the RC9 game
 jars; not yet run in a game.
 
 | # | Check | Pass looks like |
@@ -1081,4 +1085,6 @@ jars; not yet run in a game.
 | WS7 | Let time pass until the host's intel screen shows a new `Hostilities` entry (two NPC factions at war) | the guest's intel screen shows the same entry under the same tag within about 5 s, with a feed line; host log `Coop sent EXPEDITION_WARNING ... wars=N` with N one higher; guest log `Coop reconciled the host's NPC wars: 1 change(s)` |
 | WS8 | Connect to a host save with wars already running; later, let time pass until one of them ends on the host | on connect the guest shows each of the host's `Hostilities` entries, with no feed line; at the host's peace the guest's entry turns `Hostilities Ended` with a feed line and goes a few days later, as the host's does; ending the session removes the guest's copies |
 | WS9 | The host's colony gets Pather cells (heavy industry or an AI core, then time; the host's colony shows `Active Luddic Path cells`); the guest opens the same colony | the same condition and the same stability number on both screens, and a Luddic Path cells entry on both intel screens; guest log `Coop reconciled the host's Pather cells` |
-| WS10 | The host's cells go to sleep or go away (the Pather base that supplies them destroyed, or the cause removed) | the guest's condition follows within about 5 s and the two stability numbers match again. A sabotage the host's cells cause shows only on the host's game (expected) |
+| WS10 | The host's cells go to sleep or go away (the Pather base that supplies them destroyed, or the cause removed) | the guest's condition follows within about 5 s and the two stability numbers match again |
+| WS11 | Let time pass with active cells on a colony until the host's feed shows `Luddic Path Cells - Incident` (or `Incident Averted`) | within about 5 s the guest's feed shows the same line; a sabotage shows the same industry disrupted for the same days on both colony screens, a successful attack the same stability on both; guest log `Coop reconciled the host's Pather cells` |
+| WS12 | Guest intercepts and destroys the Pather smuggler fleet heading to that colony before it gets back to its base | no incident on either game (the host's cells call it off), and nothing to copy |

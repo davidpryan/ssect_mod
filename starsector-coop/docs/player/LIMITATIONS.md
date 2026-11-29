@@ -371,8 +371,11 @@ one with a countdown, shows the fleets actually coming, on both screens.
 Luddic Path cells are the host's too. Cells the host's game plants on a market, your colonies
 included, appear on the guest's within a few seconds, with the same "Active Luddic Path cells"
 condition, the same stability cost and the same intel entry, and they go when the host's go. What
-the cells do (sabotage that disrupts an industry, the stability hit after it) happens on the host's
-game only, so for those days the guest's colony can read higher stability than the host's.
+the cells do is rolled on the host's game and copied to the guest's: a sabotage disrupts the same
+industry for the same days on both, a successful attack costs the same stability on both, and both
+of you get the "Incident" or "Incident Averted" line. A guest who was away when it happened gets the
+disruption and the entry's "Recent events", but not the stability cost, which the host's game has
+already started to wear off.
 
 **NPC wars on the intel screen.** When two NPC factions go to war on the host's game, the guest gets
 the same "Hostilities" entry under the same tab, and "Hostilities Ended" when they make peace. A few

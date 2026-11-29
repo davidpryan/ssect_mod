@@ -1828,8 +1828,11 @@ the wire as `Float.toString` and back exactly. Two real gaps, both fixed:
   restarted on every guest load, frozen there), and `LuddicPathBaseManager` left it no Pather cells,
   so its colonies read one stability point above the host's. Both ride `EXPEDITION_WARNING` as
   optional `hostilities` and `cells` sets (`CoopHostilities`, `CoopPatherCells`). Always on in a
-  session, with no rule, because they correct a divergence, as the expedition warnings do. Still
-  host-only: cell incidents, `TradeFleetDepartureIntel`, Nexerelin intel. Live checks WS7 to WS10.
+  session, with no rule, because they correct a divergence, as the expedition warnings do. william
+  then asked for the cells' sabotage too: each cell carries the host's last incident, stamped with
+  the host's clock; the guest takes it once (disruption to the host's end time; unrest and the feed
+  line only within 3 days). Still host-only: `TradeFleetDepartureIntel`, Nexerelin intel. Live
+  checks WS7 to WS12.
 
 ## Phase 17: Fleet Wipe — Harden the Vanilla Respawn for Coop
 

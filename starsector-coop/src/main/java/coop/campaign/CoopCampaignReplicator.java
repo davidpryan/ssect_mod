@@ -469,14 +469,13 @@ public final class CoopCampaignReplicator
     private java.util.function.Supplier<List<CoopHostilities.Hostility>> hostilitiesSource =
             CoopHostilities::captureHost;
     private java.util.function.Supplier<List<CoopPatherCells.Cell>> cellsSource =
-            CoopPatherCells::captureHost;
+            new CoopPatherCells.HostCapture();
     private List<CoopHostilities.Hostility> desiredHostilities = List.of();
     private List<CoopPatherCells.Cell> desiredCells = List.of();
     private boolean hostilitiesShownThisSession;
     private java.util.function.Function<IntelManagerAPI, CoopHostilities.World> hostilitiesWorld =
             CoopHostilities.SectorWorld::new;
-    private java.util.function.Supplier<CoopPatherCells.World> cellsWorld =
-            CoopCampaignReplicator::sectorCellsWorld;
+    private java.util.function.Supplier<CoopPatherCells.World> cellsWorld = this::sectorCellsWorld;
 
     // Archon track, shared host bounties (Phase 34 design): the host reads its vanilla person bounties
     // on a slow tick and sends the whole set on change; the guest reconciles its own entries against
@@ -5037,20 +5036,20 @@ public final class CoopCampaignReplicator
     public void setWorldNewsSources(java.util.function.Supplier<List<CoopHostilities.Hostility>> wars,
                                     java.util.function.Supplier<List<CoopPatherCells.Cell>> cells) {
         this.hostilitiesSource = wars == null ? CoopHostilities::captureHost : wars;
-        this.cellsSource = cells == null ? CoopPatherCells::captureHost : cells;
+        this.cellsSource = cells == null ? new CoopPatherCells.HostCapture() : cells;
     }
 
     /** Test seams: what the guest's reconcile writes to. */
     public void setWorldNewsWorlds(java.util.function.Function<IntelManagerAPI, CoopHostilities.World> wars,
                                    java.util.function.Supplier<CoopPatherCells.World> cells) {
         this.hostilitiesWorld = wars == null ? CoopHostilities.SectorWorld::new : wars;
-        this.cellsWorld = cells == null ? CoopCampaignReplicator::sectorCellsWorld : cells;
+        this.cellsWorld = cells == null ? this::sectorCellsWorld : cells;
     }
 
-    private static CoopPatherCells.World sectorCellsWorld() {
+    private CoopPatherCells.World sectorCellsWorld() {
         SectorAPI sector = Global.getSector();
         com.fs.starfarer.api.campaign.econ.EconomyAPI economy = sector == null ? null : sector.getEconomy();
-        return economy == null ? null : new CoopPatherCells.SectorWorld(economy);
+        return economy == null ? null : new CoopPatherCells.SectorWorld(economy, this::campaignTimestamp);
     }
 
     /** Diagnostic seams: the wars and cells the guest's game follows. */
@@ -5150,7 +5149,7 @@ public final class CoopCampaignReplicator
         try {
             CoopPatherCells.World world = cellsWorld.get();
             if (world != null) {
-                int steps = CoopPatherCells.apply(world, desiredCells);
+                int steps = CoopPatherCells.apply(world, desiredCells, campaignTimestamp());
                 if (steps > 0) {
                     CoopLog.info(CoopCampaignReplicator.class, "Coop reconciled the host's Pather cells: "
                             + steps + " change(s), " + desiredCells.size() + " market(s)");
