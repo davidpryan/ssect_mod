@@ -42,6 +42,41 @@ class CoopClockReconcilerTest {
         assertEquals(BASE, clock.timestamp);
     }
 
+    /**
+     * The test run of 2026-11-28 showed "guest 1h ahead" on the HUD for the whole session: a settled
+     * 0.04-day offset the reconciler leaves alone on purpose. The HUD now says nothing about it.
+     */
+    @Test
+    void theHudSaysNothingAboutADriftTheReconcilerLeavesAlone() {
+        FakeClock clock = new FakeClock(BASE);
+        Wall wall = new Wall();
+        CoopClockReconciler reconciler = reconciler(clock, wall);
+
+        fillRing(reconciler, clock, -days(0.04));
+        reconciler.tick(FRAME_SECONDS, false);
+        assertFalse(reconciler.isCorrecting());
+        assertEquals(0L, reconciler.driftEstimateMillisForHud(), "inside the dead zone: nothing to show");
+        assertEquals(-days(0.04), reconciler.driftEstimateMillis(), "the estimate itself is untouched");
+    }
+
+    @Test
+    void theHudShowsADriftThatIsBeingCorrectedUntilTheEpisodeEnds() {
+        FakeClock clock = new FakeClock(BASE);
+        Wall wall = new Wall();
+        CoopClockReconciler reconciler = reconciler(clock, wall);
+
+        fillRing(reconciler, clock, days(0.07));
+        reconciler.tick(FRAME_SECONDS, false);
+        assertTrue(reconciler.isCorrecting());
+        assertEquals(reconciler.driftEstimateMillis(), reconciler.driftEstimateMillisForHud());
+
+        // Below the entry threshold but still correcting: the reader sees it shrink, not vanish.
+        fillRing(reconciler, clock, days(0.03));
+        reconciler.tick(FRAME_SECONDS, false);
+        assertTrue(reconciler.isCorrecting());
+        assertEquals(reconciler.driftEstimateMillis(), reconciler.driftEstimateMillisForHud());
+    }
+
     @Test
     void anEpisodeEnteredAboveTheEntryZoneKeepsCorrectingUntilBelowTheExitZone() {
         FakeClock clock = new FakeClock(BASE);
