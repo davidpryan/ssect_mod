@@ -7,6 +7,7 @@ import java.util.Set;
 import java.util.function.Predicate;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /** The battle view's content rules: how each weapon, hull, wing and system is shown, and what is missing. */
@@ -74,7 +75,11 @@ class JointViewContentTest {
 
         List<JointViewContent.Finding> missile = JointViewContent.weapon(gun("missile", "", null, "graphics/gone.png"),
                 mountsOnly);
-        assertTrue(says(missile, JointViewContent.Level.WARN, "missile sprite does not load"));
+        assertTrue(says(missile, JointViewContent.Level.WARN, "missile sprite graphics/gone.png does not load"));
+        List<JointViewContent.Finding> unseen = JointViewContent.weapon(gun("missile", "", null, ""), mountsOnly);
+        assertTrue(says(unseen, JointViewContent.Level.NOTE, "missile with no sprite of its own"),
+                "a missile the game itself gives no picture is a note, not a warning");
+        assertTrue(levels(unseen).stream().noneMatch(l -> l == JointViewContent.Level.WARN));
 
         List<JointViewContent.Finding> bare = JointViewContent.weapon(gun("projectile", "BALLISTIC_AS_BEAM", "", null),
                 NONE_LOAD);
@@ -124,6 +129,19 @@ class JointViewContentTest {
         JointViewContent.WeaponFacts unarmed = new JointViewContent.WeaponFacts("tool", "Tool", "ENERGY", "SMALL",
                 "none", null, null, null, "t.png", "h.png", true, null, null, false, null, false, 0);
         assertTrue(says(JointViewContent.weapon(unarmed, ALL_LOAD), JointViewContent.Level.NOTE, "fires nothing"));
+    }
+
+    // ---- where the battle half runs ---------------------------------------------------------------
+
+    @Test
+    void theBattleHalfNeverRunsInTheMainMenusBackgroundBattle() {
+        // The main menu's battle counts as a simulation and starts before any save is loaded.
+        assertNull(JointViewCheckCombatPlugin.where(true, true, false, false));
+        assertNull(JointViewCheckCombatPlugin.where(true, true, false, true), "not even when the bridge armed it");
+        assertEquals("Simulator", JointViewCheckCombatPlugin.where(false, true, false, false));
+        assertEquals("mission", JointViewCheckCombatPlugin.where(false, false, true, false));
+        assertNull(JointViewCheckCombatPlugin.where(false, false, false, false), "a campaign battle is left alone");
+        assertEquals("campaign battle (bridge)", JointViewCheckCombatPlugin.where(false, false, false, true));
     }
 
     // ---- hulls, wings, systems -------------------------------------------------------------------

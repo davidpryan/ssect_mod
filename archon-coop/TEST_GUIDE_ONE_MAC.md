@@ -84,7 +84,7 @@ touched. `TEST_RUN.md` explains each step.
    about 10 seconds before flying as you like. Everything else runs by itself.
 6. When the Terminal prints `Done: N pass, N fail`, stay in the session. In the **host** window open
    a ship's refit screen, press **Simulator** and start any battle. After about 20 seconds a battle
-   message says the check is done. Leave the Simulator.
+   message starting `Coop view check (Simulator)` says the check is done. Leave the Simulator.
 7. Quit both games, then collect everything and turn the test tools off:
    ```sh
    ./archon-coop/mac/coop-mac.sh logs
@@ -98,8 +98,8 @@ something the battle view draws plainer than it should; a `note` is a known limi
 **Send:**
 - `~/ssect_mod/coopbot-reports/drive-<time>.zip` and the logs zip that `logs` put on the Desktop, in
   the project chat.
-- `/Applications/Starsector.app/saves/common/coop_viewcheck.json.data` in the thread "Check every
-  weapon works in battle view".
+- The logs zip now holds the check's report too (`host/coop_viewcheck.json.data`), so there is
+  nothing else to send for it.
 
 What the runner already covered: the connect, the shared wallet, story points and experience,
 Partner Exchange gifts, a faction standing, the host's bounties and a system bounty on the guest's
