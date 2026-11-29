@@ -49,6 +49,11 @@ still owed, and it has not yet been played Mac to Windows over the internet.
 | Shared faction look: the faction screen's name, flag and colours, latest edit wins | same, host policy `coop.sharedFactionIdentity` | on (Archon mode) |
 | Shared fleet doctrine: the doctrine screen's composition, quality, numbers, size and aggression, latest edit wins | same, host policy `coop.sharedFleetDoctrine` | on (Archon mode) |
 | Shared contacts: a contact either player develops becomes the other's too, at the same market | same, host policy `coop.sharedContacts` | on (Archon mode) |
+| Shared blueprints: a blueprint either player learns is known on both games, and the Doctrine and Blueprints screen's priority marks and auto-enable switches are one set | `coop.colony.CoopBlueprintShare`, host policy `coop.sharedBlueprints` | on (Archon mode) |
+| Shared saved ship designs: a design saved or removed on either refit screen is on both, under the same id | `coop.colony.CoopDesignShare`, host policy `coop.sharedDesigns` | on (Archon mode) |
+| Shared custom production: one order book either player edits; the host's game produces and pays it once | `coop.colony.CoopProductionShare` + `CoopProductionHold`, host policy `coop.sharedProduction` | on (Archon mode) |
+| Shared colony administrators: one roster either player hires from, lets go or assigns; salaries paid once | `coop.colony.CoopAdminShare`, host policy `coop.sharedAdmins` | on (Archon mode) |
+| A construction the engine drops from a colony's queue refunds once between both games, not once per game | `coop.colony.CoopConstructionRefunds` | always in a session |
 
 Everything already shared stays as shipped: planets, colonies and raids, station storage (also how
 ships move between fleets), reputation, markets, the clock and fast-forward, and the Phase 33
@@ -413,6 +418,58 @@ Known limits: if both players' own readings fill the bar in the same few seconds
 Topographic Data. Losing a contact, its priority and its suspension stay each player's own. Loading an
 older save on one side can count the partner's topography readings a second time, because the
 watermark lives in that save.
+## Shared faction design (`coop.sharedBlueprints`, `coop.sharedDesigns`, `coop.sharedProduction`, `coop.sharedAdmins`)
+
+Colonies were already co-owned through `COLONY_MGMT`: either player builds, upgrades, installs items
+and AI cores, queues construction, sets free port and immigration, and abandons, and income and upkeep
+go through the 50/50 colony split, which the shared wallet then holds once. Raids and decivilising go
+through the world-delta channel. What still lived on one game was the faction's state outside the
+colony screen. `coop.colony.CoopFactionShare` moves it: every 2 s each source reads its state as a
+few sections (a key and a canonical text body), and a section whose body differs from the last one
+both games held is sent whole in a `COLONY_MGMT` message under its own `share` field. So it gets acks,
+resend across a reconnect and the grace hold with no new message type, and the replicator routes it
+before the colony decoder. A section is either taken as it is (LATEST) or merged (MERGE).
+
+- Start of a session (or a rule switched on): the host sends every section and a done marker; the
+  guest sends nothing for that source until the marker lands, then sends what only it has. A guest
+  whose rule starts later asks, and the host answers with a fresh baseline.
+- Two edits inside one poll: the host answers every guest section it takes with what it now holds,
+  so both games end on one copy instead of swapping. A merged section converges by itself; a union is
+  never sent twice in a session, so an entry one game cannot take (a mod only the other runs) stays
+  where it is instead of bouncing. A section the engine could not take is retried twice and is never
+  sent back half-applied.
+- Blueprints (`bp`): `known` is a union of ships, weapons, fighters, hull mods, industries and the
+  hull mods the player character learned; a sync never forgets one. `priority` is the priority marks
+  plus the four auto-enable switches, LATEST. `Faction.addKnownShip` marks a new ship as a priority
+  when auto-enable is on, on both games, so that needs no second message.
+- Saved designs (`design`): one section per base hull, the four visible slots of RC9's
+  `SavedVariantData` (stock variant id, saved design, or empty), LATEST. A saved design keeps its
+  `svd_` id on both games and is rebuilt from its `CoopShipDetail`; the same id is never rebuilt
+  twice. A hull still on the stock goal variants the engine seeds it with is not sent. The
+  recently-removed list and the autofit options stay each player's own. A design whose hull or
+  weapons this game lacks leaves that hull's slots as they were.
+- Custom production (`prod`): the order book and gathering point, LATEST. Only the host's game
+  produces: in the guest's month-end economy step `CoopProductionHold` clears the guest's gathering
+  point, so `CoreScript.doCustomProduction` returns before it charges or delivers, and puts it back
+  straight after. The host charges the cost (once for both with the shared wallet; the host alone with
+  separate wallets) and delivers into the gathering point's storage, which both players share.
+- Administrators (`admin`): `roster` is a set with removals: hired on either side is hired on both,
+  let go on either is let go on both and stays gone (`coop.sharedAdmins.dismissed` in the save). Each
+  administrator travels as a `CoopPersonDetail` kept in their memory (`$coop_sharedAdminDetail`), so
+  both games send the same text. `gov` is per colony: the player (`@self`, each game's own player
+  character, as vanilla), a rostered administrator, or an AI core (rebuilt from the core's admin
+  plugin). Both games now pay every salary, so with this rule on the colony split counts the
+  `ADMIN` node, and each player pays half: once in total.
+- Construction refunds: when the engine drops a queued construction it can no longer build,
+  `BaseIndustry.buildNextInQueue` refunds its cost to the local player, on both engines.
+  `CoopConstructionRefunds` sees an item leave a queue while no industry of that id appears, outside
+  the colony screen and while the game runs, and takes the partner's half back out, so the refund
+  lands once between both games (with separate wallets each player keeps half).
+
+Compiled against the RC9 game jars; unit-tested (`CoopFactionShareTest`, `CoopFactionSourcesTest`,
+`CoopColonyShareEdgesTest`, a mutation twin for each rule); the test run's shared step checks a
+blueprint, a design and an order both ways (`coopbot drive`, verbs `factionshare`, `blueprint`,
+`savedesign`, `production`). Not yet run in a game.
 
 ## Joint battle flow
 
@@ -608,6 +665,32 @@ able to fly with no stray mirror (73), that `showInteractionDialog` docks right 
 | 78 | One player docked; the other, not docked, opens the map, cargo, fleet, refit and character screens, then clicks the campaign map | each screen opens and works; the click does not move the fleet; feed `<name> is docked at <market>. Time is paused, but your own screens still work, and Teleport to Partner docks you there too.` |
 | 79 | One player in colony management, or at a hidden pirate base; the other presses Teleport to Partner | refused with `Your partner is in a dialog or menu`; nothing moves; the button is ready at once |
 | 80 | `Two players at one station` off on Coop Options; one docks, the other presses Teleport to Partner | refused as before; the waiting player's screens still open |
+Shared faction (2026-11-28): checks F1 to F10. Unverified until they run: that the refit and custom
+production screens show a partner's change while they are open (they may need reopening); that the
+engine's `VariantResolver(HullVariantSpec)` keeps the spec it is given, so the guest reads the host's
+design text back (if not, the designs still work but the digests differ); that vanilla's hire and
+assign screens do nothing beyond `CharacterDataAPI.addAdmin` and `Market.setAdmin`; that nothing else
+reads the guest's gathering point in the month-end step it is cleared for; that an AI core
+administrator rebuilt with `createPerson(core, "player", 0)` gives the same bonuses. Checked in the
+RC9 bytecode: `SectorAPI.getAutofitVariants()` returns `CampaignEngine.savedVariantData`, whose
+`visible` map holds four slots per base hull and seeds a new hull from `getStockGoalVariants`;
+`FactionProduction.removeItem` keeps an item with build progress for 30 days and `addItem` restores
+it; the month's last economy step (`doEndOfStepStuff`) runs right before `doEndOfMonthStuff`, which
+calls `CoreScript` and then the economy listeners; `Market.getAdmin` creates a default person when
+none is set; `Faction.addKnownShip` marks a priority when auto-enable is on.
+
+| # | Check | Pass looks like |
+| --- | --- | --- |
+| F1 | Host learns a blueprint (a blueprint package from cargo, or the bridge's `blueprint` verb) | within a few seconds the guest's Doctrine and Blueprints screen lists it; no `did not apply` warning in either log |
+| F2 | Guest marks a ship as a priority and turns weapon auto-enable off on that screen | the host's screen shows both after reopening it |
+| F3 | Host saves a design on the refit screen; the guest opens the refit screen on a ship of that hull | the design is in the guest's list with the same name and fit; refitting a guest ship from it gives that fit |
+| F4 | Guest removes that design | gone from the host's list; the host's recently-removed list does not change |
+| F5 | Guest places a custom production order, the host adds a line to it; let the month end | both screens show one book; only the host's game produces: one delivery into the gathering point's storage, one charge in the shared wallet; guest log `the host produces this month's orders` |
+| F6 | Guest hires an administrator at a comm board; the host assigns them to a colony | the host's roster has them; the colony shows them on both games; at the month's end the shared wallet pays that salary once |
+| F7 | Host lets that administrator go; then save, quit and reload both | gone from the guest's roster, their colony falls back to the player on both, and they stay gone after the reload |
+| F8 | Guest installs an Alpha Core as a colony's administrator | the host's colony shows an AI core administrator with the same bonuses |
+| F9 | A queued construction the engine drops (a queued upgrade whose base industry was removed, or a colony that shrank below its industry limit) | both logs `Coop construction refunds: ... aborted by the engine`; the shared wallet rises by the refund once |
+| F10 | Turn each of the four rules off in turn on Coop Options; repeat F1, F3 and F5 | that rule's change stays on its own game; with production off each game produces its own orders again |
 
 Checked against the API source: `spawnFleetMember(member, location, facing, initialBurnDur)`,
 `CombatUIAPI.addMessage(int, Object...)`, `ShipAPI.setAlly(boolean)`, `CampaignFleetAPI.setMoveDestination`.

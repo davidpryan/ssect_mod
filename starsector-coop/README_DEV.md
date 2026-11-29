@@ -44,8 +44,11 @@ Everything the mod writes into the sector's persistent data is in the table belo
 | `coop.sharedFactionIdentity.version`, `.seen`; `coop.sharedFleetDoctrine.version`, `.seen` | `CoopSharedKnowledge.noteEdit` and `settle`, both clients | the same class: a value unlike `.seen` is a local edit, and the higher version wins |
 | `coop.pairTag`, `coop.pairTagClock` | `coop.save.CoopSavePairingStore`: the host in `beforeGameSave` (a fresh tag per save, kept for a second save of the same paused moment); the guest just before its coordinated autosave (the host's tag) | the seed lock (`CoopNetPump.announceSavePairing`), which tells each player whether the two loaded saves are a pair and which is older |
 | `coop.sharedTreasury.settledMonth` | `CoopCampaignReplicator.settleGuestMonthEnd` (guest only): the settled monthly report it last corrected | the same method, so a reload never refunds a storage fee or moves a debt twice |
+| `coop.sharedAdmins.dismissed` | `CoopFactionShareLive.Admins.markDismissed`, on both clients: the ids of administrators let go on either game, one per line | `CoopAdminShare`, so neither a reload nor the partner's older roster brings one back |
 
 Archon track `coop.guestQuests` stamps `$coopGuestQuestFleet` (boolean) into the memory of a guest fleet it keeps from the sweep, on the guest only, so the fleet is still the guest's after a save and a reload. `$coopGuestOwned` is the same rule set by a mod on its own fleet; the mod never writes it. Neither is a mirror tag, so the load-time orphan sweep leaves those fleets alone; the host's mirrors of them carry the ordinary `$coopNpcFleetId` tag with a `guest:` id and are swept at load like any mirror.
+
+Archon track `coop.sharedAdmins` stamps `$coop_sharedAdminDetail` (an encoded `CoopPersonDetail` string) into each shared administrator's person memory, the first time the roster is read or when the partner's hire is rebuilt, so both games send the same text for that person.
 
 Two sector-memory flags ride alongside: `$coopStatsPinned` (`CoopSessionStatsIntel`) and `$coopOptionsPinned` (`CoopOptionsPage`) remember whether the player pinned those intel pages.
 

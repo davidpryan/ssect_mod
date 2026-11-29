@@ -72,6 +72,7 @@ public final class CoopTestDrive {
         map.put("burstget", CoopTestDrive::burstget);
         // The shared-campaign trade check's dock and trade (test,campaign verbs only).
         CoopTestCampaign.register(map);
+        CoopTestFactionShare.register(map);
     }
 
     // ---- hello --------------------------------------------------------------------------------------

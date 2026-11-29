@@ -12,6 +12,7 @@ import json
 import socket
 import socketserver
 import threading
+import zlib
 
 TOKEN = {"host": "host-secret", "guest": "guest-secret"}
 COMBAT_VERBS = {"hello", "combat", "combatscript", "harness", "connect", "notice", "screenshot", "screenshotget",
@@ -20,7 +21,12 @@ COMBAT_VERBS = {"hello", "combat", "combatscript", "harness", "connect", "notice
 # way the game does.
 NEW_VERBS = {"notice", "moveaway", "screenshot", "screenshotget", "burst", "burstget"}
 # coop.debug.CoopBridgeAccess.CAMPAIGN_VERBS: refused unless the launch line says verbs=test,campaign.
-CAMPAIGN_VERBS = {"wallet", "xp", "storypoints", "gift", "rep", "intel", "cargo", "market", "dock", "trade"}
+CAMPAIGN_VERBS = {"wallet", "xp", "storypoints", "gift", "rep", "intel", "cargo", "market", "dock", "trade",
+                  "factionshare", "blueprint", "savedesign", "production"}
+# The shared-faction verbs (coop.debug.CoopTestFactionShare); a build from before them does not know them.
+FACTION_VERBS = {"factionshare", "blueprint", "savedesign", "production"}
+# Every weapon blueprint the fake games have; both start knowing the first two.
+WEAPONS = ("hvd", "lightmortar", "gauss", "heavymauler")
 # The fake market's prices for one unit: what the player pays, and what it gets back.
 BUY_PRICE = 26
 SELL_PRICE = 14
@@ -39,7 +45,7 @@ class World:
                  jerk_frame=40, real_clock_bursts=False, campaign_verbs=True, rules=None, xp_not_shared=False,
                  fit_lost=False, rep_stuck=False, stock_not_synced=False, no_bounty=False, one_ship=False,
                  partner_ui=False, after_pages=("recovery", "loot"), own_lost=False, loot_sticks=False,
-                 person_closes_after=None):
+                 person_closes_after=None, faction_verbs=True, designs_not_shared=False, digest_drift=False):
         self.lock = threading.RLock()
         self.t = 0.0
         self.host_idle = host_idle            # the host stops answering once the guest connects (the old bug)
@@ -72,7 +78,8 @@ class World:
         # loses its D-mods, standings that never reach the guest, a guest trade the host's shop never sees.
         self.campaign_verbs = campaign_verbs
         self.rules = {"coop.archonMode": True, "coop.sharedTreasury": True, "coop.sharedXp": True,
-                      "coop.sharedStoryPoints": True, "coop.guestQuests": True}
+                      "coop.sharedStoryPoints": True, "coop.guestQuests": True, "coop.sharedBlueprints": True,
+                      "coop.sharedDesigns": True, "coop.sharedProduction": True, "coop.sharedAdmins": True}
         self.rules.update(rules or {})
         self.xp_not_shared = xp_not_shared
         self.fit_lost = fit_lost
@@ -95,6 +102,15 @@ class World:
         self.person_closes_after = person_closes_after
         self.after_presses = []
         self.lost_for_good = False
+        # The shared faction: False for a build without its verbs; a host design that never reaches the
+        # guest; and administrators that never agree (a digest that stays apart).
+        self.faction_verbs = faction_verbs
+        self.designs_not_shared = designs_not_shared
+        self.digest_drift = digest_drift
+        self.blueprints = {g: {"hvd", "lightmortar"} for g in ("host", "guest")}
+        self.designs = {"host": [], "guest": []}
+        self.orders = {"host": {}, "guest": {}}
+        self.next_design = 1
         self.pending = []                     # (at, fn): a change on its way to the other game
         self.wallet = {"host": 64000, "guest": 32000}
         self.merged = False
@@ -234,6 +250,8 @@ class World:
             if combat and cmd not in COMBAT_VERBS:
                 return {"ok": False, "error": "SecurityException: busy: a battle is on screen"}
             fn = getattr(self, f"v_{cmd}", None)
+            if cmd in FACTION_VERBS and not self.faction_verbs:
+                fn = None
             if fn is None:
                 return {"ok": False, "error": f"IllegalArgumentException: unknown command: {cmd}"}
             try:
@@ -340,6 +358,85 @@ class World:
         before = self.story_points[name]
         self._share(self.story_points, name, add, "coop.sharedStoryPoints")
         return {"before": before, "after": self.story_points[name]}
+
+    # ---- shared faction (coop.debug.CoopTestFactionShare) ----------------------------------------------
+    def _faction_rule(self, rule, apply, broken=False):
+        if self.rules.get(rule) and not broken:
+            self._later(2.0, apply)
+
+    @staticmethod
+    def _digest(value):
+        return format(zlib.crc32(repr(value).encode()), "x")
+
+    def v_factionshare(self, name, args):
+        sources = {
+            "bp": sorted(self.blueprints[name]), "design": sorted(self.designs[name]),
+            "prod": sorted(self.orders[name].items()),
+            "admin": name if self.digest_drift else "roster"}
+        rules = {"bp": "coop.sharedBlueprints", "design": "coop.sharedDesigns", "prod": "coop.sharedProduction",
+                 "admin": "coop.sharedAdmins"}
+        out = {"sources": {src: {"enabled": bool(self.rules.get(rules[src])), "running": True,
+                                 "waitingForHost": False, "sections": 1, "digest": self._digest(state),
+                                 "pendingApplies": 0} for src, state in sources.items()},
+               "blueprints": {"weapons": len(self.blueprints[name])},
+               "designs": list(self.designs[name]),
+               "production": {"gatheringPoint": "market_eos",
+                              "orders": [f"{t}:{spec}:{n}" for (t, spec), n in sorted(self.orders[name].items())]},
+               "admins": {"roster": []}}
+        if args.get("kind") and args.get("id"):
+            out["knows"] = args["id"] in self.blueprints[name]
+        return out
+
+    def v_blueprint(self, name, args):
+        if args.get("kind") != "weapon":
+            raise ValueError("the fake knows only weapon blueprints")
+        known = self.blueprints[name]
+        bp = args.get("id")
+        if args.get("forget"):
+            known.discard(bp)
+            return {"kind": "weapon", "id": bp, "known": False}
+        bp = bp or next((w for w in WEAPONS if w not in known), None)
+        if bp is None:
+            raise ValueError("the player faction already knows every weapon")
+        known.add(bp)
+        other = self._other(name)
+        self._faction_rule("coop.sharedBlueprints", lambda: self.blueprints[other].add(bp))
+        return {"kind": "weapon", "id": bp, "known": True}
+
+    def v_savedesign(self, name, args):
+        other = self._other(name)
+        remove = args.get("remove")
+        if remove:
+            rows = [r for r in self.designs[name] if r.split("|")[-1] == remove]
+            for row in rows:
+                self.designs[name].remove(row)
+            self._faction_rule("coop.sharedDesigns", lambda: self.designs.__setitem__(
+                other, [r for r in self.designs[other] if r.split("|")[-1] != remove]))
+            return {"removed": bool(rows), "variantId": remove}
+        hull = next(s["hullId"] for s in self.ships[name] if s["flagship"])
+        variant = f"svd_{hull}_{self.next_design}"
+        self.next_design += 1
+        row = f"{hull}|{len(self.designs[name])}|{variant}"
+        self.designs[name].append(row)
+        self._faction_rule("coop.sharedDesigns", lambda: self.designs[other].append(row),
+                           broken=self.designs_not_shared)
+        return {"hull": hull, "slot": int(row.split("|")[1]), "variantId": variant}
+
+    def v_production(self, name, args):
+        kind = args.get("type") or "WEAPON"
+        spec = args.get("specId") or sorted(self.blueprints[name])[0]
+        quantity = int(args.get("quantity") or 0)
+        if not 1 <= quantity <= 5:
+            raise ValueError("quantity must be 1 to 5")
+        book = self.orders[name]
+        key = (kind, spec)
+        book[key] = book.get(key, 0) + (-quantity if args.get("cancel") else quantity)
+        if book[key] <= 0:
+            del book[key]
+        other = self._other(name)
+        copy_now = dict(book)
+        self._faction_rule("coop.sharedProduction", lambda: self.orders.__setitem__(other, dict(copy_now)))
+        return {"type": kind, "specId": spec, "count": book.get(key, 0)}
 
     def v_ships(self, name, args):
         return {"fleet": "own", "count": len(self.ships[name]), "ships": copy.deepcopy(self.ships[name])}

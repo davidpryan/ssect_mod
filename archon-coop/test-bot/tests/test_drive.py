@@ -360,7 +360,8 @@ class DriveTest(unittest.TestCase):
                    "press", "battle", "combatscript", "cleanup", "combat", "ability", "pause", "save", "mark",
                    "notice", "moveaway", "screenshot", "screenshotget", "burst", "burstget"}
         # CoopBridgeAccess.CAMPAIGN_VERBS, which coop-mac.sh bridge both on adds (verbs=test,campaign)
-        allowed |= {"wallet", "xp", "storypoints", "gift", "rep", "intel", "cargo", "market", "dock", "trade"}
+        allowed |= {"wallet", "xp", "storypoints", "gift", "rep", "intel", "cargo", "market", "dock", "trade",
+                    "factionshare", "blueprint", "savedesign", "production"}
         self.assertTrue(sent <= allowed, sent - allowed)
 
     def test_a_host_that_stops_running_is_named_as_the_connect_failure(self):

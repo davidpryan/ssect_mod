@@ -6,7 +6,8 @@ Teleport to Partner, a test battle on the host (started by itself once you have 
 joining it (and opening the battle view, in a build that has one), the checks after the battle, and
 the log collection. Around the battle it checks what you share in the campaign: the shared wallet,
 story points and experience, Partner Exchange gifts of supplies and of a ship, a faction standing, the
-host's bounties on the guest's intel screen, a trade at a market in each game, and a co-op save. Both games take screenshots of their own window at every step and every 5
+host's bounties on the guest's intel screen, a blueprint, a saved ship design and a custom production
+order for the shared faction, a trade at a market in each game, and a co-op save. Both games take screenshots of their own window at every step and every 5
 seconds of the battle. For jerkiness, short **motion bursts** record every frame both games draw for 4
 seconds while one fleet flies (and while you fly in the battle view), with 15 pictures a second and the
 positions each game used. The report folder is zipped at the end.
@@ -93,8 +94,13 @@ Then follow the runner:
    spare ship without an officer from the guest to the host and back (its weapons, hullmods, D-mods
    and damage must come through unchanged), the host's standing with one faction up by 1 and back
    (the guest's must follow; standings travel every 30 seconds, so this one takes the longest), and
-   the host's person bounties on the guest's intel screen. With a rule off in Coop Options, it checks
-   the other game did NOT follow. The report has one row per check under "Campaign checks".
+   the host's person bounties on the guest's intel screen. Then the shared faction: the guest learns
+   one weapon blueprint (the host must know it too; both games forget it again afterwards), the host
+   saves its flagship as a refit design (the guest must see it; the guest then removes it and the
+   host's copy must go), the guest orders one weapon in custom production (the host's order book must
+   show it; the host cancels it and the guest's must follow), and both games' shared-faction digests
+   must match. With a rule off in Coop Options, it checks the other game did NOT follow. The report has
+   one row per check under "Campaign checks".
 4. **Teleport:** a new game starts both fleets on the same spot, where a jump proves nothing, so the
    guest game first moves its own fleet 7000 units away from the host's, far enough that the partner
    is off screen. Then the runner presses Teleport to Partner on the guest and checks it lands beside
@@ -244,7 +250,7 @@ and any verb on the test list, such as `status`, `screen`, `press`, `combat`).
 | join | no join prompt, no ship offered, or the host never handed the ship over | `Coop join` lines in both logs |
 | fly | the battle did not end | `Coop harness combat` lines in the host log |
 | after | a game left the session, the join prompt stayed open, or the post-battle screens were left open (the runner presses Continue and closes the loot screen; it leaves recovering your own ships to you) | both logs; `Coop harness selected` and `Coop harness closed the core screen` in the host log |
-| shared | one of the checks failed; its row under "Campaign checks" names the number that did not follow (or, with a rule off, that did). Skipped when the bridges answer only `verbs=test` (run `coop-mac.sh bridge both on` again) | `Coop harness` lines for what the runner changed; `Coop shared`, `Coop gift`, `PLAYER_REP_SNAPSHOT` lines in both logs |
+| shared | one of the checks failed; its row under "Campaign checks" names the number that did not follow (or, with a rule off, that did). Skipped when the bridges answer only `verbs=test` (run `coop-mac.sh bridge both on` again) | `Coop harness` lines for what the runner changed; `Coop shared`, `Coop faction share`, `Coop gift`, `PLAYER_REP_SNAPSHOT` lines in both logs |
 | trade | a game could not dock (no market that trades with you, a dialog open), the other wallet did not follow, or the host's shop did not see the guest's trade | `Coop harness dock`, `Coop harness trade`, `Coop MARKET_OPEN`, `MARKET_TXN` lines in both logs |
 | save | the host could not save (a screen was open) or a game left the session after it | `Coop agent bridge save` in the host log |
 | logs | a warning when the host saved but the guest's log has no `Coop coordinated autosave performed` line | `Coop save checkpoint` lines in the guest log |

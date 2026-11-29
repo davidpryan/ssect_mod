@@ -12,6 +12,7 @@ import coop.rewards.CoopRewardSplitter;
 import coop.util.CoopLog;
 
 import java.util.Locale;
+import java.util.Map;
 import java.util.Objects;
 
 /**
@@ -62,7 +63,10 @@ import java.util.Objects;
  *       {@code custom}, which is exactly why the walk is anchored at {@code OUTPOSTS} and re-checks
  *       {@code isPlayerOwned()}.</li>
  *   <li><b>Admin salaries</b> ({@code MonthlyReport.ADMIN}) — the admins are on each client's own
- *       character data, so this is a personal cost like fleet upkeep, not a colony cost.</li>
+ *       character data, so this is a personal cost like fleet upkeep, not a colony cost. Except under
+ *       the Archon rule {@code coop.sharedAdmins}: then both clients hold the same roster and both are
+ *       charged every salary, so the {@code ADMIN} node is counted as colony upkeep and the split
+ *       makes each player pay half ({@link Sink#countAdminSalaries()}).</li>
  *   <li><b>Custom production and last month's debt</b> — production picks run off a per-engine
  *       {@code Random} and debt is a consequence of the local wallet.</li>
  * </ul>
@@ -103,6 +107,14 @@ public final class CoopColonyIncome {
      * not call it and instead documents that the caller owns that.
      */
     public static MonthTotals settledColonyTotals(MonthlyReport report) {
+        return settledColonyTotals(report, false);
+    }
+
+    /**
+     * As {@link #settledColonyTotals(MonthlyReport)}, and with {@code withAdminSalaries} the
+     * {@code ADMIN} node's upkeep counted as colony upkeep too (shared administrators).
+     */
+    public static MonthTotals settledColonyTotals(MonthlyReport report, boolean withAdminSalaries) {
         if (report == null || report.getRoot() == null) {
             return MonthTotals.EMPTY;
         }
@@ -113,7 +125,12 @@ public final class CoopColonyIncome {
         float income = 0f;
         float upkeep = 0f;
         int count = 0;
-        for (MonthlyReport.FDNode node : colonies.getChildren().values()) {
+        for (Map.Entry<String, MonthlyReport.FDNode> child : colonies.getChildren().entrySet()) {
+            MonthlyReport.FDNode node = child.getValue();
+            if (withAdminSalaries && node != null && MonthlyReport.ADMIN.equals(child.getKey())) {
+                upkeep += node.totalUpkeep;
+                continue;
+            }
             if (node == null || !(node.custom instanceof MarketAPI market)) {
                 // ADMIN, PRODUCTION, RESTOCKING and the intel payment nodes live here too, tagged
                 // with a String rather than a market. None of them is colony income.
@@ -174,6 +191,11 @@ public final class CoopColonyIncome {
         boolean shouldSplitColonyIncome();
 
         void onColonyMonthEnd(MonthTotals totals);
+
+        /** True while both clients hold one administrator roster, so salaries split like upkeep. */
+        default boolean countAdminSalaries() {
+            return false;
+        }
     }
 
     /**
@@ -223,7 +245,7 @@ public final class CoopColonyIncome {
                 }
                 seenAny = true;
                 lastProcessedTimestamp = timestamp;
-                sink.onColonyMonthEnd(settledColonyTotals(report));
+                sink.onColonyMonthEnd(settledColonyTotals(report, sink.countAdminSalaries()));
             } catch (RuntimeException | LinkageError ex) {
                 CoopLog.warn(CoopColonyIncome.class, "Failed to capture coop colony month end", ex);
             }

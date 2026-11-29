@@ -267,6 +267,17 @@ public final class CoopOptionsRegistry {
     public static final String SHARED_XP = "coop.sharedXp";
     /** Archon track: offer to recover ships lost fighting alongside the partner. */
     public static final String ALLY_RECOVERY = "coop.allyRecovery";
+    /** Archon track: saved ship designs (the refit screen's saved variants) are the same on both games. */
+    public static final String SHARED_DESIGNS = "coop.sharedDesigns";
+    /**
+     * Archon track: one set of known blueprints (ships, weapons, fighters, industries, hull mods),
+     * with the Doctrine and Blueprints screen's priority and auto-enable flags.
+     */
+    public static final String SHARED_BLUEPRINTS = "coop.sharedBlueprints";
+    /** Archon track: one custom production order book, produced once, by the host. */
+    public static final String SHARED_PRODUCTION = "coop.sharedProduction";
+    /** Archon track: one roster of colony administrators, and who governs which colony. */
+    public static final String SHARED_ADMINS = "coop.sharedAdmins";
     /** Archon track: how the partner commands their own ships in a joint battle (coop.joint). */
     public static final String JOINT_MODE = "coop.joint.mode";
     /** Archon track: what partner orders cost in command points. */
@@ -490,6 +501,32 @@ public final class CoopOptionsRegistry {
                 "true offers each player the ships they lost fighting alongside their partner, to"
                         + " recover as after their own battle (damaged, possibly with D-mods). false"
                         + " loses them outright, as Fight Alongside always has."
+                        + " In force only while Archon mode (coop.archonMode) is on."));
+        options.add(boolOption(SHARED_DESIGNS, Tier.POLICY, "true", "Archon track",
+                "immediately", ApplyBoundary.IMMEDIATE,
+                "true shares the refit screen's saved ship designs: a design either player saves,"
+                        + " replaces or removes shows the same for both. false keeps each player's own."
+                        + " In force only while Archon mode (coop.archonMode) is on."));
+        options.add(boolOption(SHARED_BLUEPRINTS, Tier.POLICY, "true", "Archon track",
+                "immediately", ApplyBoundary.IMMEDIATE,
+                "true gives both players one set of known blueprints: a ship, weapon, fighter,"
+                        + " industry or hull mod either player learns is known to both, and the"
+                        + " Doctrine and Blueprints screen's priority and auto-enable choices are shared."
+                        + " false keeps each player's own."
+                        + " In force only while Archon mode (coop.archonMode) is on."));
+        options.add(boolOption(SHARED_PRODUCTION, Tier.POLICY, "true", "Archon track",
+                "immediately", ApplyBoundary.IMMEDIATE,
+                "true gives both players one custom production order book and delivery point:"
+                        + " either player can order or cancel, and the host's game produces the orders"
+                        + " once a month and charges them once. false keeps each player's own orders"
+                        + " (the guest's are delivered to storage the host's copy then replaces)."
+                        + " In force only while Archon mode (coop.archonMode) is on."));
+        options.add(boolOption(SHARED_ADMINS, Tier.POLICY, "true", "Archon track",
+                "immediately", ApplyBoundary.IMMEDIATE,
+                "true gives both players one roster of colony administrators: an administrator"
+                        + " either player hires or lets go is hired or let go for both, either player"
+                        + " can choose who governs each colony, and salaries are split like colony"
+                        + " upkeep instead of being paid by both. false keeps each player's own roster."
                         + " In force only while Archon mode (coop.archonMode) is on."));
         options.add(enumOption(JOINT_MODE, Tier.POLICY, "CO_ADMIRALS",
                 List.of("OFF", "OWN_SHIPS", "CO_ADMIRALS", "FIGHTER_ADMIRAL", "PARTNER_ADMIRAL"), "Archon track",
