@@ -31,10 +31,13 @@ every session where either of you updated, both run `git pull` and then `install
 
 ## 2. Set up the host
 
+Set the host role, roll a seed (only before a new campaign), and print the address your partner
+types:
+
 ```sh
 ./archon-coop/mac/coop-mac.sh role /Applications/Starsector.app host
-./archon-coop/mac/coop-mac.sh seed new     # only before a new campaign
-./archon-coop/mac/coop-mac.sh address      # the address your partner types
+./archon-coop/mac/coop-mac.sh seed new
+./archon-coop/mac/coop-mac.sh address
 ```
 
 Send your partner two things: the address (Tailscale's starts with `100.`) and the seed that

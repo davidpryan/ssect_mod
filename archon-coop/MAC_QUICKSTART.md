@@ -9,13 +9,12 @@ Two players, each on their own Mac, only need the short guide in `PLAY_ON_TWO_MA
 
 After the one-time setup in section 0, these are the only commands you need:
 
-```sh
-cd ~/ssect_mod
-./archon-coop/mac/coop-mac.sh setup         # first time: build, install, make the guest copy, set both roles
-./archon-coop/mac/coop-mac.sh launch both   # every time you play
-./archon-coop/mac/coop-mac.sh install       # after each git pull; it updates the guest copy too
-./archon-coop/mac/coop-mac.sh logs          # when something goes wrong: one zip on your Desktop to send back
-```
+- First time: `./archon-coop/mac/coop-mac.sh setup` builds, installs, makes the guest copy and sets both roles.
+- Every time you play: `./archon-coop/mac/coop-mac.sh launch both`.
+- After each `git pull`: `./archon-coop/mac/coop-mac.sh install`. It updates the guest copy too.
+- When something goes wrong: `./archon-coop/mac/coop-mac.sh logs` puts one zip on your Desktop to send back.
+
+Run them from `~/ssect_mod`.
 
 Quit both games before `setup`, `install` or `role`. The rest of this page explains each step and
 what pass and fail look like.
@@ -160,12 +159,10 @@ and send the zip with the check's number.
 
 The Windows PC does not build anything. This Mac sends it the mods it runs, in one zip:
 
-```sh
-./archon-coop/mac/coop-mac.sh pack       # coop-pack-<build>-<time>.zip on the Desktop
-./archon-coop/mac/coop-mac.sh address    # the address your partner types (Tailscale first)
-./archon-coop/mac/coop-mac.sh password /Applications/Starsector.app pick-one Host   # optional
-./archon-coop/mac/coop-mac.sh testoff    # after a test run: the test bridge and self-test off again
-```
+- `./archon-coop/mac/coop-mac.sh pack` puts `coop-pack-<build>-<time>.zip` on the Desktop.
+- `./archon-coop/mac/coop-mac.sh address` prints the address your partner types (Tailscale first).
+- Optional: `./archon-coop/mac/coop-mac.sh password /Applications/Starsector.app pick-one Host`.
+- After a test run, `./archon-coop/mac/coop-mac.sh testoff` takes the test bridge and self-test off again.
 
 The copy you test with is the copy you play with, and a test flag stays on its launch line until it
 is taken off. `coop-mac.sh check` lists any under `Test tools:`, `launch` warns about them, and a co-op

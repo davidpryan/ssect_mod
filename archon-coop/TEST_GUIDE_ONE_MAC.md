@@ -35,11 +35,12 @@ git pull
 
 If `~/Applications/Starsector-Guest.app` does not exist yet, run `./archon-coop/mac/coop-mac.sh setup`
 (build, install and make the guest copy). If it exists, run `./archon-coop/mac/coop-mac.sh install`
-instead (rebuild, and update the guest copy too). Then:
+instead (rebuild, and update the guest copy too). Then roll one fresh sector seed for both copies
+and compare the two copies:
 
 ```sh
-./archon-coop/mac/coop-mac.sh seed new    # one fresh sector seed for both copies
-./archon-coop/mac/coop-mac.sh doctor      # compares the two copies
+./archon-coop/mac/coop-mac.sh seed new
+./archon-coop/mac/coop-mac.sh doctor
 ```
 
 **Pass:** `doctor` prints no `FAIL` line, `./archon-coop/mac/coop-mac.sh check` prints
@@ -63,14 +64,12 @@ touched. `TEST_RUN.md` explains each step.
    ```sh
    ./archon-coop/mac/coop-mac.sh bridge both on
    ```
-2. Add the battle view check to the host copy's launch line. Open the file:
+2. Turn the battle view check on for the host copy:
    ```sh
-   nano /Applications/Starsector.app/Contents/MacOS/starsector_mac.sh
+   ./archon-coop/mac/coop-mac.sh viewcheck host on
    ```
-   Press Ctrl+W, type `-Dcoop.hostPort` and press Enter. The cursor now sits at the start of that
-   flag. Type `-Dcoop.viewcheck=1 ` (with a space at the end), then press Ctrl+O, Enter and Ctrl+X.
    `./archon-coop/mac/coop-mac.sh check` should now say `Test tools:   ON:` with `viewcheck=1` in the
-   list.
+   list. You never need to edit the launch file by hand.
 3. Start both games, then the runner:
    ```sh
    ./archon-coop/mac/coop-mac.sh launch both
@@ -210,14 +209,22 @@ In this order:
    GSET=~/Applications/Starsector-Guest.app/Contents/Resources/Java/data/config/settings.json
    cp "$GSET" "$GSET.backup"
    ```
-4. **OC3.** `nano "$GSET"`, Ctrl+W `campaignSpeedupMult`, change its number to `4`, then Ctrl+O,
-   Enter, Ctrl+X. Launch both and connect. **Pass:** fast-forward runs at 2x on both. Then the host
-   quits to the main menu, and the guest quits to the main menu, loads a different save and presses
-   **Cancel** on the connecting screen. **Pass:** fast-forward is 4x again in the guest window, and
-   Shift is a hold.
-5. **WS13.** Quit both, put the file back with `cp "$GSET.backup" "$GSET"`, then change
-   `xpGainMult` in it the same way (for example to `2`). Launch both and connect. **Pass:** refused
-   with `COOP-MODS` and a `content rules` line, and
+4. **OC3.** Set the guest's fast-forward to 4x, and check the line now ends in 4:
+   ```sh
+   sed -i '' -E 's/("campaignSpeedupMult"[^0-9]*)[0-9.]+/\14/' "$GSET"
+   grep campaignSpeedupMult "$GSET"
+   ```
+   Launch both and connect. **Pass:** fast-forward runs at 2x on both. Then the host quits to the
+   main menu, and the guest quits to the main menu, loads a different save and presses **Cancel** on
+   the connecting screen. **Pass:** fast-forward is 4x again in the guest window, and Shift is a
+   hold.
+5. **WS13.** Quit both. Put the file back, then set the guest's `xpGainMult` to 2:
+   ```sh
+   cp "$GSET.backup" "$GSET"
+   sed -i '' -E 's/("xpGainMult"[^0-9]*)[0-9.]+/\12/' "$GSET"
+   grep xpGainMult "$GSET"
+   ```
+   Launch both and connect. **Pass:** refused with `COOP-MODS` and a `content rules` line, and
    `grep "Coop shared rules:" "$HOSTLOG" "$GUESTLOG"` shows lines that differ only at `xpGainMult`.
 6. Quit both and put the file back: `cp "$GSET.backup" "$GSET"`. The next connect goes through.
 

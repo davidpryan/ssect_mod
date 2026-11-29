@@ -70,13 +70,14 @@ git log -1 --oneline
 
 ## Part 3. Roles and the address
 
-**Mac A** (host):
+**Mac A** (host): guide 1's test tools off, the host role, a fresh seed (it prints the seed for
+Mac B), and this Mac's addresses (use the "Same network" line, for example 192.168.1.20):
 
 ```sh
-./archon-coop/mac/coop-mac.sh testoff        # guide 1's test tools off
+./archon-coop/mac/coop-mac.sh testoff
 ./archon-coop/mac/coop-mac.sh role /Applications/Starsector.app host
-./archon-coop/mac/coop-mac.sh seed new       # prints the seed for Mac B
-./archon-coop/mac/coop-mac.sh address        # use the "Same network" line, for example 192.168.1.20
+./archon-coop/mac/coop-mac.sh seed new
+./archon-coop/mac/coop-mac.sh address
 ```
 
 **Mac B** (guest), with Mac A's address and seed:
