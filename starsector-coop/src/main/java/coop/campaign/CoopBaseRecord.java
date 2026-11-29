@@ -35,13 +35,19 @@ import java.util.Objects;
  *       tier; their strength is the private {@code large} boolean rolled inside the constructor.</li>
  * </ul>
  *
+ * <p>{@link #place()} is where the emitting engine put the base and what it called it (a
+ * {@link CoopBasePlace}). Like {@link #marketId()} it is not identity and never drives
+ * {@link CoopBaseAuthority#plan}: the guest moves its copy to the host's placement after the plan has
+ * run. A record with no placement encodes as the original five fields, and a five-field record
+ * decodes with {@link CoopBasePlace#NONE}, so the encoding only grows when there is something to say.
+ *
  * <p>The envelope JSON parser is flat (no arrays), so a whole set ships as one string: records are
  * newline separated, fields are {@code |} separated, and every field goes through
  * {@link CoopDelimited#field(String)} so a system or faction id containing a delimiter round-trips
  * exactly.
  */
 public record CoopBaseRecord(Kind kind, String systemId, String factionId, String attr,
-                             String marketId) {
+                             String marketId, CoopBasePlace place) {
 
     /** Which vanilla base manager owns this base. */
     public enum Kind {
@@ -63,6 +69,17 @@ public record CoopBaseRecord(Kind kind, String systemId, String factionId, Strin
         factionId = CoopDelimited.normalize(factionId);
         attr = CoopDelimited.normalize(attr);
         marketId = CoopDelimited.normalize(marketId);
+        place = place == null ? CoopBasePlace.NONE : place;
+    }
+
+    /** A record with no placement. */
+    public CoopBaseRecord(Kind kind, String systemId, String factionId, String attr, String marketId) {
+        this(kind, systemId, factionId, attr, marketId, CoopBasePlace.NONE);
+    }
+
+    /** The same record with the emitting engine's placement attached. */
+    public CoopBaseRecord withPlace(CoopBasePlace where) {
+        return new CoopBaseRecord(kind, systemId, factionId, attr, marketId, where);
     }
 
     /** Convenience for the Luddic-Path {@code isLarge} boolean, with no market id. */
@@ -104,6 +121,11 @@ public record CoopBaseRecord(Kind kind, String systemId, String factionId, Strin
     }
 
     public String encode() {
+        String base = encodeWithoutPlace();
+        return place.known() ? base + FIELD_SEPARATOR + place.encode() : base;
+    }
+
+    private String encodeWithoutPlace() {
         return CoopDelimited.field(kind.name())
                 + FIELD_SEPARATOR + CoopDelimited.field(systemId)
                 + FIELD_SEPARATOR + CoopDelimited.field(factionId)
@@ -111,14 +133,25 @@ public record CoopBaseRecord(Kind kind, String systemId, String factionId, Strin
                 + FIELD_SEPARATOR + CoopDelimited.field(marketId);
     }
 
+    /**
+     * What the set hash sees: every field but the placement's moving parts (its angle, stamp and
+     * position change every frame and would make the host rebroadcast the set every second).
+     */
+    String hashLine() {
+        String fixed = place.hashText();
+        return fixed.isEmpty() ? encodeWithoutPlace() : encodeWithoutPlace() + FIELD_SEPARATOR + fixed;
+    }
+
     public static CoopBaseRecord decode(String line) {
         Objects.requireNonNull(line, "line");
         List<String> fields = CoopDelimited.split(line);
-        if (fields.size() != 5) {
-            throw new IllegalArgumentException("Expected 5 base record fields, got " + fields.size());
+        if (fields.size() != 5 && fields.size() != 5 + CoopBasePlace.FIELD_COUNT) {
+            throw new IllegalArgumentException("Expected 5 or " + (5 + CoopBasePlace.FIELD_COUNT)
+                    + " base record fields, got " + fields.size());
         }
+        CoopBasePlace where = fields.size() == 5 ? CoopBasePlace.NONE : CoopBasePlace.decode(fields, 5);
         return new CoopBaseRecord(parseKind(fields.get(0)), fields.get(1), fields.get(2),
-                fields.get(3), fields.get(4));
+                fields.get(3), fields.get(4), where);
     }
 
     private static Kind parseKind(String raw) {
@@ -135,7 +168,7 @@ public record CoopBaseRecord(Kind kind, String systemId, String factionId, Strin
      * order-independent regardless, but a stable payload keeps logs and packet diffs readable).
      */
     public static String encodeSet(Collection<CoopBaseRecord> records) {
-        List<String> lines = encodedLines(records);
+        List<String> lines = encodedLines(records, false);
         return String.join(String.valueOf(RECORD_SEPARATOR), lines);
     }
 
@@ -161,17 +194,20 @@ public record CoopBaseRecord(Kind kind, String systemId, String factionId, Strin
      * <p>{@link #marketId()} is folded in with the rest and costs nothing: a base's market is minted
      * once in its constructor and never replaced, so on the host the id is stable for the base's
      * whole life and adds no rebroadcast churn.
+     *
+     * <p>The placement's name, focus, radius and period are folded in the same way (fixed for the
+     * base's life); its angle, stamp and position are not ({@link #hashLine()}).
      */
     public static String setHash(Collection<CoopBaseRecord> records) {
-        return CoopChecksum.sha256Text(String.join("\n", encodedLines(records)));
+        return CoopChecksum.sha256Text(String.join("\n", encodedLines(records, true)));
     }
 
-    private static List<String> encodedLines(Collection<CoopBaseRecord> records) {
+    private static List<String> encodedLines(Collection<CoopBaseRecord> records, boolean forHash) {
         List<String> lines = new ArrayList<>();
         if (records != null) {
             for (CoopBaseRecord record : records) {
                 if (record != null) {
-                    lines.add(record.encode());
+                    lines.add(forHash ? record.hashLine() : record.encode());
                 }
             }
         }
