@@ -216,8 +216,9 @@ partner's cargo and ships` on Coop Options.
 ## Shared, per-player, and neither
 
 **Shared.** Host-owned campaign state: NPC fleets, markets and their stock, colonies and their
-industries, survey levels, explored ruins, salvaged wrecks, faction reputation, and the campaign
-clock. Markets share four counters, not one: the open market, the black market, the military
+industries, survey levels, explored ruins, salvaged wrecks, guardians beaten at a salvage site, a
+repaired hypershunt or opened cryosleeper (and the colony bonus it gives), faction reputation, and
+the campaign clock. Markets share four counters, not one: the open market, the black market, the military
 submarket and the storage locker. On the Archon track, with Archon mode on, its rules also share the
 abilities either of you learns, the systems and discoveries either explores, one hyperspace
 topography survey, the faction's name, flag and colours, the fleet doctrine and contacts; each has
@@ -471,7 +472,9 @@ stays on the guest's computer, where the host never sees it.
 **Two abilities behave slightly differently for the guest.** An interdiction pulse the guest fires
 charges its reputation cost when the charge-up starts rather than when the pulse lands, and only for
 the fleets the guest's own game could see at the time. And a distress call the guest makes brings the
-responding fleet in near the host, though it does route to the right system.
+responding fleet in near the host, though it does route to the right system; there it waits at the
+jump point rather than coming to meet the guest, so fly to it to take its help. A ship in distress may
+ask the two of you for a different amount of fuel.
 
 ## Clocks
 

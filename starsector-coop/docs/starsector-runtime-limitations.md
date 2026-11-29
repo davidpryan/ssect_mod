@@ -422,6 +422,16 @@ The "Scan the Gate" option is gated by rules.csv on `$global.canScanGates` (`gat
 
 **Either player entering a system reveals its planets on both maps.** `CoreScript.markSystemAsEntered` bumps every planet in a newly entered system from NONE to SEEN, and the poll replicates SEEN like any other level (the system-map display reads the minimum system survey level, and filtering SEEN out would leave the two maps visibly different). One player's travels light up planet markers on the partner's map. Belongs in the "what's different in co-op" player doc.
 
+### Salvage site guardians and repairs
+
+A site's beaten guardians (`$defenderFleetDefeated`) and its brought-online state (`$usable`: the repaired hypershunt, the opened cryosleeper) replicate on the both-sides skeleton poll as `WORLD_DELTA(SITE_STATE)`, set-only on apply. The poll walks every `salvageable`-tagged entity and puts only the non-default ones in its map. Residues:
+
+- A fight lost or fled is not shared. Vanilla keeps the damaged guardian fleet on the site (`FleetAdvanceScript`) on the engine that fought, so the partner meets the full guardians until one of the two wins.
+- Two players opening the same guarded site in the same few seconds each get a fight and its loot; the poll runs every 5 s.
+- `$beingRepaired` (the 5-day "undergoing automated self-repair" text) shows on the repairing player's game only; the partner's dialog says "fully functional" at once. The flavor counter `$global.defeatedHypershuntCount` is per engine too.
+- A partner's win that lands while this player has the same site's dialog open sets the flag only; the defender fleet goes on the next open, when vanilla's own roll reads the flag.
+- A salvage site placed at runtime by a mission has an engine id minted per client, so its state reports under an id the partner cannot resolve and is dropped there.
+
 ### An orphan mirror cargo pod can outlive the pod it copies
 
 Mirror pods are created with `setNeverExpire(true)` so the creating client is the only owner of the decay timer. When the original expires while nobody is in that location, nothing generates the `WORLD_DELTA(CONSUME)` that would remove the mirror, so the partner keeps a pod that no longer exists on the authoritative side and can still loot it. The alternative, each client running its own timer, deleted live pods out from under the player who dropped them.
@@ -447,6 +457,14 @@ When a player fleet comes near an NPC fleet the engine inflates it: `DefaultFlee
 ### Customs pursuit of the guest reads below vanilla
 
 Vanilla's inspection pursuit of a dark fleet is hardcoded player-only, so `CoopNpcThreatWatcher` drives the patrol at the guest's mirror with a re-issued `INTERCEPT` assignment (`CUSTOMS_PURSUIT_ASSIGNMENT_DAYS`) on a 250 ms scan instead of the engine's per-tactical-interval `setMoveDestination` steering: coarser turn-in, no speed matching, no sensor bursts or hail posturing. All four scenarios pass (chase-from-detection, outrun and give up, transponder-on stand-down, catch-and-hail; verified 2026-08-19). Improving it means either shorter assignment slices at the vanilla tactical interval or a fork of `TacticalModule`'s inspection clauses.
+
+### Ships in distress, distress responders and scavengers talk to the guest
+
+A mirror carries none of the host fleet's memory, so vanilla's conversations keyed on a fleet flag fell back to a plain greeting on the guest. `CoopFleetTalk` copies four flags host to guest on `EXPEDITION_WARNING`'s `fleetTalk` field: `$distress` and `$distressTurnHostile` (with `$ne_eventRef` bound to the guest's own `NearbyEventsEvent`, whose `callEvent` reads only the dialog target and the local player), `$distressResponse`, and `$isScavenger`. A flag is written only when the host's value changes, so one the guest's dialog took off stays off. The guest's `undistress` (fuel sold or given, all the crew taken) and `unrespond` go back as `WORLD_DELTA(FLEET_TALK)`, and the host runs the same vanilla steps on its real fleet. Residues:
+
+- Trade stays with the player who made it. The guest's fuel price for a ship in distress is worked out from the mirror, which has no `$sourceMarket`, so it can differ from the host's offer for the same ship; `$boughtHTData` sits on each engine's copy of a scavenger, so each player can buy its topography data once.
+- A responder to the guest's own distress call flies to the guest's system and waits at its inner jump point, but vanilla's "approaching your fleet" intercept reads `getPlayerFleet()`, so it never comes to meet the guest; the guest flies to it.
+- `$ignorePlayerCommRequests` and the support fleet keys are not copied: the first is set by one player's own dialog, and the support fleet sync owns the second.
 
 ### Synthesizing a patrol dialog against a mirror fleet
 

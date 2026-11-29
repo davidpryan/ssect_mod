@@ -65,6 +65,8 @@ still owed, and it has not yet been played Mac to Windows over the internet.
 | Luddic Path cells on the guest's game: the host's cells on every market, the guest's colonies included, with the same stability cost and intel entry, and their sabotage and attacks copied from the host's | `coop.colony.CoopPatherCells` + `CoopMirroredCellsIntel`, an optional `cells` field on `EXPEDITION_WARNING` | always in a session |
 | Hidden pirate and Pather bases in one place under one name: the guest's copy takes the host's name, orbit body, radius, period and angle (issue #49) | `coop.campaign.CoopBasePlace` on `CoopBaseRecord`, moved by `CoopBaseAuthority.placeAll` after each guest reconcile | always in a session |
 | Support fleets for both players: a guest's resupply fleet or task force is carried out once on the host's game; every support fleet shows on both intel screens; it follows whoever last told it to, resupplies whoever talks to it, and takes follow, hold, extend and go-home orders from either player (issue #50) | `coop.campaign.CoopSupportFleets` (+ `Entry`, `Record`, `HostLive`, `GuestLive`), `CoopPartnerSupportFleetIntel` (host), `CoopRemoteSupportFleetIntel` (guest), `COLONY_MGMT` field `sfleet`, host policy `coop.guestSupportFleets` | on (Archon mode) |
+| Guardians beaten and landmarks repaired count on both games: a salvage site's beaten guardians, the repaired hypershunt and the opened cryosleeper (and the colony bonuses they give), so nobody fights the same guardians or pays the repair twice | skeleton poll in `CoopCampaignReplicator`, `WORLD_DELTA` kind `SITE_STATE` | always in a session |
+| NPC fleets talk to the guest as they do to the host: ships in distress, distress-call responders (the guest's own call included) and scavengers; helping a ship or taking a responder's help ends it on the host too | `coop.fleet.CoopFleetTalk`, an optional `fleetTalk` field on `EXPEDITION_WARNING`, guest outcomes as `WORLD_DELTA` kind `FLEET_TALK` | always in a session |
 
 Everything already shared stays as shipped: planets, colonies and raids, station storage (also how
 ships move between fleets), reputation, markets, the clock and fast-forward, and the Phase 33
@@ -686,6 +688,28 @@ Compiled against the RC9 game jars and unit-tested (`CoopBasePlaceTest`, `CoopBa
 `CoopSupportFleetsTest`, the message-policy and options tests). Not yet run in a game: checks HB1 to
 HB4 and SF1 to SF11 below.
 
+## Salvage sites and fleet conversations on the guest
+
+A sweep for features that worked on the host but not on the guest (2026-11-29) found two gaps
+outside the hidden bases and support fleets.
+
+- Salvage sites (`SITE_STATE`): each game kept its own `$defenderFleetDefeated` and `$usable`, so
+  the partner met the same guardians again and took their loot again, could pay the hypershunt's
+  repair a second time, and the hypershunt and cryosleeper colony bonuses worked on one game only.
+  Both games poll their salvage sites on the five-second skeleton poll and report a site that is
+  beaten or brought online, the first poll included; the other game sets the same flags and drops
+  the guardians, exactly as vanilla does after a win.
+- Fleet conversations (`fleetTalk`, `FLEET_TALK`): a mirror carries none of the host fleet's
+  memory, so the guest got a plain greeting from a ship in distress, a responder to a distress call
+  (its own included) and a scavenger. The host sends the flagged fleets with its world news; the
+  guest's mirrors get the flags, and the guest's own outcome (fuel sold or given, crew taken, help
+  accepted) goes back so the host's real fleet stops asking, scuttles what vanilla scuttles, or goes
+  home. Trade stays with the player who made it.
+
+Compiled against the RC9 game jars; unit-tested (`CoopSkeletonMutationWatcherTest`,
+`CoopSkeletonMutationReplicatorTest`, `CoopWorldDeltaTest`, `CoopFleetTalkTest`,
+`CoopCampaignReplicatorFleetTalkTest`). Not yet run in a game: checks GS1 to GS7 below.
+
 ## Joint battle flow
 
 1. Partner turns on `coop_ally` (Fight Alongside) and `coop_follow` (Follow Partner). Either
@@ -1238,3 +1262,15 @@ the RC9 game jars; not yet run in a game. All but SF11 run on one Mac with two c
 | SF10 | Turn `Support fleets for both players` off on Coop Options; the guest calls a fleet | as before: nothing spawns and nothing reaches the host |
 | SF11 (two computers) | Guest calls a fleet and turns its Wi-Fi off at once for 20 s, then back on | after the reconnect exactly one fleet is launched on the host (one `Coop launched` line) |
 
+Salvage sites and fleet conversations (2026-11-29). Compiled and unit-tested against the RC9 game
+jars; not yet run in a game.
+
+| # | Check | Pass looks like |
+| --- | --- | --- |
+| GS1 | Host fights a guarded salvage site (a research or mining station whose dialog warns of automated defenses), wins, and leaves without salvaging; the guest opens the same site | the guest's dialog goes straight to salvage with no guardians; the guest's log has `Coop applied SITE_STATE` |
+| GS2 | Guest beats the guardians at a Coronal Hypershunt; the host opens it | the host's dialog has no guardians and offers the repair |
+| GS3 | One player pays the hypershunt repair; the other opens it | the other's dialog says the structure is fully functional and offers no repair; a colony of either player within 10 light years can build the hypershunt tap |
+| GS4 | One player beats the cryosleeper's guardian and opens it; a colony within 10 light years of it | the colony's growth shows the cryorevival bonus on both games |
+| GS5 | Host near a ship in distress (hailed with "Thank the stars you showed up"); the guest flies to it and opens comms, then sells it fuel | the guest gets the same distress talk; after the sale the host's log has `Coop FLEET_TALK undistress` and the host's copy of the ship no longer asks for fuel and heads home |
+| GS6 | Guest low on fuel uses Distress Call; when the responders reach the guest's system, the guest flies to them and accepts their help | "You're being hailed" and the help offer, as for the host; the host's log then has `Coop FLEET_TALK unrespond` and the responders go home on both games |
+| GS7 | Guest opens comms with a scavenger fleet | the guest is offered to sell salvage and, if its topography bar is not full, to buy hyperspace topography data |

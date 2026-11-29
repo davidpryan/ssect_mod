@@ -2,7 +2,8 @@
 
 A short guide for two players, each on their own Mac. One player hosts and the other joins. Every
 command runs in Terminal, from the `ssect_mod` folder. Building from source, two windows on one Mac
-and a partner on Windows are in `MAC_QUICKSTART.md`.
+and a partner on Windows are in `MAC_QUICKSTART.md`. To test the connection between two Macs check by
+check, follow `TEST_GUIDE_TWO_MACS.md`.
 
 ## What both players need
 
@@ -30,10 +31,13 @@ every session where either of you updated, both run `git pull` and then `install
 
 ## 2. Set up the host
 
+Set the host role, roll a seed (only before a new campaign), and print the address your partner
+types:
+
 ```sh
 ./archon-coop/mac/coop-mac.sh role /Applications/Starsector.app host
-./archon-coop/mac/coop-mac.sh seed new     # only before a new campaign
-./archon-coop/mac/coop-mac.sh address      # the address your partner types
+./archon-coop/mac/coop-mac.sh seed new
+./archon-coop/mac/coop-mac.sh address
 ```
 
 Send your partner two things: the address (Tailscale's starts with `100.`) and the seed that

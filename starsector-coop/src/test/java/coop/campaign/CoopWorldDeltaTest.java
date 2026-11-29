@@ -215,6 +215,9 @@ class CoopWorldDeltaTest {
         // value that comes back to a faction it already held.
         assertFalse(CoopWorldDelta.Kind.STORAGE_UNLOCK.latestWins());
         assertTrue(CoopWorldDelta.Kind.COMMISSION.latestWins());
+        // A site rises in two steps, and a fleet can have more than one outcome.
+        assertTrue(CoopWorldDelta.Kind.SITE_STATE.latestWins());
+        assertTrue(CoopWorldDelta.Kind.FLEET_TALK.latestWins());
     }
 
     // ---- Phase 32: storage unlock + commission --------------------------------------------------
@@ -359,5 +362,32 @@ class CoopWorldDeltaTest {
     @Test
     void gateActivationIsNotHostOnly() {
         assertFalse(CoopWorldDelta.Kind.GATE_ACTIVATED.hostOnly());
+    }
+
+    /** Either player beats the guardians or repairs the hypershunt; the guest reports its own talks. */
+    @Test
+    void siteStateAndFleetTalkTravelFromTheGuest() {
+        assertFalse(CoopWorldDelta.Kind.SITE_STATE.hostOnly());
+        assertFalse(CoopWorldDelta.Kind.FLEET_TALK.hostOnly());
+    }
+
+    @Test
+    void aSiteStepAndEachFleetOutcomeApplyOnceThenTheEchoIsInert() {
+        CoopWorldDelta.Ledger ledger = new CoopWorldDelta.Ledger();
+        CoopWorldDelta beaten = new CoopWorldDelta("tap-1", CoopWorldDelta.Kind.SITE_STATE, false,
+                "true|false", "guest");
+        CoopWorldDelta repaired = new CoopWorldDelta("tap-1", CoopWorldDelta.Kind.SITE_STATE, false,
+                "true|true", "guest");
+        assertTrue(ledger.apply(beaten));
+        assertFalse(ledger.apply(beaten), "the host's echo");
+        assertTrue(ledger.apply(repaired), "the second step is not swallowed");
+
+        CoopWorldDelta crew = new CoopWorldDelta("fleet-7", CoopWorldDelta.Kind.FLEET_TALK, false,
+                "crew", "guest");
+        CoopWorldDelta unrespond = new CoopWorldDelta("fleet-7", CoopWorldDelta.Kind.FLEET_TALK, false,
+                "unrespond", "guest");
+        assertTrue(ledger.apply(crew));
+        assertFalse(ledger.apply(crew));
+        assertTrue(ledger.apply(unrespond));
     }
 }

@@ -1,3 +1,7 @@
+# Still in development
+It is possible that none of this will work. The hope is that you are essentially two fleets within the same faction, with totally shared resources and responsibilities. It is also attempting to be compatible with Nexerelin as well, and allow all of those features to be used by both multiplayer player also. 
+
+
 # Starsector Archon coop
 
 Two players, two fleets, one faction. Each player flies their own fleet in one shared Starsector
@@ -27,6 +31,7 @@ upstream and Archon commit.
 - To install and test: `archon-coop/INSTALL_AND_TEST.md`.
 - For the design and the live checks still owed: `starsector-coop/docs/ARCHON_TRACK.md`.
 - For the joint-command design: `starsector-coop/docs/JOINT_COMMAND.md` and `archon-coop/joint-command/`.
+- To contribute: `CONTRIBUTING.md` (an issue first, then a PR that says `Closes #N`; owed in-game checks are under issue #52).
 
 ## Building
 
