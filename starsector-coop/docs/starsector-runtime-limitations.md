@@ -562,6 +562,10 @@ Measured with `coop.util.CoopFrameProfiler` (`-Dcoop.debug.frameProfile=true`) a
 - `IntelManager.getIntel(Class)` is O(1), not a scan.
 - The profiler cannot see combat-engine plugins (`CoopBattleStatusCombatPlugin.advance` attaches to every combat engine, refit sim and title screen included), vanilla listener dispatch, or the save hooks: all of those run outside the pump's `advance()`.
 
+### Console and dev-mode world edits on the guest are not forwarded
+
+Nothing intercepts Console Commands or dev-mode dialog options. On the host they are ordinary engine changes and replicate like any other. On the guest, wallet, experience and story point changes ride `CoopSharedTreasury` (it mirrors every wallet change it did not make itself), and the player's own fleet is the guest's; a spawned fleet is culled by `CoopNpcFleetSuppressor`'s 250 ms sweep, and a relation is overwritten by `FACTION_REL_SET` or the state digest repair. Every other guest world edit (market, condition, planet) stays local. Accepted: the players trust each other, and the player guide says to cheat on the host.
+
 ## Debug tooling
 
 ### A mod's picture of a battle never has the game's own battle HUD

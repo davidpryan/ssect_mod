@@ -73,7 +73,7 @@
       "sevLabel": "Archon track",
       "head": "Live-check the weak-spot fixes",
       "state": "built and unit-tested; never run in a game",
-      "body": "Hold Shift on each game, then tap it with the toggle setting on. Pass: both speed up and stop together. Send the guest alone into a Remnant system. Pass: its patrols meet the guest. Let a war start and Pather cells reach a colony. Pass: the guest's intel and stability match the host's. Steps: <code>ARCHON_TRACK.md</code> checks WS1 to WS10."
+      "body": "Hold Shift on each game, then tap it with the toggle setting on. Pass: both speed up and stop together. Send the guest alone into a Remnant system. Pass: its patrols meet the guest. Let a war, Pather cells and an incident happen. Pass: the guest's intel, stability and disruption match the host's. Steps: <code>ARCHON_TRACK.md</code> checks WS1 to WS13."
     },
     {
       "sev": "scope",

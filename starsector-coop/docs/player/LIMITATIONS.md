@@ -437,6 +437,16 @@ on save when the last roll is over 30 days old, and the two of you save at diffe
 converges them. Right after a guest opens a market, mercenary captains and their levels can differ for
 the second or two before the host's snapshot lands.
 
+**Console Commands and dev mode: cheat on the host's game.** What the host changes with a console
+command or in dev mode reaches the guest the way any other change does: a fleet the host spawns
+appears on the guest's map, a relation the host sets is copied over. On the guest's game, money,
+experience and story points work too, because every change to the shared wallet and pools is copied
+to the other player once, however it happened; ships and cargo the guest adds to their own fleet stay
+theirs. Changes to the shared world made on the guest do not stick. A fleet the guest spawns is
+removed at once, because the guest's game keeps only the host's fleets; a relation the guest changes
+is put back by the once-a-minute check; and any other world edit (a market, a planet, a condition)
+stays on the guest's computer, where the host never sees it.
+
 **Two abilities behave slightly differently for the guest.** An interdiction pulse the guest fires
 charges its reputation cost when the charge-up starts rather than when the pulse lands, and only for
 the fleets the guest's own game could see at the time. And a distress call the guest makes brings the

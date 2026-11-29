@@ -21,7 +21,7 @@ still owed, and it has not yet been played Mac to Windows over the internet.
 | Session-start tips: once per load, a few feed lines when the session first goes live (the co-op abilities, Archon mode, where the shared rules are) | `coop.ui.CoopSessionTips`, transient | always |
 | Partner helpers: a partner line under the link HUD (where they are, what they are doing, their fleet), an arrow at the screen edge pointing at an off-screen partner, a "Coop Partner" intel entry with their map marker and recent moves, and feed lines when they arrive in or leave your system | `coop.ui.CoopPartnerWatch` (400 ms reader) feeding `CoopLinkHud`, `CoopPartnerArrow`, `CoopPartnerIntel`; client options `coop.partner.hudLine`, `.arrow`, `.intel`, `.notices` | on |
 | Partner's ships fight with their real loadouts | `coop.fleet.CoopMirrorRefits` over `FLEET_REFIT`, sent while the owner's Fight Alongside is on | with Fight Alongside |
-| Content fingerprint in the handshake | `coop.handshake.CoopContentFingerprint` | always |
+| Content fingerprint in the handshake: loaded content plus the `settings.json` values you share | `coop.handshake.CoopContentFingerprint` | always |
 | Partner ships tagged for Cooperative Combat in joint battles | `coop.combat.CoopPartnerPilotCombatPlugin` | on only when `CoOpCombat` is enabled |
 | Partner flagship deployed if the allied admiral held it back | same plugin, once, 4 to 15 s into the battle | same |
 | "Open your stream" hints on both screens | combat message on the pilot's screen; campaign feed line on the owner's when `ALLY_BATTLE_JOIN` lands | same |
@@ -604,6 +604,15 @@ higher than the host's. Both now ride `EXPEDITION_WARNING` as optional whole-set
 Compiled against the RC9 game jars; unit-tested (`CoopHostilitiesTest`, `CoopPatherCellsTest`,
 `CoopCampaignReplicatorWorldNewsTest`, `CoopMirroredCellsIntelTest`). Not yet run in a game: checks WS7 to WS12 below.
 
+Shared settings in the handshake (from a look at what other co-op mods hit): the content
+fingerprint gains a `rules` category, the `settings.json` values both games apply to something
+shared (`CoopContentFingerprint.SHARED_RULE_KEYS`: colony stability, industry cap, upkeep and
+refunds, level cap and experience rate, market price margins, storage fee). Every mod merges into
+that file, so the mod list check could not see an edit. A mismatch refuses with a `content rules`
+line, and each log lists the values on its `Coop shared rules:` line. Per-player settings (fleet
+size, battle size, dev mode) are not compared. Console and dev-mode edits made on the guest are
+documented, not forwarded. Unit-tested (`CoopContentFingerprintTest`); check WS13.
+
 ## Joint battle flow
 
 1. Partner turns on `coop_ally` (Fight Alongside) and `coop_follow` (Follow Partner). Either
@@ -1071,7 +1080,8 @@ jars; not yet run in a game. Nexerelin 0.12.3 on both computers, `coop.nexerelin
 | NX15 | Host turns `coop.nexerelinCompat` off in Coop Options | the guest's commission options are gone again, and Nexerelin's options run Nexerelin's own commands on the guest's game only, as without co-op support |
 
 Weak-spot pass (2026-11-29): Remnant patrols for the guest, either player's fast-forward key, and
-the host's NPC wars and Luddic Path cells (with their incidents) on the guest. Compiled and unit-tested against the RC9 game
+the host's NPC wars and Luddic Path cells (with their incidents) on the guest, and the shared
+settings check. Compiled and unit-tested against the RC9 game
 jars; not yet run in a game.
 
 | # | Check | Pass looks like |
@@ -1088,3 +1098,4 @@ jars; not yet run in a game.
 | WS10 | The host's cells go to sleep or go away (the Pather base that supplies them destroyed, or the cause removed) | the guest's condition follows within about 5 s and the two stability numbers match again |
 | WS11 | Let time pass with active cells on a colony until the host's feed shows `Luddic Path Cells - Incident` (or `Incident Averted`) | within about 5 s the guest's feed shows the same line; a sabotage shows the same industry disrupted for the same days on both colony screens, a successful attack the same stability on both; guest log `Coop reconciled the host's Pather cells` |
 | WS12 | Guest intercepts and destroys the Pather smuggler fleet heading to that colony before it gets back to its base | no incident on either game (the host's cells call it off), and nothing to copy |
+| WS13 | On one computer only, change `xpGainMult` in the test copy's `starsector-core/data/config/settings.json` (back it up first), then launch both and connect | refused with `COOP-MODS` and a `content rules` line; both logs have a `Coop shared rules:` line that differs only at `xpGainMult`; put the file back and the connect goes through |
