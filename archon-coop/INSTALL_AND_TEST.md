@@ -38,6 +38,7 @@ by default in a new campaign; the host turns it off under Session rules on the C
 | Both PCs must load the same content. A changed ship, weapon or faction file is refused at connect with a line naming what differs | Always on |
 | **Nexerelin.** Both players run Nexerelin; the host runs the war and the guest sees who owns each market, its size and new NPC colonies within seconds. A market the guest invades for the player is kept. Needs the same Nexerelin version and settings on both | Turn on *Nexerelin support (share market owners)* before the first session. Use Nexerelin 0.12.3 (the build for Starsector 0.98.5a) |
 | **Quests and bounties on both games.** The guest can take its own contact missions and MagicLib bounties and finish them, sees the host's person bounties, and either player's kill of a host bounty pays once | On with *Archon mode*; also its own switch, *Guest's own quests and bounties* |
+| **See each other's missions.** Every mission, bounty, commission and story step either player takes shows on the other's intel screen within seconds, in the same words, and completes, fails or expires there when it does. The reward is paid once. The guest's battles count for the host's system bounties, commission, contact bounties, bases and mission targets, which show as hostile on the guest's map. Story fights are started by whoever holds the story; delivering, talking and raiding stay with whoever took the job. If you both take the same job, the second copy is handed back with no penalty | On with *Archon mode*; also its own switch, *Shared missions and bounties* |
 | Experimental: the fighting player orders your ships from the tactical map | *Joint command in battle (experimental)*. Leave it off unless the probe shows it works |
 
 Whoever fought gets the loot screen. With the shared treasury on, credits go into the one wallet.
@@ -125,11 +126,24 @@ with a Mac host needs no build: it installs the Mac's pack (`WINDOWS_QUICKSTART.
 | 41 | Fly apart in one system, then the guest jumps to another; watch the line under the status line and the screen edge in both windows | `Partner <name> · <system>, 3.1k su NE · N ships`, then the other system and light years; a blue arrow on the edge points at the partner while they are off screen, labelled with the distance | No partner line, a wrong direction, or the arrow stays on screen while the partner is in view |
 | 42 | The guest flies back into the host's system; then attacks something; then docks | Host feed `Coop: <name> arrived in <system>.`; the line turns orange and reads `fighting ...`; then `at <market>` | No feed line, or the line never says the battle |
 | 43 | Intel (`E`), Coop, *Coop Partner* | The map shows the partner with an arrow from you; Where / Doing / Fleet lines and a Recent list with dates | The entry is missing during a session |
+| M1 | Host takes a contact mission (a delivery) | Within a few seconds the guest's intel screen shows it under Missions with the host's title, deadline and reward, marked "Your partner's mission"; host log `Coop sent MISSION_SET` | Nothing on the guest |
+| M2 | Guest takes a contact mission | The same on the host's intel screen | Nothing on the host |
+| M3 | Host finishes that delivery | The guest's entry says "Completed by your partner", once, then fades; the reward lands once | The entry stays active, or the reward lands twice |
+| M4 | A system bounty is up (Intel, Bounties); the guest kills two pirate ships in that system while the host is elsewhere | Host log `Coop credited the partner's battle to the host's missions` with `paid=` above 0; with *Shared treasury* on both wallets rise once; with it off only the guest's do | No payment, or paid twice |
+| M5 | Host holds a commission; the guest kills ships of the commission's enemy | The host's commission pays for them as for its own kills; the guest sees the commission entry | No payment |
+| M6 | Host takes a contact bounty; the guest kills the target | The bounty reads completed on both and pays once | It reads failed, or pays twice |
+| M7 | A contact bounty on a station, or a pirate base; the guest destroys the station | The bounty pays once on the host (`despawned=1` in the credit line) | No payment |
+| M8 | A host mission target in the guest's system, from a faction the guest is not at war with | The guest's map shows it hostile and the guest can attack it | It shows neutral and cannot be engaged |
+| M9 | Host is on a Galatia Academy or Askonia step with a fight; the guest tries to engage that fleet | Refused with a line about the partner's story; the host engages, the guest joins with *Fight Alongside*, and the scene plays on the host | The guest's battle starts, or the step never advances |
+| M10 | Both take the same job from the same contact, one after the other | The second player gets the handed-back line and loses no standing; the first keeps it | Both hold it, or both lose it |
+| M11 | Nexerelin or MagicLib on both: host takes one of their bounties; the guest kills the target | It pays once on the host | No payment (send the log line with `paid=0`) |
+| M12 | Host turns *Shared missions and bounties* off mid-session, then the guest saves and reloads | The partner's entries go within a few seconds; the reload is clean with none left | They stay, or the load fails |
 
 If something fails, send back `starsector-core/starsector.log` from both machines. Search it for
 `shared treasury`, `shared XP`, `shared story points`, `free respec`, `gift`, `FLEET_REFIT`,
 `partner officer XP`, `Coop recovery`, `partner flagship`, `joint`, `follow`, `market owner`,
-`NPC market`, `Nexerelin`, `put mirror`, `BOUNTY_SET`, `partner's kill` and `teleport`.
+`NPC market`, `Nexerelin`, `put mirror`, `BOUNTY_SET`, `partner's kill`, `teleport`, `MISSION_SET` and
+`partner's battle`.
 
 The joint-command probe answers nine engine questions in one battle. Turn it on with
 `-Dcoop.joint.probe=read,order` on the fighting machine. See `docs/JOINT_COMMAND.md`, "Live checks".

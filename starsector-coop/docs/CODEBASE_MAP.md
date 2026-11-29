@@ -1,6 +1,6 @@
 # Codebase Map
 
-Orientation map for the Starsector co-op mod. Last checked against the tree on 2026-11-28 (0.2.2 RC9 port plus the Archon-track branch, through `archon/shared-bounties`, Follow Partner smoothing, the usability pass, Teleport to Partner, remote pilot, the battle view, the battle stream, the view-lag pass, the background-run fix, the test bridge's token, allow-list and drive verbs, the test run's notices, moveaway, one-time unpause and in-game screenshots, its motion bursts, its campaign checks' dock and trade verbs, two players at one station with Join partner at station, and shared knowledge over `KNOWLEDGE_SET`, and its campaign checks' dock and trade verbs, and the save pairing check plus the periodic state check, and the shared faction: blueprints, saved designs, custom production and administrators).
+Orientation map for the Starsector co-op mod. Last checked against the tree on 2026-11-28 (0.2.2 RC9 port plus the Archon-track branch, through `archon/shared-bounties`, Follow Partner smoothing, the usability pass, Teleport to Partner, remote pilot, the battle view, the battle stream, the view-lag pass, the background-run fix, the test bridge's token, allow-list and drive verbs, the test run's notices, moveaway, one-time unpause and in-game screenshots, its motion bursts, its campaign checks' dock and trade verbs, two players at one station with Join partner at station, and shared knowledge over `KNOWLEDGE_SET`, and its campaign checks' dock and trade verbs, and the save pairing check plus the periodic state check, and the shared faction: blueprints, saved designs, custom production and administrators, and shared missions with the `missions` and `missionseed` verbs).
 
 P26 remains PARTIAL. M1/M2, shared wrecks and M3 are accepted within their recorded scope. M4/M5 have bounded MCP execution, lifecycle and travel evidence; native visual acceptance remains open. Guest-proximity encounter triggering remains unbuilt. Decisions and deferred gates live in [the plan](COOP_MP_IMPLEMENTATION_PLAN_V1.md#phase-26-hyperspace-ambient-world-replication-post-v1--slipstreams--abyssal-encounters); dated M3, M4 and M4/M5 acceptance reports retain the run history.
 
@@ -26,7 +26,7 @@ P26 remains PARTIAL. M1/M2, shared wrecks and M3 are accepted within their recor
 
 ```text
 K:\Starsector\mods\coop
-|-- src/main/java/coop/   the mod: 25 packages + CoopModPlugin
+|-- src/main/java/coop/   the mod: 27 packages + CoopModPlugin
 |-- src/launcher/java/    coop.launcher, the FlatLaf desktop launcher (no Starsector API on its classpath)
 |-- src/test/java/coop/   JUnit 5 suite, mirrors the main packages + coop/launcher + coop/testing
 |-- forks/                pinned vanilla classpath-shadow copies -> coop-forks.jar
@@ -155,7 +155,7 @@ toggle too).
   and the Phase 20.4 abuse limits.
 - `CoopNetPump` - the `EveryFrameScript` that drives everything: ~9.5k lines, the frame order above.
 - `CoopNetPumpInstaller` - installs it as a transient script.
-- `CoopMessages` - the `Type` enum (107 constants), the envelope codec, datagram header parse,
+- `CoopMessages` - the `Type` enum (108 constants), the envelope codec, datagram header parse,
   `isReliableOneShot`, `wireToken`, `MAX_DATAGRAM_CHUNKS`.
 - `CoopPeerLink` - everything known about one peer: TCP channel, half-written frame, inbound
   assembly, validated send address, watermarks.
@@ -206,7 +206,7 @@ Owns: every wire type, since the enum lives here.
 
 - `CoopCampaignReplicator` - the hub; the pump calls its `tickWorldDeltas`, `tickOrbitSync`,
   `tickPlayerRepSync`, `tickBarAcceptance`, `tickBarPool`, `tickColony*`, `tickFactionShare`,
-  `tickExpeditionWarnings`, `tickSharedBounties`, `tickMarketSyncGate`.
+  `tickExpeditionWarnings`, `tickSharedBounties`, `tickSharedMissions`, `tickMarketSyncGate`.
 - `CoopFactionShareLive` - the engine side of the shared faction (`coop.colony.CoopFactionShare`'s
   sources): faction blueprints and priorities, the refit screen's saved designs (RC9's
   `SavedVariantData`, through method handles), the custom production book and its month-end hold,
@@ -428,6 +428,16 @@ Owns: every wire type, since the enum lives here.
   `CoopMirrorBattleGuard`, ticked by `CoopNetPump.tickNexCompat`, puts pulled-in mirrors back out of
   the local battle. `CoopNexBridge` is the one `MethodHandles` call into Nexerelin
   (`SectorManager.transferMarket`).
+- **`coop.missions`** (10) - Archon track shared missions and bounties, host policy
+  `coop.sharedMissions`. Each game reads its own missions (`CoopMissionCapture`, which has each
+  entry draw itself into `CoopTextTooltip`, a recorder of `TooltipMakerAPI` text) and sends the
+  whole set as `MISSION_SET` (`CoopSharedMission`, `CoopMissionLine`) when its hash changes; the
+  other game shows each as a read-only `CoopSharedMissionIntel`, reconciled by
+  `CoopSharedMissionSync`, which on the guest also styles the host's mission targets hostile.
+  `CoopPartnerBattleCredit` tells the host's missions about the guest's battle (`CoopPartnerBattle`,
+  a stand-in `BattleAPI`) before the battle result's reconcile. Every decision is a pure function in
+  `CoopMissionRules`. `CoopSharedMissions` is the one object `CoopCampaignReplicator` owns for it,
+  ticked by `tickSharedMissions` after `tickSharedBounties`.
 - **`coop.compat.quests`** (2) - Archon track, the guest's own quests and bounties, host policy
   `coop.guestQuests`. `CoopGuestQuestFleets` (pure rules: which guest fleets are the guest's, send
   cadence, the host's `guest:` filter) + `CoopGuestQuestFleetSync` (the sweep's exception through
@@ -517,7 +527,9 @@ Owns: every wire type, since the enum lives here.
   `dock` beside a market and open its dialog, jumping there first if asked, and `trade`, a scripted buy
   or sale at the docked market reported through `SectorAPI.reportPlayerMarketTransaction`),
   `CoopTestFactionShare` (the run's shared-faction check: `factionshare` digests and contents,
-  `blueprint`, `savedesign`, `production`), `CoopTestBurst` + `CoopTestBurstFrame`
+  `blueprint`, `savedesign`, `production`), `CoopTestMissions` (the run's shared-missions check:
+  `missions`, what each game sends and shows, and `missionseed`, a vanilla system bounty posted at
+  a nearby market and ended again), `CoopTestBurst` + `CoopTestBurstFrame`
   (a few seconds of one trace row per drawn frame plus a small picture every few frames; rows close in
   the same render hooks as the screenshot, and `CoopTestBurst.note`/`event` are one field read when no
   burst runs), `CoopTraceRead` (a number off an object by getter or field name, through method
@@ -541,7 +553,7 @@ Owns: every wire type, since the enum lives here.
 
 ## Wire Protocol
 
-Types are declared in `coop/net/CoopMessages.java` as `CoopMessages.Type`: **107 constants**. The
+Types are declared in `coop/net/CoopMessages.java` as `CoopMessages.Type`: **108 constants**. The
 envelope is flat JSON with six fields. Structured payloads travel as primitive text using their
 record codec, including delimiter or length-prefixed formats:
 
@@ -575,6 +587,8 @@ depth-2 redundancy on a lossy floor (`CoopDatagramRedundancy`).
   coalesced too; `STATE_DIGEST` and `STATE_REPAIR` are dropped at the drop edge, because they
   compare the two games as they are now. The Archon track's `KNOWLEDGE_SET` is whole-state too,
   sent by both sides, coalesced and resent every 30 s; it also survives the drop edge.
+  `MISSION_SET` is the same shape as `BOUNTY_SET` from either side: each game's own missions; not a
+  reliable one-shot or coalesced, and it survives the drop edge.
 - **Pre-session gating:** campaign traffic that arrives before a session is live is dropped with one
   warn per session (`preSessionCampaignDropWarned`). During a reconnect grace only
   `SESSION_RESUME_*`, `LOBBY_HELLO`, `LOBBY_CHALLENGE`, `PING`, `PONG` are accepted from an unproven
@@ -856,6 +870,7 @@ Most important first.
 | Market or storage sync | `coop/campaign/CoopMarketSync.java`; `coop/campaign/CoopMarketSyncGate.java`; `coop/campaign/CoopStorageUnlockSync.java`; `coop/campaign/CoopMarketIds.java` + `CoopMemberIds.java`; `coop/campaign/CoopShipDetail.java` + `CoopPersonDetail.java` |
 | The guest's own quests, bounties and faction moves | `coop/compat/quests/CoopGuestQuestFleets.java`; `coop/compat/quests/CoopGuestQuestFleetSync.java`; `coop/campaign/CoopGuestRelationWatcher.java`; `coop/fleet/CoopNpcFleetSuppressor.java` (`shouldRemove`); `docs/ARCHON_TRACK.md` "Guest parity design" |
 | Shared abilities, map, topography, faction look, doctrine or contacts | `coop/campaign/CoopSharedKnowledge.java` (codec, merge rules, cadence); `coop/campaign/CoopSharedKnowledgeLive.java` (the game calls); `coop/net/CoopNetPump.java` (`tickSharedKnowledge`, `receiveSharedKnowledge`); `docs/ARCHON_TRACK.md` "Shared knowledge design" |
+| Shared missions and bounties | `coop/missions/CoopSharedMissions.java` (send, show, hand back a duplicate, the guest's story-fight shield); `coop/missions/CoopMissionCapture.java` + `CoopTextTooltip.java` (what is read); `coop/missions/CoopPartnerBattleCredit.java` (the guest's battle on the host's missions); `coop/missions/CoopMissionRules.java`; `coop/net/CoopNetPump.java` (`creditPartnerBounties`, `assertMirrorEngagementShields`); `docs/ARCHON_TRACK.md` "Shared missions design"; `archon-coop/research/SHARED_MISSIONS.md` (coverage) |
 | The host's bounties on the guest | `coop/campaign/CoopBountyAuthority.java` (capture, kill credit); `coop/campaign/CoopBountySync.java` (kill rule, reconcile, guest styling); `coop/campaign/CoopPersonBountyIntel.java`; `coop/net/CoopNetPump.java` (`handleBattleResult`, the pre-reconcile hook); `coop/combat/CoopBattleResultReconciler.java` (`survivorCaptainsFirst`); `docs/ARCHON_TRACK.md` "Shared host bounties design" |
 | Content mods, Nexerelin | `coop/compat/nex/CoopMarketOwnershipSync.java`; `coop/compat/nex/CoopNexGuestScripts.java`; `coop/fleet/CoopNpcFleetSuppressor.java`; `coop/seed/CoopSectorFingerprint.java` (what a reconnect checks); `docs/ARCHON_TRACK.md` "Nexerelin support design" |
 | Colony sync | `coop/colony/CoopColonySync.java`; `coop/colony/CoopColonyManagement.java`; `coop/colony/CoopColonyIncome.java`; `coop/rewards/CoopRewardSplitter.java`; `coop/colony/CoopExpeditionWarningSync.java`; `CoopCampaignReplicator.tickColony*` |
