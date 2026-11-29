@@ -61,15 +61,14 @@ import static coop.util.CoopText.requireText;
  * ({@link Poll#markPendingApply}), which suppresses that market until the apply succeeds on a retry, a
  * later report for the market lands, or the engine reaches the reported content on its own.
  *
- * <p><b>Concurrency is not solved here, and it is not fully solved by the interaction gate either.</b>
- * The Phase 10 gate is a global first-come lockout on interaction <em>dialogs</em>, so it does keep the
- * two players out of the same <em>docked</em> colony screen. It does not cover the colony screen
- * reached from the command/intel UI, which docks nothing and claims no entity (see the paragraph
- * above on why the poll exists) — both players can be in that screen on the same colony at once.
- * There is still no merge, no conflict resolution and no locking here: two edits to one colony inside
- * one {@link Poll} interval resolve as last-writer-wins on each engine, and the losing edit is dropped
- * without a refund. Closing that hole needs either a gate on the OUTPOSTS core tab or a base-state
- * hash on the wire, neither of which lives in this class.
+ * <p><b>Concurrency is handled outside this class.</b> The colony editor (the OUTPOSTS core tab) is one
+ * interaction claim for both players, {@code CoopNetPump.COLONY_MANAGEMENT_ENTITY_ID}, whether it was
+ * reached from a dock or from the command UI, and it outranks a shared-station dock. So the second
+ * player into the editor is refused the way a dialog race is, and the two are never in it at once.
+ * There is still no merge here: one player can open the editor right after the other closes it, before
+ * the first edit's {@link Poll} report has landed, and if two edits cross that way the absolute state
+ * on the wire resolves them as last-writer-wins on each engine, and the losing edit is dropped without
+ * a refund.
  *
  * <p><b>Why the construction queue is the load-bearing field.</b> Vanilla's build button does not add
  * an industry — it appends to {@code market.getConstructionQueue()} and charges the player

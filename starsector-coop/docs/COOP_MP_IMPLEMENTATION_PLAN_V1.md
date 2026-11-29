@@ -1809,6 +1809,15 @@ the wire as `Float.toString` and back exactly. Two real gaps, both fixed:
   guest send `STATE_REPAIR`; the host answers with the domain's whole state. After three repairs
   that do not take, both players are warned once, and told again when it clears. Live checks 81 to
   84 in `docs/ARCHON_TRACK.md`.
+- [x] **State check over the newer shared state (2026-11-29).** Three log-only domains: `kn` shared
+  knowledge (abilities, entered systems, faction look, doctrine; not discoveries, contacts or
+  topography, which may rightly differ), `fs` the faction share (blueprints, designs, production,
+  admins; skipped while a source waits on the host or has an apply pending) and `ms` shared missions
+  (each side's own set and the one it holds from the partner). Decision: none of them warns a player.
+  `kn` and `ms` repair by both sides resending their full set, up to three times; `fs` is never
+  repaired, because a forced baseline would silently pick a winner between two players' edits. A
+  domain left differing is logged once and re-checked. Same pass: the shared topography bar
+  re-baselines when the partner's running totals go back (an older save). Live checks SD1 to SD3.
 
 ## Phase 17: Fleet Wipe — Harden the Vanilla Respawn for Coop
 

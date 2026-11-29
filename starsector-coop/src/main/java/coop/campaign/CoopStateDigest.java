@@ -69,18 +69,54 @@ public final class CoopStateDigest {
          * next reconnect would be refused. Repaired by the market baselines with Nexerelin support on;
          * otherwise reported only.
          */
-        MARKETS("mkt", "planet owners and colony sizes");
+        MARKETS("mkt", "planet owners and colony sizes"),
+        /**
+         * Archon track shared knowledge, the parts that end the same on both games: learned
+         * abilities, entered star systems, the faction's look and its doctrine. Repaired by both
+         * sides sending their whole {@code KNOWLEDGE_SET} again. Log only: discoveries, contacts and
+         * the topography bar are left out because they may rightly differ, and a temporary system
+         * one game lacks could keep this from ever matching, so nobody is warned about it.
+         */
+        KNOWLEDGE("kn", "shared knowledge", Check.LOG_AND_REPAIR),
+        /**
+         * Archon track shared faction: blueprints, saved designs, custom production and
+         * administrators, one digest per running source. Log only, and never repaired: a forced
+         * baseline would silently pick a winner between two edits of one design or order book.
+         */
+        FACTION("fs", "the shared faction", Check.LOG_ONLY),
+        /**
+         * Archon track shared missions: each side's own missions as it last sent them, against the
+         * set the other side last received. Repaired by both sides sending their set again. Log
+         * only until a live run shows it settles.
+         */
+        MISSIONS("ms", "shared missions", Check.LOG_AND_REPAIR);
 
         private final String code;
         private final String label;
+        private final Check check;
 
         Domain(String code, String label) {
+            this(code, label, Check.REPAIR_AND_WARN);
+        }
+
+        Domain(String code, String label, Check check) {
             this.code = code;
             this.label = label;
+            this.check = check;
         }
 
         public String code() {
             return code;
+        }
+
+        /** Whether a mismatch that will not heal is told to the players (otherwise only logged). */
+        public boolean warns() {
+            return check == Check.REPAIR_AND_WARN;
+        }
+
+        /** Whether two misses in a row ask the host for a repair. */
+        public boolean repairs() {
+            return check != Check.LOG_ONLY;
         }
 
         /** Player-facing name, for the warning. */
@@ -101,6 +137,16 @@ public final class CoopStateDigest {
             }
             return null;
         }
+    }
+
+    /** What a domain's mismatch leads to. */
+    public enum Check {
+        /** Repaired after {@link #REPAIR_AFTER} misses; the players are told when repairs do not take. */
+        REPAIR_AND_WARN,
+        /** Repaired the same way, but a mismatch that stays is only logged, once per streak. */
+        LOG_AND_REPAIR,
+        /** Never repaired; a mismatch that stays is logged once per streak. */
+        LOG_ONLY
     }
 
     private CoopStateDigest() {
@@ -284,12 +330,20 @@ public final class CoopStateDigest {
     /**
      * What the guest should do after one comparison. {@code healed}: a repaired domain now matches
      * (log only; one repair taking is the normal case). {@code recovered}: a domain the players were
-     * warned about now matches, so they are told that too.
+     * warned about now matches, so they are told that too. {@code stuck}: a domain that does not warn
+     * ({@link Domain#warns()}) and still differs after its repairs (or, never repaired, after
+     * {@link #REPAIR_AFTER} misses); logged once per streak, and not repaired again until it matches.
      */
     public record Outcome(Set<Domain> repair, Set<Domain> warn, Set<Domain> healed, Set<Domain> recovered,
-                          Set<Domain> differing) {
+                          Set<Domain> differing, Set<Domain> stuck) {
+        public Outcome(Set<Domain> repair, Set<Domain> warn, Set<Domain> healed, Set<Domain> recovered,
+                       Set<Domain> differing) {
+            this(repair, warn, healed, recovered, differing, EnumSet.noneOf(Domain.class));
+        }
+
         public boolean quiet() {
-            return repair.isEmpty() && warn.isEmpty() && healed.isEmpty() && recovered.isEmpty();
+            return repair.isEmpty() && warn.isEmpty() && healed.isEmpty() && recovered.isEmpty()
+                    && stuck.isEmpty();
         }
     }
 
@@ -301,6 +355,8 @@ public final class CoopStateDigest {
         private final Map<Domain, Integer> mismatchStreak = new EnumMap<>(Domain.class);
         private final Map<Domain, Integer> repairsInARow = new EnumMap<>(Domain.class);
         private final Set<Domain> warned = EnumSet.noneOf(Domain.class);
+        /** Log-only domains reported as stuck; left alone until they match again. */
+        private final Set<Domain> givenUp = EnumSet.noneOf(Domain.class);
         private long compared;
         private long mismatches;
         private long repairsRequested;
@@ -315,8 +371,9 @@ public final class CoopStateDigest {
             Set<Domain> healed = EnumSet.noneOf(Domain.class);
             Set<Domain> recovered = EnumSet.noneOf(Domain.class);
             Set<Domain> differing = EnumSet.noneOf(Domain.class);
+            Set<Domain> stuck = EnumSet.noneOf(Domain.class);
             if (host == null || local == null) {
-                return new Outcome(repair, warn, healed, recovered, differing);
+                return new Outcome(repair, warn, healed, recovered, differing, stuck);
             }
             for (Domain domain : Domain.values()) {
                 String hostValue = host.get(domain);
@@ -327,7 +384,9 @@ public final class CoopStateDigest {
                 compared++;
                 if (hostValue.equals(localValue)) {
                     mismatchStreak.remove(domain);
-                    if (repairsInARow.remove(domain) != null) {
+                    boolean wasRepaired = repairsInARow.remove(domain) != null;
+                    boolean wasStuck = givenUp.remove(domain);
+                    if (wasRepaired || wasStuck) {
                         healed.add(domain);
                     }
                     if (warned.remove(domain)) {
@@ -336,6 +395,10 @@ public final class CoopStateDigest {
                     continue;
                 }
                 mismatches++;
+                if (givenUp.contains(domain)) {
+                    // Already logged as stuck: counted, but neither repaired nor logged again.
+                    continue;
+                }
                 differing.add(domain);
                 int streak = mismatchStreak.getOrDefault(domain, 0) + 1;
                 if (streak < REPAIR_AFTER) {
@@ -343,21 +406,38 @@ public final class CoopStateDigest {
                     continue;
                 }
                 mismatchStreak.remove(domain);
+                if (!domain.repairs()) {
+                    givenUp.add(domain);
+                    stuck.add(domain);
+                    continue;
+                }
                 int repairs = repairsInARow.getOrDefault(domain, 0) + 1;
                 repairsInARow.put(domain, repairs);
                 repair.add(domain);
                 repairsRequested++;
-                if (repairs >= WARN_AFTER_REPAIRS && warned.add(domain)) {
-                    warn.add(domain);
+                if (repairs >= WARN_AFTER_REPAIRS) {
+                    if (!domain.warns()) {
+                        givenUp.add(domain);
+                        stuck.add(domain);
+                    } else if (warned.add(domain)) {
+                        warn.add(domain);
+                    }
                 }
             }
-            return new Outcome(repair, warn, healed, recovered, differing);
+            return new Outcome(repair, warn, healed, recovered, differing, stuck);
         }
 
         public void reset() {
             mismatchStreak.clear();
             repairsInARow.clear();
             warned.clear();
+            givenUp.clear();
+        }
+
+        /** Log-only domains reported as stuck and not matching since. */
+        public Set<Domain> stuck() {
+            return Collections.unmodifiableSet(givenUp.isEmpty() ? EnumSet.noneOf(Domain.class)
+                    : EnumSet.copyOf(givenUp));
         }
 
         /** Domains the players have been told about and that have not healed since. */
@@ -442,6 +522,10 @@ public final class CoopStateDigest {
         if (!outcome.warn().isEmpty()) {
             line.append(" still differing after ").append(WARN_AFTER_REPAIRS).append(" repairs: ")
                     .append(encodeDomains(outcome.warn()));
+        }
+        if (!outcome.stuck().isEmpty()) {
+            line.append(" left alone, log only (no warning, no more repairs until it matches): ")
+                    .append(encodeDomains(outcome.stuck()));
         }
         return line.toString();
     }

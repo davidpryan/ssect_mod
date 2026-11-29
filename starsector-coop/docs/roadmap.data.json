@@ -108,7 +108,7 @@
       "sevLabel": "saves and drift",
       "head": "Live-check save pairing and the state check",
       "state": "built and unit-tested; never run in a game",
-      "body": "Resume once from the newest co-op pair, once with the guest one save behind. Pass: the first is silent and the second tells both players which save is older and which to load. Then play twenty minutes together. Pass: no <code>still differing</code> line in either log. Steps: <code>ARCHON_TRACK.md</code> checks 81 to 84."
+      "body": "Resume once from the newest co-op pair, once with the guest one save behind. Pass: the first is silent and the second tells both players which save is older and which to load. Then play twenty minutes together. Pass: no <code>still differing</code> or <code>left alone</code> line in either log. Steps: <code>ARCHON_TRACK.md</code> checks 81 to 84 and SD1 to SD3."
     }
   ],
   "phases": [

@@ -265,6 +265,44 @@ class CoopCampaignReplicatorStateCheckTest {
     }
 
     @Test
+    void sharedKnowledgeThatDiffersIsResentByBothSidesAndNeverWarnsAnyone() {
+        AtomicLong hostResends = new AtomicLong();
+        AtomicLong guestResends = new AtomicLong();
+        host.setSharedKnowledgeCheck(() -> "k-host", hostResends::incrementAndGet);
+        guest.setSharedKnowledgeCheck(() -> "k-guest", guestResends::incrementAndGet);
+        startSession();
+        LogCapture guestLog = LogCapture.attach(CoopCampaignReplicator.class);
+        try {
+            oneDigest();
+            oneDigest();
+            CoopMessages.Message repair = last(guestService, CoopMessages.Type.STATE_REPAIR);
+            assertEquals("kn", CoopMessages.requiredPayloadString(repair, "domains"));
+            assertEquals(1L, guestResends.get(), "knowledge goes both ways, so the guest sends its own again");
+            toHost(CoopMessages.Type.STATE_REPAIR);
+            assertEquals(1L, hostResends.get());
+
+            for (int i = 0; i < CoopStateDigest.REPAIR_AFTER * (CoopStateDigest.WARN_AFTER_REPAIRS + 2); i++) {
+                int before = ofType(guestService, CoopMessages.Type.STATE_REPAIR).size();
+                oneDigest();
+                if (ofType(guestService, CoopMessages.Type.STATE_REPAIR).size() > before) {
+                    toHost(CoopMessages.Type.STATE_REPAIR);
+                }
+            }
+            assertEquals(CoopStateDigest.WARN_AFTER_REPAIRS, ofType(guestService, CoopMessages.Type.STATE_REPAIR).size(),
+                    "three repairs, then left alone");
+            for (CoopMessages.Message message : ofType(guestService, CoopMessages.Type.STATE_REPAIR)) {
+                assertEquals("", CoopMessages.optionalPayloadString(message, "warn", ""), "nobody is warned");
+            }
+            assertTrue(guestLog.messages.stream().anyMatch(m -> m.contains("log only") && m.contains("kn")),
+                    guestLog.messages.toString());
+            assertTrue(guestLog.messages.stream().noneMatch(m -> m.contains("still disagree")),
+                    guestLog.messages.toString());
+        } finally {
+            guestLog.detach();
+        }
+    }
+
+    @Test
     void aDisposeStartsTheNextSessionFromScratch() {
         startSession();
         Global.setSector(hostSector.proxy());

@@ -313,9 +313,12 @@ class CoopModPluginTest {
         CoopSessionIntelFeed.install(feed);
         AtomicInteger stalls = new AtomicInteger();
         CoopStallNotice.setActive((reason, expected) -> stalls.incrementAndGet());
+        coop.convo.CoopConvo.install(new coop.convo.CoopConvo(null, null, "test"));
         assertNotNull(CoopSessionIntelFeed.active());
 
         CoopModPlugin.tearDownPreviousPump(null);
+
+        assertNull(coop.convo.CoopConvo.current(), "the outgoing game's conversation share is taken down");
 
         // Pre-fix nothing ever uninstalled the feed, so loading a solo save after a coop session left
         // the "Coop Session" intel page rendering the previous game's role, partner and RTT.

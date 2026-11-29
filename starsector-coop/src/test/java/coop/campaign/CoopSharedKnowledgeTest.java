@@ -228,6 +228,26 @@ class CoopSharedKnowledgeTest {
     }
 
     @Test
+    void whenThePartnerLoadsAnOlderSaveTheirNextReadingsStillCount() {
+        FakeEngine me = new FakeEngine(true);
+        me.topography = 100;
+        CoopSharedKnowledge sync = new CoopSharedKnowledge(me);
+        sync.localState();
+
+        assertEquals(400, sync.receive(topo(400, 0, 500)).topographyGain());
+        assertEquals(500, me.topography);
+
+        // The partner loads a save from before those readings: their running total goes back.
+        CoopSharedKnowledge.Applied reloaded = sync.receive(topo(150, 0, 250));
+        assertEquals(0, reloaded.topographyGain(), "going back adds nothing and takes nothing away");
+        assertEquals(500, me.topography);
+
+        CoopSharedKnowledge.Applied next = sync.receive(topo(210, 0, 310));
+        assertEquals(60, next.topographyGain(), "a reading after the reload counts without passing 400 first");
+        assertEquals(560, me.topography);
+    }
+
+    @Test
     void twoSidesTakingReadingsEndOnTheSameBar() {
         FakeEngine host = new FakeEngine(true);
         FakeEngine guest = new FakeEngine(false);
@@ -410,6 +430,55 @@ class CoopSharedKnowledgeTest {
             assertTrue(CoopOptionsRegistry.isRegistered(key), key);
             assertEquals("true", CoopOptionsRegistry.require(key).defaultValue(), key + " is on by default");
         }
+    }
+
+    // ---- the state check's digest ------------------------------------------------------------------
+
+    @Test
+    void theStateCheckDigestMatchesOnceBothSidesHaveMerged() {
+        FakeEngine host = new FakeEngine(true);
+        host.abilities.addAll(List.of("transponder", "fracture_jump", "coop_ally"));
+        host.systems.put("system_a", true);
+        host.systems.put("system_b", false);
+        FakeEngine guest = new FakeEngine(false);
+        guest.abilities.addAll(List.of("transponder", "coop_follow"));
+        guest.systems.put("system_a", false);
+        guest.systems.put("system_b", true);
+        CoopSharedKnowledge h = new CoopSharedKnowledge(host);
+        CoopSharedKnowledge g = new CoopSharedKnowledge(guest);
+
+        assertFalse(h.checkDigest().isEmpty());
+        assertFalse(h.checkDigest().equals(g.checkDigest()), "before the exchange the two games differ");
+
+        exchange(h, g);
+
+        assertEquals(h.checkDigest(), g.checkDigest(), "the mod's own coop_ abilities are not compared");
+    }
+
+    @Test
+    void theStateCheckDigestLeavesOutWhatMayRightlyDiffer() {
+        FakeEngine me = new FakeEngine(true);
+        CoopSharedKnowledge sync = new CoopSharedKnowledge(me);
+        String before = sync.checkDigest();
+
+        me.discovered.put("derelict_1", "derelict_ship");
+        me.topography = 250;
+        me.contacts.put("p1", new CoopSharedKnowledge.Contact("p1", "jangala", "Ana", "Bell", "FEMALE",
+                "graphics/portraits/a.png", "hegemony", "spaceCommander", "baseCommander", "HIGH"));
+        assertEquals(before, sync.checkDigest(), "discoveries, the bar and contacts are not compared");
+
+        me.doctrine = new CoopSharedKnowledge.Doctrine(5, 1, 1, 3, 3, 2, 3, 2);
+        assertFalse(before.equals(sync.checkDigest()), "the doctrine is");
+        assertTrue(me.saved.isEmpty(), "reading the digest records nothing in the save");
+    }
+
+    @Test
+    void theStateCheckDigestIsEmptyWithItsFourRulesOff() {
+        FakeEngine me = new FakeEngine(true);
+        me.off.addAll(List.of(CoopOptionsRegistry.SHARED_ABILITIES, CoopOptionsRegistry.SHARED_MAP_KNOWLEDGE,
+                CoopOptionsRegistry.SHARED_FACTION_IDENTITY, CoopOptionsRegistry.SHARED_FLEET_DOCTRINE));
+
+        assertEquals("", new CoopSharedKnowledge(me).checkDigest(), "not compared rather than compared empty");
     }
 
     // ---- helpers --------------------------------------------------------------------------------

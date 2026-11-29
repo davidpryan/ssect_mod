@@ -448,6 +448,38 @@ public final class CoopFactionShare {
         return out;
     }
 
+    /**
+     * This side's value for the periodic state check ({@code CoopStateDigest.Domain.FACTION}): one
+     * {@link #digest} per running source, hashed together. Empty when no source runs, or when any
+     * running source is not settled this poll (still waiting for the host's baseline, an apply held
+     * for a retry, or a read that failed), since a half-taken state would only read as a mismatch.
+     */
+    public String checkDigest() {
+        Map<String, String> lines = new TreeMap<>();
+        for (Source source : sources.values()) {
+            SourceState state = states.get(source.id());
+            if (!enabled(source) || state == null || !state.running) {
+                continue;
+            }
+            if (state.waitingForHost || !state.pending.isEmpty()) {
+                return "";
+            }
+            Map<String, String> current = read(source);
+            if (current == null) {
+                return "";
+            }
+            lines.put(source.id(), digest(current));
+        }
+        if (lines.isEmpty()) {
+            return "";
+        }
+        StringBuilder text = new StringBuilder();
+        for (Map.Entry<String, String> entry : lines.entrySet()) {
+            text.append(entry.getKey()).append('=').append(entry.getValue()).append('\n');
+        }
+        return digest(Map.of("fs", text.toString()));
+    }
+
     /** What {@link #summary} says about one source. */
     public record Summary(boolean enabled, boolean running, boolean waitingForHost, int sections,
                           String digest, int pendingApplies) {

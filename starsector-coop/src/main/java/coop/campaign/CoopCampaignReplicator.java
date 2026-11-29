@@ -1196,6 +1196,19 @@ public final class CoopCampaignReplicator
     private boolean relationSetOwed = true;
 
     /**
+     * Archon track shared knowledge, which the pump owns: this side's {@code kn} digest, and the
+     * state check's repair, which makes this side send its whole {@code KNOWLEDGE_SET} again.
+     */
+    private java.util.function.Supplier<String> knowledgeDigest = () -> "";
+    private Runnable knowledgeResend = () -> { };
+
+    /** Wired by the pump, which owns {@code CoopSharedKnowledge}. */
+    public void setSharedKnowledgeCheck(java.util.function.Supplier<String> digest, Runnable resend) {
+        this.knowledgeDigest = digest == null ? () -> "" : digest;
+        this.knowledgeResend = resend == null ? () -> { } : resend;
+    }
+
+    /**
      * Host, every frame: the session's relation set first, then once a minute the digest of every
      * shared part of the game this engine can read now. The first digest waits one interval, so the
      * session's opening burst (seeds, baselines, the relation set itself) has landed before it.
@@ -1263,7 +1276,32 @@ public final class CoopCampaignReplicator
         } catch (RuntimeException | LinkageError ex) {
             CoopStateDigest.warnFailure("could not read this game's state", ex);
         }
+        putSharedStateDigests(out);
         return out;
+    }
+
+    /**
+     * The Archon track's newer shared state (knowledge, the shared faction, missions), each read on
+     * its own so one that cannot be read leaves the others in. All three are log only: see
+     * {@link CoopStateDigest.Domain#KNOWLEDGE}.
+     */
+    private void putSharedStateDigests(Map<CoopStateDigest.Domain, String> out) {
+        putDigest(out, CoopStateDigest.Domain.KNOWLEDGE, knowledgeDigest);
+        putDigest(out, CoopStateDigest.Domain.FACTION, factionShare::checkDigest);
+        putDigest(out, CoopStateDigest.Domain.MISSIONS,
+                () -> sharedMissions.checkDigest(isHost(), sharedMissionsEnabled()));
+    }
+
+    private static void putDigest(Map<CoopStateDigest.Domain, String> out, CoopStateDigest.Domain domain,
+                                  java.util.function.Supplier<String> digest) {
+        try {
+            String value = digest.get();
+            if (value != null && !value.isEmpty()) {
+                out.put(domain, value);
+            }
+        } catch (RuntimeException | LinkageError ex) {
+            CoopStateDigest.warnFailure("could not read " + domain.label(), ex);
+        }
     }
 
     private static void putCounter(Map<CoopStateDigest.Domain, String> out, CoopStateDigest.Domain domain,
@@ -1339,6 +1377,13 @@ public final class CoopCampaignReplicator
             if (outcome.repair().contains(CoopStateDigest.Domain.XP)) {
                 lastXpRaiseMillis = 0L; // shared XP is raised by whoever is ahead, so this side too
             }
+            // Knowledge and missions travel both ways, so the guest sends its own state again too.
+            if (outcome.repair().contains(CoopStateDigest.Domain.KNOWLEDGE)) {
+                knowledgeResend.run();
+            }
+            if (outcome.repair().contains(CoopStateDigest.Domain.MISSIONS)) {
+                sharedMissions.resend();
+            }
             if (!outcome.warn().isEmpty()) {
                 warnStateCheck(outcome.warn(), false);
             }
@@ -1379,6 +1424,10 @@ public final class CoopCampaignReplicator
                             npcMarketSync.rearm(true);
                         }
                     }
+                    case KNOWLEDGE -> knowledgeResend.run();
+                    case MISSIONS -> sharedMissions.resend();
+                    // FACTION is never repaired (Domain.repairs() is false): a forced baseline would
+                    // pick a winner between two edits of one order book or design without a word.
                     default -> {
                     }
                 }

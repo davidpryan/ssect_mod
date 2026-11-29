@@ -385,6 +385,30 @@ class CoopFactionShareTest {
     }
 
     @Test
+    void theStateCheckDigestMatchesOnceSettledAndIsEmptyWhileWaiting() {
+        host.source.state.put("a", "host-a");
+        guest.source.state.put("b", "guest-b");
+        start();
+        guest.tick();
+        assertEquals("", guest.share.checkDigest(), "waiting for the host's baseline: not compared");
+
+        settle();
+        assertFalse(host.share.checkDigest().isEmpty());
+        assertEquals(host.share.checkDigest(), guest.share.checkDigest());
+
+        guest.merged.refused.add("mod-only");
+        host.merged.lines.add("mod-only");
+        settle();
+        assertFalse(host.share.checkDigest().equals(guest.share.checkDigest()),
+                "an entry one game cannot take shows as a difference (logged only, never repaired)");
+
+        host.source.on = false;
+        host.merged.on = false;
+        host.tick();
+        assertEquals("", host.share.checkDigest(), "no source running: not compared");
+    }
+
+    @Test
     void bodyLinesSkipBlanksAndEscapeFields() {
         assertEquals(List.of("a", "b"), CoopFactionShare.lines("a\n\nb\n"));
         assertEquals(List.of(), CoopFactionShare.lines(null));

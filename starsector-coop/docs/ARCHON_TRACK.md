@@ -929,3 +929,17 @@ in a game.
 | 82 | Same, but the guest loads the co-op save before that one | both get a message once the lobby closes: the guest's says `your save is older than the host's` with both game dates and names its matching save; the host's says `<guest> loaded an older save than yours`; the session still starts; log `Coop save pairing GUEST_OLDER` |
 | 83 | The host loads an older save than the guest's newest | the host reads `you loaded an older save than <guest>` and the guest `the host loaded an older save than yours`, each naming the save from the later date |
 | 84 | Play 20 minutes together, then search the guest log for `Coop state check` | no `still differing` line; any `differ from the host this time` line is followed within a minute by quiet, or by `repair requested` and then `back in step` |
+
+The state check also covers the newer shared state (2026-11-29): `kn` shared knowledge (abilities,
+entered systems, faction look, doctrine), `fs` the shared faction share and `ms` shared missions. These
+three never warn anyone. `kn` and `ms` are repaired by both sides sending their full set again; `fs` is
+only logged, because forcing a baseline would pick a winner between two players' edits. A domain that
+still differs after three repairs (or two checks, for `fs`) is logged once as `left alone` and checked
+again until it matches. A partner who loads an older save no longer stalls the shared topography bar.
+Compiled and unit-tested against the RC9 game jars; not yet run in a game.
+
+| # | Check | Pass looks like |
+| --- | --- | --- |
+| SD1 | With all Archon rules on, play 20 minutes together (learn an ability, enter a new system, accept a mission, save a ship design), then search both logs for `Coop state check` | no `left alone` line; any `kn`, `fs` or `ms` in `differ from the host this time` is followed by quiet or by `back in step`; no on-screen state-check warning names shared knowledge, the shared faction or shared missions |
+| SD2 | The guest takes one topographic reading with the host connected; the guest quits without saving, loads the save from before it, reconnects and takes another reading | the host's bar rises by the second reading's amount at once (it does not wait until the guest's total passes the first one); both bars equal |
+| SD3 | Visit a temporary system together (a hyperspace storm pocket or a quest system), then search the guest log for `Coop state check` | no `left alone: kn`; if one appears, send the log, since entered-system ids may differ between the two games |
