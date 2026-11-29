@@ -270,7 +270,8 @@ RemoveOption cmsn_resignCommission",,,
 "# administrator) change the guest's own copy too; the host applies only the market part, so",,,,,,
 # nothing is paid or reputed twice. The host never matches a row here: the guest flag is first.,,,,,,
 "# CoopNexAction startsWith replaces Nexerelin's Nex_OptionStartsWith so the rows also load, and do",,,,,,
-"# nothing, in a game without Nexerelin.",,,,,,
+"# nothing, in a game without Nexerelin. Nexerelin's own commands run through CoopNexAction nex <Name>:",,,,,,
+"# the game checks every command name when it loads, so a bare Nex_ command crashes it without Nexerelin.",,,,,,
 ,,,,,,
 coopNexAllianceJoin,DialogOptionSelected,"$global.coopIsGuest
 $global.coopNexForward score:100
@@ -324,20 +325,20 @@ $option == nex_revokeAutonomy_confirm","CoopNexAction autonomy.revoke
 FireAll PopulateOptions",,,
 coopNexSuspendAutonomy,DialogOptionSelected,"$global.coopIsGuest
 $global.coopNexForward score:100
-$option == nex_suspendAutonomy","Nex_GrantAutonomy suspend
+$option == nex_suspendAutonomy","CoopNexAction nex Nex_GrantAutonomy suspend
 CoopNexAction autonomy.suspend
 FireAll PopulateOptions",,,
 coopNexSuspendAutonomyRemote,DialogOptionSelected,"$global.coopIsGuest
 $global.coopNexForward score:100
 CoopNexAction startsWith nex_suspendAutonomyRemote_","CoopNexAction autonomy.suspend
-Nex_RemoteSuspendAutonomy select",,,
+CoopNexAction nex Nex_RemoteSuspendAutonomy select",,,
 coopNexDonateAdmin,DialogOptionSelected,"$global.coopIsGuest
 $global.coopNexForward score:100
 CoopNexAction startsWith nex_donateAdmin_select_","CoopNexAction admin.donate
-Nex_DonateAdmin transfer",,cutCommLink:Cut the comm link,
+CoopNexAction nex Nex_DonateAdmin transfer",,cutCommLink:Cut the comm link,
 coopNexStabilize,DialogOptionSelected,"$global.coopIsGuest
 $global.coopNexForward score:100
-$option == nex_stabilizePackage_proceed","Nex_StabilizePackage proceed
+$option == nex_stabilizePackage_proceed","CoopNexAction nex Nex_StabilizePackage proceed
 CoopNexAction stabilize
 FireAll PopulateOptions",,,
 coopNexFleetRequest,DialogOptionSelected,"$global.coopIsGuest
