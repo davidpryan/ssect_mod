@@ -351,6 +351,12 @@ public final class CoopOptionsRegistry {
      */
     public static final String PARTNER_INVENTORY = "coop.partnerInventory";
     /**
+     * Archon track: support fleets for both players ({@code coop.campaign.CoopSupportFleets}). A
+     * guest's request runs once on the host; the guest's game keeps a copy of every support fleet it
+     * can talk to. Read on both sides; the guest follows the host's value.
+     */
+    public static final String GUEST_SUPPORT_FLEETS = "coop.guestSupportFleets";
+    /**
      * Archon track: the shared doctrine, {@code coop.joint.JointDoctrine}'s {@code JD1} line. Either
      * player edits it on the options page (design J8); a guest's edit reaches the host as
      * {@code JOINT_DOCTRINE}.
@@ -680,6 +686,14 @@ public final class CoopOptionsRegistry {
                         + " sends its cargo list when it changes and every half minute, and its real ship"
                         + " loadouts even with Fight Alongside off. false sends neither."
                         + " In force only while Archon mode (coop.archonMode) is on."));
+        options.add(boolOption(GUEST_SUPPORT_FLEETS, Tier.POLICY, "true", "Archon track",
+                "within a few seconds", ApplyBoundary.IMMEDIATE,
+                "true lets both players call support fleets (0.98.5a's resupply fleets and task forces)."
+                        + " A guest's request is carried out once, on the host's game, and costs only what"
+                        + " the guest's own dialog charged. The fleet follows whichever player last told it"
+                        + " to, resupplies whoever talks to it, and takes follow, hold, extend and go-home"
+                        + " orders from either player. false leaves the guest's requests as before: they"
+                        + " spawn nothing. In force only while Archon mode (coop.archonMode) is on."));
         options.add(stringOption(JOINT_DOCTRINE, Tier.POLICY, "", true, "Archon track",
                 "next battle", ApplyBoundary.IMMEDIATE,
                 "The shared doctrine for joint battles: retreat ships below a hull or combat-readiness"

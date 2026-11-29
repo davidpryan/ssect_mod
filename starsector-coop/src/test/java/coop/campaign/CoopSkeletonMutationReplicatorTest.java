@@ -859,10 +859,17 @@ class CoopSkeletonMutationReplicatorTest {
      * corrects that. It rides the same tick as every capture in this file and is one extra
      * {@code WORLD_DELTA} in front of them, so the counts here strip it rather than absorbing it
      * into numbers that no longer say what they mean.
+     *
+     * <p>The same tick sends the support fleet set once, empty or not (a {@code COLONY_MGMT} with
+     * the {@code sfleet} field), so a guest drops a stand-in for a fleet that is gone. It is left
+     * out here as well.
      */
     private static List<CoopMessages.Message> skeletonSends(List<CoopMessages.Message> sent) {
         List<CoopMessages.Message> filtered = new ArrayList<>();
         for (CoopMessages.Message message : sent) {
+            if (isSupportFleetSet(message)) {
+                continue;
+            }
             if (!CoopWorldDelta.Kind.COMMISSION.name()
                     .equals(CoopMessages.requiredPayloadString(message, "kind"))) {
                 filtered.add(message);
@@ -875,9 +882,17 @@ class CoopSkeletonMutationReplicatorTest {
         return payloadsOfKind(sent, "OBJECTIVE_OWNERSHIP");
     }
 
+    private static boolean isSupportFleetSet(CoopMessages.Message message) {
+        return message.type() == CoopMessages.Type.COLONY_MGMT
+                && CoopMessages.optionalPayloadString(message, CoopMessages.SUPPORT_FLEET_FIELD, null) != null;
+    }
+
     private static List<String> payloadsOfKind(List<CoopMessages.Message> sent, String kind) {
         List<String> payloads = new ArrayList<>();
         for (CoopMessages.Message message : sent) {
+            if (isSupportFleetSet(message)) {
+                continue;
+            }
             if (kind.equals(CoopMessages.requiredPayloadString(message, "kind"))) {
                 payloads.add(CoopMessages.requiredPayloadString(message, "newStateJson"));
             }

@@ -297,8 +297,19 @@ memory and are not copied across. The guest can still dock at the Academy and as
 finds in the shared world are a different matter: a derelict, a ruin, a cryosleeper or a one-time bar offer goes to whoever gets there first,
 and the other player sees it taken.
 
-The Sindrian Diktat storyline and support fleet interactions added in 0.98.5a have no dedicated
-co-op synchronization. Their behavior across players remains unverified.
+The Sindrian Diktat storyline added in 0.98.5a has no dedicated co-op synchronization. Its behavior
+across players remains unverified.
+
+**Support fleets work for both of you** with Archon mode on (`coop.guestSupportFleets`). Either of you
+can call a resupply fleet or a task force from a colony with a military base or high command. The
+guest's call is carried out once, on the host's game: the guest pays what its own dialog shows, and
+the host pays nothing. Every support fleet shows in both intel screens, with who asked for it. Once it
+arrives, either of you can talk to it: tell it to follow (it follows whoever said so), to hold
+position, to stay longer, or take its supplies, which sends it home. The game's limit on how many
+support fleets you can have counts both players' fleets on the host's game and each player's own on
+the guest's. A task force cannot yet fight in a battle the guest fights; no friendly fleet can, a
+patrol included (issue #51). It joins the host's battles as in single player. With the rule off, a
+guest's call spawns nothing, as before.
 
 ## Trading with each other
 
@@ -403,13 +414,14 @@ guest until the next pool update drops it, so an accept can come back "already t
 Pather base rumour is generated locally on each side, which can shuffle the whole list into a
 different order, so the two bars occasionally show different picks out of the same pool.
 
-**Hidden bases share their shop, nothing else.** A pirate or Luddic Path base exists in the same star
-system on both games, but each game builds its own copy: the name, the body it orbits and where in
-the system it sits are all rolled per game, and only the base's size is copied from the host. The two
-of you can be docked at "the same base" while sitting thousands of units apart on the map, next to
-different planets. Only the market underneath is one shared thing: dock in turn and the second of you
-sees the first's leftovers. A base carries an open market and a black market and nothing else, so
-there is no storage locker to share there.
+**Hidden bases are in one place under one name.** A pirate or Luddic Path base exists in the same
+star system on both games. Each game builds its own copy, and the guest's game then moves its copy to
+where the host's game put the base: the host's name, the same body to orbit, the same distance and
+the same point on the orbit, within a few seconds of the base appearing. If the host's body cannot
+be found on the guest's game, the base sits at the host's position, orbiting the star. The base's
+size and the market underneath are shared too: dock in turn and the second of you sees the first's
+leftovers. The station's commander is still each game's own. A base carries an open market and a
+black market and nothing else, so there is no storage locker to share there.
 
 **Surveying.** A system can be remote-surveyed once by each of you, where a solo campaign allows one
 sweep. The survey data commodity goes to whoever ran the survey; the other player gets the survey

@@ -1,6 +1,7 @@
 package coop.campaign;
 
 import com.fs.starfarer.api.Global;
+import com.fs.starfarer.api.campaign.CircularOrbitWithSpinAPI;
 import com.fs.starfarer.api.campaign.LocationAPI;
 import com.fs.starfarer.api.campaign.SectorAPI;
 import com.fs.starfarer.api.campaign.SectorEntityToken;
@@ -8,6 +9,7 @@ import com.fs.starfarer.api.campaign.StarSystemAPI;
 import com.fs.starfarer.api.campaign.comm.IntelInfoPlugin;
 import com.fs.starfarer.api.campaign.comm.IntelManagerAPI;
 import com.fs.starfarer.api.campaign.econ.MarketAPI;
+import org.lwjgl.util.vector.Vector2f;
 import com.fs.starfarer.api.impl.campaign.intel.BaseIntelPlugin;
 import com.fs.starfarer.api.impl.campaign.intel.bases.LuddicPathBaseIntel;
 import com.fs.starfarer.api.impl.campaign.intel.bases.PirateActivityIntel;
@@ -95,6 +97,11 @@ public final class CoopBaseAuthority {
     private long nextGuestReconcileAtMillis;
     /** Identity keys whose construction failed; retrying every tick would spam the engine. */
     private final Set<String> constructionFailures = new HashSet<>();
+    /**
+     * Identity keys moved only approximately to the host's placement (its orbit focus did not
+     * resolve here); moving them again every pass would only repeat the same approximation.
+     */
+    private final Set<String> approximatePlacements = new HashSet<>();
     /**
      * Where this engine's live bases are read from, as a seam. Production is
      * {@link #sectorBaseWorld()} over {@code Global.getSector()}; a test swaps it, because
@@ -313,6 +320,7 @@ public final class CoopBaseAuthority {
         lastSetHash = "";
         nextGuestReconcileAtMillis = 0L;
         constructionFailures.clear();
+        approximatePlacements.clear();
     }
 
     // ---- Guest --------------------------------------------------------------------------------
@@ -339,6 +347,7 @@ public final class CoopBaseAuthority {
         desiredSetReceived = true;
         // A new authoritative set is a fresh chance for a base whose construction failed before.
         constructionFailures.clear();
+        approximatePlacements.clear();
         // Reconcile on the very next tick rather than waiting out the low-rate interval.
         nextGuestReconcileAtMillis = 0L;
         pairExistingBasesNow();
@@ -391,6 +400,11 @@ public final class CoopBaseAuthority {
             Summary summary = apply(world, desiredSet, constructionFailures);
             if (!summary.isNoOp()) {
                 CoopLog.info(CoopBaseAuthority.class, "Coop guest reconciled bases " + summary);
+            }
+            int moved = placeAll(world, desiredSet, constructionFailures, approximatePlacements);
+            if (moved > 0) {
+                CoopLog.info(CoopBaseAuthority.class, "Coop moved " + moved
+                        + " mirrored base(s) to the host's name and orbit");
             }
             // Deliberately outside the isNoOp() guard, and deliberately re-reading localBases()
             // rather than trusting the plan. A reload is exactly the case where the reconcile has
@@ -637,6 +651,57 @@ public final class CoopBaseAuthority {
         return new Summary(added, removed, updated, recreated, failed);
     }
 
+    /**
+     * Moves every mirrored base to the host's name and orbit ({@link CoopBaseRecord#place()}), after
+     * {@link #apply} has made sure each one exists. Bases whose construction failed and bases already
+     * moved approximately are skipped. Idempotent: a base already where the host has it is left
+     * alone ({@link CoopBasePlace#differsFrom}).
+     *
+     * @return how many bases moved this pass
+     */
+    public static int placeAll(BaseWorld world, Collection<CoopBaseRecord> desired, Set<String> failedKeys,
+                               Set<String> approximateKeys) {
+        Objects.requireNonNull(world, "world");
+        int moved = 0;
+        if (desired == null) {
+            return 0;
+        }
+        for (CoopBaseRecord record : desired) {
+            if (record == null || !record.place().known()) {
+                continue;
+            }
+            String key = record.identityKey();
+            if ((failedKeys != null && failedKeys.contains(key))
+                    || (approximateKeys != null && approximateKeys.contains(key))) {
+                continue;
+            }
+            PlaceResult result;
+            try {
+                result = world.place(record);
+            } catch (RuntimeException | LinkageError ex) {
+                CoopLog.warn(CoopBaseAuthority.class, "Failed to move mirrored base in " + record.systemId(), ex);
+                result = PlaceResult.UNCHANGED;
+            }
+            if (result == PlaceResult.MOVED || result == PlaceResult.APPROXIMATE) {
+                moved++;
+            }
+            if (result == PlaceResult.APPROXIMATE && approximateKeys != null) {
+                approximateKeys.add(key);
+            }
+        }
+        return moved;
+    }
+
+    /** What {@link BaseWorld#place} did. */
+    public enum PlaceResult {
+        /** Already where the host has it, no local copy, or nothing to read. */
+        UNCHANGED,
+        /** Moved onto the host's exact orbit and name. */
+        MOVED,
+        /** The host's orbit focus is not in this game; placed at the host's position instead. */
+        APPROXIMATE
+    }
+
     private static boolean construct(BaseWorld world, CoopBaseRecord record, Set<String> failedKeys) {
         if (world.create(record)) {
             return true;
@@ -668,15 +733,24 @@ public final class CoopBaseAuthority {
 
         /** End every {@code PirateActivityIntel} the mirrored bases spawned. */
         void endDerivedActivityIntel();
+
+        /**
+         * Move the local copy of this base to {@code desired.place()}: its name, orbit focus, radius,
+         * period and angle (advanced to now). A world that cannot move bases leaves them.
+         */
+        default PlaceResult place(CoopBaseRecord desired) {
+            return PlaceResult.UNCHANGED;
+        }
     }
 
     /**
      * Engine-typed {@link BaseWorld}. Instantiated only on the guest, only while a session is live.
      *
-     * <p><b>Accepted divergence:</b> the constructors roll their own orbit, name and commander from
-     * {@code Misc.random} and mint their own {@code genUID} market, so the guest's copy of a base sits
-     * somewhere else in the same system under a different name. System, faction and strength — the
-     * things that drive gameplay — are what this replicates.
+     * <p>The constructors roll their own orbit, name and commander from {@code Misc.random} and mint
+     * their own {@code genUID} market, so the guest's copy of a base is first built somewhere else in
+     * the same system under a different name. {@link #place} then moves it to the host's name and
+     * orbit. <b>Accepted divergence:</b> the base commander (a person rolled in the constructor) is
+     * still the guest's own.
      */
     private static final class SectorBaseWorld implements BaseWorld {
         private final SectorAPI sector;
@@ -779,6 +853,45 @@ public final class CoopBaseAuthority {
                 }
             }
             return false;
+        }
+
+        @Override
+        public PlaceResult place(CoopBaseRecord desired) {
+            CoopBasePlace want = desired.place();
+            if (!want.known()) {
+                return PlaceResult.UNCHANGED;
+            }
+            for (Object base : liveBaseIntel()) {
+                CoopBaseRecord local = toRecord(base);
+                if (local == null || !local.sameIdentity(desired)) {
+                    continue;
+                }
+                SectorEntityToken entity = baseEntity(base);
+                if (entity == null) {
+                    return PlaceResult.UNCHANGED;
+                }
+                float angleNow = want.angleAfter(elapsedDaysSince(sector, want.stamp()));
+                if (!want.differsFrom(local.place(), angleNow)) {
+                    return PlaceResult.UNCHANGED;
+                }
+                PlaceResult result = moveTo(entity, marketOf(base), want, angleNow);
+                CoopLog.info(CoopBaseAuthority.class, "Coop moved the mirrored " + desired.kind() + " base in "
+                        + desired.systemId() + " to the host's " + (result == PlaceResult.APPROXIMATE
+                        ? "position (its orbit focus " + want.focusId() + " is not in this game)" : "orbit")
+                        + (want.name().isEmpty() ? "" : ", named " + want.name()));
+                return result;
+            }
+            return PlaceResult.UNCHANGED;
+        }
+
+        private static MarketAPI marketOf(Object base) {
+            if (base instanceof PirateBaseIntel pirate) {
+                return pirate.getMarket();
+            }
+            if (base instanceof LuddicPathBaseIntel path) {
+                return path.getMarket();
+            }
+            return null;
         }
 
         @Override
@@ -901,7 +1014,7 @@ public final class CoopBaseAuthority {
                     return null;
                 }
                 return CoopBaseRecord.pirate(CoopLocations.keyOf(system), factionId(pirate.getMarket()),
-                        tier.name(), marketId(pirate.getMarket()));
+                        tier.name(), marketId(pirate.getMarket())).withPlace(placeOf(pirate.getEntity()));
             }
             if (intel instanceof LuddicPathBaseIntel path) {
                 if (path.isEnding() || path.isEnded()) {
@@ -912,12 +1025,108 @@ public final class CoopBaseAuthority {
                     return null;
                 }
                 return CoopBaseRecord.pather(CoopLocations.keyOf(system), factionId(path.getMarket()),
-                        path.isLarge(), marketId(path.getMarket()));
+                        path.isLarge(), marketId(path.getMarket())).withPlace(placeOf(path.getEntity()));
             }
         } catch (RuntimeException | LinkageError ex) {
             CoopLog.warn(CoopBaseAuthority.class, "Failed to read base intel", ex);
         }
         return null;
+    }
+
+    /**
+     * Where this engine put a base's station and what it called it, stamped with the campaign clock;
+     * {@link CoopBasePlace#NONE} with no entity or on any engine error (a placement is a nicety, never
+     * a reason to drop the base from the set).
+     */
+    static CoopBasePlace placeOf(SectorEntityToken entity) {
+        if (entity == null) {
+            return CoopBasePlace.NONE;
+        }
+        try {
+            SectorEntityToken focus = entity.getOrbitFocus();
+            Vector2f at = entity.getLocation();
+            SectorAPI sector = Global.getSector();
+            long stamp = sector == null || sector.getClock() == null ? 0L : sector.getClock().getTimestamp();
+            String name = entity.getName() == null ? "" : entity.getName();
+            if (focus == null || focus.getId() == null) {
+                return new CoopBasePlace(name, "", 0f, 0f, 0f, stamp,
+                        at == null ? 0f : at.x, at == null ? 0f : at.y);
+            }
+            return new CoopBasePlace(name, focus.getId(), entity.getCircularOrbitRadius(),
+                    entity.getCircularOrbitPeriod(), entity.getCircularOrbitAngle(), stamp,
+                    at == null ? 0f : at.x, at == null ? 0f : at.y);
+        } catch (RuntimeException | LinkageError ex) {
+            CoopLog.warn(CoopBaseAuthority.class, "Failed to read a base's placement", ex);
+            return CoopBasePlace.NONE;
+        }
+    }
+
+    /**
+     * Moves one mirrored base's station (and market name) onto the host's placement, {@code angleNow}
+     * being the host's angle advanced to now. Package-private for the proxy-entity tests.
+     */
+    static PlaceResult moveTo(SectorEntityToken entity, MarketAPI market, CoopBasePlace want, float angleNow) {
+        if (!want.name().isEmpty()) {
+            entity.setName(want.name());
+            if (market != null) {
+                market.setName(want.name());
+            }
+        }
+        if (!want.orbits()) {
+            entity.setFixedLocation(want.x(), want.y());
+            return PlaceResult.MOVED;
+        }
+        LocationAPI location = entity.getContainingLocation();
+        SectorEntityToken focus = location == null ? null : location.getEntityById(want.focusId());
+        float spin = spinOf(entity);
+        if (focus != null) {
+            orbit(entity, focus, angleNow, want.radius(), want.periodDays(), spin);
+            return PlaceResult.MOVED;
+        }
+        // The focus is not a seed-generated entity here (a terrain field, say). Put the base where
+        // the host had it at the stamp, orbiting the system's centre at that distance.
+        SectorEntityToken center = location instanceof StarSystemAPI system ? system.getCenter() : null;
+        if (center == null) {
+            entity.setFixedLocation(want.x(), want.y());
+            return PlaceResult.APPROXIMATE;
+        }
+        Vector2f c = center.getLocation();
+        float dx = want.x() - c.x;
+        float dy = want.y() - c.y;
+        float radius = (float) Math.sqrt(dx * dx + dy * dy);
+        float angle = (float) Math.toDegrees(Math.atan2(dy, dx));
+        orbit(entity, center, CoopBasePlace.normalize(angle + angleNow - want.angle()), radius,
+                want.periodDays(), spin);
+        return PlaceResult.APPROXIMATE;
+    }
+
+    /** Vanilla's {@code BaseThemeGenerator.convertOrbitWithSpin}, keeping this station's spin. */
+    static void orbit(SectorEntityToken entity, SectorEntityToken focus, float angle, float radius,
+                      float period, float spin) {
+        entity.setCircularOrbitWithSpin(focus, angle, radius, period, spin, spin);
+        if (entity.getOrbit() instanceof CircularOrbitWithSpinAPI withSpin) {
+            withSpin.setSpinVel(spin);
+        }
+    }
+
+    /** The station's current spin; vanilla's base stations spin at -5 degrees a day. */
+    static float spinOf(SectorEntityToken entity) {
+        if (entity.getOrbit() instanceof CircularOrbitWithSpinAPI withSpin) {
+            return withSpin.getSpinVel();
+        }
+        return -5f;
+    }
+
+    /** Game days since {@code stamp} on this engine's clock; 0 when unreadable. */
+    static float elapsedDaysSince(SectorAPI sector, long stamp) {
+        try {
+            if (sector == null || sector.getClock() == null || stamp == 0L) {
+                return 0f;
+            }
+            return sector.getClock().getElapsedDaysSince(stamp);
+        } catch (RuntimeException | LinkageError ex) {
+            return 0f;
+        }
     }
 
     private static String factionId(MarketAPI market) {

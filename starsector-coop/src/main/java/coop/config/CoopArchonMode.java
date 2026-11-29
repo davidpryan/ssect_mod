@@ -56,7 +56,8 @@ public final class CoopArchonMode {
             CoopOptionsRegistry.SHARED_FLEET_DOCTRINE,
             CoopOptionsRegistry.SHARED_CONTACTS,
             CoopOptionsRegistry.LISTEN_IN,
-            CoopOptionsRegistry.PARTNER_INVENTORY);
+            CoopOptionsRegistry.PARTNER_INVENTORY,
+            CoopOptionsRegistry.GUEST_SUPPORT_FLEETS);
 
     /** The boolean rules Archon mode turns on. */
     public static final Set<String> COVERED = Set.copyOf(COVERED_ORDER);
