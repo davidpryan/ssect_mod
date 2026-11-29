@@ -3,6 +3,8 @@
 For Starsector **0.98.5a-RC9** on a Mac. One script, `archon-coop/mac/coop-mac.sh`, does the build,
 the install and the two-window setup. `coop-mac.sh help` lists every command.
 
+Two players, each on their own Mac, only need the short guide in `PLAY_ON_TWO_MACS.md`.
+
 ## The short way (two windows on one Mac)
 
 After the one-time setup in section 0, these are the only commands you need:

@@ -1,0 +1,88 @@
+# Play co-op on two Macs
+
+A short guide for two players, each on their own Mac. One player hosts and the other joins. Every
+command runs in Terminal, from the `ssect_mod` folder. Building from source, two windows on one Mac
+and a partner on Windows are in `MAC_QUICKSTART.md`.
+
+## What both players need
+
+- Starsector **0.98.5a-RC9** in `/Applications`. Start it once and quit, so its `mods` folder exists.
+- **LazyLib** and **LunaLib**, from their forum threads. With Nexerelin, add **MagicLib** too.
+- The build tools: run `xcode-select --install`, then `brew install --cask temurin@17`.
+- If you live in different houses: **Tailscale** from <https://tailscale.com/download>, signed in on
+  both Macs and on the same tailnet. In the same house you can skip it.
+
+## 1. Install (both Macs)
+
+```sh
+cd ~ && git clone https://github.com/whryan/ssect_mod.git && cd ssect_mod
+./archon-coop/mac/coop-mac.sh check
+```
+
+`check` prints where the game's `mods` folder is. Unzip LazyLib and LunaLib into it, then run:
+
+```sh
+./archon-coop/mac/coop-mac.sh install
+```
+
+The first run takes a few minutes. Both players must build the same version of the code. Before
+every session where either of you updated, both run `git pull` and then `install` again.
+
+## 2. Set up the host
+
+```sh
+./archon-coop/mac/coop-mac.sh role /Applications/Starsector.app host
+./archon-coop/mac/coop-mac.sh seed new     # only before a new campaign
+./archon-coop/mac/coop-mac.sh address      # the address your partner types
+```
+
+Send your partner two things: the address (Tailscale's starts with `100.`) and the seed that
+`seed new` printed. To use a password, run
+`./archon-coop/mac/coop-mac.sh password /Applications/Starsector.app <password> <your name>`.
+
+## 3. Set up the guest
+
+```sh
+./archon-coop/mac/coop-mac.sh role /Applications/Starsector.app guest <host's address>
+./archon-coop/mac/coop-mac.sh seed <host's seed>
+```
+
+If the host set a password, run the same `password` command with the same password and your own
+name.
+
+## 4. Connect (the host goes first)
+
+1. Both open Starsector the usual way. In the launcher, check that **LazyLib**, **LunaLib**,
+   **Cooperative Combat** and **Starsector Coop V1** are ticked, then press **Play**.
+2. **Host:** start a **New Game**. Its last option reads **Continue (host coop game on port 7777)**.
+   To carry on an old campaign, use **Load Game** and pick your co-op save. The first time you host,
+   macOS asks whether java may accept incoming connections. Choose **Allow**.
+3. **Guest:** start a **New Game**. Its last option reads **Continue (join coop host ...)**. To carry
+   on an old campaign, use **Load Game** and pick your newest co-op save.
+4. The co-op lobby opens in both games. The guest presses **Ready**, then the host presses
+   **Start session**. Play starts after a three second countdown.
+
+It worked if the status line in the corner reads `HOST · session active` on one Mac and
+`GUEST · session active` on the other, and both maps show the same sector.
+
+The shared rules are under Intel (`E`), the **Coop** tag, **Coop Options**. Archon mode is on by
+default and only the host can change it.
+
+## Next time
+
+Both load your co-op saves, host first. If the two saves are not a pair, the game says which one is
+older and which save to load. Only a brand-new campaign needs `seed new` again, with the guest setting
+the same seed.
+
+If you ever ran test tools on your Mac, run `./archon-coop/mac/coop-mac.sh testoff` before playing
+for real.
+
+## If it does not connect
+
+| What you see | What to do |
+| --- | --- |
+| The guest is refused because the two games' mods differ | Both run `git pull` and `install`, then try again |
+| The guest is refused with `password rejected` | Use the same password on both Macs, or none on both |
+| A seed mismatch dialog | The guest starts a new game with the host's seed: `seed <host's seed>`, then **New Game** |
+| The guest waits and nothing happens | Check the address. With Tailscale, both Macs must show it as connected. The host must have allowed java to accept connections |
+| Anything else | Both run `./archon-coop/mac/coop-mac.sh logs` and send the zip it puts on the Desktop |
