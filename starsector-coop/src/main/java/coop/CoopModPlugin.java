@@ -751,6 +751,10 @@ public class CoopModPlugin extends BaseModPlugin {
         CoopSessionStatsIntel.clearSource();
         // Same shape for the stall hook: with no pump there is nothing to route beforeGameSave to.
         CoopStallNotice.setActive(null);
+        // Listen in: the L key and the agent bridge reach the session's conversation share through
+        // this static. The new pump installs its own on its first frame; until then the outgoing
+        // pump's must not answer a key press with the previous game's partner.
+        coop.convo.CoopConvo.install(null);
     }
 
     @Override

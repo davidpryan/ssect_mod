@@ -55,6 +55,7 @@ still owed, and it has not yet been played Mac to Windows over the internet.
 | Shared custom production: one order book either player edits; the host's game produces and pays it once | `coop.colony.CoopProductionShare` + `CoopProductionHold`, host policy `coop.sharedProduction` | on (Archon mode) |
 | Shared colony administrators: one roster either player hires from, lets go or assigns; salaries paid once | `coop.colony.CoopAdminShare`, host policy `coop.sharedAdmins` | on (Archon mode) |
 | A construction the engine drops from a colony's queue refunds once between both games, not once per game | `coop.colony.CoopConstructionRefunds` | always in a session |
+| Colony crisis meter for the guest: a read-only copy of the host's meter on the guest's intel screen (progress, what is coming, the factors, the hardest-hit systems); the crises still run only on the host | `coop.colony.CoopCrisisMeter` + `Sync` + `Intel`, an optional `crisis` field on `EXPEDITION_WARNING`, host policy `coop.sharedCrisisMeter` | on (Archon mode) |
 | Listen in: while one player is in a conversation (a bar visit, a contact, a mission talk, a market or planet dialog, a fleet encounter), the other presses L to open a live, read-only copy of it: the text as it comes, who is talking, the options, and the partner's pick as it happens. Clicking an option in the copy suggests it; it flashes on the partner's screen with a line saying so | `coop.convo` (`CoopConvo` ticked by the pump, `CoopConvoMirrorDialog` the copy), `CONVO_VIEW` / `CONVO_LISTEN` / `CONVO_SUGGEST`, host policy `coop.listenIn`, client key `coop.listenKey` | on (Archon mode) |
 
 Everything already shared stays as shipped: planets, colonies and raids, station storage (also how
@@ -510,6 +511,28 @@ Compiled against the RC9 game jars; unit-tested (`CoopFactionShareTest`, `CoopFa
 blueprint, a design and an order both ways (`coopbot drive`, verbs `factionshare`, `blueprint`,
 `savedesign`, `production`). Not yet run in a game.
 
+## Colony crisis meter for the guest (`coop.sharedCrisisMeter`)
+
+william's decision (2026-11-29): the guest sees a read-only copy of the host's colony crisis meter.
+Vanilla's meter (`HostileActivityEventIntel`) is a simulation: its progress rolls crises and launches
+raids and expeditions, so the guest's own meter stays ended (`CoopNpcFleetSuppressor`) and only the
+host's game runs one. The copy is what that meter shows, read on the host and drawn on the guest.
+
+- Host: every 5 s, `CoopCrisisMeterSync.captureHostBlob` reads progress, the maximum, the month's
+  change, the stages (and the threat a randomized stage rolled), the factor table (monthly and
+  one-time) and up to four hardest-hit systems with their danger and main threats. Only getters.
+- Wire: an optional `crisis` field on `EXPEDITION_WARNING`, so it shares that message's reliable
+  resend, session-edge rebroadcast and guest reconcile. The empty string is no meter (no colonies yet,
+  the rule off, or Archon mode off) and takes the guest's page down. A failed read keeps the last meter.
+- Guest: one `CoopCrisisMeterIntel` page under Colonies and Coop, a plain intel entry (not a
+  `BaseEventIntel`), so nothing on the guest can move the meter. It stores the blob as one string,
+  ends itself after 10 days with no session, and session end removes it. No pop-up when it appears.
+- Not shown: the meter's bar graphic and its story-point "escalate" button, which only make sense on
+  the meter that runs.
+
+Compiled against the RC9 game jars; unit-tested (`CoopCrisisMeterTest`, `CoopCrisisMeterSyncTest`,
+`CoopCampaignReplicatorCrisisMeterTest`). Not yet run in a game: checks CM1 to CM3 below.
+
 ## Joint battle flow
 
 1. Partner turns on `coop_ally` (Fight Alongside) and `coop_follow` (Follow Partner). Either
@@ -929,3 +952,26 @@ in a game.
 | 82 | Same, but the guest loads the co-op save before that one | both get a message once the lobby closes: the guest's says `your save is older than the host's` with both game dates and names its matching save; the host's says `<guest> loaded an older save than yours`; the session still starts; log `Coop save pairing GUEST_OLDER` |
 | 83 | The host loads an older save than the guest's newest | the host reads `you loaded an older save than <guest>` and the guest `the host loaded an older save than yours`, each naming the save from the later date |
 | 84 | Play 20 minutes together, then search the guest log for `Coop state check` | no `still differing` line; any `differ from the host this time` line is followed within a minute by quiet, or by `repair requested` and then `back in step` |
+
+The state check also covers the newer shared state (2026-11-29): `kn` shared knowledge (abilities,
+entered systems, faction look, doctrine), `fs` the shared faction share and `ms` shared missions. These
+three never warn anyone. `kn` and `ms` are repaired by both sides sending their full set again; `fs` is
+only logged, because forcing a baseline would pick a winner between two players' edits. A domain that
+still differs after three repairs (or two checks, for `fs`) is logged once as `left alone` and checked
+again until it matches. A partner who loads an older save no longer stalls the shared topography bar.
+Compiled and unit-tested against the RC9 game jars; not yet run in a game.
+
+| # | Check | Pass looks like |
+| --- | --- | --- |
+| SD1 | With all Archon rules on, play 20 minutes together (learn an ability, enter a new system, accept a mission, save a ship design), then search both logs for `Coop state check` | no `left alone` line; any `kn`, `fs` or `ms` in `differ from the host this time` is followed by quiet or by `back in step`; no on-screen state-check warning names shared knowledge, the shared faction or shared missions |
+| SD2 | The guest takes one topographic reading with the host connected; the guest quits without saving, loads the save from before it, reconnects and takes another reading | the host's bar rises by the second reading's amount at once (it does not wait until the guest's total passes the first one); both bars equal |
+| SD3 | Visit a temporary system together (a hyperspace storm pocket or a quest system), then search the guest log for `Coop state check` | no `left alone: kn`; if one appears, send the log, since entered-system ids may differ between the two games |
+
+Colony crisis meter for the guest (2026-11-29). Compiled and unit-tested against the RC9 game jars; not
+yet run in a game. Unverified: the exact text vanilla's factors and threats give for their names.
+
+| # | Check | Pass looks like |
+| --- | --- | --- |
+| CM1 | The host founds a colony and lets a month pass; the guest opens Intel, the Colonies tag | an entry `Colony Crises (host's meter)` with the same progress as the host's own Colony Crises page, the same monthly factors, and the systems the host's page lists; host log `Coop sent EXPEDITION_WARNING ... crisisMeter=yes`, guest log `Coop crisis meter page: SHOW` |
+| CM2 | Let time pass until the host's meter moves | the guest's progress follows within a few seconds of the host's page changing; nothing on the guest's page can be clicked to change it |
+| CM3 | Host: Coop Options, `Colony crisis meter for the guest` off | the guest's page goes within a few seconds (guest log `Coop crisis meter page: CLEAR`); on again brings it back |

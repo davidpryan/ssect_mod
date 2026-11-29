@@ -76,6 +76,8 @@ import coop.colony.CoopColonyManagement;
 import coop.colony.CoopColonySync;
 import coop.colony.CoopExpeditionWarning;
 import coop.colony.CoopExpeditionWarningSync;
+import coop.colony.CoopCrisisMeter;
+import coop.colony.CoopCrisisMeterSync;
 import coop.colony.CoopRaidOutcomeSync;
 import coop.debug.CoopOwnFleetProbe;
 import coop.fleet.CoopGuestMirrorHandle;
@@ -440,6 +442,13 @@ public final class CoopCampaignReplicator
     private List<CoopExpeditionWarning> desiredWarnings = List.of();
     private boolean desiredWarningsReceived;
     private long nextWarningReconcileAtMillis;
+    // Archon track, coop.sharedCrisisMeter: the host's colony crisis meter rides the same message
+    // (CoopCrisisMeter). Host: the last read, refreshed on its own slower tick. Guest: the last blob
+    // received, which the read-only page follows. "" is no meter.
+    private String crisisBlob = "";
+    private long nextCrisisReadAtMillis;
+    private java.util.function.Supplier<String> crisisSource = CoopCrisisMeterSync::captureHostBlob;
+    private String desiredCrisis = "";
 
     // Archon track, shared host bounties (Phase 34 design): the host reads its vanilla person bounties
     // on a slow tick and sends the whole set on change; the guest reconciles its own entries against
@@ -698,6 +707,8 @@ public final class CoopCampaignReplicator
         resetExpeditionWarningStreams();
         desiredWarnings = List.of();
         desiredWarningsReceived = false;
+        desiredCrisis = "";
+        crisisBlob = "";
         // The shared bounties are coop-owned intel too, and a solo load must not show them.
         clearMirroredBounties(sector);
         resetBountyStreams();
@@ -1196,6 +1207,19 @@ public final class CoopCampaignReplicator
     private boolean relationSetOwed = true;
 
     /**
+     * Archon track shared knowledge, which the pump owns: this side's {@code kn} digest, and the
+     * state check's repair, which makes this side send its whole {@code KNOWLEDGE_SET} again.
+     */
+    private java.util.function.Supplier<String> knowledgeDigest = () -> "";
+    private Runnable knowledgeResend = () -> { };
+
+    /** Wired by the pump, which owns {@code CoopSharedKnowledge}. */
+    public void setSharedKnowledgeCheck(java.util.function.Supplier<String> digest, Runnable resend) {
+        this.knowledgeDigest = digest == null ? () -> "" : digest;
+        this.knowledgeResend = resend == null ? () -> { } : resend;
+    }
+
+    /**
      * Host, every frame: the session's relation set first, then once a minute the digest of every
      * shared part of the game this engine can read now. The first digest waits one interval, so the
      * session's opening burst (seeds, baselines, the relation set itself) has landed before it.
@@ -1263,7 +1287,32 @@ public final class CoopCampaignReplicator
         } catch (RuntimeException | LinkageError ex) {
             CoopStateDigest.warnFailure("could not read this game's state", ex);
         }
+        putSharedStateDigests(out);
         return out;
+    }
+
+    /**
+     * The Archon track's newer shared state (knowledge, the shared faction, missions), each read on
+     * its own so one that cannot be read leaves the others in. All three are log only: see
+     * {@link CoopStateDigest.Domain#KNOWLEDGE}.
+     */
+    private void putSharedStateDigests(Map<CoopStateDigest.Domain, String> out) {
+        putDigest(out, CoopStateDigest.Domain.KNOWLEDGE, knowledgeDigest);
+        putDigest(out, CoopStateDigest.Domain.FACTION, factionShare::checkDigest);
+        putDigest(out, CoopStateDigest.Domain.MISSIONS,
+                () -> sharedMissions.checkDigest(isHost(), sharedMissionsEnabled()));
+    }
+
+    private static void putDigest(Map<CoopStateDigest.Domain, String> out, CoopStateDigest.Domain domain,
+                                  java.util.function.Supplier<String> digest) {
+        try {
+            String value = digest.get();
+            if (value != null && !value.isEmpty()) {
+                out.put(domain, value);
+            }
+        } catch (RuntimeException | LinkageError ex) {
+            CoopStateDigest.warnFailure("could not read " + domain.label(), ex);
+        }
     }
 
     private static void putCounter(Map<CoopStateDigest.Domain, String> out, CoopStateDigest.Domain domain,
@@ -1339,6 +1388,13 @@ public final class CoopCampaignReplicator
             if (outcome.repair().contains(CoopStateDigest.Domain.XP)) {
                 lastXpRaiseMillis = 0L; // shared XP is raised by whoever is ahead, so this side too
             }
+            // Knowledge and missions travel both ways, so the guest sends its own state again too.
+            if (outcome.repair().contains(CoopStateDigest.Domain.KNOWLEDGE)) {
+                knowledgeResend.run();
+            }
+            if (outcome.repair().contains(CoopStateDigest.Domain.MISSIONS)) {
+                sharedMissions.resend();
+            }
             if (!outcome.warn().isEmpty()) {
                 warnStateCheck(outcome.warn(), false);
             }
@@ -1379,6 +1435,10 @@ public final class CoopCampaignReplicator
                             npcMarketSync.rearm(true);
                         }
                     }
+                    case KNOWLEDGE -> knowledgeResend.run();
+                    case MISSIONS -> sharedMissions.resend();
+                    // FACTION is never repaired (Domain.repairs() is false): a forced baseline would
+                    // pick a winner between two edits of one order book or design without a word.
                     default -> {
                     }
                 }
@@ -4890,15 +4950,56 @@ public final class CoopCampaignReplicator
             // tell the guest to drop every warning it is showing.
             return;
         }
-        String hash = CoopExpeditionWarning.setHash(warnings);
+        refreshCrisisMeter(nowMillis);
+        String hash = CoopExpeditionWarning.setHash(warnings) + "|" + CoopCrisisMeter.hashOf(crisisBlob);
         if (hash.equals(lastWarningSetHash)) {
             return;
         }
         lastWarningSetHash = hash;
         send(CoopMessages.expeditionWarning(session.sessionId(), service.nextSeq(), nowMillis,
-                CoopExpeditionWarning.encodeSet(warnings)));
+                CoopExpeditionWarning.encodeSet(warnings), crisisBlob));
         CoopLog.info(CoopCampaignReplicator.class,
-                "Coop sent EXPEDITION_WARNING warnings=" + warnings.size());
+                "Coop sent EXPEDITION_WARNING warnings=" + warnings.size()
+                        + " crisisMeter=" + (crisisBlob.isEmpty() ? "none" : "yes"));
+    }
+
+    /**
+     * Host: reads the colony crisis meter on its own slow tick. Rule off means no meter (the guest's
+     * page goes); a read that fails keeps the last one rather than clearing the guest's page.
+     */
+    private void refreshCrisisMeter(long nowMillis) {
+        if (nowMillis < nextCrisisReadAtMillis) {
+            return;
+        }
+        nextCrisisReadAtMillis = nowMillis + CoopCrisisMeterSync.HOST_POLL_INTERVAL_MILLIS;
+        if (!sharedCrisisMeterEnabled()) {
+            crisisBlob = "";
+            return;
+        }
+        String read = crisisSource.get();
+        if (read != null) {
+            crisisBlob = read;
+        }
+    }
+
+    /** {@code coop.sharedCrisisMeter} under Archon mode. Read on the host; the guest shows what arrives. */
+    private static boolean sharedCrisisMeterEnabled() {
+        try {
+            return coop.config.CoopArchonMode.on(coop.config.CoopOptionsPolicy.active(),
+                    coop.config.CoopOptionsRegistry.SHARED_CRISIS_METER);
+        } catch (RuntimeException | LinkageError ex) {
+            return false;
+        }
+    }
+
+    /** Test seam: where the host reads its crisis meter blob from. */
+    public void setCrisisMeterSource(java.util.function.Supplier<String> source) {
+        this.crisisSource = source == null ? CoopCrisisMeterSync::captureHostBlob : source;
+    }
+
+    /** Test/diagnostic seam: the crisis meter blob the guest's page follows ("" is none). */
+    public String desiredCrisisMeter() {
+        return desiredCrisis;
     }
 
     private void tickExpeditionWarningGuest() {
@@ -4923,6 +5024,11 @@ public final class CoopCampaignReplicator
                 CoopLog.info(CoopCampaignReplicator.class,
                         "Coop reconciled expedition warnings " + summary);
             }
+            CoopCrisisMeterSync.Action crisis = CoopCrisisMeterSync.apply(
+                    new CoopCrisisMeterSync.SectorMeterWorld(intel), desiredCrisis);
+            if (crisis == CoopCrisisMeterSync.Action.SHOW || crisis == CoopCrisisMeterSync.Action.CLEAR) {
+                CoopLog.info(CoopCampaignReplicator.class, "Coop crisis meter page: " + crisis);
+            }
         } finally {
             replayGuard.end();
         }
@@ -4939,6 +5045,7 @@ public final class CoopCampaignReplicator
         }
         desiredWarnings = CoopExpeditionWarning.decodeSet(
                 CoopMessages.requiredPayloadString(message, "warnings"));
+        desiredCrisis = CoopMessages.optionalPayloadString(message, "crisis", "");
         desiredWarningsReceived = true;
         // Reconcile on the very next tick rather than waiting out the low-rate interval.
         nextWarningReconcileAtMillis = 0L;
@@ -4958,6 +5065,7 @@ public final class CoopCampaignReplicator
         nextWarningPollAtMillis = 0L;
         nextWarningReconcileAtMillis = 0L;
         lastWarningSetHash = "";
+        nextCrisisReadAtMillis = 0L;
     }
 
     private void clearMirroredExpeditionWarnings(SectorAPI sector) {
@@ -4970,6 +5078,10 @@ public final class CoopCampaignReplicator
             if (cleared > 0) {
                 CoopLog.info(CoopCampaignReplicator.class,
                         "Coop cleared " + cleared + " mirrored expedition warnings on session end");
+            }
+            // The crisis meter page is coop-owned intel with no meaning outside a session too.
+            if (new CoopCrisisMeterSync.SectorMeterWorld(intel).clearAll() > 0) {
+                CoopLog.info(CoopCampaignReplicator.class, "Coop cleared the crisis meter page on session end");
             }
         } catch (RuntimeException | LinkageError ex) {
             CoopLog.warn(CoopCampaignReplicator.class,

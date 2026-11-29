@@ -1043,6 +1043,10 @@ public class CoopNetPump implements EveryFrameScript {
                 () -> service.role() == CoopConnectionRole.HOST && pauseCoordinator.guestScreenPauseIntent());
         // Join partner at station: the host reads both players' docks off its own interaction gate.
         this.campaignReplicator.setTeleportStationState(this::hostPartnerSharedStation, this::hostOwnSharedStation);
+        // The periodic state check covers shared knowledge too; the pump owns it, so it lends the
+        // replicator its digest and its resend (read through the field, which a test may replace).
+        this.campaignReplicator.setSharedKnowledgeCheck(() -> sharedKnowledge.checkDigest(),
+                () -> sharedKnowledge.rearm());
         installJointHooks();
         // S5-A: a PING answered across a battle times a stopped pump, not the link. The bridge is the
         // only thing that knows a battle is open on either side, so it supplies that state here rather

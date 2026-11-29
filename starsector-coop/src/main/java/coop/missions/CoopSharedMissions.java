@@ -368,6 +368,32 @@ public final class CoopSharedMissions {
 
     // ---- Reads -----------------------------------------------------------------------------------
 
+    /**
+     * This side's value for the periodic state check ({@code CoopStateDigest.Domain.MISSIONS}): the
+     * host's missions and then the guest's, each as one short hash, the side's own set as it last
+     * sent it and the partner's as it last arrived. Both games end on the same two hashes once every
+     * {@code MISSION_SET} has landed. Empty while the rule is off or before the partner's first set.
+     */
+    public String checkDigest(boolean isHost, boolean policyOn) {
+        if (!policyOn || !partnerReceived) {
+            return "";
+        }
+        String own = shortHash(ownSent);
+        String theirs = shortHash(partner);
+        return isHost ? own + "." + theirs : theirs + "." + own;
+    }
+
+    /** The state check's repair: the next poll sends this side's whole set again, changed or not. */
+    public void resend() {
+        lastSentHash = "";
+        nextPollAtMillis = 0L;
+    }
+
+    private static String shortHash(List<CoopSharedMission> records) {
+        String hash = CoopSharedMission.setHash(records);
+        return hash.length() > 16 ? hash.substring(0, 16) : hash;
+    }
+
     /** The partner's set as last received. */
     public List<CoopSharedMission> partnerMissions() {
         return partner;

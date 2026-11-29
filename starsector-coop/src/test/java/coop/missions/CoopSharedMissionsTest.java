@@ -223,6 +223,37 @@ class CoopSharedMissionsTest {
     }
 
     @Test
+    void theStateCheckDigestMatchesOnBothGamesOnceEachSetHasLanded() {
+        wire();
+        assertEquals("", hostSide.checkDigest(true, true), "nothing to compare before the partner's first set");
+        hostGame.intel.add(new TestJob(500L));
+        guestGame.intel.add(new TestJob(700L));
+        step(0L);
+
+        String onHost = hostSide.checkDigest(true, true);
+        String onGuest = guestSide.checkDigest(false, true);
+        assertFalse(onHost.isEmpty());
+        assertEquals(onHost, onGuest, "host's set then guest's, on both games");
+        assertEquals("", hostSide.checkDigest(true, false), "rule off: not compared");
+
+        // The guest's next set is lost on the way: the two disagree until the repair resends it.
+        TestJob second = new TestJob(900L);
+        guestGame.intel.add(second);
+        guestLink.to = null;
+        step(CoopSharedMissionSync.POLL_INTERVAL_MILLIS);
+        assertFalse(hostSide.checkDigest(true, true).equals(guestSide.checkDigest(false, true)));
+        guestLink.to = hostSide;
+        step(CoopSharedMissionSync.POLL_INTERVAL_MILLIS);
+        assertFalse(hostSide.checkDigest(true, true).equals(guestSide.checkDigest(false, true)),
+                "an unchanged set is not sent again by itself");
+        int sentBefore = guestLink.sent.size();
+        guestSide.resend();
+        step(CoopSharedMissionSync.POLL_INTERVAL_MILLIS);
+        assertEquals(sentBefore + 1, guestLink.sent.size(), "the repair sends the whole set again");
+        assertEquals(hostSide.checkDigest(true, true), guestSide.checkDigest(false, true));
+    }
+
+    @Test
     void theGuestsJobsShowOnTheHostTheSameWay() {
         wire();
         guestGame.intel.add(new TestJob(700L));

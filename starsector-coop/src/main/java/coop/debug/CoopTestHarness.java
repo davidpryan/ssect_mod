@@ -115,7 +115,7 @@ public final class CoopTestHarness {
             CoopOptionsRegistry.FREE_RESPEC, CoopOptionsRegistry.ALLY_RECOVERY,
             CoopOptionsRegistry.SHARED_DESIGNS, CoopOptionsRegistry.SHARED_BLUEPRINTS,
             CoopOptionsRegistry.SHARED_PRODUCTION, CoopOptionsRegistry.SHARED_ADMINS,
-            CoopOptionsRegistry.SHARED_MISSIONS,
+            CoopOptionsRegistry.SHARED_CRISIS_METER, CoopOptionsRegistry.SHARED_MISSIONS,
             CoopOptionsRegistry.GUEST_QUESTS, CoopOptionsRegistry.GUEST_FACTION_ACTIONS,
             CoopOptionsRegistry.SHARE_STATIONS,
             CoopOptionsRegistry.NEXERELIN_COMPAT, CoopOptionsRegistry.SHARED_ABILITIES,

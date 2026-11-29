@@ -43,6 +43,7 @@ public final class CoopArchonMode {
             CoopOptionsRegistry.SHARED_BLUEPRINTS,
             CoopOptionsRegistry.SHARED_PRODUCTION,
             CoopOptionsRegistry.SHARED_ADMINS,
+            CoopOptionsRegistry.SHARED_CRISIS_METER,
             CoopOptionsRegistry.SHARED_MISSIONS,
             CoopOptionsRegistry.GUEST_QUESTS,
             CoopOptionsRegistry.GUEST_FACTION_ACTIONS,

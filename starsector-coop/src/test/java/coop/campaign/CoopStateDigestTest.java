@@ -63,6 +63,24 @@ class CoopStateDigestTest {
         assertEquals("xp", CoopStateDigest.Domain.XP.code());
         assertEquals("sp", CoopStateDigest.Domain.STORY_POINTS.code());
         assertEquals("mkt", CoopStateDigest.Domain.MARKETS.code());
+        assertEquals("kn", CoopStateDigest.Domain.KNOWLEDGE.code());
+        assertEquals("fs", CoopStateDigest.Domain.FACTION.code());
+        assertEquals("ms", CoopStateDigest.Domain.MISSIONS.code());
+    }
+
+    @Test
+    void theNewerSharedStateIsLogOnlyAndTheFactionIsNeverRepaired() {
+        for (CoopStateDigest.Domain domain : List.of(CoopStateDigest.Domain.RELATIONS,
+                CoopStateDigest.Domain.STANDINGS, CoopStateDigest.Domain.TREASURY, CoopStateDigest.Domain.XP,
+                CoopStateDigest.Domain.STORY_POINTS, CoopStateDigest.Domain.MARKETS)) {
+            assertTrue(domain.warns() && domain.repairs(), domain + " keeps its warning");
+        }
+        assertFalse(CoopStateDigest.Domain.KNOWLEDGE.warns());
+        assertTrue(CoopStateDigest.Domain.KNOWLEDGE.repairs());
+        assertFalse(CoopStateDigest.Domain.MISSIONS.warns());
+        assertTrue(CoopStateDigest.Domain.MISSIONS.repairs());
+        assertFalse(CoopStateDigest.Domain.FACTION.warns());
+        assertFalse(CoopStateDigest.Domain.FACTION.repairs());
     }
 
     @Test
@@ -181,6 +199,53 @@ class CoopStateDigestTest {
         CoopStateDigest.Outcome back = tracker.compare(HOST, HOST);
         assertEquals(EnumSet.of(CoopStateDigest.Domain.RELATIONS), back.recovered());
         assertTrue(tracker.warned().isEmpty());
+    }
+
+    @Test
+    void aLogOnlyDomainIsRepairedThreeTimesThenLeftAloneAndNeverWarned() {
+        CoopStateDigest.Tracker tracker = new CoopStateDigest.Tracker();
+        Map<CoopStateDigest.Domain, String> host = digest(CoopStateDigest.Domain.KNOWLEDGE, "k1");
+        Map<CoopStateDigest.Domain, String> guest = digest(CoopStateDigest.Domain.KNOWLEDGE, "k2");
+        List<CoopStateDigest.Outcome> outcomes = new java.util.ArrayList<>();
+        for (int i = 0; i < CoopStateDigest.REPAIR_AFTER * CoopStateDigest.WARN_AFTER_REPAIRS; i++) {
+            outcomes.add(tracker.compare(host, guest));
+        }
+        assertEquals(CoopStateDigest.WARN_AFTER_REPAIRS, tracker.repairsRequested());
+        assertTrue(outcomes.stream().allMatch(o -> o.warn().isEmpty()), "nobody is warned");
+        CoopStateDigest.Outcome last = outcomes.get(outcomes.size() - 1);
+        assertEquals(EnumSet.of(CoopStateDigest.Domain.KNOWLEDGE), last.stuck());
+        assertTrue(CoopStateDigest.logLine(last).contains("log only"), CoopStateDigest.logLine(last));
+        assertTrue(tracker.warned().isEmpty());
+
+        for (int i = 0; i < CoopStateDigest.REPAIR_AFTER * 3; i++) {
+            CoopStateDigest.Outcome more = tracker.compare(host, guest);
+            assertTrue(more.quiet(), "logged once, and no repair every two minutes for good");
+            assertTrue(more.differing().isEmpty(), "nor a 'differs this time' line every minute");
+        }
+        assertEquals(CoopStateDigest.WARN_AFTER_REPAIRS, tracker.repairsRequested());
+
+        CoopStateDigest.Outcome back = tracker.compare(host, host);
+        assertEquals(EnumSet.of(CoopStateDigest.Domain.KNOWLEDGE), back.healed(), "logged as back in step");
+        assertTrue(back.recovered().isEmpty(), "and nobody is told, since nobody was warned");
+        assertTrue(tracker.stuck().isEmpty());
+        tracker.compare(host, guest);
+        assertEquals(EnumSet.of(CoopStateDigest.Domain.KNOWLEDGE), tracker.compare(host, guest).repair(),
+                "a new streak is repaired again");
+    }
+
+    @Test
+    void aNeverRepairedDomainIsLoggedOnceAfterTwoMisses() {
+        CoopStateDigest.Tracker tracker = new CoopStateDigest.Tracker();
+        Map<CoopStateDigest.Domain, String> host = digest(CoopStateDigest.Domain.FACTION, "f1");
+        Map<CoopStateDigest.Domain, String> guest = digest(CoopStateDigest.Domain.FACTION, "f2");
+
+        assertTrue(tracker.compare(host, guest).quiet());
+        CoopStateDigest.Outcome second = tracker.compare(host, guest);
+        assertTrue(second.repair().isEmpty(), "a forced baseline would pick a winner between two edits");
+        assertEquals(EnumSet.of(CoopStateDigest.Domain.FACTION), second.stuck());
+        assertTrue(tracker.compare(host, guest).quiet());
+        assertEquals(0L, tracker.repairsRequested());
+        assertEquals(EnumSet.of(CoopStateDigest.Domain.FACTION), tracker.compare(host, host).healed());
     }
 
     @Test

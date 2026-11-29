@@ -588,6 +588,44 @@ public final class CoopSharedKnowledge {
         return lastReceived;
     }
 
+    /**
+     * This side's value for the periodic state check ({@link CoopStateDigest.Domain#KNOWLEDGE}): a
+     * hash of the parts that end the same on both games once each has merged the other's state, the
+     * learned abilities, the entered star systems, and the faction's look and doctrine. Discoveries,
+     * contacts and the topography bar are left out: a discovery or a contact can rightly exist on
+     * one game only, and the bar is each player's own by design. Read straight from the engine, with
+     * none of {@link #localState}'s bookkeeping. Empty when none of those four rules is in force.
+     */
+    public String checkDigest() {
+        Map<String, String> lines = new TreeMap<>();
+        boolean any = false;
+        if (engine.ruleOn(CoopOptionsRegistry.SHARED_ABILITIES)) {
+            any = true;
+            for (String id : withoutCoopAbilities(engine.learnedAbilities())) {
+                lines.put("A:" + id, "");
+            }
+        }
+        if (engine.ruleOn(CoopOptionsRegistry.SHARED_MAP_KNOWLEDGE)) {
+            any = true;
+            for (String id : engine.enteredSystems()) {
+                if (id != null && !id.isBlank()) {
+                    lines.put("S:" + id, "");
+                }
+            }
+        }
+        if (engine.ruleOn(CoopOptionsRegistry.SHARED_FACTION_IDENTITY)) {
+            any = true;
+            Identity identity = engine.identity();
+            lines.put("F", identity == null ? "?" : encodeFields(identity.fields()));
+        }
+        if (engine.ruleOn(CoopOptionsRegistry.SHARED_FLEET_DOCTRINE)) {
+            any = true;
+            Doctrine doctrine = engine.doctrine();
+            lines.put("R", doctrine == null ? "?" : encodeFields(doctrine.fields()));
+        }
+        return any ? CoopStateDigest.hashLines(lines) : "";
+    }
+
     // ---- topography -----------------------------------------------------------------------------
 
     /**
@@ -633,6 +671,14 @@ public final class CoopSharedKnowledge {
         long partnerOwnApplied = storedLong(TOPO_PARTNER_OWN);
         long partnerCyclesApplied = storedLong(TOPO_PARTNER_CYCLES);
         int before = Math.max(engine.topographyProgress(), 0);
+        if (partner.cycles() < partnerCyclesApplied || partner.own() < partnerOwnApplied) {
+            // The partner's running totals went back: they loaded an older save. Take their totals
+            // as the new starting point and add nothing now, so the readings they take from here on
+            // count again instead of waiting until they pass the high-water mark of the later save.
+            store(TOPO_PARTNER_CYCLES, partner.cycles());
+            store(TOPO_PARTNER_OWN, partner.own());
+            return new int[] {0, 0};
+        }
         if (partner.cycles() > partnerCyclesApplied) {
             // The partner's own reading filled the bar: they got the Topographic Data and their bar
             // restarted. Restart from the same place; everything both sides have shared so far is

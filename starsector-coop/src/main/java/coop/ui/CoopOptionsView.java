@@ -167,6 +167,7 @@ public record CoopOptionsView(List<Section> sections) {
         LABELS.put(CoopOptionsRegistry.SHARED_FLEET_DOCTRINE, "Shared fleet doctrine (doctrine screen)");
         LABELS.put(CoopOptionsRegistry.SHARED_CONTACTS, "Shared contacts");
         LABELS.put(CoopOptionsRegistry.LISTEN_IN, "Listen in on partner conversations");
+        LABELS.put(CoopOptionsRegistry.SHARED_CRISIS_METER, "Colony crisis meter for the guest");
         LABELS.put(CoopOptionsRegistry.JOINT_DOCTRINE, "Shared doctrine");
         LABELS.put(CoopOptionsRegistry.HUD_DISABLE, "Hide the link HUD");
         LABELS.put(CoopOptionsRegistry.HUD_CORNER, "Link HUD corner");
@@ -416,6 +417,7 @@ public record CoopOptionsView(List<Section> sections) {
             CoopOptionsRegistry.SHARED_BLUEPRINTS,
             CoopOptionsRegistry.SHARED_PRODUCTION,
             CoopOptionsRegistry.SHARED_ADMINS,
+            CoopOptionsRegistry.SHARED_CRISIS_METER,
             CoopOptionsRegistry.JOINT_MODE,
             CoopOptionsRegistry.SHARED_MISSIONS,
             CoopOptionsRegistry.GUEST_QUESTS,
