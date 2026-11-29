@@ -46,9 +46,9 @@ Three parent issues group most of it:
 
 | Tracker | What it groups |
 | --- | --- |
-| **#52** Run the in-game checks owed for merged work | 27 `live-check` issues (#53 to #79, #96, #100), each with every check and its pass text |
+| **#52** Run the in-game checks owed for merged work | 28 `live-check` issues (#53 to #79, #96, #100, #117), each with every check and its pass text |
 | **#101** The test bridge runs every check that is done by hand today | The long-term test automation goal; #59 (expanded run), #104, #106, #105 |
-| **#107** Recover cleanly from crashes, freezes and link drops | Crash and reconnect work; #110, #112, #114, #115, with #99 related |
+| **#107** Recover cleanly from crashes, freezes and link drops | Crash and reconnect work; sub-issues #110, #112, #114, #115, #116, #119, #120, with #99 related |
 
 Other open work by area:
 
@@ -62,12 +62,14 @@ Other open work by area:
 
 | Issue | State | Branch / PR |
 | --- | --- | --- |
-| #98 view check runs in the main menu's battle | Fix built, PR open for william | PR #109, `claude/project-thread-ovi0uk` |
-| #59 expanded test run; #104 runner stops at screens; #106 logs zip without screenshots; #105 no warning for an old installed build | Being built together; game side and unit tests done, runner side in progress, no PR yet | `claude/project-thread-7uib03` |
+| #104 runner stops at screens; #106 logs zip without screenshots; the runner half of #105 (old-build warning); the game side of #59 | Built and unit-tested, PR open for william. It conflicted with `main` at the snapshot time and needs `main` merged in. Never run in a game (live checks FT1 to FT8 in `ARCHON_TRACK.md`) | PR #118, `claude/project-thread-7uib03` |
+| #59 expanded test run: the new runner (`coopbot full`, `coop-mac.sh fulltest`) | Not written yet; the plan and state are on #59 | starts from PR #118's branch |
+| #98 view check ran in the main menu's battle | Fixed by PR #109, merged 2026-11-29; owes one run in the game (VC2a, VC3a) | merged |
 | #99 a Simulator battle drops the partner's link | Cause found by reading `main`, fix designed in the issue's comment, **nothing built** | none |
 | #103 test guide: install step after `git pull`, Simulator step | Guide edits written but **not committed anywhere in git**; the edited files are in the Claude project's files (`archon-coop/TEST_GUIDE_ONE_MAC.md`, `TEST_GUIDE_TWO_MACS.md`) | none |
-| #107 crash recovery | Code read, gaps opened as #110, #112, #114, #115; nothing built | none |
+| #107 crash recovery | Code read and the cases table filled in on #107; gaps opened as sub-issues #110, #112, #114, #115, #116, #119, #120, live checks #117; **nothing built** | none |
 | #111 guest storage at the abandoned station is lost | From logs only; the cause in the issue is a guess | none |
+| #108 this handoff note | PR open for william | PR #121, `claude/project-thread-u2n2x3` |
 
 ## The test run of 2026-11-29: read before trusting any result
 
