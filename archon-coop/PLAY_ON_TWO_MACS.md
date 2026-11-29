@@ -2,7 +2,8 @@
 
 A short guide for two players, each on their own Mac. One player hosts and the other joins. Every
 command runs in Terminal, from the `ssect_mod` folder. Building from source, two windows on one Mac
-and a partner on Windows are in `MAC_QUICKSTART.md`.
+and a partner on Windows are in `MAC_QUICKSTART.md`. To test the connection between two Macs check by
+check, follow `TEST_GUIDE_TWO_MACS.md`.
 
 ## What both players need
 
