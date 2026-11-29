@@ -22,7 +22,7 @@ closed.
 | 4 | Connect | 5 min |
 | 5 | Network smoke checks | 30 min |
 | 6 | Link drops (only two computers can do these) | 20 min |
-| 7 | Hidden bases and support fleets | coming soon |
+| 7 | Hidden bases and support fleets | one check, in issue #100 |
 | 8 | Over the real internet | reading, plus an optional 20 min try |
 
 ## Part 1. Install on Mac B (first time only)
@@ -67,6 +67,9 @@ git log -1 --oneline
 ```
 
 **Pass:** `git log` prints the same line on both Macs.
+
+Do this after every `git pull`, on both Macs. A pull alone does not change the mod inside the game,
+so without `install` the game keeps running the old build.
 
 ## Part 3. Roles and the address
 
@@ -165,9 +168,10 @@ Turn Wi-Fi off and on from the menu bar of the Mac named in the check. Leave the
 
 ## Part 7. Hidden bases and support fleets
 
-Placeholder. The fix for the guest's hidden bases and RC9 support fleets is being built in the
-thread "Fix guest hidden bases and support fleets". Any of its checks that need two computers go
-here once its pull request is open. Until then, skip this part.
+The fix is on `main` since pull request #102 ("Hidden bases in one place; support fleets work for the
+guest"). Do HB1 to HB4 and SF1 to SF10 on one Mac first (guide 1, Part 5). The one check that needs
+two computers is **SF11**, written out in issue #100: the guest calls a support fleet and Mac B's
+Wi-Fi goes off for 20 seconds straight after.
 
 ## Part 8. Over the real internet
 
