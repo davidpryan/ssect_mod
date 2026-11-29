@@ -1204,7 +1204,9 @@ public class CoopNetService {
                  STATE_DIGEST, FACTION_REL_SET,
                  // Archon track, Listen in: the newest view and the newest listen flag replace older
                  // ones. A suggestion is not here: two clicks are two suggestions.
-                 CONVO_VIEW, CONVO_LISTEN -> {
+                 CONVO_VIEW, CONVO_LISTEN,
+                 // Archon track: the newest cargo picture holds everything the older one did.
+                 CARGO_VIEW -> {
                 return message.type().name();
             }
             case STATE_DATAGRAM -> {

@@ -158,4 +158,43 @@ class CoopExchangeTextTest {
                 CoopExchangeText.integratedCoresStay(List.of("Lumen", "Glimmer")));
         assertEquals("", CoopExchangeText.integratedCoresStay(List.of()));
     }
+
+    // ---- Archon track coop.partnerInventory: the look-only views ---------------------------------
+
+    @Test
+    void possessiveReadsNaturally() {
+        assertEquals("Keito's", CoopExchangeText.possessive("Keito"));
+        assertEquals("James'", CoopExchangeText.possessive("James"));
+        assertEquals("your partner's", CoopExchangeText.possessive(" "));
+    }
+
+    @Test
+    void theViewOptionsNameThePartner() {
+        assertEquals("View Keito's ships", CoopExchangeText.viewShipsOption("Keito"));
+        assertEquals("View your partner's cargo", CoopExchangeText.viewCargoOption(null));
+        assertTrue(CoopExchangeText.introWithViews("Keito").startsWith(CoopExchangeText.intro("Keito")));
+        assertTrue(CoopExchangeText.introWithViews("Keito").contains("looking never moves anything"));
+    }
+
+    @Test
+    void theCargoScreenSaysItIsACopy() {
+        assertEquals("Keito's cargo (look only)", CoopExchangeText.partnerCargoTitle("Keito"));
+        assertEquals("Your partner's cargo (look only)", CoopExchangeText.partnerCargoTitle(""));
+        String note = CoopExchangeText.partnerCargoNote("Keito", "Fuel 1.", "just now");
+        assertTrue(note.startsWith("A copy of Keito's cargo hold, updated just now."), note);
+        assertTrue(note.contains("Nothing here can be taken or changed"), note);
+        assertTrue(note.endsWith("\n\nFuel 1."), note);
+        assertFalse(CoopExchangeText.partnerCargoNote("Keito", "", "just now").contains("\n"));
+        assertTrue(CoopExchangeText.partnerCargoNothingTaken("Keito").startsWith("Nothing was taken"));
+    }
+
+    @Test
+    void theMissingViewsSayWhyAndWhatToDo() {
+        assertTrue(CoopExchangeText.partnerShipsMissing("Keito").contains("after Keito connects"));
+        assertTrue(CoopExchangeText.partnerShipsMissing("").contains("after they connect"));
+        assertTrue(CoopExchangeText.partnerCargoMissing("Keito").startsWith("Keito's cargo list has not arrived"));
+        assertEquals("Your fleet beside Keito's (1 ship). Hover over a ship for its weapons, hullmods and"
+                + " officer. This is a look-only view.", CoopExchangeText.partnerShipsShown("Keito", 1));
+        assertTrue(CoopExchangeText.partnerShipsShown("Keito", 12).contains("(12 ships)"));
+    }
 }

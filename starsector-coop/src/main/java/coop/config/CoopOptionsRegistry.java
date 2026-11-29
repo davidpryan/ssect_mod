@@ -345,6 +345,12 @@ public final class CoopOptionsRegistry {
      */
     public static final String LISTEN_IN = "coop.listenIn";
     /**
+     * Archon track: each player can look at the other's cargo and ships, read-only
+     * ({@code coop.campaign.CoopPartnerInventory}). Read on both sides; the guest follows the host's
+     * value.
+     */
+    public static final String PARTNER_INVENTORY = "coop.partnerInventory";
+    /**
      * Archon track: the shared doctrine, {@code coop.joint.JointDoctrine}'s {@code JD1} line. Either
      * player edits it on the options page (design J8); a guest's edit reaches the host as
      * {@code JOINT_DOCTRINE}.
@@ -664,6 +670,15 @@ public final class CoopOptionsRegistry {
                         + " copy that follows the text, the options and the partner's pick live. Only"
                         + " the player in the conversation chooses; clicking an option in the copy"
                         + " flashes it on the partner's screen as a suggestion. false sends nothing."
+                        + " In force only while Archon mode (coop.archonMode) is on."));
+        options.add(boolOption(PARTNER_INVENTORY, Tier.POLICY, "true", "Archon track",
+                "within a few seconds", ApplyBoundary.IMMEDIATE,
+                "true lets each player look at the other's cargo and ships: the Coop Partner intel"
+                        + " entry lists the partner's fuel, supplies, crew, cargo and ships, and Partner"
+                        + " Exchange gains View partner's ships and View partner's cargo, in the game's own"
+                        + " screens. Look only: nothing can be taken or changed from them. Each game"
+                        + " sends its cargo list when it changes and every half minute, and its real ship"
+                        + " loadouts even with Fight Alongside off. false sends neither."
                         + " In force only while Archon mode (coop.archonMode) is on."));
         options.add(stringOption(JOINT_DOCTRINE, Tier.POLICY, "", true, "Archon track",
                 "next battle", ApplyBoundary.IMMEDIATE,

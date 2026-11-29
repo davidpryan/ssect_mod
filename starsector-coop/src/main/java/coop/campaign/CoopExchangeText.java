@@ -83,6 +83,67 @@ public final class CoopExchangeText {
                 + " moment. Officers stay with you, and an AI core goes back into your cargo.";
     }
 
+    /** "Dana's" or "your partner's". */
+    public static String possessive(String partnerName) {
+        String who = partner(partnerName);
+        return who.endsWith("s") && !"your partner".equals(who) ? who + "'" : who + "'s";
+    }
+
+    /** The intro line when the look-only views are on too. */
+    public static String introWithViews(String partnerName) {
+        return intro(partnerName) + " You can also look at " + possessive(partnerName)
+                + " ships and cargo; looking never moves anything.";
+    }
+
+    /** The option that opens the partner's fleet beside this player's. */
+    public static String viewShipsOption(String partnerName) {
+        return "View " + possessive(partnerName) + " ships";
+    }
+
+    /** The option that opens the partner's cargo screen. */
+    public static String viewCargoOption(String partnerName) {
+        return "View " + possessive(partnerName) + " cargo";
+    }
+
+    /** No mirror of the partner's fleet on this map yet. */
+    public static String partnerShipsMissing(String partnerName) {
+        String who = partner(partnerName);
+        return "Your game does not have " + possessive(partnerName) + " fleet yet; it appears a few"
+                + " seconds after " + (who.equals("your partner") ? "they connect" : who + " connects")
+                + ". Try again in a moment.";
+    }
+
+    /** Above the two fleets. */
+    public static String partnerShipsShown(String partnerName, int ships) {
+        return "Your fleet beside " + possessive(partnerName) + " (" + ships + (ships == 1 ? " ship" : " ships")
+                + "). Hover over a ship for its weapons, hullmods and officer. This is a look-only view.";
+    }
+
+    /** The partner's cargo list has not arrived yet. */
+    public static String partnerCargoMissing(String partnerName) {
+        return possessive(partnerName).substring(0, 1).toUpperCase(Locale.ROOT)
+                + possessive(partnerName).substring(1) + " cargo list has not arrived yet; it comes a few"
+                + " seconds after a session starts. Try again in a moment.";
+    }
+
+    /** The cargo screen's title. */
+    public static String partnerCargoTitle(String partnerName) {
+        return possessive(partnerName).substring(0, 1).toUpperCase(Locale.ROOT)
+                + possessive(partnerName).substring(1) + " cargo (look only)";
+    }
+
+    /** The note beside the partner's cargo screen. */
+    public static String partnerCargoNote(String partnerName, String summary, String age) {
+        return "A copy of " + possessive(partnerName) + " cargo hold, updated " + age + ". Nothing here can"
+                + " be taken or changed. To move something, " + partner(partnerName) + " sends it with"
+                + " Partner Exchange." + (summary == null || summary.isEmpty() ? "" : "\n\n" + summary);
+    }
+
+    /** After a pick in the look-only cargo screen. */
+    public static String partnerCargoNothingTaken(String partnerName) {
+        return "Nothing was taken: that was a copy of " + possessive(partnerName) + " cargo.";
+    }
+
     /** After a ship pick: which ships left, and which could not be packed up and stayed. */
     public static String shipsGiven(List<String> given, List<String> kept, String partnerName) {
         String who = partner(partnerName);

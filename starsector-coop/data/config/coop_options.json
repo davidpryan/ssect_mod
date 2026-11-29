@@ -288,6 +288,14 @@
 	# true|false | applies: immediately | Archon track
 	"coop.listenIn":true,
 
+	# Archon track. true lets each player look at the other's cargo and ships: the Coop Partner
+	# intel entry lists the partner's fuel, supplies, crew, cargo and ships, and Partner Exchange
+	# gains View partner's ships and View partner's cargo, in the game's own screens. Look only:
+	# nothing can be taken or changed from them. Each game sends its cargo list when it changes and
+	# every half minute, and its real ship loadouts even with Fight Alongside off. false sends neither.
+	# true|false | applies: within a few seconds | Archon track
+	"coop.partnerInventory":true,
+
 	# Archon track. The shared doctrine for joint battles: retreat ships below a hull or
 	# combat-readiness line, a combat stance, and which fleets it covers. Either player sets it
 	# on the Coop Options page. Empty means none.
