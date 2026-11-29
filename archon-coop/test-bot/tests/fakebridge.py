@@ -46,7 +46,7 @@ class World:
                  fit_lost=False, rep_stuck=False, stock_not_synced=False, no_bounty=False, one_ship=False,
                  partner_ui=False, after_pages=("recovery", "loot"), own_lost=False, loot_sticks=False,
                  person_closes_after=None, faction_verbs=True, designs_not_shared=False, digest_drift=False,
-                 convo=True):
+                 convo=True, loot_has_options=False, no_post_battle=False):
         self.lock = threading.RLock()
         self.t = 0.0
         self.host_idle = host_idle            # the host stops answering once the guest connects (the old bug)
@@ -104,6 +104,11 @@ class World:
         self.person_closes_after = person_closes_after
         self.after_presses = []
         self.lost_for_good = False
+        # The first Mac run: the loot screen up, yet the dialog answered hasOptions true.
+        self.loot_has_options = loot_has_options
+        # A build from before the post-battle report: the dialog says nothing about the host's own losses.
+        self.no_post_battle = no_post_battle
+        self.encounter_presses = []
         # The shared faction: False for a build without its verbs; a host design that never reaches the
         # guest; and administrators that never agree (a digest that stays apart).
         self.faction_verbs = faction_verbs
@@ -831,12 +836,18 @@ class World:
             return {"open": False}
         if self.dialog == "after":
             return self._after_dialog(args)
-        present = ["OPEN_COMM", "ENGAGE", "LEAVE"]
+        # Vanilla: Move in to engage (ENGAGE) opens the pre-combat page, whose Continue
+        # (CONTINUE_INTO_BATTLE) starts the battle (FleetInteractionDialogPluginImpl.updatePreCombat).
+        present = (["CONTINUE_INTO_BATTLE", "SELECT_FLAGSHIP"] if self.dialog == "precombat"
+                   else ["OPEN_COMM", "ENGAGE", "LEAVE"])
         select = args.get("select")
         if select:
             if select not in present:
                 raise ValueError(f"no option {select}")
+            self.encounter_presses.append(select)
             if select == "ENGAGE":
+                self.dialog = "precombat"
+            elif select == "CONTINUE_INTO_BATTLE":
                 self.dialog = None
                 self.combat_at = self.t + 1.0
             elif select == "LEAVE":
@@ -878,8 +889,9 @@ class World:
             if page == "lootscreen" and not self.loot_sticks:
                 self._after_next()
             return {"open": True, "closedCore": True, "openAfter": self.dialog is not None}
-        return {"open": True, "options": present, "hasOptions": bool(present), "plugin": plugin,
-                "postBattle": {"ownLost": 1 if self.own_lost else 0, "won": True}}
+        return {"open": True, "options": present,
+                "hasOptions": bool(present) or (page == "lootscreen" and self.loot_has_options), "plugin": plugin,
+                **({} if self.no_post_battle else {"postBattle": {"ownLost": 1 if self.own_lost else 0, "won": True}})}
 
     def person_finishes_after(self):
         """The person goes through the rest of the post-battle screens by hand."""

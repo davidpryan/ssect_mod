@@ -58,6 +58,10 @@ class DriveTest(unittest.TestCase):
         self.assertIn("pressed ready in the guest lobby", text)
         self.assertIn("pressed start in the host lobby", text)
         self.assertIn("pressed ENGAGE on the host's encounter", text)
+        self.assertIn("pressed CONTINUE_INTO_BATTLE on the host's encounter", text)
+        self.assertEqual(["ENGAGE", "CONTINUE_INTO_BATTLE"], world.encounter_presses,
+                         "Move in to engage, then the pre-combat page's Continue; the person presses neither")
+        self.assertNotIn("press Move in to engage", text)
         self.assertIn("YOUR TURN in the HOST window: deploy your ships", text)
         self.assertIn("YOUR TURN in the GUEST window: fly the ship", text)
         self.assertEqual("view", world.view or "view")
@@ -68,6 +72,20 @@ class DriveTest(unittest.TestCase):
             saved = json.load(handle)
         self.assertEqual([s["step"] for s in saved["steps"]], drive.STEP_ORDER)
         self.assertTrue(os.path.isfile(os.path.join(self.out, "report.md")))
+
+    def test_games_on_an_older_mod_build_than_the_checkout_warn_and_say_to_install(self):
+        world, games = self.start()
+        host = bridge.Bridge("host", games.port("host"), token=TOKEN["host"], verbs="test,campaign", timeout=0.4)
+        guest = bridge.Bridge("guest", games.port("guest"), token=TOKEN["guest"], verbs="test,campaign", timeout=0.4)
+        out = io.StringIO()
+        run = drive.Run(host, guest, self.out, console=drive.Console(out=out, stdin=_NoInput()),
+                        clock=lambda: world.t, sleep=world.advance)
+        run.build_check = lambda build: "the games run the mod built from commit 5973f6d44412, 87 commits behind"
+        run.run(["games"])
+        games_step = next(s for s in run.steps if s["step"] == "games")
+        self.assertEqual(drive.WARN, games_step["status"])
+        self.assertIn("host and guest: the games run the mod built from commit 5973f6d44412", games_step["detail"])
+        self.assertIn("coop-mac.sh install", out.getvalue())
 
     def test_each_game_shows_the_step_and_says_your_turn_in_the_window_that_needs_the_person(self):
         world, games = self.start()
@@ -310,6 +328,14 @@ class DriveTest(unittest.TestCase):
                           "closed the loot screen, leaving the salvage"], after["evidence"]["postBattle"])
         self.assertNotIn("finish the post-battle screens", text)
 
+    def test_the_loot_screen_is_closed_even_when_the_dialog_still_says_it_has_options(self):
+        # The first Mac run: after "Pick through the wreckage" the dialog answered hasOptions true, the
+        # runner never sent closeCore, and the person closed the loot screen.
+        world, run, text, after = self._after_step(loot_has_options=True)
+        self.assertEqual(drive.PASS, after["status"], text)
+        self.assertEqual(["RECOVERY_CONTINUE", "CONTINUE_LOOT", "closeCore"], world.after_presses)
+        self.assertNotIn("close the loot screen", text)
+
     def test_victory_text_then_leave_without_loot(self):
         world, run, text, after = self._after_step(after_pages=("victory", "leave"))
         self.assertEqual(drive.PASS, after["status"], text)
@@ -323,6 +349,14 @@ class DriveTest(unittest.TestCase):
         self.assertIn("YOUR TURN in the HOST window: one of your own ships was disabled", text)
         host_turns = [t for g, t, turn in world.notices if g == "host" and turn]
         self.assertIn(drive.TURN_DONE, host_turns, "the feed still ends on the old request")
+
+    def test_a_build_that_does_not_report_its_losses_leaves_recovery_to_the_person(self):
+        # The first Mac run's build said nothing about the host's own losses; the runner declined recovery
+        # and the host's Kite was gone for good.
+        world, run, text, after = self._after_step(no_post_battle=True, person_closes_after=3.0)
+        self.assertEqual(drive.PASS, after["status"], text)
+        self.assertNotIn("RECOVERY_CONTINUE", world.after_presses)
+        self.assertIn("YOUR TURN in the HOST window: this game's build does not say", text)
 
     def test_a_loot_screen_that_will_not_close_goes_to_the_person(self):
         world, run, text, after = self._after_step(loot_sticks=True, person_closes_after=3.0)

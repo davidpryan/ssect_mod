@@ -1177,3 +1177,17 @@ this one. Compiled and unit-tested against the RC9 game jars; not yet run in a g
 | OC4 | The guest joins the host's battle and flies a ship from the battle view; turn off the guest's Wi-Fi | within about 6 s the host's battle pauses once and shows `<name> lost connection while flying a ship. Battle paused.`; the guest's ship sits still after the host unpauses |
 | OC5 | Same, then turn the Wi-Fi back on within the reconnect wait | the host sees `<name> is back in contact.` and the guest can fly again |
 | OC6 | The guest flies a ship, then closes the battle view (or switches to another window) for 20 s | no pause and no "lost connection" line on the host; the guest's ship sits still while they are away |
+
+Test runner fixes after the first Mac run, and the game side of the expanded run (2026-11-29, issues
+#59, #104, #105, #106). Compiled and unit-tested against the RC9 game jars; not yet run in a game.
+
+| # | Check | Pass looks like |
+| --- | --- | --- |
+| FT1 | `coop-mac.sh drive` on a current build, hands off the host window at the encounter | the Terminal prints `pressed ENGAGE` and then `pressed CONTINUE_INTO_BATTLE`; the deployment screen comes up without a click |
+| FT2 | The same run, after the battle, with none of the host's own ships disabled | the runner declines recovery, opens and closes the loot screen; the host log has `Coop harness closed the core screen`; no `YOUR TURN` about the loot screen |
+| FT3 | The same run, in a campaign with help popups on | no "Your fleet's supply consumption has just gone up!" popup; the host log has `help popups are held back while the bridge is on`; the save step passes |
+| FT4 | After FT3: `coop-mac.sh testoff`, load the save the run wrote, fight a battle | the supply popup comes up as usual: the save kept the popups on |
+| FT5 | `git pull` a commit that changes the mod, skip `install`, start `coop-mac.sh drive` | the `games` step is a warning naming the games' commit and `coop-mac.sh install`; the run goes on |
+| FT6 | `coop-mac.sh logs` from the folder `drive` ran in | the Desktop zip holds `drive-<time>/report.md` and `drive-<time>/shots/` beside `host/` and `guest/` |
+| FT7 | In a session past the lobby: `coopbot bridge host battle variants='["kite_Standard"]' autoDeploy=true unpause=true killEnemiesAfter=30 endAfter=40`, then press through the encounter | both fleets are on the field at once and no deployment screen opens; `coopbot bridge host combat` shows `autoDeploy: applied` and `deploymentDialog: false`; the host log has `Coop harness combat auto-deploy on` |
+| FT8 | A launch line with `-Dcoop.debug.bridge.verbs=test,campaign,full`, two copies on one Mac, session live: `coopbot bridge host testcampaign mark=true`, then `coopbot bridge host seed credits=1000000 'commodities={"supplies":500}'` | the mark is refused before the session is live; after it, the seed adds the credits and supplies, the guest's wallet follows (shared wallet on), and every later session on that campaign shows the orange "marked as a co-op test campaign" line; `seed` on an unmarked campaign is refused |

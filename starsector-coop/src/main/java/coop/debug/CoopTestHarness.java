@@ -637,6 +637,15 @@ public final class CoopTestHarness {
         JSONObject out = new JSONObject();
         out.put("open", dialog != null);
         out.put("showingDialog", ui != null && ui.isShowingDialog());
+        // A core screen over the dialog (a fleet encounter's loot screen is the CARGO tab), so the runner
+        // knows to close it rather than wait for the dialog's options.
+        String coreTab = "";
+        try {
+            coreTab = ui == null || ui.getCurrentCoreTab() == null ? "" : ui.getCurrentCoreTab().name();
+        } catch (RuntimeException | LinkageError ex) {
+            coreTab = "";
+        }
+        out.put("coreTab", coreTab);
         if (dialog == null) {
             if (args.has("select") || args.has("dismiss")) {
                 throw new IllegalStateException("no interaction dialog open");

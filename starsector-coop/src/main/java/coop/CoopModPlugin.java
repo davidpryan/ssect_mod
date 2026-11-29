@@ -444,6 +444,9 @@ public class CoopModPlugin extends BaseModPlugin {
         // live channels and XStream must never walk it into a save. Installed after the pump so the
         // scan that finds the pump's capture code has something to find on the first bridged frame.
         CoopAgentBridge.install(Global.getSector());
+        // Test runs only (the bridge is installed): hold the campaign's help popups back, since no bridge
+        // verb can close one and it blocks the run. Saves are bracketed below, so the file keeps them on.
+        coop.debug.CoopTestHelpQuiet.onLoad(Global.getSector());
         // archon-coop/test-bot: dormant unless -Dcoop.selftest=record|script; a transient recorder that
         // writes this copy's state timeline into saves/common for the offline analyzer.
         coop.debug.CoopSelfTest.install(Global.getSector());
@@ -803,6 +806,8 @@ public class CoopModPlugin extends BaseModPlugin {
      */
     @Override
     public void beforeGameSave() {
+        // First, and cheap: a test session's held-back help popups go into the save as the player set them.
+        coop.debug.CoopTestHelpQuiet.beforeSave();
         // The host's save pair tag goes in first, so it is inside the file this save writes; the
         // checkpoint that afterGameSave sends carries the same tag to the guest's autosave.
         CoopSaveCheckpoint.notifyBeforeLocalSave();
@@ -839,6 +844,7 @@ public class CoopModPlugin extends BaseModPlugin {
      */
     @Override
     public void onGameSaveFailed() {
+        coop.debug.CoopTestHelpQuiet.afterSave();
         CoopFullFidelitySystemDriver.endSave();
         CoopSensorGhostManager.afterSave(Global.getSector());
         CoopSessionIntel.ensureRegistered(Global.getSector());
@@ -851,6 +857,7 @@ public class CoopModPlugin extends BaseModPlugin {
 
     @Override
     public void afterGameSave() {
+        coop.debug.CoopTestHelpQuiet.afterSave();
         CoopFullFidelitySystemDriver.endSave();
         CoopSensorGhostManager.afterSave(Global.getSector());
         // Phase 21: put the transient pages back, before anything else. The save is written; from
