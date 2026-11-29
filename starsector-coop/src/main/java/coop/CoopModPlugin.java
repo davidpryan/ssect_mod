@@ -703,6 +703,7 @@ public class CoopModPlugin extends BaseModPlugin {
     static void clearPreviousGameStatics() {
         CoopSlipstreamWorld.releaseControlled();
         CoopWreckBridge.clear();
+        coop.compat.nex.CoopNexActions.clearOutbox();
         CoopLightBridge.clear();
         CoopEncounterReplayBridge.clear();
         CoopStormBridge.clear();

@@ -217,7 +217,7 @@ class CoopRulesFileTest {
      * The mod's rules.csv, parsed. Quoted fields may span lines and may contain commas and doubled
      * quotes, so this is a real CSV reader rather than a split on commas.
      */
-    private static List<List<String>> rows() throws IOException {
+    static List<List<String>> rows() throws IOException {
         String text = Files.readString(RULES, StandardCharsets.UTF_8);
         List<List<String>> rows = new ArrayList<>();
         List<String> row = new ArrayList<>();

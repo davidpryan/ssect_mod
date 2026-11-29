@@ -1,6 +1,6 @@
 # Codebase Map
 
-Orientation map for the Starsector co-op mod. Last checked against the tree on 2026-11-29 (0.2.2 RC9 port plus the Archon-track branch, through `archon/shared-bounties`, Follow Partner smoothing, the usability pass, Teleport to Partner, remote pilot, the battle view, the battle stream, the view-lag pass, the background-run fix, the test bridge's token, allow-list and drive verbs, the test run's notices, moveaway, one-time unpause and in-game screenshots, its motion bursts, its campaign checks' dock and trade verbs, two players at one station with Join partner at station, and shared knowledge over `KNOWLEDGE_SET`, and its campaign checks' dock and trade verbs, and the save pairing check plus the periodic state check, and the shared faction: blueprints, saved designs, custom production and administrators, and shared missions with the `missions` and `missionseed` verbs, and Listen in on the partner's conversations, and the state check over shared knowledge, the faction share and shared missions, and the guest's read-only colony crisis meter, and the Nexerelin two-player pass: the guest's commission, host-only Nexerelin options and the Nexerelin new-game record, and the weak-spot pass: the `SeededFleetManager` presence fork and either player's fast-forward key in tap or hold).
+Orientation map for the Starsector co-op mod. Last checked against the tree on 2026-11-29 (0.2.2 RC9 port plus the Archon-track branch, through `archon/shared-bounties`, Follow Partner smoothing, the usability pass, Teleport to Partner, remote pilot, the battle view, the battle stream, the view-lag pass, the background-run fix, the test bridge's token, allow-list and drive verbs, the test run's notices, moveaway, one-time unpause and in-game screenshots, its motion bursts, its campaign checks' dock and trade verbs, two players at one station with Join partner at station, and shared knowledge over `KNOWLEDGE_SET`, and its campaign checks' dock and trade verbs, and the save pairing check plus the periodic state check, and the shared faction: blueprints, saved designs, custom production and administrators, and shared missions with the `missions` and `missionseed` verbs, and Listen in on the partner's conversations, and the state check over shared knowledge, the faction share and shared missions, and the guest's read-only colony crisis meter, and the Nexerelin two-player pass: the guest's commission, every Nexerelin action from either player (carried out on the host's game over `COLONY_MGMT` field `nex`, with the `CoopNexAction` rules command) and the Nexerelin new-game record, and the weak-spot pass: the `SeededFleetManager` presence fork and either player's fast-forward key in tap or hold).
 
 P26 remains PARTIAL. M1/M2, shared wrecks and M3 are accepted within their recorded scope. M4/M5 have bounded MCP execution, lifecycle and travel evidence; native visual acceptance remains open. Guest-proximity encounter triggering remains unbuilt. Decisions and deferred gates live in [the plan](COOP_MP_IMPLEMENTATION_PLAN_V1.md#phase-26-hyperspace-ambient-world-replication-post-v1--slipstreams--abyssal-encounters); dated M3, M4 and M4/M5 acceptance reports retain the run history.
 
@@ -434,16 +434,25 @@ Owns: every wire type, since the enum lives here.
   (`CoopConvoMirrorDialog`, text followed by `CoopConvoMirrorText`) through its own
   `CoopDialogController`, and installs `CoopConvoKey`. Ticked by `CoopNetPump.tickConvo` after the
   other coop dialogs; the bridge verb is `convo` (`CoopConvoBridge`).
-- **`coop.compat.nex`** (9) - Archon track Nexerelin support, host policy `coop.nexerelinCompat`.
+- **`coop.compat.nex`** (17) - Archon track Nexerelin support, host policy `coop.nexerelinCompat`.
   `CoopMarketOwnershipSync` (pure core) + `CoopMarketStateWatcher` + `CoopLiveMarketEngine`: market
   owners, sizes and new NPC colonies on `WORLD_DELTA(MARKET_OWNER / MARKET_SIZE / MARKET_CREATED)`,
   ticked from `CoopCampaignReplicator.tickSkeletonMutations`. `CoopNexGuestScripts` lists the
   Nexerelin sims the guest removes; `CoopNpcFleetSuppressor` calls `CoopNexCompat.removeGuestSims`.
   `CoopMirrorBattleGuard`, ticked by `CoopNetPump.tickNexCompat`, puts pulled-in mirrors back out of
-  the local battle; beside it `CoopNexHostOnlyOptions` greys out, on the guest, the Nexerelin dialog
-  options only the host's sims can carry out, plus the agent actions (matched by Nexerelin's
-  `CovertActionDef` objects) that act on a market the host owns. `CoopNexBridge` is the one `MethodHandles` call into
-  Nexerelin (`SectorManager.transferMarket`). `CoopNexSetupRecord` reads Nexerelin's new-game settings
+  the local battle; beside it `CoopNexHostOnlyOptions` greys out, on the guest, the one Nexerelin
+  option still host-only (creating a task group). `CoopNexActions` (pure
+  core, owned and ticked by `CoopCampaignReplicator.tickNexActions`) carries every other Nexerelin
+  action from the guest to the host's game: the guest-only rows in section (6) of
+  `data/campaign/rules.csv` call the rules command `CoopNexAction` (the one class outside `coop.*`,
+  in `com.fs.starfarer.api.impl.campaign.rulecmd`, where the engine looks), which
+  `CoopNexDialogRequests` turns into a `CoopNexActionRecord`; it rides `COLONY_MGMT` under a `nex`
+  field. `CoopNexHostLive` carries it out once with Nexerelin's own calls and answers;
+  `CoopNexLive` is the guest side (feed line, cost, applying the host's `CoopNexState`: alliances,
+  governed and autonomous colonies) and the agent scan `CoopNexAgentWatcher` reads. `CoopNexCalls`
+  is the `MethodHandles` helper they share. `CoopNexCompat` sets the rows' flag
+  `$global.coopNexForward` on a guest with the policy on. `CoopNexBridge` is the
+  `MethodHandles` call into `SectorManager.transferMarket` for the owner copy. `CoopNexSetupRecord` reads Nexerelin's new-game settings
   (also through `MethodHandles`) at `onNewGameAfterProcGen` into `coop.nexSetup`; the host sends it as
   the optional `nexSetup` field of `SEED_LOCK_REQUEST`, and the guest names the differing settings in
   a fingerprint reject or warns about the ones a fingerprint cannot see.
@@ -499,7 +508,8 @@ Owns: every wire type, since the enum lives here.
   `CoopProductionShare` + `CoopProductionHold` (`coop.sharedProduction`; the guest hides its gathering
   point for the month end so only the host produces) and `CoopAdminShare` (`coop.sharedAdmins`);
   `CoopConstructionRefunds` (an engine-aborted construction refund kept once between both games).
-  The faction share rides `COLONY_MGMT` under a `share` field, routed before the colony decoder. Owns
+  The faction share rides `COLONY_MGMT` under a `share` field, and forwarded Nexerelin actions under
+  `nex` (`coop.compat.nex.CoopNexActions`), both routed before the colony decoder. Owns
   `COLONY_FOUNDED`, `COLONY_ABANDONED`, `COLONY_MGMT`, `COLONY_INCOME`, `EXPEDITION_WARNING`,
   `RAID_RESULT`.
 - **`coop.save`** (9) - `CoopSaveCheckpoint` (host saves -> guest autosaves), `CoopGuestSnapshot` /
@@ -902,7 +912,7 @@ Most important first.
 | Shared abilities, map, topography, faction look, doctrine or contacts | `coop/campaign/CoopSharedKnowledge.java` (codec, merge rules, cadence); `coop/campaign/CoopSharedKnowledgeLive.java` (the game calls); `coop/net/CoopNetPump.java` (`tickSharedKnowledge`, `receiveSharedKnowledge`); `docs/ARCHON_TRACK.md` "Shared knowledge design" |
 | Shared missions and bounties | `coop/missions/CoopSharedMissions.java` (send, show, hand back a duplicate, the guest's story-fight shield); `coop/missions/CoopMissionCapture.java` + `CoopTextTooltip.java` (what is read); `coop/missions/CoopPartnerBattleCredit.java` (the guest's battle on the host's missions); `coop/missions/CoopMissionRules.java`; `coop/net/CoopNetPump.java` (`creditPartnerBounties`, `assertMirrorEngagementShields`); `docs/ARCHON_TRACK.md` "Shared missions design"; `archon-coop/research/SHARED_MISSIONS.md` (coverage) |
 | The host's bounties on the guest | `coop/campaign/CoopBountyAuthority.java` (capture, kill credit); `coop/campaign/CoopBountySync.java` (kill rule, reconcile, guest styling); `coop/campaign/CoopPersonBountyIntel.java`; `coop/net/CoopNetPump.java` (`handleBattleResult`, the pre-reconcile hook); `coop/combat/CoopBattleResultReconciler.java` (`survivorCaptainsFirst`); `docs/ARCHON_TRACK.md` "Shared host bounties design" |
-| Content mods, Nexerelin | `coop/compat/nex/CoopMarketOwnershipSync.java`; `coop/compat/nex/CoopNexGuestScripts.java`; `coop/fleet/CoopNpcFleetSuppressor.java`; `coop/seed/CoopSectorFingerprint.java` (what a reconnect checks); `docs/ARCHON_TRACK.md` "Nexerelin support design" |
+| Content mods, Nexerelin | `coop/compat/nex/CoopMarketOwnershipSync.java`; `coop/compat/nex/CoopNexGuestScripts.java`; `coop/compat/nex/CoopNexActions.java` and `CoopNexHostLive.java` (a guest's Nexerelin action), section (6) of `data/campaign/rules.csv`; `coop/fleet/CoopNpcFleetSuppressor.java`; `coop/seed/CoopSectorFingerprint.java` (what a reconnect checks); `docs/ARCHON_TRACK.md` "Nexerelin support design" |
 | Colony sync | `coop/colony/CoopColonySync.java`; `coop/colony/CoopColonyManagement.java`; `coop/colony/CoopColonyIncome.java`; `coop/rewards/CoopRewardSplitter.java`; `coop/colony/CoopExpeditionWarningSync.java`; `CoopCampaignReplicator.tickColony*` |
 | Shared faction (blueprints, designs, production, admins) | `coop/colony/CoopFactionShare.java` and its four sources; `coop/campaign/CoopFactionShareLive.java`; `CoopCampaignReplicator.tickFactionShare` and `handleColonyMgmt`; `src/test/java/coop/colony/CoopFactionShareTest.java` |
 | Launcher setting | `coop/config/CoopOptionsRegistry.java` (add the key to the schema first); `src/launcher/java/coop/launcher/CoopLauncherConfig.java`; `src/launcher/java/coop/launcher/CoopLauncherApp.java`; `coop/CoopModPlugin.java` (`publishLauncherProperties`, `oneShotConsentKeys`); `docs/player/INSTALL.md` |

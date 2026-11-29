@@ -19,13 +19,17 @@ import java.util.function.Predicate;
  * Nexerelin support (Archon track, {@code coop.nexerelinCompat}): the switch, the guest-side removal
  * of Nexerelin's world sims, and the per-frame pieces the pump ticks.
  *
- * <p>Three parts, all behind the one host policy, which Archon mode (on by default) turns on:
+ * <p>The parts, all behind the one host policy, which Archon mode (on by default) turns on:
  * <ol>
  *   <li>{@link CoopMarketOwnershipSync} (ticked by the campaign replicator): market owners, sizes and new NPC
  *       colonies copied host&rarr;guest, guest captures for the player kept.</li>
  *   <li>{@link #removeGuestSims} (called by {@code CoopNpcFleetSuppressor}): the guest stops running
  *       the Nexerelin scripts in {@link CoopNexGuestScripts#REMOVED}.</li>
  *   <li>{@link CoopMirrorBattleGuard} (ticked here): mirrors pulled into a battle are put back out.</li>
+ *   <li>{@link CoopNexActions} (ticked by the campaign replicator): a guest's Nexerelin action is
+ *       carried out once, on the host's game, and the host's alliances and governed colonies are
+ *       copied back. The flag the guest's rules rows read is set here
+ *       ({@link #publishForwardFlag}).</li>
  * </ol>
  *
  * <p>Nothing here links against Nexerelin. With the policy on and Nexerelin absent, the market sync
@@ -66,9 +70,36 @@ public final class CoopNexCompat {
                         + " Coop Options before playing on.", new Color(255, 170, 0));
             }
         }
+        publishForwardFlag(sector, on && !host);
         if (on) {
             guard.tick(sector);
             hostOnlyOptions.tick(sector, !host);
+        }
+    }
+
+    /**
+     * Sets {@code $global.coopNexForward} on a guest with the policy on, and clears it everywhere
+     * else. The guest-only rows in the mod's {@code data/campaign/rules.csv} check it: with it set, a
+     * guest's Nexerelin choice (and a commission) goes to the host's game through
+     * {@link CoopNexActions} instead of running on the guest's own.
+     */
+    static void publishForwardFlag(SectorAPI sector, boolean forward) {
+        try {
+            com.fs.starfarer.api.campaign.rules.MemoryAPI memory = sector == null ? null
+                    : sector.getMemoryWithoutUpdate();
+            if (memory == null) {
+                return;
+            }
+            boolean set = memory.getBoolean(CoopNexDialogRequests.FORWARD_FLAG);
+            if (forward && !set) {
+                memory.set(CoopNexDialogRequests.FORWARD_FLAG, true);
+                CoopLog.info(CoopNexCompat.class, "Coop guest: Nexerelin actions and commissions go to the"
+                        + " host's game");
+            } else if (!forward && set) {
+                memory.unset(CoopNexDialogRequests.FORWARD_FLAG);
+            }
+        } catch (RuntimeException | LinkageError ex) {
+            CoopLog.warn(CoopNexCompat.class, "Coop could not set " + CoopNexDialogRequests.FORWARD_FLAG, ex);
         }
     }
 

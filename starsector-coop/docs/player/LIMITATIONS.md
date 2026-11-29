@@ -126,11 +126,18 @@ well (`coop.guestFactionActions`), which Archon mode also turns on. With it on, 
 NPC factions (a Nexerelin agent raising or lowering relations, a peace or ceasefire the guest
 brokered, a mod quest's outcome) goes to the host, which applies it and sends the result to both of
 you, within a couple of seconds. Changes to your own faction's standing already travel this way
-without the option. An agent's effect on a market (unrest, sabotage, a rebellion) still happens on the
-guest's copy only.
+without the option.
 
-Things that stay the host's alone: Nexerelin's intel entries, alliances, NPC agent actions and
-industries an NPC builds after founding a colony. Respawn bases and the player outpost are not copied.
+**Either of you can take every Nexerelin action.** On the guest, joining or forming an alliance,
+buying, ceding or handing over a colony, autonomy, a fleet request and a commission are sent to the
+host's game, which carries them out once for both of you; the result reaches the guest's feed in a
+moment. A stabilization package, a donated administrator and an agent's market action (unrest,
+sabotage, destroyed stocks, a rebellion, a disrupted Pather cell) run on the guest's game and are
+applied to the host's market too. Creating a task group is the one action only the host can take.
+
+Things that stay the host's alone: Nexerelin's intel entries (including those for the guest's own
+fleet requests, colony purchases and alliances), NPC agent actions and industries an NPC builds
+after founding a colony. Respawn bases and the player outpost are not copied.
 Use Nexerelin 0.12.3, the release for Starsector 0.98.5a, and start a Normal campaign (co-op refuses
 Survival). Both players need the same Nexerelin version and the same Nexerelin settings; the handshake checks the
 version but not the settings. Play the campaign only together: a host that plays alone moves markets
