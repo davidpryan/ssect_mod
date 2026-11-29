@@ -58,10 +58,13 @@ Other open work by area:
 - **Docs behind `main`:** #88.
 - **A decision for william:** #113 (may the partner join a refit Simulator battle?).
 
-## State at the snapshot date: nothing in flight
+## In flight and ready for handoff
 
-At the snapshot time there was **no open PR, no claimed issue and no agent building**. Every open
-issue is `for another agent`. Start every piece of work from `main`.
+The #99/#119 reconnect implementation is on `codex/issue-99-119-combat-reconnect`, based on
+`main` at `93d6599`. Its PR and issue comments are the handoff record; see
+`archon-coop/RECONNECT_HANDOFF.md` on that branch. The owner requested a handoff to Claude Code on
+a new machine. In-game checks remain unrun in #130. Other chats own automation/build warnings and
+abandoned-station storage; check live issue labels before taking anything.
 
 Where the most recent work stopped:
 
@@ -69,7 +72,7 @@ Where the most recent work stopped:
 | --- | --- | --- |
 | #59 expanded test run | The game side merged in PR #118 (full verb list, test-campaign mark and seeding, auto-deploy in the test battle). The new runner (`coopbot full`, `coop-mac.sh fulltest`) is **not written**; the plan is on #59 | `main` |
 | #105 no warning for an old installed build | The runner's warning merged in PR #118 and the guides now install in the pull block (PR #122). Still to do: the same warning in `coop-mac.sh check`, a line in the game when host and guest builds differ, and the `-dirty` stamp from `coopbot-reports/` | `main` |
-| #99 a Simulator battle drops the partner's link | Cause found by reading `main`, fix designed in the issue's comment, **nothing built**. The guide works around it by closing the guest's game first | `main` |
+| #99 / #119 Simulator keepalive and combat reconnect | Implemented, compiled and regression-tested; full RC9 suite has the same three pre-existing Mac failures tracked in #128. No installation or game run. Guide edits belong to william's other chat. Live checks: #130 | `codex/issue-99-119-combat-reconnect` |
 | #107 crash recovery | Code read and the cases table filled in on #107; gaps are its sub-issues #110, #112, #114, #115, #116, #119, #120, live checks #117; **nothing built** | `main` |
 | #111 guest storage at the abandoned station is lost | From logs only; the cause in the issue is a guess | `main` |
 

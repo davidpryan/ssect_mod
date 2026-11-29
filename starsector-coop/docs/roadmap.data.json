@@ -10,36 +10,43 @@
       "key": "built",
       "icon": "✓",
       "label": "Built",
-      "note": "The 0.2.1 preview targets Starsector 0.98.5a-RC5, and 0.1.5 remains stable."
+      "note": "RC9 Archon features are built; in-game acceptance remains tracked in #52."
     },
     {
       "key": "partial",
       "icon": "◐",
       "label": "In progress",
-      "note": "P26 is merged into main with M4/M5 visual acceptance still open."
+      "note": "Combat reconnect is implemented; current-build live acceptance remains open in #130."
     },
     {
       "key": "next",
       "icon": "▶",
       "label": "Next up",
-      "note": "Run the paired native P26 storm and ghost/trail visual checks."
+      "note": "Run the owed Simulator and combat reconnect checks on matching current builds."
     },
     {
       "key": "queued",
       "icon": "◆",
       "label": "Queued for V1",
-      "note": "V1 is complete; remaining feature phases are tracked as post-V1 work."
+      "note": "Open follow-ups and owner decisions are tracked in GitHub issues."
     },
     {
       "key": "postv1",
       "icon": "◌",
       "label": "Post-V1",
-      "note": "P26 awaits visual checks, P22/P25/P27 remain queued, and P33 has native follow-ups."
+      "note": "Remaining features and native visual checks stay open until evidence is recorded."
     }
   ],
-  "hereHead": "You are here: RC5 preview ready; P26 visual checks remain.",
-  "here": "<b>0.2.1 targets Starsector 0.98.5a-RC5.</b> The port ran fresh and migrated campaigns on two clients. The stable release is still 0.1.5. Next are paired M4 storm and M5 ghost and trail visual checks. Guest-proximity encounter generation remains open.",
+  "hereHead": "You are here: RC9 Archon build; current-build live checks remain.",
+  "here": "<b>Archon targets Starsector 0.98.5a-RC9.</b> Shared campaign features are built, with live acceptance tracked in #52. Simulator keepalive and combat reconnect are implemented in the #99/#119 branch; checks SIM1–SIM4 and CR-B1–CR-B2 remain unrun in #130. Mac unit-suite failures are tracked in #128.",
   "attention": [
+    {
+      "sev": "scope",
+      "sevLabel": "Combat reconnect",
+      "head": "Verify Simulator keepalive and mid-battle resume",
+      "state": "compiled and regression-tested; not run in game",
+      "body": "Run SIM1–SIM4 and CR-B1–CR-B2 in #130. Pass: either Simulator stays connected, a twenty-second link outage resumes the same session during combat, and queued campaign actions apply once after combat. The handoff is archon-coop/RECONNECT_HANDOFF.md; existing Mac suite failures are #128."
+    },
     {
       "sev": "scope",
       "sevLabel": "P26 remaining milestones",

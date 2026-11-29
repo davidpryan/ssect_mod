@@ -10,6 +10,7 @@ import coop.util.CoopLog;
 
 import java.util.Map;
 import java.util.function.IntSupplier;
+import java.util.function.Supplier;
 
 /**
  * Shared body of the two Phase 20.2 reconnect dialogs: a headline, a live countdown, an option that
@@ -54,15 +55,22 @@ public abstract class CoopReconnectDialogPlugin
     private final IntSupplier remainingSeconds;
     private final Runnable onWaitMore;
     private final Runnable onEndSession;
+    private final Supplier<String> contextText;
 
     private InteractionDialogAPI dialog;
     private final CoopLiveDialogLine countdownLine = new CoopLiveDialogLine();
     private int lastRenderedSeconds = Integer.MIN_VALUE;
 
     CoopReconnectDialogPlugin(IntSupplier remainingSeconds, Runnable onWaitMore, Runnable onEndSession) {
+        this(remainingSeconds, onWaitMore, onEndSession, () -> "");
+    }
+
+    CoopReconnectDialogPlugin(IntSupplier remainingSeconds, Runnable onWaitMore, Runnable onEndSession,
+                              Supplier<String> contextText) {
         this.remainingSeconds = remainingSeconds == null ? () -> 0 : remainingSeconds;
         this.onWaitMore = onWaitMore == null ? () -> { } : onWaitMore;
         this.onEndSession = onEndSession == null ? () -> { } : onEndSession;
+        this.contextText = contextText == null ? () -> "" : contextText;
     }
 
     /** First line: what happened, in the local player's terms. */
@@ -72,11 +80,16 @@ public abstract class CoopReconnectDialogPlugin
     @Override
     public String bridgeTitle() {
         try {
-            String headline = headline();
+            String headline = headlineWithContext();
             return headline == null || headline.isEmpty() ? getClass().getSimpleName() : headline;
         } catch (RuntimeException | LinkageError ex) {
             return getClass().getSimpleName();
         }
+    }
+
+    private String headlineWithContext() {
+        String context = contextText.get();
+        return headline() + (context == null || context.isBlank() ? "" : " " + context);
     }
 
     /** Second line's template; {@code seconds} is the live countdown. */
@@ -200,7 +213,7 @@ public abstract class CoopReconnectDialogPlugin
             if (text == null) {
                 return;
             }
-            text.addPara(headline());
+            text.addPara(headlineWithContext());
         } catch (Throwable ex) {
             CoopLog.warn(getClass(), "Coop reconnect dialog could not render its text", ex);
         }

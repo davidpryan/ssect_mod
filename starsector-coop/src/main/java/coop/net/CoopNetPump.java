@@ -663,6 +663,11 @@ public class CoopNetPump implements EveryFrameScript {
     private int lobbyNoUiFrames;
     /** Wall clock of the last SAVE_CHECKPOINT sent or received; exemption (b) of the death rule. */
     private long lastSaveCheckpointAtMillis;
+    private String lastPeerStallReason = "";
+    private long lastPeerStallAtMillis;
+    private long nextSimulatorNoticeAtMillis;
+    private boolean simulatorAnnounced;
+    private boolean combatNetworkFrame;
     /**
      * 0.1.1: the thread that notices this player quitting to the menu, or null while no gameplay
      * session is live. Started and stopped on the session-active edge in
@@ -1120,6 +1125,7 @@ public class CoopNetPump implements EveryFrameScript {
                                 coopFleetId, clockMillis.getAsLong())));
         this.battleBridge.setBattleResultSink(this::onLocalBattleResult);
         this.battleBridge.setMidCombatInboundDrain(this::drainJointOrdersMidCombat);
+        this.battleBridge.setSimulatorNetworkPump(this::pumpSimulatorNetwork);
         // Archon track, join any battle: the other player's picks reach Cooperative Combat here.
         this.battleBridge.setJoinHost(new coop.joint.JoinBattleHost());
         this.battleBridge.setBattleFleetSink(new CoopBattleBridge.BattleFleetListener() {
@@ -3671,6 +3677,8 @@ public class CoopNetPump implements EveryFrameScript {
     }
 
     private void advanceFrame(float amount) {
+        nextSimulatorNoticeAtMillis = 0L;
+        simulatorAnnounced = false;
         if (coop.debug.CoopTestBurst.recording()) {
             coop.debug.CoopTestBurst.note("amount", amount);
         }
@@ -4624,6 +4632,8 @@ public class CoopNetPump implements EveryFrameScript {
      * false. Reached on a pre-session drop, on grace expiry, and whenever the grace is declined.
      */
     private void endSessionAfterDrop() {
+        lastPeerStallReason = "";
+        lastPeerStallAtMillis = 0L;
         boolean changed = sessionState.onChannelDisconnected();
         latestTimeSnapshot = null;
         // Credit red-team P1-1: past this edge peerProvenForOutbound() goes true again and
@@ -5159,7 +5169,8 @@ public class CoopNetPump implements EveryFrameScript {
                         sessionState.remoteName(),
                         () -> reconnect.remainingSeconds(clockMillis.getAsLong()),
                         CoopNetPump.this::extendReconnectWait,
-                        () -> reconnect.end(CoopReconnectCoordinator.REASON_ENDED_BY_PLAYER)));
+                        () -> reconnect.end(CoopReconnectCoordinator.REASON_ENDED_BY_PLAYER),
+                        CoopNetPump.this::reconnectContextText));
             } else {
                 holdGuestClockForReconnect();
                 CoopLog.warn(CoopNetPump.class, "Coop host link died mid-session; reconnecting for "
@@ -5170,7 +5181,8 @@ public class CoopNetPump implements EveryFrameScript {
                         sessionState.remoteName(),
                         () -> reconnect.remainingSeconds(clockMillis.getAsLong()),
                         CoopNetPump.this::extendReconnectWait,
-                        () -> reconnect.end(CoopReconnectCoordinator.REASON_ENDED_BY_PLAYER)));
+                        () -> reconnect.end(CoopReconnectCoordinator.REASON_ENDED_BY_PLAYER),
+                        CoopNetPump.this::reconnectContextText));
             }
         }
 
@@ -5614,7 +5626,10 @@ public class CoopNetPump implements EveryFrameScript {
         }
         graceBufferedInbound.clear();
         for (int at = released.size() - 1; at >= 0; at--) {
-            deferredInbound.addFirst(released.get(at));
+            DeferredInbound entry = released.get(at);
+            deferredInbound.addFirst(combatNetworkFrame
+                    ? DeferredInbound.parked(entry.message(), entry.connectionGeneration(), null)
+                    : entry);
         }
         if (!released.isEmpty()) {
             graceBufferedReleased += released.size();
@@ -7824,11 +7839,41 @@ public class CoopNetPump implements EveryFrameScript {
         if (!isGameplaySessionActive()) {
             return;
         }
-        lastSaveCheckpointAtMillis = clockMillis.getAsLong();
+        long now = clockMillis.getAsLong();
+        String reason = CoopMessages.parseStallReason(message);
+        boolean repeated = reason.equals(lastPeerStallReason)
+                && now - lastPeerStallAtMillis < CoopLinkQuality.DEATH_SAVE_EXEMPT_MILLIS;
+        lastSaveCheckpointAtMillis = now;
+        lastPeerStallAtMillis = now;
+        lastPeerStallReason = reason;
+        if (repeated) {
+            return;
+        }
+        if (CoopStallNotice.REASON_SIMULATOR.equals(reason)) {
+            postFeed("simulator", now, "Co-op: " + remoteDisplayName()
+                    + " is in a Simulator battle. The session stays connected.", FEED_WARN_COLOR);
+        }
         CoopLog.info(CoopNetPump.class, "Coop partner announced a stall ("
-                + CoopMessages.parseStallReason(message) + ", ~"
+                + reason + ", ~"
                 + CoopMessages.parseStallExpectedMillis(message) + " ms); the link-death rule is"
                 + " exempt for " + (CoopLinkQuality.DEATH_SAVE_EXEMPT_MILLIS / 1000L) + " s");
+    }
+
+    /** Last known activity, never a guess that a silent peer crashed. */
+    String reconnectContextText() {
+        if (battleBridge.isRemoteBattleActive()) {
+            return remoteDisplayName() + " was last reported in a battle; retrying the connection.";
+        }
+        if (!lastPeerStallReason.isEmpty() && clockMillis.getAsLong() - lastPeerStallAtMillis
+                < CoopLinkQuality.DEATH_SAVE_EXEMPT_MILLIS) {
+            if (CoopStallNotice.REASON_SIMULATOR.equals(lastPeerStallReason)) {
+                return remoteDisplayName() + " was last reported in a Simulator battle.";
+            }
+            if (CoopStallNotice.REASON_LOCAL_SAVE.equals(lastPeerStallReason)) {
+                return remoteDisplayName() + " was last reported saving or loading.";
+            }
+        }
+        return "No response from " + remoteDisplayName() + "; the cause is not known.";
     }
 
     // ---- Phase 20 red-team C6: roster retry -------------------------------------------------------
@@ -9913,12 +9958,9 @@ public class CoopNetPump implements EveryFrameScript {
     }
 
     /**
-     * Archon track joint command, the fighting machine only: the campaign pump is stopped in combat,
-     * so the battle bridge calls this each combat frame. {@code JOINT_ORDER} goes straight to the
-     * module; every other message is parked in {@link #deferredInbound}, which the first campaign
-     * drain takes first and in the original order, so only the orders overtake anything and nothing is skipped. Nothing is
-     * read during a reconnect grace (the peer is unproven), and reading stops once the park is full,
-     * leaving the rest in the socket as before this existed.
+     * The battle bridge's combat-frame network entry. Orders and connection controls are handled
+     * immediately; campaign messages wait in {@link #deferredInbound}. Resume proof uses the same
+     * generation/password gates as a campaign frame, without releasing campaign handlers in combat.
      *
      * <p>Whole-state snapshots are coalesced as they park ({@link #parkMidCombat}): a battle used to
      * park every TIME_SNAPSHOT and NPC_FLEET_SET the paused partner sent and apply each in turn, so
@@ -9926,34 +9968,100 @@ public class CoopNetPump implements EveryFrameScript {
      * spread over frames by {@link #drainInbound()}.
      */
     void drainJointOrdersMidCombat() {
+        pumpCombatNetwork(false);
+    }
+
+    void pumpSimulatorNetwork() {
+        pumpCombatNetwork(true);
+    }
+
+    /**
+     * Control messages may overtake the campaign park; campaign handlers never run here. The drop
+     * edge precedes dispatch, including on a socket replaced without an observable disconnected
+     * frame. The same pump runs while combat is paused through the plugin's render fallback.
+     */
+    private void pumpCombatNetwork(boolean simulator) {
         try {
-            if (!isGameplaySessionActive() || reconnect.active() || !service.isConnected()) {
+            if (!isGameplaySessionActive()) {
                 return;
             }
+            combatNetworkFrame = true;
             service.beginFrame();
+            linkQuality.noteFrame(clockMillis.getAsLong());
+            service.flushOutbound();
+            detectPeerDisconnect();
+            syncLinkSupervisionArming();
+            // The campaign dialog cannot be opened on the combat screen. Its controller retries
+            // on return to the campaign; only the coordinator's timer runs here.
+            reconnect.tick(clockMillis.getAsLong());
+            maybeSendSessionResumeRequest();
+
+            // The drop detector can have read the replacement's opening messages into this queue.
+            // Detach only those entries, leaving already-parked campaign messages in place.
+            java.util.List<DeferredInbound> opening = new java.util.ArrayList<>();
+            var iterator = deferredInbound.iterator();
+            while (iterator.hasNext()) {
+                DeferredInbound entry = iterator.next();
+                if (!entry.parkedInCombat()) {
+                    opening.add(entry);
+                    iterator.remove();
+                }
+            }
+            for (DeferredInbound entry : opening) {
+                readCombatInbound(entry.message(), entry.connectionGeneration(), simulator);
+            }
             while (deferredInbound.size() < MID_COMBAT_PARK_LIMIT) {
                 CoopNetService.Inbound entry = service.pollInboundEntry();
                 if (entry == null) {
-                    return;
+                    break;
                 }
-                // Same rule as dispatchOneInbound: any TCP message read proves the peer is alive. An
-                // order consumed here never reaches that method, so it is noted on reading.
-                linkQuality.noteInboundTcp(clockMillis.getAsLong());
-                // An order is battle-scoped and independent of the campaign traffic around it, so it
-                // may overtake what is parked; everything else keeps its order.
-                if (entry.message().type() == CoopMessages.Type.JOINT_ORDER) {
-                    offerJoint(entry.message());
-                } else {
-                    parkMidCombat(entry.message(), entry.connectionGeneration());
-                }
+                readCombatInbound(entry.message(), entry.connectionGeneration(), simulator);
             }
-            if (!midCombatParkFullWarned) {
+            if (deferredInbound.size() >= MID_COMBAT_PARK_LIMIT && !midCombatParkFullWarned) {
                 midCombatParkFullWarned = true;
                 CoopLog.warn(CoopNetPump.class, "Coop joint: mid-combat park full ("
                         + MID_COMBAT_PARK_LIMIT + "); partner orders wait for the battle to end");
             }
+            if (simulator && !reconnect.active() && isGameplaySessionActive()
+                    && service.isConnected() && clockMillis.getAsLong() >= nextSimulatorNoticeAtMillis) {
+                long now = clockMillis.getAsLong();
+                nextSimulatorNoticeAtMillis = now + 5_000L;
+                service.send(CoopMessages.stallNotice(sessionState.sessionId(), service.nextSeq(),
+                        now, CoopStallNotice.REASON_SIMULATOR, 5_000L));
+                if (!simulatorAnnounced) {
+                    simulatorAnnounced = true;
+                    CoopLog.info(CoopNetPump.class, "Coop is in a Simulator battle during the session;"
+                            + " keeping the link alive");
+                }
+            }
+            maybeSendPing();
+            tickLinkSupervision();
+            service.flushOutbound();
         } catch (RuntimeException | LinkageError ex) {
-            CoopLog.warn(CoopNetPump.class, "Coop joint: mid-combat inbound drain failed", ex);
+            CoopLog.warn(CoopNetPump.class, "Coop combat network pump failed", ex);
+        } finally {
+            combatNetworkFrame = false;
+        }
+    }
+
+    private void readCombatInbound(CoopMessages.Message message, long generation, boolean simulator) {
+        linkQuality.noteInboundTcp(clockMillis.getAsLong());
+        if (allowedDuringReconnectGrace(message.type())
+                || (message.type() == CoopMessages.Type.STALL_NOTICE && !reconnect.active())) {
+            dispatchOneInbound(message, generation);
+        } else if (reconnect.active() && !isPreDropProven(generation)) {
+            // Retain the existing proof gate without calling any campaign handler. In particular,
+            // a foreign socket's reliable actions must never be promoted by another socket's resume.
+            if (CoopMessages.isReliableOneShot(message.type())) {
+                bufferDuringGrace(message, generation);
+            }
+        } else if (reconnect.active() && !survivesTheDropEdge(message.type())) {
+            // The drop already reset this connection-scoped action.
+        } else if (!simulator && !reconnect.active()
+                && message.type() == CoopMessages.Type.JOINT_ORDER) {
+            offerJoint(message);
+        } else {
+            parkMidCombat(message, generation);
         }
     }
 

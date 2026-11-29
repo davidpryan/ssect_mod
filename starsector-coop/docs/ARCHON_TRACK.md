@@ -268,13 +268,28 @@ the `coop_follow` toggle, the outbound sink) from `CoopNetPump.installJointHooks
 messages are plain TCP with a `{"body": ...}` payload; `JOINT_TACTICAL` and `JOINT_VIEW` are coalesced. The sink
 flushes on every send, because the fighting machine sends from combat frames. The campaign pump is
 stopped in combat, so `CoopBattleBridge.onCombatFrame` runs `CoopNetPump.drainJointOrdersMidCombat`:
-`JOINT_ORDER` goes to the module at once, and everything else is parked in arrival order for the
-campaign drain (at most 4,096; nothing is read during a reconnect grace). Whole-state snapshots (the
+`JOINT_ORDER` and connection controls are handled at once; campaign traffic is parked in arrival
+order for the campaign drain (at most 4,096). Resume proof continues during combat, using the same
+connection-generation and password checks as a campaign frame. Whole-state snapshots (the
 outbound coalescing whitelist) replace their own parked copy from the same sender and connection. After
 the battle the park replays over as many frames as it takes, at most 256 entries or about 4 ms per
 frame; fresh traffic queues behind it, except `PING` and `PONG`, which are answered at once so the
 replay is not timed as link latency. One `Coop replayed the battle's parked inbound` line per battle
 gives the counts.
+
+Combat-time connection maintenance (#99, #119): the combat callback detects drops, ticks the
+reconnect coordinator, requests or accepts a resume, answers PING/PONG and sends heartbeats. It also
+handles STALL_NOTICE outside an unproven reconnect window. Reliable campaign actions arriving before
+proof stay in the grace buffer; after proof they join the combat park in order. Only a campaign
+frame applies them. The reconnect dialog waits for the campaign screen; its text names the last
+known battle or save activity when known, or says that the cause is unknown.
+
+The refit Simulator runs the same connection maintenance, with a `simulator battle` STALL_NOTICE
+every five seconds and one feed notice for the partner. It never begins a campaign battle, offers
+a join, or creates a campaign result. RC9's `isInCampaignSim()` identifies this case while
+`isInCampaign()` is false (checked with `javap` against the supplied jars, not a game run). Mission
+and title simulations remain excluded. The existing render fallback maintains the callback when
+paused combat stops advancing. In-game acceptance is still owed under #130.
 
 ## Joint command design
 
@@ -1288,3 +1303,16 @@ Test runner fixes after the first Mac run, and the game side of the expanded run
 | FT6 | `coop-mac.sh logs` from the folder `drive` ran in | the Desktop zip holds `drive-<time>/report.md` and `drive-<time>/shots/` beside `host/` and `guest/` |
 | FT7 | In a session past the lobby: `coopbot bridge host battle variants='["kite_Standard"]' autoDeploy=true unpause=true killEnemiesAfter=30 endAfter=40`, then press through the encounter | both fleets are on the field at once and no deployment screen opens; `coopbot bridge host combat` shows `autoDeploy: applied` and `deploymentDialog: false`; the host log has `Coop harness combat auto-deploy on` |
 | FT8 | A launch line with `-Dcoop.debug.bridge.verbs=test,campaign,full`, two copies on one Mac, session live: `coopbot bridge host testcampaign mark=true`, then `coopbot bridge host seed credits=1000000 'commodities={"supplies":500}'` | the mark is refused before the session is live; after it, the seed adds the credits and supplies, the guest's wallet follows (shared wallet on), and every later session on that campaign shows the orange "marked as a co-op test campaign" line; `seed` on an unmarked campaign is refused |
+
+
+Simulator keepalive and combat reconnect (#99, #119; unrun checks in #130 under #52).
+Fake-link unit tests and RC9 jar inspection are not in-game evidence.
+
+| # | Check | Pass looks like |
+| --- | --- | --- |
+| SIM1 | Host stays in a refit Simulator battle for 60 seconds during a live session | guest stays `GUEST · session active`, gets one Simulator feed notice and no reconnect countdown; host log `Coop is in a Simulator battle during the session; keeping the link alive` |
+| SIM2 | Host leaves Simulator and refit | both maps run, wallets equal; no guest `declaring the TCP link dead`; no Simulator BATTLE_BEGIN/BATTLE_RESULT, join offer, campaign rewards or losses |
+| SIM3 | Repeat SIM1 and SIM2 with guest in Simulator | same in reverse |
+| SIM4 | Pause inside Simulator for at least 30 seconds, either role | keepalive and ping replies continue; partner stays connected |
+| CR-B1 | Two computers: host fights for more than two minutes; guest link off for 20 seconds, then restored | same session resumes within seconds while combat continues; no expiry; queued campaign actions apply once after combat |
+| CR-B2 | Repeat CR-B1 with guest fighting | same in reverse; reconnect text names last known battle/save activity, or says the cause is unknown |

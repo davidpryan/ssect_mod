@@ -1,6 +1,7 @@
 package coop.ui;
 
 import java.util.function.IntSupplier;
+import java.util.function.Supplier;
 
 /**
  * The guest's face of the Phase 20.2 grace window. The transport is already retrying the socket every
@@ -24,7 +25,12 @@ public final class CoopReconnectGuestDialog extends CoopReconnectDialogPlugin {
      */
     public CoopReconnectGuestDialog(String hostName, IntSupplier remainingSeconds,
                                     Runnable onWaitMore, Runnable onGiveUp) {
-        super(remainingSeconds, onWaitMore, onGiveUp);
+        this(hostName, remainingSeconds, onWaitMore, onGiveUp, () -> "");
+    }
+
+    public CoopReconnectGuestDialog(String hostName, IntSupplier remainingSeconds,
+                                    Runnable onWaitMore, Runnable onGiveUp, Supplier<String> contextText) {
+        super(remainingSeconds, onWaitMore, onGiveUp, contextText);
         this.hostName = hostName == null || hostName.trim().isEmpty() ? "the host" : hostName.trim();
     }
 

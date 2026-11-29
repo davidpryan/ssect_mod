@@ -89,9 +89,20 @@ Rules: install `CoopNetPump` with `SectorAPI.addTransientScript()`, remove both 
 - Frames are UTF-8 JSON, capped at `CoopNetService.MAX_FRAME_BYTES` (1 MB). `CoopCampaignReplicator.SNAPSHOT_WARN_BYTES` (256 KB) and `SNAPSHOT_MAX_BYTES` mirror that cap by value, not by reference; changing the frame cap means changing both.
 - Guest connect attempts retry, because host and guest campaign loads are not ordered.
 
-### The pump does not run during combat or while a save is written
+### Campaign frames stop during combat or while a save is written
 
-`CoopNetPump` is an `EveryFrameScript` on the campaign engine. Combat runs on a different screen and `saveGame` blocks the thread that would tick the pump, so during either one nothing is read or sent. A save is a few seconds on a fast machine and past 15 s on a slow one with a large sector, which is the link-death threshold.
+`CoopNetPump` is an `EveryFrameScript` on the campaign engine. Its campaign frame stops during
+combat, but the battle-status combat plugin runs connection controls, reconnect proof and
+heartbeats through `drainJointOrdersMidCombat`, keeping campaign messages parked until combat ends.
+The refit Simulator uses its own connection-maintenance callback and a `simulator battle`
+STALL_NOTICE every five seconds, without entering the campaign battle lifecycle. RC9 reports
+`isInCampaignSim()` true and `isInCampaign()` false there (checked against the supplied jars).
+`isSimulation()` alone also admits mission/title simulations and is not a suitable gate. The
+combat plugin's render fallback maintains networking while paused. In-game acceptance remains
+owed under #130 (SIM1–SIM4, CR-B1–CR-B2).
+
+`saveGame` still blocks networking. A save can exceed the 15 s link-death threshold, so both roles
+announce it with STALL_NOTICE before the blocking call.
 
 Link death is therefore declared on inbound TCP silence (`CoopLinkQuality.DEAD_TCP_SILENCE_MILLIS`, 15 s), with three exemptions evaluated in `CoopLinkQuality.evaluateLinkDeath` and acted on by `CoopNetPump.maybeDeclareLinkDead` on the 1 s supervision cadence: the peer is in a battle (the battle bridge's `isRemoteBattleActive`, cleared after `REMOTE_BATTLE_SILENCE_TIMEOUT_MILLIS` = 30 s of silence once the link itself is down, so a mid-combat drop cannot leave a phantom, or after `REMOTE_BATTLE_SILENCE_CONNECTED_TIMEOUT_MILLIS` = 10 minutes while the link is still up (a fighting side that is minimized or in a menu goes quiet without leaving the battle; a status that arrives after an expiry restores the battle's fleets), or the shared combat pause intent), a save checkpoint passed within `DEATH_SAVE_EXEMPT_MILLIS` (60 s), or this process itself stalled (a frame gap over `LOCAL_STALL_FRAME_GAP_MILLIS` = 5 s, with the exemption held for a further 15 s after the stall ends). The peer's own save has no natural signal, since the saving side is the one that goes quiet, so both roles send a `STALL_NOTICE` from `beforeGameSave` and flush it before the block starts.
 
