@@ -214,15 +214,16 @@ questions in the log. See `docs/JOINT_COMMAND.md`, "Live checks".
   check 17 fails and the point stays spent.
 - Two purchases in the same instant can take the wallet below zero for a moment.
 - With Nexerelin, play the campaign only together. A host that plays alone moves markets the guest's
-  save lacks, and the reconnect is refused. Nexerelin's intel, alliances and NPC-built industries
-  stay on the host; respawn bases and the player outpost are not copied.
+  save lacks, and the reconnect is refused. Nexerelin's intel and NPC-built industries stay on the
+  host; respawn bases and the player outpost are not copied. Either player can take every Nexerelin
+  action (the guest's is carried out on the host's game); only creating a task group is host-only.
 - Without *Guest's own quests and bounties*, take mod quests and bounties on the host: the guest's
   game removes NPC fleets it did not get from the host, quest targets included. With it on, the guest
   can take them too, and it sees the host's person bounties and is paid for killing their targets.
   Still not covered: a MagicLib or mod bounty the host took (the guest's kill pays nobody), and a mod
   quest fleet with no quest mark, which is still removed.
 - Without *Guest's faction relation changes count*, run agent (covert ops) missions from the host.
-  With it on, the guest's agents count for relations; their market effects (unrest, sabotage,
-  rebellion) and Nexerelin alliances stay on the guest's copy.
+  With it on, the guest's agents count for relations. With *Nexerelin support* on, their market
+  effects (unrest, sabotage, rebellion) reach the host's game too.
 - Cooperative Combat's shared-screen limits still apply: one camera on the fighting player,
   forward-only aiming and AI-aimed shields.

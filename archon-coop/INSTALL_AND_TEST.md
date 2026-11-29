@@ -36,7 +36,7 @@ by default in a new campaign; the host turns it off under Session rules on the C
 | **Command ships** in your partner's battle with hotkeys: hold Right Ctrl or Right Option and press your own Cooperative Combat keys (Mac keys on a Mac) (Fire = engage, Decelerate = escort, Pilot Next Ship = deploy the next ship), or from your own tactical map, offered when the battle starts. Orders cost no command points | *Partner commands own ships in battle*: `OWN_SHIPS` (your ships only) or `CO_ADMIRALS` (every ship, the Archon mode default) |
 | A full retreat ordered by the fighting player pulls back both fleets | On with joint command (`coop.joint.sharedFullRetreat`) |
 | Both PCs must load the same content. A changed ship, weapon or faction file is refused at connect with a line naming what differs | Always on |
-| **Nexerelin.** Both players run Nexerelin; the host runs the war and the guest sees who owns each market, its size and new NPC colonies within seconds. A market the guest invades for the player is kept. Needs the same Nexerelin version and settings on both | Turn on *Nexerelin support (share market owners)* before the first session. Use Nexerelin 0.12.3 (the build for Starsector 0.98.5a) |
+| **Nexerelin.** Both players run Nexerelin; the host runs the war and the guest sees who owns each market, its size and new NPC colonies within seconds. A market the guest invades for the player is kept. Either player can take every Nexerelin action (alliances, colony deals, autonomy, fleet requests, agents, the commission); the host's game carries it out once. Needs the same Nexerelin version and settings on both | Turn on *Nexerelin support (share market owners)* before the first session. Use Nexerelin 0.12.3 (the build for Starsector 0.98.5a) |
 | **Quests and bounties on both games.** The guest can take its own contact missions and MagicLib bounties and finish them, sees the host's person bounties, and either player's kill of a host bounty pays once | On with *Archon mode*; also its own switch, *Guest's own quests and bounties* |
 | **See each other's missions.** Every mission, bounty, commission and story step either player takes shows on the other's intel screen within seconds, in the same words, and completes, fails or expires there when it does. The reward is paid once. The guest's battles count for the host's system bounties, commission, contact bounties, bases and mission targets, which show as hostile on the guest's map. Story fights are started by whoever holds the story; delivering, talking and raiding stay with whoever took the job. If you both take the same job, the second copy is handed back with no penalty | On with *Archon mode*; also its own switch, *Shared missions and bounties* |
 | Experimental: the fighting player orders your ships from the tactical map | *Joint command in battle (experimental)*. Leave it off unless the probe shows it works |
@@ -140,9 +140,14 @@ with a Mac host needs no build: it installs the Mac's pack (`WINDOWS_QUICKSTART.
 | M12 | Host turns *Shared missions and bounties* off mid-session, then the guest saves and reloads | The partner's entries go within a few seconds; the reload is clean with none left | They stay, or the load fails |
 | NX1 | Nexerelin on both: start a new co-op game on each with Nexerelin's new-game screens, then connect | It connects; if it is refused, the reason names the Nexerelin settings that differ (`Nexerelin new-game settings differ: ...`) | Refused with only two fingerprint hashes |
 | NX2 | Both pick the same Nexerelin faction start (for example Hegemony) | The guest's feed says its own commission was ended; one commission entry, on the host; one salary a month | Two salaries, or a commission entry on the guest |
-| NX3 | Guest talks to a faction official, then opens Nexerelin's alliance, fleet request or colony autonomy options | No commission options on the guest; the Nexerelin options are greyed with `Co-op: only the host can do this` | The guest can sign, or an option works on one screen only |
+| NX3 | Guest talks to a faction official and accepts a commission; later resigns it | The dialog says `Co-op: sent to the host's game...`; the host's intel gets the commission and the guest's military market opens; resigning asks Yes or No, then both lose it | Nothing reaches the host, or two commissions (two salaries) |
 | NX4 | Guest wins its first battle of the campaign | Shared story points rise once for Nexerelin's "first battle" milestone | They rise twice |
-| NX5 | Guest hires an agent, opens its intel entry and orders a new action at an NPC market | Sabotage, destabilize, destroy commodities, instigate rebellion and infiltrate cell are greyed with `Co-op: this agent action would change only your game`; travel and raise relations work | A market action can be ordered on the guest |
+| NX5 | Guest hires an agent and orders sabotage at an NPC market; let time pass until it succeeds | The industry shows disrupted on both games; host log `Coop ran the guest's Nexerelin action agent.sabotage ... ok=true` | Disrupted on the guest only |
+| NX6 | Guest forms an alliance with an NPC faction at its market (Nexerelin's diplomacy options) | Within about 2 s the guest's feed `Partner's game (Nexerelin): formed ...`; both games' alliance intel lists the same members | The alliance shows on one game only |
+| NX7 | Guest buys an NPC colony, then grants autonomy to one of the player's colonies | Credits leave once; both games show the bought colony as governed and the other as autonomous | Paid twice, or the games differ |
+| NX8 | Guest requests a raid fleet from its own colony | Guest feed `... a raid fleet of N points is organizing at ...`; the host's game launches it once and the guest sees it on the map; credits leave once | Two fleets, or none |
+| NX9 | Guest buys a stabilization package at its own colony | Stability rises on both games' copy of the colony; credits leave once | It rises on one game only |
+| NX10 | Guest opens Nexerelin's task group screen | *Create new* is greyed with `Co-op: only the host can create a task group for now...` | It can be created on the guest |
 
 If something fails, send back `starsector-core/starsector.log` from both machines. Search it for
 `shared treasury`, `shared XP`, `shared story points`, `free respec`, `gift`, `FLEET_REFIT`,
@@ -161,13 +166,13 @@ The joint-command probe answers nine engine questions in one battle. Turn it on 
   test 17 fails and the point stays spent.
 - Two purchases in the same instant can take the wallet below zero for a moment.
 - With Nexerelin, play the campaign only together: a host that plays alone moves markets the guest's
-  save lacks, and the reconnect is refused. Nexerelin's intel, alliances and NPC-built industries stay
+  save lacks, and the reconnect is refused. Nexerelin's intel and NPC-built industries stay
   on the host; respawn bases and the player outpost are not copied.
 - With Nexerelin, use the same new-game settings on both computers. Nexerelin remembers each
   computer's last choices, so check them (random sector or Corvus, number of systems, factions,
-  starting faction, hard mode, quest skips) before the first session. The host holds the commission,
-  diplomacy, alliances, fleet requests and colony deals; the guest's agents keep travel, relations
-  and procurement.
+  starting faction, hard mode, quest skips) before the first session. Either player can take every
+  Nexerelin action; the guest's is carried out on the host's game, so its intel shows there. Only
+  creating a task group is host-only.
 - Cooperative Combat's shared-screen limits still apply: one camera on the fighting player,
   forward-only aiming and AI-aimed shields.
 
