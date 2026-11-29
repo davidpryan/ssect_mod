@@ -251,7 +251,96 @@ class CoopSkeletonMutationWatcherTest {
                 .isNoOp());
     }
 
+    // ---- Salvage site state (guardians beaten, hypershunt/cryosleeper online) -------------------
+
+    @Test
+    void aSiteAlreadyBeatenOrRepairedAtTheFirstPollIsReported() {
+        // The partner's save may never have heard of a fight won before the session began.
+        CoopSkeletonMutationWatcher watcher = new CoopSkeletonMutationWatcher();
+
+        assertEquals(List.of(new CoopSkeletonMutationWatcher.Flip("tap-1", site(true, true))),
+                watcher.diffSiteStates(sites("tap-1", site(true, true))));
+        assertEquals(site(true, true), watcher.siteState("tap-1"));
+    }
+
+    @Test
+    void anUntouchedSiteNeedNotBeFedAndCostsNothing() {
+        CoopSkeletonMutationWatcher watcher = new CoopSkeletonMutationWatcher();
+        assertTrue(watcher.diffSiteStates(sites()).isEmpty());
+        assertTrue(watcher.diffSiteStates(sites()).isEmpty());
+        assertEquals(null, watcher.siteState("tap-1"));
+
+        // It shows up the poll its guardians fall, whatever the poll count.
+        assertEquals(List.of(new CoopSkeletonMutationWatcher.Flip("tap-1", site(true, false))),
+                watcher.diffSiteStates(sites("tap-1", site(true, false))));
+    }
+
+    @Test
+    void eachStepOfASiteIsReportedOnce() {
+        CoopSkeletonMutationWatcher watcher = new CoopSkeletonMutationWatcher();
+        watcher.diffSiteStates(sites("tap-1", site(true, false)));
+
+        assertTrue(watcher.diffSiteStates(sites("tap-1", site(true, false))).isEmpty());
+        assertEquals(List.of(new CoopSkeletonMutationWatcher.Flip("tap-1", site(true, true))),
+                watcher.diffSiteStates(sites("tap-1", site(true, true))), "repaired after the guardians");
+        assertTrue(watcher.diffSiteStates(sites("tap-1", site(true, true))).isEmpty());
+    }
+
+    @Test
+    void aSiteThatIsGoneLeavesTheBaselineQuietly() {
+        CoopSkeletonMutationWatcher watcher = new CoopSkeletonMutationWatcher();
+        watcher.diffSiteStates(sites("station-1", site(true, false)));
+
+        assertTrue(watcher.diffSiteStates(sites()).isEmpty(), "salvaged and removed is not a state change");
+        assertEquals(null, watcher.siteState("station-1"));
+    }
+
+    @Test
+    void clearMakesTheNextPollReportBeatenSitesAgain() {
+        CoopSkeletonMutationWatcher watcher = new CoopSkeletonMutationWatcher();
+        watcher.diffSiteStates(sites("tap-1", site(true, false)));
+        watcher.clear();
+
+        assertEquals(1, watcher.diffSiteStates(sites("tap-1", site(true, false))).size());
+    }
+
+    @Test
+    void siteStateRoundTripsAndAShortPayloadReadsAsNotSet() {
+        assertEquals(new CoopSkeletonMutationWatcher.SiteState(true, false),
+                CoopSkeletonMutationWatcher.decodeSiteState(site(true, false)));
+        assertEquals(new CoopSkeletonMutationWatcher.SiteState(false, true),
+                CoopSkeletonMutationWatcher.decodeSiteState(site(false, true)));
+        assertEquals(new CoopSkeletonMutationWatcher.SiteState(true, false),
+                CoopSkeletonMutationWatcher.decodeSiteState("true"));
+        assertEquals(new CoopSkeletonMutationWatcher.SiteState(false, false),
+                CoopSkeletonMutationWatcher.decodeSiteState(null));
+        assertEquals(CoopSkeletonMutationWatcher.DEFAULT_SITE_STATE, site(false, false));
+    }
+
+    @Test
+    void decideSiteOnlyEverSetsFlags() {
+        CoopSkeletonMutationWatcher.SiteState both = new CoopSkeletonMutationWatcher.SiteState(true, true);
+        assertEquals(new CoopSkeletonMutationWatcher.SiteApply(true, true),
+                CoopSkeletonMutationWatcher.decideSite(both, false, false));
+        assertEquals(new CoopSkeletonMutationWatcher.SiteApply(false, true),
+                CoopSkeletonMutationWatcher.decideSite(both, true, false));
+        assertTrue(CoopSkeletonMutationWatcher.decideSite(both, true, true).isNoOp(), "already applied");
+        // A peer whose copy is behind never talks this engine back down.
+        assertTrue(CoopSkeletonMutationWatcher.decideSite(
+                new CoopSkeletonMutationWatcher.SiteState(false, false), true, true).isNoOp());
+        assertTrue(CoopSkeletonMutationWatcher.decideSite(
+                new CoopSkeletonMutationWatcher.SiteState(true, false), true, false).isNoOp());
+    }
+
     // ---- Helpers -------------------------------------------------------------------------------
+
+    private static String site(boolean defeated, boolean usable) {
+        return CoopSkeletonMutationWatcher.encodeSiteState(defeated, usable);
+    }
+
+    private static Map<String, String> sites(String... idThenState) {
+        return owners(idThenState);
+    }
 
     private static Map<String, String> owners(String... idThenFaction) {
         Map<String, String> map = new LinkedHashMap<>();

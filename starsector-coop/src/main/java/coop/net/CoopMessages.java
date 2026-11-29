@@ -1505,11 +1505,24 @@ public final class CoopMessages {
     public static Message expeditionWarning(String sessionId, long seq, long sentAtMillis,
                                             String encodedSet, String crisis, String hostilities,
                                             String cells) {
+        return expeditionWarning(sessionId, seq, sentAtMillis, encodedSet, crisis, hostilities, cells, "");
+    }
+
+    /**
+     * The same message with the host's NPC fleets that have something to say under
+     * {@code fleetTalk} ({@code coop.fleet.CoopFleetTalk#encodeSet}: ships in distress, distress-call
+     * responders, scavengers), so the guest's mirrors of them open the same conversations. The empty
+     * string is the empty set; a message without the field reads as the empty string.
+     */
+    public static Message expeditionWarning(String sessionId, long seq, long sentAtMillis,
+                                            String encodedSet, String crisis, String hostilities,
+                                            String cells, String fleetTalk) {
         return new Message(Type.EXPEDITION_WARNING, requireText(sessionId, "sessionId"), seq, sentAtMillis,
                 "{\"warnings\":\"" + escapeJson(encodedSet == null ? "" : encodedSet)
                         + "\",\"crisis\":\"" + escapeJson(crisis == null ? "" : crisis)
                         + "\",\"hostilities\":\"" + escapeJson(hostilities == null ? "" : hostilities)
-                        + "\",\"cells\":\"" + escapeJson(cells == null ? "" : cells) + "\"}");
+                        + "\",\"cells\":\"" + escapeJson(cells == null ? "" : cells)
+                        + "\",\"fleetTalk\":\"" + escapeJson(fleetTalk == null ? "" : fleetTalk) + "\"}");
     }
 
     /**
