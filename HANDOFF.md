@@ -66,10 +66,9 @@ Other open work by area:
 | #59 expanded test run: the new runner (`coopbot full`, `coop-mac.sh fulltest`) | Not written yet; the plan and state are on #59 | starts from PR #118's branch |
 | #98 view check ran in the main menu's battle | Fixed by PR #109, merged 2026-11-29; owes one run in the game (VC2a, VC3a) | merged |
 | #99 a Simulator battle drops the partner's link | Cause found by reading `main`, fix designed in the issue's comment, **nothing built** | none |
-| #103 test guide: install step after `git pull`, Simulator step | Guide edits written but **not committed anywhere in git**; the edited files are in the Claude project's files (`archon-coop/TEST_GUIDE_ONE_MAC.md`, `TEST_GUIDE_TWO_MACS.md`) | none |
+| #103 test guide: install step after `git pull`, Simulator step | Guide edits done, PR open for william: `setup` sits in the same command block as `git pull`, and the guest's game is closed before the host's Simulator view check. The new step order has not been run on a current build | PR #122, `claude/project-thread-hfcdrh` |
 | #107 crash recovery | Code read and the cases table filled in on #107; gaps opened as sub-issues #110, #112, #114, #115, #116, #119, #120, live checks #117; **nothing built** | none |
 | #111 guest storage at the abandoned station is lost | From logs only; the cause in the issue is a guess | none |
-| #108 this handoff note | PR open for william | PR #121, `claude/project-thread-u2n2x3` |
 
 ## The test run of 2026-11-29: read before trusting any result
 
