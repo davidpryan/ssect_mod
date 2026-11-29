@@ -40,7 +40,7 @@ class CoopMotionTimelineTest {
     }
 
     @Test
-    void sustainedPositiveDriftCatchesUpAtTwoPercent() {
+    void sustainedPositiveDriftCatchesUpFasterThanTwoPercentWithoutJumping() {
         timeline.noteSample(10.0);
         timeline.advance(0.016);
         // The target leaps 0.5 s ahead (burst of buffered samples) — below the re-seat limit.
@@ -53,7 +53,11 @@ class CoopMotionTimelineTest {
         double before = timeline.cursor();
         timeline.noteSample(14.0);
         timeline.advance(0.1);
-        assertEquals(0.102, timeline.cursor() - before, 1e-6, "catch-up runs 2% fast, never jumps");
+        double moved = timeline.cursor() - before;
+        // Still well past the dead zone, so the proportional path runs faster than the edge's 2%.
+        assertTrue(moved > 0.1 * CoopMotionTimeline.CATCHUP_TIMESCALE + 1e-6
+                        && moved <= 0.1 * CoopMotionTimeline.MAX_CATCHUP_TIMESCALE + 1e-9,
+                "catch-up runs between 2% and 10% fast, never jumps: " + moved);
     }
 
     @Test
@@ -70,12 +74,12 @@ class CoopMotionTimelineTest {
         }
         double finalDrift = (latest - DELAY) - timeline.cursor();
         assertTrue(finalDrift < initialDrift - 0.15,
-                "2% catch-up must have absorbed most of the burst: " + finalDrift);
+                "the catch-up must have absorbed most of the burst: " + finalDrift);
         assertTrue(finalDrift > -DEAD_ZONE, "and never overshot into the past");
     }
 
     @Test
-    void cursorAheadOfTargetSlowsDownAtFourPercent() {
+    void cursorAheadOfTargetSlowsDownBetweenFourAndTenPercent() {
         timeline.noteSample(10.0);
         timeline.advance(0.016);
         // Starved stream, frozen target: seven 0.1 s frames push the cursor ~0.7 s ahead — enough
@@ -85,7 +89,10 @@ class CoopMotionTimelineTest {
         }
         double before = timeline.cursor();
         timeline.advance(0.1);
-        assertEquals(0.096, timeline.cursor() - before, 1e-6, "slow-down runs 4% slow, never rewinds");
+        double moved = timeline.cursor() - before;
+        assertTrue(moved < 0.1 * CoopMotionTimeline.SLOWDOWN_TIMESCALE - 1e-6
+                        && moved >= 0.1 * CoopMotionTimeline.MIN_SLOWDOWN_TIMESCALE - 1e-9,
+                "slow-down runs between 4% and 10% slow, never rewinds: " + moved);
     }
 
     @Test
@@ -225,17 +232,17 @@ class CoopMotionTimelineTest {
             double before = timeline.cursor();
             timeline.advance(0.1);
             double moved = timeline.cursor() - before;
-            assertTrue(moved >= 0.1 * CoopMotionTimeline.SLOWDOWN_TIMESCALE - 1e-9
-                            && moved <= 0.1 * CoopMotionTimeline.CATCHUP_TIMESCALE + 1e-9,
+            assertTrue(moved >= 0.1 * CoopMotionTimeline.MIN_SLOWDOWN_TIMESCALE - 1e-9
+                            && moved <= 0.1 * CoopMotionTimeline.MAX_CATCHUP_TIMESCALE + 1e-9,
                     "the cursor jumped by " + moved + " - that is a re-seat, not time-scaling");
-            if (Math.abs(moved - 0.1 * CoopMotionTimeline.SLOWDOWN_TIMESCALE) < 1e-9) {
+            if (moved < 0.1 - 1e-9) {
                 sawSlowdown = true;
             }
             latest += 0.1;
             timeline.noteSample(latest);
         }
 
-        assertTrue(sawSlowdown, "a widened delay must be absorbed by the 0.96 path");
+        assertTrue(sawSlowdown, "a widened delay must be absorbed by the slow-down path");
         double residual = (latest - 0.500) - timeline.cursor();
         assertTrue(Math.abs(residual) <= DEAD_ZONE + 1e-6,
                 "the correction settles inside the dead zone; residual was " + residual);
@@ -253,17 +260,17 @@ class CoopMotionTimelineTest {
             double before = timeline.cursor();
             timeline.advance(0.1);
             double moved = timeline.cursor() - before;
-            assertTrue(moved >= 0.1 * CoopMotionTimeline.SLOWDOWN_TIMESCALE - 1e-9
-                            && moved <= 0.1 * CoopMotionTimeline.CATCHUP_TIMESCALE + 1e-9,
+            assertTrue(moved >= 0.1 * CoopMotionTimeline.MIN_SLOWDOWN_TIMESCALE - 1e-9
+                            && moved <= 0.1 * CoopMotionTimeline.MAX_CATCHUP_TIMESCALE + 1e-9,
                     "the cursor jumped by " + moved + " - that is a re-seat, not time-scaling");
-            if (Math.abs(moved - 0.1 * CoopMotionTimeline.CATCHUP_TIMESCALE) < 1e-9) {
+            if (moved > 0.1 + 1e-9) {
                 sawCatchUp = true;
             }
             latest += 0.1;
             timeline.noteSample(latest);
         }
 
-        assertTrue(sawCatchUp, "a narrowed delay must be absorbed by the 1.02 path");
+        assertTrue(sawCatchUp, "a narrowed delay must be absorbed by the catch-up path");
     }
 
     /**
@@ -329,17 +336,71 @@ class CoopMotionTimelineTest {
             double before = timeline.cursor();
             timeline.advance(0.05);
             double moved = timeline.cursor() - before;
-            assertTrue(moved <= 0.05 * CoopMotionTimeline.CATCHUP_TIMESCALE + 1e-9, "no jump: " + moved);
-            if (Math.abs(moved - 0.05 * CoopMotionTimeline.CATCHUP_TIMESCALE) < 1e-9) {
+            assertTrue(moved <= 0.05 * CoopMotionTimeline.MAX_CATCHUP_TIMESCALE + 1e-9, "no jump: " + moved);
+            if (moved > 0.05 + 1e-9) {
                 sawCatchUp = true;
             }
             latest += 0.05;
             timeline.noteSample(latest);
         }
 
-        assertTrue(sawCatchUp, "the 1.02 path must run");
+        assertTrue(sawCatchUp, "the catch-up path must run");
         double residual = (latest - 0.110) - timeline.cursor();
         assertTrue(residual <= 0.05 + 1e-6, "settles inside the 20 Hz band; residual was " + residual);
+    }
+
+    // ---- the correction grows with the drift (2026-11-28) ------------------------------------------
+
+    @Test
+    void theCorrectionIsOneInsideTheBandMirrorsOldConstantsAtItsEdgesAndIsClampedBeyond() {
+        double dz = DEAD_ZONE;
+        assertEquals(1.0, CoopMotionTimeline.correction(0.0, dz), 0.0);
+        assertEquals(1.0, CoopMotionTimeline.correction(dz, dz), 0.0);
+        assertEquals(1.0, CoopMotionTimeline.correction(-dz, dz), 0.0);
+        assertEquals(CoopMotionTimeline.CATCHUP_TIMESCALE, CoopMotionTimeline.correction(dz + 1e-9, dz), 1e-6);
+        assertEquals(CoopMotionTimeline.SLOWDOWN_TIMESCALE, CoopMotionTimeline.correction(-dz - 1e-9, dz), 1e-6);
+        assertEquals(1.02 + 0.2 * 0.2, CoopMotionTimeline.correction(dz + 0.2, dz), 1e-9);
+        assertEquals(0.96 - 0.2 * 0.2, CoopMotionTimeline.correction(-dz - 0.2, dz), 1e-9);
+        assertEquals(CoopMotionTimeline.MAX_CATCHUP_TIMESCALE, CoopMotionTimeline.correction(0.9, dz), 0.0);
+        assertEquals(CoopMotionTimeline.MIN_SLOWDOWN_TIMESCALE, CoopMotionTimeline.correction(-0.9, dz), 0.0);
+        assertTrue(CoopMotionTimeline.CATCHUP_GAIN < 1.0 / (4.0 * CoopMotionTimeline.DRIFT_EMA_SECONDS),
+                "the gain keeps the drift loop overdamped");
+    }
+
+    /**
+     * The test run of 2026-11-28: the host's mirror of the guest sat 0.3 to 0.9 s behind against a
+     * 0.18 s delay. A fixed 2% took half a minute to absorb 0.7 s; the proportional path takes under
+     * ten seconds, never jumps, and never overshoots into the slow-down path.
+     */
+    @Test
+    void sevenTenthsOfASecondBehindIsCaughtUpInUnderTenSecondsWithoutOvershoot() {
+        double latest = settle(10.0, 0.05, 200);
+        // A local stall: the engine capped this machine's frame time while the partner's stamps kept
+        // coming, so the newest stamp is 0.7 s further on than the cursor has moved.
+        latest += 0.7;
+        timeline.noteSample(latest);
+
+        double caughtUpAt = Double.NaN;
+        boolean sawSlowdown = false;
+        for (int i = 0; i < 600; i++) {
+            double before = timeline.cursor();
+            timeline.advance(0.05);
+            double moved = timeline.cursor() - before;
+            assertTrue(moved <= 0.05 * CoopMotionTimeline.MAX_CATCHUP_TIMESCALE + 1e-9, "no jump: " + moved);
+            if (moved < 0.05 - 1e-9) {
+                sawSlowdown = true;
+            }
+            latest += 0.05;
+            timeline.noteSample(latest);
+            double behind = (latest - 0.200) - timeline.cursor();
+            if (Double.isNaN(caughtUpAt) && behind <= DEAD_ZONE + 0.05) {
+                caughtUpAt = (i + 1) * 0.05;
+            }
+        }
+        assertTrue(caughtUpAt < 10.0, "caught up after " + caughtUpAt + " s");
+        assertTrue(!sawSlowdown, "the correction overshot into the slow-down path");
+        double residual = (latest - 0.200) - timeline.cursor();
+        assertTrue(residual >= -1e-6 && residual <= DEAD_ZONE + 1e-6, "settles inside the band: " + residual);
     }
 
     @Test
@@ -352,8 +413,8 @@ class CoopMotionTimelineTest {
         stream.checkFrames = true;
         stream.run(20.0);
         assertTrue(stream.maxLead < 0.0, "the cursor never passes the newest stamp; lead " + stream.maxLead);
-        assertTrue(stream.minStep >= 0.9 * CoopMotionTimeline.SLOWDOWN_TIMESCALE - 0.01
-                        && stream.maxStep <= 0.9 * CoopMotionTimeline.CATCHUP_TIMESCALE + 0.01,
+        assertTrue(stream.minStep >= 0.9 * CoopMotionTimeline.MIN_SLOWDOWN_TIMESCALE - 0.01
+                        && stream.maxStep <= 0.9 * CoopMotionTimeline.MAX_CATCHUP_TIMESCALE + 0.01,
                 "moves at the partner's pace every frame: " + stream.minStep + ".." + stream.maxStep);
         // What ran ahead while the fit was still learning has been absorbed by the slow-down path.
         stream.clearStats();
@@ -370,10 +431,10 @@ class CoopMotionTimelineTest {
         assertEquals(1.5, timeline.streamRate(), 0.015);
         stream.checkFrames = true;
         stream.run(30.0);
-        assertTrue(stream.maxStep <= 1.5 * CoopMotionTimeline.CATCHUP_TIMESCALE + 0.01,
+        assertTrue(stream.maxStep <= 1.5 * CoopMotionTimeline.MAX_CATCHUP_TIMESCALE + 0.01,
                 "no re-seat jump: fastest frame moved " + stream.maxStep + "x dt");
         assertTrue(stream.minStep >= 1.5 - 0.01, "and never slowed below the partner's pace");
-        // What it fell behind while the fit was learning is caught up at 2%, never jumped.
+        // What it fell behind while the fit was learning is caught up by time-scaling, never jumped.
         assertTrue(stream.offTarget <= timeline.deadZoneSeconds() + 0.03, "off by " + stream.offTarget);
     }
 

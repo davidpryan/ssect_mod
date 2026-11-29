@@ -154,7 +154,7 @@ Run these from a Command Prompt in the pack's folder (`cd` into it first), or do
 | `coop-win.bat address` | This PC's addresses, Tailscale first, to give your partner when you host |
 | `coop-win.bat launch` | Start Starsector |
 | `coop-win.bat logs` | One zip on the Desktop with `starsector.log`, the recordings, the mod list and the launch line. The password and the bridge token are taken out |
-| `coop-win.bat bridge on`, `bridge off` | The mod's in-game test bridge (127.0.0.1 only, fresh token). Only useful when the test runner runs on this PC |
+| `coop-win.bat bridge on`, `bridge off` | The mod's in-game test bridge (127.0.0.1 only, fresh token). Only useful when the test runner runs on this PC. It stays on until `bridge off`; `launch` warns while it is on, and a co-op session says `Test tools are on in this game` in the message feed |
 | `coop-win.bat stream low\|medium\|high\|off\|default [thread] [pbo]` | Battle stream quality on this PC (`BATTLE_STREAM.md`) |
 | `coop-win.bat undo` | Take the co-op edits out of `vmparams` and put your old mod list back |
 | `coop-win.bat help` | This list |

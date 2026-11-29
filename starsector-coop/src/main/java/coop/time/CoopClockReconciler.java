@@ -390,10 +390,22 @@ public final class CoopClockReconciler {
      * nothing to report — no samples buffered, or the reconciler never resolved its clock port — so a
      * caller never has to distinguish "no estimate" from "no drift" (both mean: say nothing).
      *
+     * <p>A drift inside the entry dead zone ({@link #ENTRY_THRESHOLD_MILLIS}, 1.2 game-hours) with no
+     * episode running also reads 0: the reconciler leaves it alone on purpose, so the HUD has nothing to
+     * report. Before 2026-11-28 the HUD rounded it to the hour and the test run showed "guest 1h ahead"
+     * for the whole session, a settled offset of about 0.4 real seconds that would never change.
+     * While an episode runs the estimate is shown as it is, so the reader sees it shrink.
+     *
      * <p>Pure getter. It does not touch the ring, the episode state, or the clock.
      */
     public long driftEstimateMillisForHud() {
-        return sampleCount == 0 ? 0L : driftEstimateMillis;
+        if (sampleCount == 0) {
+            return 0L;
+        }
+        if (!correcting && Math.abs(driftEstimateMillis) <= ENTRY_THRESHOLD_MILLIS) {
+            return 0L;
+        }
+        return driftEstimateMillis;
     }
 
     // ---- test/diagnostic seams ------------------------------------------------------------------
