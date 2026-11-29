@@ -1449,6 +1449,21 @@ public final class CoopMessages {
     public static final String NEX_ACTION_FIELD = "nex";
 
     /**
+     * Archon track: one support fleet record ({@code coop.campaign.CoopSupportFleetRecord}): a guest's
+     * request or order for the host's game to carry out, the host's answer, or the host's whole set of
+     * support fleets. Rides {@code COLONY_MGMT} under its own {@code sfleet} field, as
+     * {@link #nexAction} does under {@code nex}, for the same reliability; the replicator routes it
+     * before it reads {@code mgmt}.
+     */
+    public static Message supportFleet(String sessionId, long seq, long sentAtMillis, String record) {
+        return new Message(Type.COLONY_MGMT, requireText(sessionId, "sessionId"), seq, sentAtMillis,
+                "{\"" + SUPPORT_FLEET_FIELD + "\":\"" + escapeJson(requireText(record, "record")) + "\"}");
+    }
+
+    /** The {@code COLONY_MGMT} payload field that carries a {@link #supportFleet} record. */
+    public static final String SUPPORT_FLEET_FIELD = "sfleet";
+
+    /**
      * Phase 24 milestone 3: the host's canonical colony net for a finished economy month (reliable
      * TCP, host&rarr;guest). <b>Carries no money.</b> Credits are per-player local state and are never
      * transferred: both engines run the same replicated colonies, each pays its own player the full

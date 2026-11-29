@@ -425,6 +425,11 @@ public final class CoopCampaignReplicator
     private final coop.compat.nex.CoopNexActions nexActions = coop.compat.nex.CoopNexActions.live(
             CoopCampaignReplicator::treasuryShared, id -> marketIds.toWire(id), id -> marketIds.toLocal(id),
             this::sendNexAction);
+    // Archon track (coop.guestSupportFleets): both players can call support fleets. The guest's
+    // request and orders ride COLONY_MGMT under their own "sfleet" field (CoopMessages.supportFleet) to
+    // the host, whose game runs every support fleet; the host's set comes back the same way.
+    private final CoopSupportFleets supportFleets = new CoopSupportFleets(new CoopSupportFleetHostLive(),
+            new CoopSupportFleetGuestLive(), this::sendSupportFleet);
     /** Splits an engine-aborted construction's refund, which both engines pay. */
     private final CoopConstructionRefunds constructionRefunds =
             new CoopConstructionRefunds(new CoopFactionShareLive.Refunds());
@@ -628,6 +633,7 @@ public final class CoopCampaignReplicator
         // manager. The hold does nothing on the host, or with coop.sharedProduction off.
         factionShare.start();
         nexActions.rearm();
+        supportFleets.rearm();
         designEngine.clearCache();
         lastFactionSharePollMillis = 0L;
         constructionRefunds.reset();
@@ -718,6 +724,7 @@ public final class CoopCampaignReplicator
         productionHoldRegistered = false;
         factionShare.reset();
         nexActions.clear();
+        supportFleets.clear();
         designEngine.clearCache();
         lastFactionSharePollMillis = 0L;
         constructionRefunds.reset();
@@ -4797,6 +4804,18 @@ public final class CoopCampaignReplicator
     }
 
     private void handleColonyMgmt(CoopMessages.Message message) {
+        // Archon track: a support fleet record rides this type under its own field, like the
+        // Nexerelin record below; it is not a colony edit, so it is routed first.
+        String supportFleet = CoopMessages.optionalPayloadString(message, CoopMessages.SUPPORT_FLEET_FIELD, null);
+        if (supportFleet != null) {
+            replayGuard.begin();
+            try {
+                supportFleets.receive(supportFleet, supportFleetsOn(), isHost());
+            } finally {
+                replayGuard.end();
+            }
+            return;
+        }
         // Archon track: a Nexerelin action record rides this type under its own field, as the
         // shared-faction report does below; neither is a colony edit, so both are routed first.
         String nex = CoopMessages.optionalPayloadString(message, CoopMessages.NEX_ACTION_FIELD, null);
@@ -6281,6 +6300,7 @@ public final class CoopCampaignReplicator
         storageUnlockSync.reset();
         commissionSync.reset();
         nexActions.rearm();
+        supportFleets.rearm();
         if (CoopNexCompat.enabled() && isActive()) {
             npcMarketSync.rearm(isHost());
         }
@@ -6405,6 +6425,33 @@ public final class CoopCampaignReplicator
         send(CoopMessages.nexAction(session.sessionId(), service.nextSeq(), now(), record));
     }
 
+    /**
+     * Archon track ({@code coop.guestSupportFleets}): the guest forwards its support fleet requests and
+     * orders; the host sends its set of support fleets when it changes. Beside the commission for the
+     * same reason as the Nexerelin actions: a request can be made with the fleet in hyperspace.
+     */
+    private void sendSupportFleet(String record) {
+        send(CoopMessages.supportFleet(session.sessionId(), service.nextSeq(), now(), record));
+    }
+
+    private static boolean supportFleetsOn() {
+        return coop.config.CoopArchonMode.on(coop.config.CoopOptionsPolicy.active(),
+                coop.config.CoopOptionsRegistry.GUEST_SUPPORT_FLEETS);
+    }
+
+    private void tickSupportFleets() {
+        try {
+            supportFleets.tick(supportFleetsOn(), isHost(), now());
+        } catch (RuntimeException | LinkageError ex) {
+            CoopLog.warn(CoopCampaignReplicator.class, "Coop support fleets tick failed", ex);
+        }
+    }
+
+    /** The support fleet core, for the test bridge. */
+    public CoopSupportFleets supportFleetsForBridge() {
+        return supportFleets;
+    }
+
     private void tickNexActions() {
         if (!CoopNexCompat.enabled()) {
             return;
@@ -6447,6 +6494,7 @@ public final class CoopCampaignReplicator
         tickStorageUnlock();
         tickCommission();
         tickNexActions();
+        tickSupportFleets();
         long nowMillis = now();
         if (!shouldScanSalvage(lastSalvageScanMillis, nowMillis)) {
             return;

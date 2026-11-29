@@ -296,6 +296,14 @@
 	# true|false | applies: within a few seconds | Archon track
 	"coop.partnerInventory":true,
 
+	# Archon track. true lets both players call support fleets (0.98.5a's resupply fleets and
+	# task forces). A guest's request is carried out once, on the host's game, and costs only what
+	# the guest's own dialog charged. The fleet follows whichever player last told it to, resupplies
+	# whoever talks to it, and takes follow, hold, extend and go-home orders from either player.
+	# false leaves the guest's requests as before: they spawn nothing.
+	# true|false | applies: within a few seconds | Archon track
+	"coop.guestSupportFleets":true,
+
 	# Archon track. The shared doctrine for joint battles: retreat ships below a hull or
 	# combat-readiness line, a combat stance, and which fleets it covers. Either player sets it
 	# on the Coop Options page. Empty means none.

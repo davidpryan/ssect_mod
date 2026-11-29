@@ -202,7 +202,7 @@ Owns: every wire type, since the enum lives here.
   `CoopMotionSpeedProbe`. Owns `FLEET_SNAPSHOT`, `FLEET_ROSTER`,
   `FLEET_ROSTER_REQUEST`, `NPC_FLEET_SET`, `NPC_FLEET_MOTION`, `RESPAWN_PLAYER`.
 
-### `coop.campaign` (81 classes) - shared world state
+### `coop.campaign` (93 classes) - shared world state
 
 - `CoopCampaignReplicator` - the hub; the pump calls its `tickWorldDeltas`, `tickOrbitSync`,
   `tickPlayerRepSync`, `tickBarAcceptance`, `tickBarPool`, `tickColony*`, `tickFactionShare`,
@@ -235,8 +235,15 @@ Owns: every wire type, since the enum lives here.
 - `CoopMissionBoardSync` / `CoopMissionClaim` / `CoopBarSync` / `CoopBarPoolCapture` /
   `CoopBarPoolInjector` / `CoopBarAcceptanceWatcher` / `CoopBarGenerationSuppressor` - shared
   mission and bar pools with first-come claims.
-- `CoopBaseAuthority` / `CoopBaseRecord` / `CoopSkeletonMutationWatcher` - dynamic pirate and
-  Luddic-Path bases, campaign objectives, gates.
+- `CoopBaseAuthority` / `CoopBaseRecord` / `CoopBasePlace` / `CoopSkeletonMutationWatcher` - dynamic
+  pirate and Luddic-Path bases (the record carries the host's name and orbit, which the guest's copy
+  takes after each reconcile), campaign objectives, gates.
+- `CoopSupportFleets` (+ `CoopSupportFleetEntry`, `CoopSupportFleetRecord`, `CoopSupportFleetHostLive`,
+  `CoopSupportFleetGuestLive`, `CoopSupportFleetFields`, `CoopSupportFleetsBridge`) /
+  `CoopPartnerSupportFleetIntel` / `CoopRemoteSupportFleetIntel` - Archon track, host policy
+  `coop.guestSupportFleets`: the guest's support fleet requests and orders run once on the host
+  (`COLONY_MGMT` field `sfleet`, ticked from `tickWorldDeltas`); the host's intel follows whoever
+  ordered it; the guest keeps a `SupportFleetIntel` stand-in per fleet whose fleet is its mirror.
 - `CoopHostilities` / `CoopHostilitiesIntel` - the host's NPC wars as "Hostilities" entries on the
   guest (`EXPEDITION_WARNING`'s optional `hostilities` field, reconciled as a set; vanilla's
   `FactionHostilityIntel` cannot be built there, its constructor sets the relation).
@@ -922,6 +929,7 @@ Most important first.
 | Market or storage sync | `coop/campaign/CoopMarketSync.java`; `coop/campaign/CoopMarketSyncGate.java`; `coop/campaign/CoopStorageUnlockSync.java`; `coop/campaign/CoopMarketIds.java` + `CoopMemberIds.java`; `coop/campaign/CoopShipDetail.java` + `CoopPersonDetail.java` |
 | The guest's own quests, bounties and faction moves | `coop/compat/quests/CoopGuestQuestFleets.java`; `coop/compat/quests/CoopGuestQuestFleetSync.java`; `coop/campaign/CoopGuestRelationWatcher.java`; `coop/fleet/CoopNpcFleetSuppressor.java` (`shouldRemove`); `docs/ARCHON_TRACK.md` "Guest parity design" |
 | The partner's cargo and ships view | `coop/campaign/CoopPartnerInventory.java` (codec, cadence, what the screens read); `coop/campaign/CoopPartnerInventoryLive.java` (reading the hold, the look-only cargo); `coop/ui/CoopPartnerIntel.java` (`renderInventory`); `coop/campaign/CoopExchangeAbility.java` (the two View options); `coop/net/CoopNetPump.java` (`tickPartnerInventory`, `tickRefitBroadcast`); `docs/ARCHON_TRACK.md` "Partner cargo and ships view" |
+| Support fleets for both players | `coop/campaign/CoopSupportFleets.java` (wire, once, orders, catch-up rule); `coop/campaign/CoopSupportFleetHostLive.java` + `CoopPartnerSupportFleetIntel.java` (host); `coop/campaign/CoopSupportFleetGuestLive.java` + `CoopRemoteSupportFleetIntel.java` (guest); `docs/starsector-runtime-limitations.md` "Support fleets"; `docs/ARCHON_TRACK.md` "Hidden bases and support fleets" |
 | Shared abilities, map, topography, faction look, doctrine or contacts | `coop/campaign/CoopSharedKnowledge.java` (codec, merge rules, cadence); `coop/campaign/CoopSharedKnowledgeLive.java` (the game calls); `coop/net/CoopNetPump.java` (`tickSharedKnowledge`, `receiveSharedKnowledge`); `docs/ARCHON_TRACK.md` "Shared knowledge design" |
 | Shared missions and bounties | `coop/missions/CoopSharedMissions.java` (send, show, hand back a duplicate, the guest's story-fight shield); `coop/missions/CoopMissionCapture.java` + `CoopTextTooltip.java` (what is read); `coop/missions/CoopPartnerBattleCredit.java` (the guest's battle on the host's missions); `coop/missions/CoopMissionRules.java`; `coop/net/CoopNetPump.java` (`creditPartnerBounties`, `assertMirrorEngagementShields`); `docs/ARCHON_TRACK.md` "Shared missions design"; `archon-coop/research/SHARED_MISSIONS.md` (coverage) |
 | The host's bounties on the guest | `coop/campaign/CoopBountyAuthority.java` (capture, kill credit); `coop/campaign/CoopBountySync.java` (kill rule, reconcile, guest styling); `coop/campaign/CoopPersonBountyIntel.java`; `coop/net/CoopNetPump.java` (`handleBattleResult`, the pre-reconcile hook); `coop/combat/CoopBattleResultReconciler.java` (`survivorCaptainsFirst`); `docs/ARCHON_TRACK.md` "Shared host bounties design" |
