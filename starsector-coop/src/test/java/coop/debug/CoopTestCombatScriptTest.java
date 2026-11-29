@@ -135,4 +135,30 @@ class CoopTestCombatScriptTest {
         assertThrows(IllegalArgumentException.class, () -> plain.withEnemyDamage(-0.1));
         assertThrows(IllegalArgumentException.class, () -> plain.withEnemyDamage(Double.NaN));
     }
+
+    @Test
+    void autoDeployIsOffUnlessAskedAndItsResultShowsInTheState() {
+        CoopTestCombatScript plain = CoopTestCombatScript.of(30, 0, 40, 0L);
+        assertFalse(plain.autoDeploy());
+        assertFalse(plain.describe().contains("autoDeploy"), plain.describe());
+
+        CoopTestCombatScript script = CoopTestCombatScript.of(30, 0, 40, 0L).withAutoDeploy(true);
+        assertTrue(script.autoDeploy());
+        assertTrue(script.describe().contains("autoDeploy=pending"), script.describe());
+        script.noteAutoDeploy("applied");
+        assertTrue(script.describe().contains("autoDeploy=applied"), script.describe());
+        script.noteAutoDeploy(null);
+        assertTrue(script.describe().contains("autoDeploy=pending"), "a null result reads as not yet");
+    }
+
+    @Test
+    void withNoDeploymentScreenTheOpeningPauseIsStillLiftedAfterTheGrace() {
+        // Auto-deploy opens the battle without the screen; a pause the battle opens with still goes.
+        CoopTestCombatScript script = CoopTestCombatScript.of(30, 0, 40, 0L).withUnpauseAtStart(true)
+                .withAutoDeploy(true);
+        script.start(0f);
+        assertFalse(script.unpauseNow(0.5f, true, false, false), "the first moments are left alone");
+        assertTrue(script.unpauseNow(1.6f, true, false, false));
+        assertFalse(script.unpauseNow(2f, true, false, false), "once only");
+    }
 }

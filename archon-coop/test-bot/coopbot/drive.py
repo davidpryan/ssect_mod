@@ -32,6 +32,7 @@ import shutil
 import sys
 import time
 
+from coopbot import buildcheck
 from coopbot import burst as bursts
 from coopbot.bridge import BridgeDown, BridgeRefused
 from coopbot.campaign import CampaignSteps
@@ -87,8 +88,13 @@ JOIN_CONTROLS = ("More ships", "Not this battle", "Close", "Pick another ship", 
                  "Back to", "Fly it from here (battle view)", "Watch and fly")
 VIEW_TEXT = {"view": "Fly it from here (battle view)", "stream": "Watch and fly"}
 
-# Vanilla fleet encounter options, in the order the runner would press them to start the fight.
-ENGAGE_OPTIONS = ["ENGAGE", "CONTINUE_INTO_BATTLE", "FORCE_ENGAGE", "INITIATE_BATTLE"]
+# Vanilla fleet encounter options, in the order the runner would press them to start the fight. It takes
+# more than one: "Move in to engage" (ENGAGE) opens a second page whose button is "Continue"
+# (CONTINUE_INTO_BATTLE), and an encounter that opens with text first has a "Continue" of its own
+# (BEGIN_FLEET_ENCOUNTER_2, REINIT_CONTINUE). The first Mac run pressed ENGAGE only, so the person had to
+# press Continue (FleetInteractionDialogPluginImpl.updatePreCombat).
+ENGAGE_OPTIONS = ["ENGAGE", "CONTINUE_INTO_BATTLE", "FORCE_ENGAGE", "INITIATE_BATTLE", "BEGIN_FLEET_ENCOUNTER_2",
+                  "REINIT_CONTINUE"]
 # After the fight: options that close the encounter without opening the loot screen.
 LEAVE_OPTIONS = ["LEAVE", "CONTINUE_LEAVE", "LET_THEM_GO"]
 # The rest of vanilla's post-battle pages, in the order the runner presses them (FleetInteractionDialogPlugin-
@@ -111,6 +117,10 @@ AFTER_TODO = {
     "recovery": ("one of your own ships was disabled: press Consider ship recovery and recover it, then Continue. "
                  "The runner closes the loot screen after that by itself",
                  "recover your disabled ship (Consider ship recovery), then Continue"),
+    "recovery-unknown": ("this game's build does not say whether one of your own ships was disabled: press "
+                         "Consider ship recovery, recover any ship of yours it lists, then Continue. The runner "
+                         "closes the loot screen after that by itself",
+                         "press Consider ship recovery and recover any ship of yours, then Continue"),
     "loot": ("close the loot screen (Escape or its close button); taking the loot or leaving it is fine",
              "close the loot screen (Escape)"),
     None: ("finish the post-battle screens: Continue to skip ship recovery, then Pick through the wreckage (or "
@@ -119,6 +129,8 @@ AFTER_TODO = {
 }
 # Tries at closing the loot screen before the runner asks the person to.
 LOOT_CLOSE_TRIES = 2
+# Seconds the runner presses through the host's encounter pages before it asks the person to.
+ENGAGE_WAIT = 30.0
 
 
 class Stop(Exception):
@@ -203,6 +215,8 @@ class Run(CampaignSteps):
         self._no_notice = {}
         self._periodic_from = None
         self._next_periodic = None
+        # Whether the games' mod is this checkout's (buildcheck.stale; tests swap it out).
+        self.build_check = buildcheck.stale
 
     # ---- bookkeeping ------------------------------------------------------------------------------
 
@@ -639,6 +653,10 @@ class Run(CampaignSteps):
             problems.append(f"the guest copy plays as {hello['guest'].get('role')} (coop-mac.sh role guest guest)")
         if problems:
             return self.record("games", FAIL, "; ".join(problems), hello)
+        old = self._old_build(hello)
+        if old:
+            self.shot("campaign-loaded")
+            return self.record("games", WARN, old, hello)
         idle = [n for n, h in hello.items() if h.get("keepsRunningInBackground") is False]
         if idle:
             return self.record("games", WARN, "loaded, but " + ", ".join(idle) + " still idles when its window is in "
@@ -646,6 +664,26 @@ class Run(CampaignSteps):
         self.shot("campaign-loaded")
         return self.record("games", PASS, "both campaigns loaded, roles right, both keep running in the background",
                            hello)
+
+    def _old_build(self, hello):
+        """Why the games' mod is not this checkout's, with what to do, or '' when it is (or cannot be told)."""
+        seen = {}
+        for name in ("host", "guest"):
+            build = (hello.get(name) or {}).get("build") or ""
+            try:
+                why = self.build_check(build)
+            except Exception:  # noqa: BLE001 - a check that cannot run says nothing
+                why = None
+            if why:
+                seen.setdefault(why, []).append(name)
+        if not seen:
+            return ""
+        text = "; ".join(f"{' and '.join(names)}: {why}" for why, names in seen.items())
+        self.console.line("      " + text)
+        self.console.line("      Quit both games, run coop-mac.sh install (after git pull it rebuilds the mod), then "
+                          "start them again. The run goes on; checks the older build lacks come back skipped.")
+        return (text + ". After git pull, run coop-mac.sh install before the run; checks the older build lacks "
+                "come back skipped")
 
     # 3 ------------------------------------------------------------------------------------------------
     def step_connect(self):
@@ -949,12 +987,14 @@ class Run(CampaignSteps):
         self.console.line(f"      spawned {data.get('fleetId')} beside the host; the test script destroys the "
                           f"enemies {kill:.0f} s into the battle and ends it at {kill + 10:.0f} s")
         self.shot("encounter")
-        pressed, how = self.wait(lambda: self._press_engage(), 20.0, lambda: "opening the encounter on the host")
-        if not pressed:
-            self.todo("host", "press Engage (or Continue into battle) in the encounter dialog",
-                      short="press Engage in the encounter dialog")
-        in_combat, how = self.wait(lambda: (self.host.poll("combat")[0] or {}).get("inCombat"), 90.0,
-                                   lambda: "waiting for the host's battle to start")
+        self._engage_pressed = []
+        in_combat, how = self.wait(lambda: self._press_engage(), ENGAGE_WAIT,
+                                   lambda: "pressing through the host's encounter into the battle")
+        if not in_combat and how == "timeout":
+            self.todo("host", "press Move in to engage, then Continue, in the encounter dialog",
+                      short="press Move in to engage, then Continue")
+            in_combat, how = self.wait(lambda: (self.host.poll("combat")[0] or {}).get("inCombat"), 90.0,
+                                       lambda: "waiting for the host's battle to start")
         if not in_combat:
             return self.record("battle", FAIL if how == "timeout" else SKIP,
                                "the host never entered the battle", data)
@@ -973,18 +1013,23 @@ class Run(CampaignSteps):
                            f"the host's ships were not deployed: {self._combat_line()}", report)
 
     def _press_engage(self):
+        """One poll of the host's encounter: presses the engage option on screen, if any. True once the host
+        is in the battle; the encounter's pages are pressed one per poll until then."""
         options, _ = self.host.poll("dialog", candidates=AFTER_CANDIDATES)
         if not options or not options.get("open"):
-            # The battle verb may already have moved the host into combat (a forced engagement).
+            # In the battle (the dialog verb is refused there), or moved into it by a forced engagement.
             return (self.host.poll("combat")[0] or {}).get("inCombat")
         present = options.get("options") or []
         for name in ENGAGE_OPTIONS:
             if name in present:
-                data, _ = self.host.poll("dialog", select=name)
+                data, why = self.host.poll("dialog", select=name)
                 if data:
+                    self._engage_pressed.append(name)
                     self.console.line(f"      pressed {name} on the host's encounter")
-                    return True
-        return False
+                else:
+                    self.console.line(f"      could not press {name} on the host's encounter: {why}")
+                return None
+        return None
 
     def _deployed(self):
         data, _ = self.host.poll("combat")
@@ -1125,6 +1170,7 @@ class Run(CampaignSteps):
         cleared = True
         self._after_done = []
         self._loot_tries = 0
+        self._loot_opened = False
         if no_battle:
             self.console.line("      no battle ran, so there is no post-battle screen to close")
         else:
@@ -1172,23 +1218,34 @@ class Run(CampaignSteps):
         if not data.get("open"):
             return True
         present = data.get("options") or []
-        lost = (data.get("postBattle") or {}).get("ownLost") or 0
+        post = data.get("postBattle")
+        # A build that does not report its own losses (older than the runner's post-battle work) could have
+        # lost a ship: the first Mac run's did, the runner declined recovery and the ship was gone for good.
+        # Unknown counts as lost.
+        lost = (post or {}).get("ownLost") if isinstance(post, dict) and "ownLost" in post else 1
         for name, said in AFTER_PRESSES:
             if name not in present:
                 continue
             if name == "RECOVERY_CONTINUE" and lost:
                 # Continue would lose the host's own disabled ships for good; recovering them is the
                 # person's call (the recovery picker is not something the bridge drives).
-                return {"person": "recovery"} if ask else None
+                return {"person": "recovery" if isinstance(post, dict) and "ownLost" in post
+                        else "recovery-unknown"} if ask else None
             got, why = self.host.poll("dialog", select=name)
             if got:
                 self._after_done.append(said)
+                if name == "CONTINUE_LOOT":
+                    self._loot_opened = True
                 self.console.line(f"      {said} on the host")
             else:
                 self.console.line(f"      could not press {name} on the host: {why}")
             return None
-        if data.get("hasOptions") is False and ENCOUNTER_PLUGIN in str(data.get("plugin", "")):
-            # The encounter clears its options while its loot screen is up.
+        loot_up = data.get("hasOptions") is False or getattr(self, "_loot_opened", False)
+        if loot_up and ENCOUNTER_PLUGIN in str(data.get("plugin", "")):
+            # The encounter clears its options while its loot screen is up. Not every build reports that
+            # (the first Mac run's answered hasOptions true there and the runner waited for the person),
+            # so once the runner itself pressed "Pick through the wreckage", the next page is the loot
+            # screen whatever hasOptions says.
             if self._loot_tries >= LOOT_CLOSE_TRIES:
                 return {"person": "loot"} if ask else None
             self._loot_tries += 1

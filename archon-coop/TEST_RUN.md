@@ -78,7 +78,10 @@ git pull
 ```
 
 `install` builds and installs into both copies, and `bridge both on` puts the test bridge on both
-(host 7801, guest 7802). Look for `Test bridge: on, 127.0.0.1:7801 (token set, verbs=test,campaign)`
+(host 7801, guest 7802). **Run `install` after every `git pull`:** the pull brings a new runner, and only
+`install` rebuilds the mod the games run. The runner compares the two: when the games' mod was built from
+an older commit than your checkout and the mod's code changed since, the `games` step is a warning that
+says so, and checks the older build lacks come back skipped. Look for `Test bridge: on, 127.0.0.1:7801 (token set, verbs=test,campaign)`
 in what `check` prints. `launch both` starts the host, then the guest, and `drive` is the runner:
 leave that Terminal window open.
 
@@ -119,7 +122,8 @@ Then follow the runner:
    host turns Follow Partner on and follows it, then the host flies off while the guest watches. Each
    burst records 4 seconds in both windows. The step's line says how smooth the watching window drew
    the partner fleet.
-6. **Battle:** the runner spawns two pirate Kites beside the host and presses Engage. They deal only
+6. **Battle:** the runner spawns two pirate Kites beside the host and presses through the encounter:
+   Move in to engage, then the Continue on the page after it. They deal only
    15% of their damage, so the host's idle fleet lives through the fight. When it says
    `YOUR TURN in the HOST window`, deploy your ships on the deployment screen and press Done. The battle
    then starts by itself: no need to press Space. (The runner lifts only the pause the battle opens
@@ -142,7 +146,11 @@ Then follow the runner:
    still in the session and the join prompt is gone. Two cases come to you as
    `YOUR TURN in the HOST window`: one of the host's own ships was disabled (skipping recovery would
    lose it for good, so recover it with Consider ship recovery, then Continue; the runner closes the
-   loot screen after that), and a loot screen that will not close from the bridge (press Escape).
+   loot screen after that), and a loot screen that will not close from the bridge (press Escape). A
+   game on an older build that cannot say whether a ship of yours was disabled gets the same turn.
+   The game's own help popups ("Your fleet's supply consumption has just gone up!") do not come up
+   during a run: while the test bridge is on, the mod holds a campaign's help popups back, and every
+   save still stores them as on (`-Dcoop.debug.bridge.keepHelpPopups=true` leaves them alone).
    **If an older runner sits on this screen,** click Continue in the host window, then Pick through
    the wreckage (or Leave), then close the loot screen with Escape; the run carries on by itself.
 10. **Trade:** nothing for you to do. The guest game docks at the nearest market that trades with
@@ -170,6 +178,8 @@ At the end it prints `Done: N pass, N fail`, the report's path and the zip's:
 
 - `~/ssect_mod/coopbot-reports/drive-<time>/report.md`: every step, with the screenshot list at the end
 - `.../drive-<time>/logs/`: both games' logs and recordings
+- `coop-mac.sh logs`, run from the same folder, puts the newest run's report folder (report, screenshots,
+  bursts) into its Desktop zip beside the logs, so that one zip is enough to send.
 - `.../drive-<time>/shots/`: the screenshots, `NNN-host-<moment>.jpg` and `NNN-guest-<moment>.jpg`.
   Open `shots/index.html` in a browser to page through them in order.
 - `.../drive-<time>/bursts/`: the motion bursts. Open `bursts/index.html` and press play to watch each
@@ -250,7 +260,7 @@ and any verb on the test list, such as `status`, `screen`, `press`, `combat`).
 | Step | Fails when | Look at |
 | --- | --- | --- |
 | preflight | a copy has no token, or both use one port | run `coop-mac.sh bridge both on` again |
-| games | a window never loaded a campaign, or the roles are swapped | `coop-mac.sh check` on both copies |
+| games | a window never loaded a campaign, or the roles are swapped. A warning when the games run an older mod build than your checkout | `coop-mac.sh check` on both copies; `coop-mac.sh install` after a `git pull` |
 | connect | no session past the lobby within 3 minutes. The detail names the stage each game reached (host waiting, guest connecting, lobby) and, if a window stopped running, says so | `Coop TCP channel active`, `Coop lobby accepted`, `Coop lobby released` in both logs |
 | session | session ids, rules or wallets differ | `Coop desync` lines |
 | teleport | the guest did not land beside the host in 20 seconds (a warning, not a fail, when the fleets never moved apart) | `Coop harness moveaway` and `Coop teleport` lines in both logs |

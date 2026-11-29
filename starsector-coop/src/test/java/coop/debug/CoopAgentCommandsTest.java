@@ -213,6 +213,8 @@ class CoopAgentCommandsTest {
                         "burst", "burstget",
                         // the test run's trade check (CoopTestCampaign)
                         "dock", "trade",
+                        // the full test run's test-campaign mark and seeding (CoopTestSeed)
+                        "testcampaign", "seed",
                         // the test run's shared-faction check (CoopTestFactionShare)
                         "factionshare", "blueprint", "savedesign", "production",
                         // the test run's shared-missions check (CoopTestMissions)

@@ -26,7 +26,8 @@ import java.util.function.LongSupplier;
  *
  * <p>When a test tool is on in this launch (the test bridge, the self-test recorder or script, and
  * the other {@code -D} test switches, see {@link coop.debug.CoopTestTools}), two more lines in orange
- * name them and say how to turn them off before playing for real.
+ * name them and say how to turn them off before playing for real. A campaign the full test run marked
+ * as a test campaign ({@link coop.debug.CoopTestSeed}) gets one more orange line, on every session.
  *
  * <p>The ability list is read off the player's fleet (every ability whose id starts {@code coop_}, in
  * the abilities.csv sort order), so an ability added later is named without touching this class.
@@ -151,6 +152,11 @@ public final class CoopSessionTips implements EveryFrameScript {
             // A test flag left on the launch line after a test run is the one way test tooling reaches
             // real play, so a session that has one says so, in the warning colour, every time.
             for (String line : coop.debug.CoopTestTools.noticeLines(coop.debug.CoopTestTools.activeInThisLaunch())) {
+                ui.addMessage(line, TEST_TOOLS_COLOR);
+            }
+            // A campaign the full test run marked (and may have seeded with credits) says so on every
+            // session, flags or no flags, so it is never mistaken for a real one.
+            for (String line : coop.debug.CoopTestSeed.noticeLines(Global.getSector())) {
                 ui.addMessage(line, TEST_TOOLS_COLOR);
             }
             CoopLog.info(CoopSessionTips.class, "Coop session tips shown");

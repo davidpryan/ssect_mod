@@ -22,9 +22,12 @@ import java.util.TreeSet;
  *   <li>{@code -Dcoop.debug.bridge.verbs=test|all|a,b,c}: the verbs this game answers.
  *       {@code test} is {@link #TEST_VERBS}, the reads and the few presses the test runner needs;
  *       {@code campaign} in a comma list adds {@link #CAMPAIGN_VERBS}, the small reversible edits
- *       the runner's shared-campaign and trade checks make; {@code all} (and an absent property,
- *       which keeps the upstream MCP tool working) is every verb. {@code coop-mac.sh bridge both on}
- *       writes {@code test,campaign}; {@code bridge both basic} writes {@code test}.</li>
+ *       the runner's shared-campaign and trade checks make; {@code full} adds {@link #FULL_VERBS},
+ *       the expanded run's test-campaign mark, seeding, host options and refit
+ *       ({@code coopbot full}); {@code all} (and an absent property, which keeps the upstream MCP
+ *       tool working) is every verb. {@code coop-mac.sh bridge both on} writes {@code test,campaign};
+ *       {@code bridge both full} writes {@code test,campaign,full}; {@code bridge both basic} writes
+ *       {@code test}.</li>
  * </ul>
  *
  * <p>Both are read once, when the bridge is built (a campaign load). Pure apart from
@@ -60,6 +63,17 @@ public final class CoopBridgeAccess {
             "wallet", "xp", "storypoints", "gift", "rep", "intel", "cargo", "market", "dock", "trade",
             "factionshare", "blueprint", "savedesign", "production", "missionseed")));
 
+    /**
+     * The expanded run ({@code coopbot full}, {@code coop-mac.sh fulltest}) on top of the campaign
+     * list: mark this campaign as a test campaign and seed it with credits, cargo and a few ships
+     * ({@link CoopTestSeed}, which also refuses unless the campaign is marked and the partner's game
+     * runs on this computer), switch a host rule off and on again the way the Coop Options page does
+     * (for the rule-off checks), and add a hullmod to a spare ship (the refit-seen-by-the-partner
+     * check). Only {@code coop-mac.sh bridge both full} writes it; {@code bridge both on} does not.
+     */
+    public static final Set<String> FULL_VERBS = Collections.unmodifiableSet(new TreeSet<>(Set.of(
+            "testcampaign", "seed", "option", "refit")));
+
     /** Verbs a game answers while a battle is on screen; the campaign is not running then. */
     public static final Set<String> COMBAT_VERBS = Collections.unmodifiableSet(new TreeSet<>(Set.of(
             "hello", "combat", "combatscript", "harness", "connect", "notice", "screenshot", "screenshotget",
@@ -85,6 +99,19 @@ public final class CoopBridgeAccess {
         return new CoopBridgeAccess(System.getProperty(TOKEN_PROPERTY), System.getProperty(VERBS_PROPERTY));
     }
 
+    /** Whether a verbs setting names the expanded run's list ({@code full} in a comma list). Pure. */
+    public static boolean namesFullList(String setting) {
+        if (setting == null) {
+            return false;
+        }
+        for (String part : setting.split(",")) {
+            if ("full".equals(part.trim().toLowerCase(Locale.ROOT))) {
+                return true;
+            }
+        }
+        return false;
+    }
+
     /** {@code null} for every verb, otherwise the allowed set. */
     static Set<String> parseVerbs(String setting) {
         if (setting == null || setting.isEmpty() || "all".equals(setting)) {
@@ -100,6 +127,8 @@ public final class CoopBridgeAccess {
                 out.addAll(TEST_VERBS);
             } else if ("campaign".equals(verb)) {
                 out.addAll(CAMPAIGN_VERBS);
+            } else if ("full".equals(verb)) {
+                out.addAll(FULL_VERBS);
             } else if (!verb.isEmpty()) {
                 out.add(verb);
             }

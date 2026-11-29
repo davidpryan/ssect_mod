@@ -62,7 +62,7 @@ Other open work by area:
 
 | Issue | State | Branch / PR |
 | --- | --- | --- |
-| #104 runner stops at screens; #106 logs zip without screenshots; the runner half of #105 (old-build warning); the game side of #59 | Built and unit-tested, PR open for william. It conflicted with `main` at the snapshot time and needs `main` merged in. Never run in a game (live checks FT1 to FT8 in `ARCHON_TRACK.md`) | PR #118, `claude/project-thread-7uib03` |
+| #104 runner stops at screens; #106 logs zip without screenshots; the runner half of #105 (old-build warning); the game side of #59 | Built and unit-tested, PR open for william, brought up to date with `main` on 2026-11-29. Never run in a game (live checks FT1 to FT8 in `ARCHON_TRACK.md`) | PR #118, `claude/project-thread-7uib03` |
 | #59 expanded test run: the new runner (`coopbot full`, `coop-mac.sh fulltest`) | Not written yet; the plan and state are on #59 | starts from PR #118's branch |
 | #98 view check ran in the main menu's battle | Fixed by PR #109, merged 2026-11-29; owes one run in the game (VC2a, VC3a) | merged |
 | #99 a Simulator battle drops the partner's link | Cause found by reading `main`, fix designed in the issue's comment, **nothing built** | none |

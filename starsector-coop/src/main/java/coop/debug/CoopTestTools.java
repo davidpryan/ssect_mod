@@ -47,6 +47,10 @@ public final class CoopTestTools {
         }
         if (port(property.apply(CoopAgentBridge.PORT_PROPERTY)) > 0) {
             out.add("the test bridge");
+            // The expanded run's list adds seeding (credits, cargo, ships) on a marked test campaign.
+            if (CoopBridgeAccess.namesFullList(property.apply(CoopBridgeAccess.VERBS_PROPERTY))) {
+                out.add("the full test run's seeding");
+            }
         }
         CoopSelfTestPlan.Mode selfTest = CoopSelfTestPlan.parse(property.apply(CoopSelfTestPlan.PROPERTY));
         if (selfTest == CoopSelfTestPlan.Mode.SCRIPT) {

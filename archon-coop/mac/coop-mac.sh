@@ -7,7 +7,8 @@
 #   coop-mac.sh launch both            open the host, then the guest, each brought to the front
 #   coop-mac.sh seed new               before a new campaign: one fresh sector seed for both copies
 #   coop-mac.sh install                after a git pull: rebuild; the guest copy is refreshed too
-#   coop-mac.sh logs                   zip both logs and recordings onto the Desktop, to send back
+#   coop-mac.sh logs                   zip both logs, the recordings and the newest test run's report and
+#                                      screenshots onto the Desktop, to send back
 #
 # A partner on a Windows PC, after install on this Mac (see archon-coop/WINDOWS_QUICKSTART.md):
 #   coop-mac.sh pack                   zip this copy's ticked mods with the Windows setup script, to send
@@ -69,7 +70,8 @@
 #   coop-mac.sh password APP PASSWORD|off [NAME]   the session password and player name, in
 #                                      <saves>/common/coop_options.json.data (same password on both)
 #   coop-mac.sh address                this Mac's addresses: Tailscale, then the same network
-#   coop-mac.sh logs    [HOST_APP] [GUEST_APP]   collect both logs and recordings into one zip
+#   coop-mac.sh logs    [HOST_APP] [GUEST_APP]   collect both logs, the recordings and the newest test
+#                                      run's report folder (report.md, screenshots, bursts) into one zip
 #   coop-mac.sh help                   this list
 #
 # APP defaults to /Applications/Starsector.app (or $COOP_HOST_APP), the guest copy to
@@ -810,14 +812,47 @@ PY
   say "Make a new pack after every install here, so the two games stay the same."
 }
 
-# Both copies' logs and recordings, in one zip on the Desktop, ready to drag into a chat.
+# The newest test run's report folder (coop-mac.sh drive writes ./coopbot-reports/drive-<time>), or nothing.
+newest_run_report() {
+  local d newest
+  for d in "$PWD/coopbot-reports" "$REPO/coopbot-reports"; do
+    [ -d "$d" ] || continue
+    newest="$(ls -td "$d"/drive-*/ "$d"/full-*/ 2>/dev/null | head -1 || true)"
+    if [ -n "$newest" ]; then printf '%s\n' "${newest%/}"; return 0; fi
+  done
+  return 0
+}
+
+# Copies a run report folder ($1) into a new folder ($2), all but its logs: those are collected anyway.
+copy_run_report() {
+  local item
+  mkdir -p "$2" || return 1
+  for item in "$1"/*; do
+    [ -e "$item" ] || continue
+    [ "$(basename "$item")" = logs ] && continue
+    cp -R "$item" "$2/" || return 1
+  done
+}
+
+# Both copies' logs and recordings, and the newest run report, in one zip on the Desktop, ready to
+# drag into a chat.
 collect_logs() {
-  local host="${1:-$HOST_APP}" guest="${2:-$GUEST_APP}" base="$HOME/Desktop/coop-logs" dir zip
+  local host="${1:-$HOST_APP}" guest="${2:-$GUEST_APP}" base="$HOME/Desktop/coop-logs" dir zip run
   [ -f "$BOT" ] || die "the test bot is missing from this checkout ($BOT). Run git pull"
   sh "$BOT" collect --host "$host" --guest "$guest" --out "$base" \
     || die "found no log or recording to collect. Play a session in both copies first"
   dir="$(ls -td "$base"/collected-* 2>/dev/null | head -1 || true)"
   [ -n "$dir" ] || die "the test bot wrote nothing under $base"
+  # The newest run's report and its in-game screenshots go into the same zip. The first Mac run's logs
+  # zip had no picture in it: they were in the runner's own zip, which was not the one sent.
+  run="$(newest_run_report)"
+  if [ -n "$run" ] && copy_run_report "$run" "$dir/$(basename "$run")" 2>/dev/null; then
+    say "Run report:   $(basename "$run") added (report.md, screenshots, motion bursts)"
+  elif [ -n "$run" ]; then
+    say "Run report:   could not copy $run; send $run.zip as well"
+  else
+    say "Run report:   none under ./coopbot-reports (run coop-mac.sh logs from the folder you ran drive in)"
+  fi
   zip="$base/$(basename "$dir").zip"
   (cd "$(dirname "$dir")" && zip -qr "$zip" "$(basename "$dir")") || die "could not zip $dir"
   open -R "$zip" >/dev/null 2>&1 || true

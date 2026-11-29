@@ -36,6 +36,10 @@ class CoopTestToolsTest {
     void namesEachSwitchTheWayItsOwnerReadsIt() {
         assertEquals(List.of("the test bridge"), active("coop.debug.bridge", "7801",
                 "coop.debug.bridge.token", "abc", "coop.debug.bridge.verbs", "test,campaign"));
+        assertEquals(List.of("the test bridge", "the full test run's seeding"), active("coop.debug.bridge", "7801",
+                "coop.debug.bridge.token", "abc", "coop.debug.bridge.verbs", "test,campaign,full"));
+        assertEquals(List.of(), active("coop.debug.bridge.verbs", "test,campaign,full"),
+                "the verbs list alone, with no bridge port, is no tool");
         assertEquals(List.of(), active("coop.debug.bridge", "0"), "0 is the bridge's own off");
         assertEquals(List.of(), active("coop.debug.bridge", "seven"), "a typo leaves the bridge dormant");
         assertEquals(List.of(), active("coop.debug.bridge", "70000"), "out of range is dormant too");

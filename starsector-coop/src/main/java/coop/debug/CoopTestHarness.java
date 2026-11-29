@@ -83,7 +83,10 @@ import java.util.TreeSet;
  *   <tr><td>dialog</td><td>{select?, candidates?, dismiss?, closeCore?}</td><td>read or drive the open interaction dialog; after a
  *       battle also how many of the player's own ships were lost (recovery needs the person), and closeCore shuts
  *       the loot screen the way its own close button does</td></tr>
- *   <tr><td>battle</td><td>{variants?, faction?, killEnemiesAfter?, killPartnerShips?, endAfter?, open?}</td><td>host: spawn a hostile fleet beside the player, arm the combat script, open the encounter</td></tr>
+ *   <tr><td>battle</td><td>{variants?, faction?, killEnemiesAfter?, killPartnerShips?, endAfter?, open?, unpause?,
+ *       enemyDamage?, autoDeploy?}</td><td>host: spawn a hostile fleet beside the player, arm the combat script, open
+ *       the encounter; with autoDeploy the battle opens with both fleets deployed and no deployment screen
+ *       ({@link CoopTestAutoDeploy})</td></tr>
  *   <tr><td>combatscript</td><td>{clear?}</td><td>the armed script's state, or disarm it</td></tr>
  *   <tr><td>cleanup</td><td>none</td><td>despawn every fleet {@code battle} spawned</td></tr>
  *   <tr><td>convo</td><td>{listen?, suggest?}</td><td>Listen in on both sides: this game's own conversation as sent,
@@ -661,6 +664,15 @@ public final class CoopTestHarness {
         JSONObject out = new JSONObject();
         out.put("open", dialog != null);
         out.put("showingDialog", ui != null && ui.isShowingDialog());
+        // A core screen over the dialog (a fleet encounter's loot screen is the CARGO tab), so the runner
+        // knows to close it rather than wait for the dialog's options.
+        String coreTab = "";
+        try {
+            coreTab = ui == null || ui.getCurrentCoreTab() == null ? "" : ui.getCurrentCoreTab().name();
+        } catch (RuntimeException | LinkageError ex) {
+            coreTab = "";
+        }
+        out.put("coreTab", coreTab);
         if (dialog == null) {
             if (args.has("select") || args.has("dismiss")) {
                 throw new IllegalStateException("no interaction dialog open");
@@ -835,7 +847,8 @@ public final class CoopTestHarness {
                 args.optDouble("endAfter", 10d),
                 System.currentTimeMillis())
                 .withUnpauseAtStart(args.optBoolean("unpause", false))
-                .withEnemyDamage(args.optDouble("enemyDamage", 1d));
+                .withEnemyDamage(args.optDouble("enemyDamage", 1d))
+                .withAutoDeploy(args.optBoolean("autoDeploy", false));
 
         CampaignFleetAPI enemy = Global.getFactory().createEmptyFleet(faction, "Test Bot Raiders", true);
         for (String variant : variants) {

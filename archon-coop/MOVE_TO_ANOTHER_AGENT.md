@@ -125,8 +125,8 @@ archon-coop/mac/coop-mac.sh testoff
   teleport, a test battle, a trade and a save, and takes screenshots from inside the game. The
   Terminal says YOUR TURN when it needs you. The report and screenshots go to
   `coopbot-reports/drive-<time>.zip` in the repo folder.
-- `logs` zips both games' logs onto the Desktop. Until issue #106 is fixed, send the `drive` zip as
-  well, because the screenshots are only in that one.
+- `logs` zips both games' logs onto the Desktop, together with the newest `drive` report and its
+  screenshots. Run it from the folder you ran `drive` in.
 - `testoff` removes every test-only setting, so a real play session is clean.
 - The step-by-step version, with the hand checks, is `archon-coop/TEST_GUIDE_ONE_MAC.md`. Two Macs
   on one Wi-Fi: `archon-coop/TEST_GUIDE_TWO_MACS.md`.
