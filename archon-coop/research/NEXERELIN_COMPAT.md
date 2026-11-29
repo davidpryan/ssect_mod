@@ -132,17 +132,19 @@ These are rows 21 to 25 in `INSTALL_AND_TEST.md` and 19 to 24 in the repo's `doc
 
 ## 6. Effort
 
-Rough guesses, with no game run yet to calibrate them:
+Estimates are for Claude doing the work in a project thread, calibrated on this project's own pace:
+the two-player audit in section 8 (every system read, seven fixes, tests and docs) took one thread
+about 45 minutes. Usage is a rough multiple of that thread's. Live checks need two people at the
+game, so they are your time, not a thread's.
 
-| Stage | What | Size |
+| Stage | What | Estimate |
 | --- | --- | --- |
-| Done | Prototype, tests, docs, bundle | this thread |
-| Done | Merged into the Archon branch; full suite in the build thread: 4,754 pass, 6 Linux-only failures as before | |
-| Next | Gradle build on the Mac, the five live checks, fixes they turn up | 1 to 2 weeks of evenings |
-| Optional | Mirror Nexerelin's market-transfer and invasion intel to the guest | about 1 week |
-| Optional | Hidden markets (respawn bases, outposts) and NPC-built industries | 2 to 3 weeks |
-| Optional | Guest agents and alliances forwarded to the host | 2 to 3 weeks |
-| Done | Port to 0.98.5a-RC9 and Nexerelin 0.12.3 (section 2a) | |
+| Done | Prototype, tests, docs, bundle; merged into the Archon branch; port to 0.98.5a-RC9 and Nexerelin 0.12.3 (section 2a) | |
+| Done | Two-player audit and seven fixes (section 8) | one thread, about 45 minutes |
+| Being built | Every Nexerelin action for both players: the guest's choice is carried out once on the host's game (fleet requests, task groups, alliances, colony deals, autonomy, stabilization, donating an admin, agents, commission) | one thread, about 2 to 4 hours; about 3 to 5 times the audit's usage |
+| Next | Live checks on two computers (ARCHON_TRACK NX1 onward), then fixes for what they turn up | your play session; then about 30 to 60 minutes of a thread per batch of reports |
+| Optional | Mirror Nexerelin's market-transfer and invasion intel to the guest | about 1 to 2 hours of a thread |
+| Optional | Hidden markets (respawn bases, outposts) and NPC-built industries | about 2 to 3 hours of a thread |
 
 ## 7. Choices for you
 
@@ -150,9 +152,9 @@ Two questions are yours to decide. Both are on cards in the thread.
 
 1. **How Nexerelin ships.** As a supported, separately installed mod (recommended), required for
    every Archon campaign, or bundled into the download.
-2. **The guest's role in Nexerelin's war.** The host runs it and the guest's own invasions count
-   (recommended for this version, and what is built), or full parity later: the guest's agents,
-   alliances and intel too (the optional rows above).
+2. **The guest's role in Nexerelin's war.** The host runs it and the guest's own invasions count.
+   On 2026-11-29 william chose that both players can do every Nexerelin action, with the guest's
+   choice carried out once on the host's game (being built, section 6).
 
 ## 8. Two-player audit (2026-11-29)
 
@@ -204,9 +206,9 @@ are on the branch after #42; compiled and unit-tested against the RC9 game jars,
 **Guest agents.** Relation changes from a guest's agent reach the host, but destabilize, sabotage,
 destroy commodities, instigate rebellion and infiltrate cell would change only the guest's game.
 Built for now (the recommended option, easy to undo): the guest keeps agents and the actions that
-work for one player, and those five are greyed in the agent orders dialog with a co-op tooltip. The
-other choices are to grey every agent action on the guest, or to forward the five to the host so
-the host's game carries them out (parity, about a week).
+work for one player, and those five are greyed in the agent orders dialog with a co-op tooltip. william's
+answer (2026-11-29): both players can do every action, and either may decide, so the five (and the
+options in fix 3) are being forwarded to the host's game instead (section 6).
 
 ### Check first in a live game
 
