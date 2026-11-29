@@ -435,7 +435,25 @@ public final class CoopMessages {
          * session starts and as a state-check repair; the per-change {@link #FACTION_REL_DELTA} still
          * carries ordinary moves. Whole state, latest wins, and a world fact that survives a drop.
          */
-        FACTION_REL_SET
+        FACTION_REL_SET,
+        /**
+         * Archon track, Listen in ({@code coop.convo}): the sender's open conversation, sender to
+         * partner. A header (which conversation, its title, still going or ended) while nobody
+         * listens; the full text, options and last pick while the partner does. Whole state, latest
+         * wins: coalesced, resent every few seconds by its producer, so not reliable.
+         */
+        CONVO_VIEW,
+        /**
+         * Listen in: "I am listening to your conversation {@code dialogId}" or "I stopped", listener to
+         * speaker. Whole state, coalesced, resent every few seconds while listening.
+         */
+        CONVO_LISTEN,
+        /**
+         * Listen in: the listener points at one option of the speaker's conversation, which flashes on
+         * the speaker's screen. Advisory and one-shot: a suggestion that arrives late points at a
+         * conversation that has moved on, so it is neither coalesced nor resent.
+         */
+        CONVO_SUGGEST
     }
 
     /**
@@ -545,6 +563,9 @@ public final class CoopMessages {
                  // The state check: a digest is resent every minute, a lost repair request is asked
                  // again after two more digests, and a relation set is whole state.
                  STATE_DIGEST, STATE_REPAIR, FACTION_REL_SET,
+                 // Archon track, Listen in: the view and the listen flag are whole state resent by
+                 // their producers; a suggestion is advisory and stale a moment later.
+                 CONVO_VIEW, CONVO_LISTEN, CONVO_SUGGEST,
                  PING, PONG, UDP_PROBE, PATH_PROBE -> false;
         };
     }

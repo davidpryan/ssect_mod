@@ -625,6 +625,7 @@ campaign already in progress; use the options page for that.
 | `coop.sharedDesigns` | `true` (needs Archon mode) | Archon track. `true` puts the ship designs saved on either refit screen on both games, so a design one of you saves (or removes) shows for the other. The recently-removed list and autofit settings stay each player's own. `false` keeps each game's own designs. |
 | `coop.sharedProduction` | `true` (needs Archon mode) | Archon track. `true` gives both players one custom production order book, which either can edit. The host's game produces the orders at the month's end and pays for them once (from the shared wallet, or from the host's with separate wallets); the guest's game produces nothing. `false` lets each game produce its own orders. |
 | `coop.sharedAdmins` | `true` (needs Archon mode) | Archon track. `true` gives both players one roster of colony administrators: either can hire, let go or assign one, and the other's game follows. Each salary is paid once between you (half each). `false` keeps each player's own roster and salaries. |
+| `coop.listenIn` | `true` (needs Archon mode) | Archon track. `true` lets you watch your partner's conversations. While one of you is talking to someone, at a market or planet, or meeting a fleet, the other gets a message-feed line and can press the listen-in key (`coop.listenKey`, `L`) on the map to open a read-only copy. The copy follows the text, the portrait and the options live, and flashes the option your partner picks. Only the player in the conversation chooses: clicking an option in the copy flashes it on your partner's screen as a suggestion. `Stop listening` or ESC closes the copy. Takes effect at once. |
 
 **Your preferences.** Local, never sent to your partner.
 
@@ -635,6 +636,7 @@ campaign already in progress; use the options page for that.
 | `coop.feedVerbosity` | `all` | How much of the co-op event feed is shown: `all`, `important`, `minimal`. No effect in this build. |
 | `coop.partnerColor` | unset | Colour of your partner's presence marker. No effect in this build. |
 | `coop.markKey` | `F10` | Which key writes a `COOP-MARK` line into both logs. An LWJGL key name (`F10`, `F12`, `HOME`); an unknown name is warned about in the log and falls back to `F10`. On a Mac, press fn with an F-key. Read once when the game loads. |
+| `coop.listenKey` | `L` | Which key opens the copy of your partner's conversation (`coop.listenIn`) and closes it. An LWJGL key name (`L`, `F9`, `HOME`); an unknown name is warned about in the log and falls back to `L`. The key is only taken while your partner is in a conversation and you are on the map with nothing of your own open, so it does its usual job the rest of the time. Read once when the game loads. |
 
 **One-shot and diagnostic keys.** These never appear in the shipped defaults file, and a value for
 one of them in `data\config\coop_options.json` is skipped with a warning. Your own settings file is

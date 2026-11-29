@@ -1,6 +1,6 @@
 # Codebase Map
 
-Orientation map for the Starsector co-op mod. Last checked against the tree on 2026-11-28 (0.2.2 RC9 port plus the Archon-track branch, through `archon/shared-bounties`, Follow Partner smoothing, the usability pass, Teleport to Partner, remote pilot, the battle view, the battle stream, the view-lag pass, the background-run fix, the test bridge's token, allow-list and drive verbs, the test run's notices, moveaway, one-time unpause and in-game screenshots, its motion bursts, its campaign checks' dock and trade verbs, two players at one station with Join partner at station, and shared knowledge over `KNOWLEDGE_SET`, and its campaign checks' dock and trade verbs, and the save pairing check plus the periodic state check, and the shared faction: blueprints, saved designs, custom production and administrators, and shared missions with the `missions` and `missionseed` verbs).
+Orientation map for the Starsector co-op mod. Last checked against the tree on 2026-11-29 (0.2.2 RC9 port plus the Archon-track branch, through `archon/shared-bounties`, Follow Partner smoothing, the usability pass, Teleport to Partner, remote pilot, the battle view, the battle stream, the view-lag pass, the background-run fix, the test bridge's token, allow-list and drive verbs, the test run's notices, moveaway, one-time unpause and in-game screenshots, its motion bursts, its campaign checks' dock and trade verbs, two players at one station with Join partner at station, and shared knowledge over `KNOWLEDGE_SET`, and its campaign checks' dock and trade verbs, and the save pairing check plus the periodic state check, and the shared faction: blueprints, saved designs, custom production and administrators, and shared missions with the `missions` and `missionseed` verbs, and Listen in on the partner's conversations).
 
 P26 remains PARTIAL. M1/M2, shared wrecks and M3 are accepted within their recorded scope. M4/M5 have bounded MCP execution, lifecycle and travel evidence; native visual acceptance remains open. Guest-proximity encounter triggering remains unbuilt. Decisions and deferred gates live in [the plan](COOP_MP_IMPLEMENTATION_PLAN_V1.md#phase-26-hyperspace-ambient-world-replication-post-v1--slipstreams--abyssal-encounters); dated M3, M4 and M4/M5 acceptance reports retain the run history.
 
@@ -26,7 +26,7 @@ P26 remains PARTIAL. M1/M2, shared wrecks and M3 are accepted within their recor
 
 ```text
 K:\Starsector\mods\coop
-|-- src/main/java/coop/   the mod: 27 packages + CoopModPlugin
+|-- src/main/java/coop/   the mod: 28 packages + CoopModPlugin
 |-- src/launcher/java/    coop.launcher, the FlatLaf desktop launcher (no Starsector API on its classpath)
 |-- src/test/java/coop/   JUnit 5 suite, mirrors the main packages + coop/launcher + coop/testing
 |-- forks/                pinned vanilla classpath-shadow copies -> coop-forks.jar
@@ -420,6 +420,17 @@ Owns: every wire type, since the enum lives here.
   (`FLEET_REFIT`, the partner's real loadouts on their mirror); `coop.combat.CoopPartnerRecovery`,
   `CoopPartnerOfficerXp`; `coop.handshake.CoopContentFingerprint` (loaded-content hash in the
   manifest). Design and live checks in `docs/ARCHON_TRACK.md`.
+- **`coop.convo`** (9) - Archon track Listen in, host policy `coop.listenIn` (client key
+  `coop.listenKey`, `L`): one player watches the other's conversation live in a read-only copy and
+  can point at an option. `CoopConvo` (pure facade, one per pump; `Link` and `Engine` seams) owns a
+  `CoopConvoSpeaker` (reads this player's dialog each poll, detects picks by their echo paragraph,
+  sends `CONVO_VIEW` headers, or full views while listened) and a `CoopConvoListener` (the partner's
+  side: the "Press L" feed line, `CONVO_LISTEN`, `CONVO_SUGGEST`, when the copy closes).
+  `CoopConvoView` is the codec. `CoopConvoLive` is the game side: it reads the dialog's text and
+  option panels through `UIPanelAPI.getChildrenCopy2()`, flashes a suggested button, shows the copy
+  (`CoopConvoMirrorDialog`, text followed by `CoopConvoMirrorText`) through its own
+  `CoopDialogController`, and installs `CoopConvoKey`. Ticked by `CoopNetPump.tickConvo` after the
+  other coop dialogs; the bridge verb is `convo` (`CoopConvoBridge`).
 - **`coop.compat.nex`** (7) - Archon track Nexerelin support, host policy `coop.nexerelinCompat`.
   `CoopMarketOwnershipSync` (pure core) + `CoopMarketStateWatcher` + `CoopLiveMarketEngine`: market
   owners, sizes and new NPC colonies on `WORLD_DELTA(MARKET_OWNER / MARKET_SIZE / MARKET_CREATED)`,
@@ -553,7 +564,7 @@ Owns: every wire type, since the enum lives here.
 
 ## Wire Protocol
 
-Types are declared in `coop/net/CoopMessages.java` as `CoopMessages.Type`: **108 constants**. The
+Types are declared in `coop/net/CoopMessages.java` as `CoopMessages.Type`: **111 constants**. The
 envelope is flat JSON with six fields. Structured payloads travel as primitive text using their
 record codec, including delimiter or length-prefixed formats:
 
@@ -580,6 +591,9 @@ depth-2 redundancy on a lossy floor (`CoopDatagramRedundancy`).
   `FACTION_REL_DELTA`, `MARK`, `ALLY_BATTLE_RESULT`, `COOP_GIFT`. Campaign events with no producer that would resend them, so the
   transport acks (`RELIABLE_ACK`) and replays them across a socket replacement. Credit grants are
   acknowledged after wallet application. Resume accepts must match the live connection generation.
+- **Listen in:** `CONVO_VIEW` (the speaker's conversation, header or full) and `CONVO_LISTEN` are whole
+  state, coalesced, resent by their producers; `CONVO_SUGGEST` is a one-shot ping. Only the view
+  survives the drop edge, because the drop closes the copy the other two are about.
 - **Whole-set messages:** `EXPEDITION_WARNING`, `FACTION_REL_SET` and the Archon track's `BOUNTY_SET`
   carry the host's complete current set every time, and the host sends it again in full when a
   session starts or resumes. None is a reliable one-shot; all survive the drop edge.
@@ -876,6 +890,7 @@ Most important first.
 | Colony sync | `coop/colony/CoopColonySync.java`; `coop/colony/CoopColonyManagement.java`; `coop/colony/CoopColonyIncome.java`; `coop/rewards/CoopRewardSplitter.java`; `coop/colony/CoopExpeditionWarningSync.java`; `CoopCampaignReplicator.tickColony*` |
 | Shared faction (blueprints, designs, production, admins) | `coop/colony/CoopFactionShare.java` and its four sources; `coop/campaign/CoopFactionShareLive.java`; `CoopCampaignReplicator.tickFactionShare` and `handleColonyMgmt`; `src/test/java/coop/colony/CoopFactionShareTest.java` |
 | Launcher setting | `coop/config/CoopOptionsRegistry.java` (add the key to the schema first); `src/launcher/java/coop/launcher/CoopLauncherConfig.java`; `src/launcher/java/coop/launcher/CoopLauncherApp.java`; `coop/CoopModPlugin.java` (`publishLauncherProperties`, `oneShotConsentKeys`); `docs/player/INSTALL.md` |
+| Listen in (watching the partner's conversation) | `coop/convo/CoopConvo.java` (both sides); `coop/convo/CoopConvoSpeaker.java` (reading picks); `coop/convo/CoopConvoLive.java` (how a dialog is read); `coop/convo/CoopConvoMirrorDialog.java`; `CoopNetPump.tickConvo`; `docs/ARCHON_TRACK.md` "Listen in design" |
 | A new hotkey or HUD line | `coop/input/CoopMarkInputListener.java` (the pattern); `CoopTimeLock.syncMarkInputListener`; `coop/ui/CoopLinkHud.java`; `coop/ui/CoopHudState.java` + `CoopHudNotice.java`; `coop/ui/CoopBitmapFont.java` for anything drawn rather than written |
 | Handshake or connection refusal | `coop/handshake/CoopHandshakeManifest.java`; `coop/handshake/CoopHandshakeDiff.java`; `coop/net/CoopNetService.java` (lobby round, abuse limits, token filter); `coop/net/CoopConnectionDoctor.java` + `CoopPortMapper.java`; `coop/ui/CoopDesyncReason.java` + `CoopDesyncDialog.java` |
 | Save or rejoin | `coop/save/CoopSaveCheckpoint.java`; `coop/save/CoopSaveIndex.java`; `coop/save/CoopCampaignGuard.java`; `coop/seed/CoopSeedSync.java`; `coop/net/CoopReconnectCoordinator.java`; `coop/CoopModPlugin.java` (`configureXStream`, `beforeGameSave`, `afterGameSave`); `README_DEV.md` "Save-Visible State" |

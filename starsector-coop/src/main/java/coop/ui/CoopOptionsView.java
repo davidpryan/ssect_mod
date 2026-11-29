@@ -166,12 +166,14 @@ public record CoopOptionsView(List<Section> sections) {
         LABELS.put(CoopOptionsRegistry.SHARED_FACTION_IDENTITY, "Shared faction name, flag and colours");
         LABELS.put(CoopOptionsRegistry.SHARED_FLEET_DOCTRINE, "Shared fleet doctrine (doctrine screen)");
         LABELS.put(CoopOptionsRegistry.SHARED_CONTACTS, "Shared contacts");
+        LABELS.put(CoopOptionsRegistry.LISTEN_IN, "Listen in on partner conversations");
         LABELS.put(CoopOptionsRegistry.JOINT_DOCTRINE, "Shared doctrine");
         LABELS.put(CoopOptionsRegistry.HUD_DISABLE, "Hide the link HUD");
         LABELS.put(CoopOptionsRegistry.HUD_CORNER, "Link HUD corner");
         LABELS.put(CoopOptionsRegistry.FEED_VERBOSITY, "Event feed detail");
         LABELS.put(CoopOptionsRegistry.PARTNER_COLOR, "Partner marker colour");
         LABELS.put(CoopOptionsRegistry.MARK_KEY, "Log marker key");
+        LABELS.put(CoopOptionsRegistry.LISTEN_KEY, "Listen in key");
         LABELS.put(CoopOptionsRegistry.PARTNER_HUD_LINE, "Partner line on the HUD");
         LABELS.put(CoopOptionsRegistry.PARTNER_ARROW, "Arrow to an off-screen partner");
         LABELS.put(CoopOptionsRegistry.PARTNER_INTEL, "Partner intel entry and map marker");
@@ -425,7 +427,8 @@ public record CoopOptionsView(List<Section> sections) {
             CoopOptionsRegistry.SHARED_TOPOGRAPHY,
             CoopOptionsRegistry.SHARED_FACTION_IDENTITY,
             CoopOptionsRegistry.SHARED_FLEET_DOCTRINE,
-            CoopOptionsRegistry.SHARED_CONTACTS);
+            CoopOptionsRegistry.SHARED_CONTACTS,
+            CoopOptionsRegistry.LISTEN_IN);
 
     /** Added to a rule that is switched on but not in force, because Archon mode is off. */
     public static final String WAITS_FOR_ARCHON = " (waits for Archon mode)";
