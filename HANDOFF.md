@@ -5,7 +5,9 @@ issues are the source of truth for open work. This file is the map to them. Snap
 **2026-11-29, 21:05 UTC**. If it is older than a few days, trust the issues over this file.
 
 To move the whole project to a different tool or account, read
-`archon-coop/MOVE_TO_ANOTHER_AGENT.md` first.
+`archon-coop/MOVE_TO_ANOTHER_AGENT.md` first. For the current #105/#59 transfer to Claude Code on
+a new machine, read `archon-coop/CLAUDE_CODE_HANDOFF_105_59.md` on PR #131's branch; the latest issue
+comments link it even before william merges that PR.
 
 ## In one minute
 
@@ -60,8 +62,9 @@ Other open work by area:
 
 ## Work in flight after the snapshot
 
-The snapshot below has been superseded by active Codex chats. #105 is on
-`codex/issue-105-build-warnings` (separate checkout); #59 follows in its own branch and PR. Another
+The snapshot below has been superseded by active Codex chats. #105 is ready for review in
+PR #131, `codex/issue-105-build-warnings` (separate checkout); its claim is released for handoff.
+#59 is still free and untouched; the next Claude Code session should claim it and start from `main`. Another
 chat owns #99/#119, and a third owns #111. Consult current issue labels and comments before claiming
 anything. Never install or drive the shared games concurrently; ask william before install/setup.
 
