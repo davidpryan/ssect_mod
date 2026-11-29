@@ -2,14 +2,20 @@ package coop.ui;
 
 import com.fs.starfarer.api.Global;
 import com.fs.starfarer.api.campaign.CampaignFleetAPI;
+import com.fs.starfarer.api.campaign.CargoAPI;
 import com.fs.starfarer.api.campaign.SectorAPI;
 import com.fs.starfarer.api.campaign.SectorEntityToken;
 import com.fs.starfarer.api.campaign.comm.IntelInfoPlugin;
 import com.fs.starfarer.api.campaign.comm.IntelManagerAPI;
+import com.fs.starfarer.api.fleet.FleetMemberAPI;
 import com.fs.starfarer.api.impl.campaign.intel.BaseIntelPlugin;
+import com.fs.starfarer.api.ui.Alignment;
 import com.fs.starfarer.api.ui.SectorMapAPI;
 import com.fs.starfarer.api.ui.TooltipMakerAPI;
 import com.fs.starfarer.api.util.Misc;
+import coop.campaign.CoopExchangeText;
+import coop.campaign.CoopPartnerInventory;
+import coop.campaign.CoopPartnerInventoryLive;
 import coop.util.CoopLog;
 
 import java.awt.Color;
@@ -283,8 +289,51 @@ public class CoopPartnerIntel extends BaseIntelPlugin {
                 pad = 1f;
             }
         }
+        renderInventory(info, status);
         info.addPara("Follow Partner and Teleport to Partner are on your ability bar. These notes are"
                 + " switched on and off on the Coop Options page.", gray, 12f);
+    }
+
+    /** How many cargo stacks and ships the page draws; Partner Exchange shows all of them. */
+    static final int PAGE_CARGO_ICONS = 40;
+    static final int PAGE_SHIP_ICONS = 40;
+
+    /**
+     * Archon track {@code coop.partnerInventory}: the partner's cargo, from their last
+     * {@code CARGO_VIEW}, and their ships, from the mirror fleet. Look-only: the cargo drawn is a new
+     * object attached to no fleet. Its own guard, so a failure here costs these two sections only.
+     */
+    private void renderInventory(TooltipMakerAPI info, CoopPartnerStatus status) {
+        if (!CoopPartnerInventory.viewOn()) {
+            return;
+        }
+        try {
+            Color gray = Misc.getGrayColor();
+            CoopPartnerInventory.Received view = CoopPartnerInventory.partnerView();
+            info.addSectionHeading("Cargo", Alignment.MID, 12f);
+            if (view == null) {
+                info.addPara(CoopExchangeText.partnerCargoMissing(status.name()), gray, 5f);
+            } else {
+                info.addPara(CoopPartnerInventory.summary(view.hold()) + " Updated "
+                        + CoopPartnerInventory.age(view.receivedAtMillis(), System.currentTimeMillis()) + ".", 5f);
+                CargoAPI cargo = CoopPartnerInventoryLive.viewCargo(view.hold());
+                if (!cargo.isEmpty()) {
+                    info.showCargo(cargo, PAGE_CARGO_ICONS, true, 5f);
+                }
+            }
+            CampaignFleetAPI partner = CoopPartnerWatch.currentFleet();
+            List<FleetMemberAPI> ships = partner == null || partner.getFleetData() == null ? List.of()
+                    : partner.getFleetData().getMembersListCopy();
+            if (!ships.isEmpty()) {
+                info.addSectionHeading("Ships", Alignment.MID, 12f);
+                info.showShips(ships, PAGE_SHIP_ICONS, true, 5f);
+            }
+            info.addPara("Partner Exchange on your ability bar shows all of "
+                    + CoopExchangeText.possessive(status.name()) + " ships and cargo in the game's own screens."
+                    + " Looking never moves anything.", gray, 5f);
+        } catch (RuntimeException | LinkageError ex) {
+            logRenderFailureOnce(ex);
+        }
     }
 
     private static void logRenderFailureOnce(Throwable ex) {

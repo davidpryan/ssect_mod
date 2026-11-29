@@ -51,6 +51,7 @@ still owed, and it has not yet been played Mac to Windows over the internet.
 | Shared faction look: the faction screen's name, flag and colours, latest edit wins | same, host policy `coop.sharedFactionIdentity` | on (Archon mode) |
 | Shared fleet doctrine: the doctrine screen's composition, quality, numbers, size and aggression, latest edit wins | same, host policy `coop.sharedFleetDoctrine` | on (Archon mode) |
 | Shared contacts: a contact either player develops becomes the other's too, at the same market | same, host policy `coop.sharedContacts` | on (Archon mode) |
+| See your partner's cargo and ships: the Coop Partner intel entry lists the partner's fuel, supplies, crew, marines and cargo space and draws their cargo and ship icons; Partner Exchange gains View partner's ships (their fleet beside yours) and View partner's cargo (the game's cargo screen). Look only | `coop.campaign.CoopPartnerInventory` + `Live`, `CARGO_VIEW`, `FLEET_REFIT` also sent with this rule on, host policy `coop.partnerInventory` | on (Archon mode) |
 | Shared blueprints: a blueprint either player learns is known on both games, and the Doctrine and Blueprints screen's priority marks and auto-enable switches are one set | `coop.colony.CoopBlueprintShare`, host policy `coop.sharedBlueprints` | on (Archon mode) |
 | Shared saved ship designs: a design saved or removed on either refit screen is on both, under the same id | `coop.colony.CoopDesignShare`, host policy `coop.sharedDesigns` | on (Archon mode) |
 | Shared custom production: one order book either player edits; the host's game produces and pays it once | `coop.colony.CoopProductionShare` + `CoopProductionHold`, host policy `coop.sharedProduction` | on (Archon mode) |
@@ -173,7 +174,40 @@ as they are built and when a new set lands, outside a battle. A detail for a dif
 ignored. The flagship line exists because the fleet stream does not say which ship is the flagship:
 `CoopPartnerPilot.notePartnerFlagship` keeps it, and the combat plugins tag that mirror ship (by its
 owner-side id) as the partner's flagship instead of trusting the mirror's own `getFlagship()`. An
-older build reads the line as a refit for a member no ship has.
+older build reads the line as a refit for a member no ship has. With `coop.partnerInventory` in
+force the same `FLEET_REFIT` goes out even with Fight Alongside off, so the partner's look at this
+fleet shows the real loadouts.
+
+## Partner cargo and ships view (`coop.partnerInventory`, `CARGO_VIEW`)
+
+Each player can look at the other's cargo and ships; nothing can be taken from the view. Ships need
+no new message: the partner's mirror fleet already holds every ship, its officer, CR, hull and D-mods,
+and with this rule on the partner's `FLEET_REFIT` carries the real weapons, wings and hullmods even
+while their Fight Alongside is off. Cargo had no live copy anywhere (the guest's 30 s
+`GUEST_SNAPSHOT` to the host is a write-only backup), so each side now sends `CARGO_VIEW`: a header
+`INV1|credits|cargo used|cargo max|fuel max|personnel|personnel max|stacks cut` and one
+`CoopGift` stack line per stack (type, id, special data, count), the same stack encoding a cargo gift
+uses. The hold is read every 5 s; the picture goes out when it changed, every 30 s anyway and at
+once after a session start or resume. Counts are rounded to whole units first, so fuel burning off in
+hyperspace changes the picture only when a whole unit goes. At most 400 stacks go out.
+
+`CARGO_VIEW` is coalesced whole state, kept across the drop edge, not reliable (its producer resends
+it) and logged at DEBUG. The receiver keeps the latest picture with its arrival time and session id;
+a new session forgets the last session's picture. Nothing is saved.
+
+**Look only, by construction.** `CoopPartnerInventory.Engine` can read the rule and this player's
+hold and nothing else (a test pins its two methods). The screens draw a new cargo object built from
+the picture, attached to no fleet, and the mirror fleet's members as they are. Moving items stays
+Partner Exchange's Give ships and Send cargo.
+
+**Where it shows.** The Coop Partner intel entry gains Cargo (the summary line, "Updated <age>", and
+up to 40 cargo icons through `TooltipMakerAPI.showCargo`) and Ships (up to 40 icons through
+`showShips`, from the mirror). Partner Exchange gains `View <partner>'s ships`, which calls
+`VisualPanelAPI.showFleetInfo("Your fleet", own fleet, "<Partner>'s fleet", mirror)`, and
+`View <partner>'s cargo`, which opens the game's cargo picker on the copy with Close and Back, a note
+that it is a copy, and the logistics strip and reset button off (the strip would show this player's
+own capacity). A pick in it does nothing but say so. Both options and both intel sections are there
+only while the rule is in force; the guest follows the host's value.
 
 ## Teleport to Partner
 
@@ -929,6 +963,29 @@ not collide with other open branches' numbers.
 | LI12 | The host switches `Listen in on partner conversations` off (or Archon mode off) mid-copy; then on again | the copy closes with `Listen in was switched off.`; while off, no feed line and L does nothing; on again, the next dialog gets its feed line |
 | LI13 | The same both ways: the guest talks, the host listens | every line above reads the same with the names swapped |
 | LI14 | `./archon-coop/mac/coop-mac.sh drive` with the bridge on (`verbs=test,campaign`) | the trade step passes its Listen in part: the host's copy of the guest's market dialog has the same text and options, the suggestion reaches the guest, and Stop listening closes the copy |
+
+Partner cargo and ships view (2026-11-29, `coop.partnerInventory`). Compiled and unit-tested
+against the RC9 game jars; not yet run in a game. Tagged INV so the numbers do not collide.
+
+| # | Check | Pass looks like |
+| --- | --- | --- |
+| INV1 | Session live, Archon mode on; the guest opens Intel, Coop, Partner: `<host>` | below Fleet: a Cargo heading with `Fuel <n> of <max>, supplies <n>, crew <n>, marines <n> (<n> of <max> berths), cargo <n> of <max> used. Updated just now.` matching the host's own cargo screen, the host's cargo icons, then a Ships heading with the host's ship icons |
+| INV2 | The host buys 100 supplies; the guest reopens the intel entry within about 10 s | supplies 100 higher, `Updated` a few seconds ago; the guest's bridge `archon` shows `inventory.partner.supplies` up by 100 |
+| INV3 | The guest uses Partner Exchange, `View <host>'s ships` | the dialog shows `Your fleet` and `<Host>'s fleet` side by side; hovering a host ship shows its real weapons and hullmods (refit one on the host first, with the guest's Fight Alongside off), its officer and CR |
+| INV4 | The guest uses `View <host>'s cargo` | the game's cargo screen titled `<Host>'s cargo (look only)` with the host's items and the copy note beside it; no logistics strip; Close and Back both return to the exchange options; clicking items and Close prints `Nothing was taken: ...` and the host's cargo is unchanged |
+| INV5 | The same both ways: the host looks at the guest's intel entry, ships and cargo | every line above reads the same with the names swapped |
+| INV6 | Fly through hyperspace for a minute on both | the partner's fuel keeps falling on the other's intel entry; the logs show no `CARGO_VIEW` at INFO (it is DEBUG) |
+| INV7 | The host switches `See your partner's cargo and ships` off on Coop Options | within a few seconds the intel Cargo and Ships sections and the two Exchange options are gone on both games; on again, they return within about 5 s |
+| INV8 | Cut the link and let it resume | the cargo view comes back within about 5 s of the resume, without waiting for the half-minute resend |
+
+Unverified until checks INV1 to INV8 run: that `showFleetInfo` draws a second fleet that is not in
+the interaction (the mirror) in a plain mod dialog, as vanilla's tutorial draws one; that
+`showCargo` and `showShips` look right in the Coop Partner intel page's width (vanilla's cargo-pod
+and production-report intel use them); that the cargo picker honours `withLogistics()` and
+`withReset()` returning false; that a special item's data string (modspecs, blueprints) draws the
+right icon from a fresh `SpecialItemData`; and that the mirror's members show their officer in the
+ship tooltip. Checked: the whole tree compiles against the 0.98.5a-RC9 game jars, every API call used
+is in the RC9 `starfarer.api.jar`, and the full unit suite passes.
 
 Unverified until checks LI1 to LI14 run: that `getChildrenCopy2()` lists the paragraphs and buttons in
 their on-screen order; that an option button's `getText()` has no number in front, or the number the

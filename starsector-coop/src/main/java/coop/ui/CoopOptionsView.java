@@ -167,6 +167,7 @@ public record CoopOptionsView(List<Section> sections) {
         LABELS.put(CoopOptionsRegistry.SHARED_FLEET_DOCTRINE, "Shared fleet doctrine (doctrine screen)");
         LABELS.put(CoopOptionsRegistry.SHARED_CONTACTS, "Shared contacts");
         LABELS.put(CoopOptionsRegistry.LISTEN_IN, "Listen in on partner conversations");
+        LABELS.put(CoopOptionsRegistry.PARTNER_INVENTORY, "See your partner's cargo and ships");
         LABELS.put(CoopOptionsRegistry.SHARED_CRISIS_METER, "Colony crisis meter for the guest");
         LABELS.put(CoopOptionsRegistry.JOINT_DOCTRINE, "Shared doctrine");
         LABELS.put(CoopOptionsRegistry.HUD_DISABLE, "Hide the link HUD");
@@ -430,7 +431,8 @@ public record CoopOptionsView(List<Section> sections) {
             CoopOptionsRegistry.SHARED_FACTION_IDENTITY,
             CoopOptionsRegistry.SHARED_FLEET_DOCTRINE,
             CoopOptionsRegistry.SHARED_CONTACTS,
-            CoopOptionsRegistry.LISTEN_IN);
+            CoopOptionsRegistry.LISTEN_IN,
+            CoopOptionsRegistry.PARTNER_INVENTORY);
 
     /** Added to a rule that is switched on but not in force, because Archon mode is off. */
     public static final String WAITS_FOR_ARCHON = " (waits for Archon mode)";
