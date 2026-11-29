@@ -1,5 +1,6 @@
 package coop.joint;
 
+import com.fs.starfarer.api.GameState;
 import com.fs.starfarer.api.Global;
 import com.fs.starfarer.api.combat.BaseEveryFrameCombatPlugin;
 import com.fs.starfarer.api.combat.CollisionClass;
@@ -25,7 +26,7 @@ import java.util.Map;
 /**
  * The combat half of the battle view's content check ({@link JointViewCheck}): once per game launch,
  * in the first Simulator or mission battle while {@value JointViewCheck#PROPERTY} is on (a campaign
- * battle only when the bridge armed it), fires one real shot of every weapon that fires shots, a
+ * battle only when the bridge armed it, and never the main menu's background battle), fires one real shot of every weapon that fires shots, a
  * few at a time, at a spot clear of every ship, and checks each one the
  * way the partner would see it: the view's capture can draw it, the kind is the one the data says,
  * its sprite loads, and it survives the wire into a decoded frame. Each shot is removed the frame
@@ -65,6 +66,8 @@ public final class JointViewCheckCombatPlugin extends BaseEveryFrameCombatPlugin
     private float angle;
     private DamagingProjectileAPI testBlast;
     private Vector2f testBlastAt;
+    /** Where this run happens, for the log, the battle message and the report. */
+    private String where;
 
     @Override
     public void init(CombatEngineAPI engine) {
@@ -76,11 +79,12 @@ public final class JointViewCheckCombatPlugin extends BaseEveryFrameCombatPlugin
         if (done || engine == null || !(armed || JointViewCheck.enabled())) {
             return;
         }
-        // With the flag, only where nothing is at stake: the Simulator or a mission. The bridge's arm
-        // is a test run asking for this battle, whatever it is.
-        if (!armed && !engine.isSimulation() && !engine.isMission()) {
+        String here = where(Global.getCurrentState() == GameState.TITLE, engine.isSimulation(), engine.isMission(),
+                armed);
+        if (here == null) {
             return;
         }
+        where = here;
         ShipAPI me = engine.getPlayerShip();
         if (me == null || me.getLocation() == null || engine.isPaused()
                 || engine.getTotalElapsedTime(false) < START_SECONDS) {
@@ -94,6 +98,25 @@ public final class JointViewCheckCombatPlugin extends BaseEveryFrameCombatPlugin
             clearPending();
             finish();
         }
+    }
+
+    /**
+     * Where the check may run, or null where it must not. Never in the main menu's background
+     * battle, which counts as a simulation and starts before any save is loaded. With the flag,
+     * only where nothing is at stake: the Simulator or a mission. The bridge's arm is a test run
+     * asking for this battle, whatever it is.
+     */
+    static String where(boolean titleScreen, boolean simulation, boolean mission, boolean armed) {
+        if (titleScreen) {
+            return null;
+        }
+        if (simulation) {
+            return "Simulator";
+        }
+        if (mission) {
+            return "mission";
+        }
+        return armed ? "campaign battle (bridge)" : null;
     }
 
     private void step(ShipAPI me) {
@@ -138,7 +161,8 @@ public final class JointViewCheckCombatPlugin extends BaseEveryFrameCombatPlugin
         readShips();
         spawnTestBlast(me);
         CoopLog.info(JointViewCheckCombatPlugin.class, "Coop view check firing " + queue.size()
-                + " weapons near (" + Math.round(spot.x) + ", " + Math.round(spot.y) + ")");
+                + " weapons near (" + Math.round(spot.x) + ", " + Math.round(spot.y) + ") in this battle ("
+                + where + ")");
     }
 
     private static String script(WeaponSpecAPI w, Object proj) {
@@ -394,9 +418,9 @@ public final class JointViewCheckCombatPlugin extends BaseEveryFrameCombatPlugin
         }
         done = true;
         armed = false;
-        JointViewCheck.combatDone(findings);
+        JointViewCheck.combatDone(findings, where);
         try {
-            engine.getCombatUI().addMessage(1, new Color(90, 220, 255), "Coop view check: "
+            engine.getCombatUI().addMessage(1, new Color(90, 220, 255), "Coop view check (" + where + "): "
                     + JointViewContent.summary(findings) + ". Report in saves/common/" + JointViewCheck.REPORT + ".data");
         } catch (Throwable ex) {
             // no combat UI (a mission's end screen): the log has it

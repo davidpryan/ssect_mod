@@ -153,10 +153,14 @@ class CliTest(unittest.TestCase):
             shutil.copytree(os.path.join(self.root, "rec", side, "saves", "common"), os.path.join(app, "saves", "common"))
             shutil.copy(os.path.join(self.root, "rec", side, "starsector.log"),
                         os.path.join(app, "Contents", "Resources", "Java", "starsector.log"))
+        with open(os.path.join(host, "saves", "common", "coop_viewcheck.json.data"), "w") as handle:
+            handle.write("{}")
         out = os.path.join(self.root, "c")
         code, said = self.run_cli("collect", "--host", host, "--guest", guest, "--out", out)
         self.assertEqual(0, code, said)
         collected = os.path.join(out, os.listdir(out)[0])
+        self.assertTrue(os.path.isfile(os.path.join(collected, "host", "coop_viewcheck.json.data")),
+                        "the battle view check's report rides in the logs zip")
         code, said = self.run_cli("analyze", "--host", os.path.join(collected, "host"),
                                   "--guest", os.path.join(collected, "guest"), "--out", out)
         self.assertEqual(0, code, said)
