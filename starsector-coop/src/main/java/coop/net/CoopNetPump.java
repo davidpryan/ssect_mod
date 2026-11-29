@@ -9548,6 +9548,8 @@ public class CoopNetPump implements EveryFrameScript {
                 return owner == null ? id : owner;
             });
             coop.joint.JointHooks.setPartnerName(this::remoteDisplayName);
+            coop.joint.JointHooks.setPartnerSameComputer(
+                    () -> coop.debug.CoopTestTools.sameComputer(service.activePeerAddress()));
             coop.joint.JointHooks.setOutboundSink(out -> {
                 if (!isGameplaySessionActive()) {
                     return;

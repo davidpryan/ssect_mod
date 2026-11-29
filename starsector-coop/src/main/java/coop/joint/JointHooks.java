@@ -33,6 +33,7 @@ public final class JointHooks {
     private static UnaryOperator<String> identity = UnaryOperator.identity();
     private static Consumer<Outbound> sink = message -> { };
     private static Supplier<String> partnerName = () -> "";
+    private static java.util.function.BooleanSupplier partnerSameComputer = () -> false;
     private static Consumer<Boolean> followToggle;
     private static java.util.function.BooleanSupplier followActive;
     private static Predicate<String> doctrineWriter;
@@ -80,6 +81,14 @@ public final class JointHooks {
 
     public static void setPartnerName(Supplier<String> name) {
         partnerName = name == null ? () -> "" : name;
+    }
+
+    /**
+     * Whether the partner's game runs on this computer ({@code CoopTestTools.sameComputer} of the
+     * connected peer), the half of "this is a test run" the test bridge alone cannot tell.
+     */
+    public static void setPartnerSameComputer(java.util.function.BooleanSupplier sameComputer) {
+        partnerSameComputer = sameComputer == null ? () -> false : sameComputer;
     }
 
     /**
@@ -288,6 +297,15 @@ public final class JointHooks {
         }
     }
 
+    /** {@link #setPartnerSameComputer}'s answer; false with no partner, no wiring or any error. */
+    public static boolean partnerSameComputer() {
+        try {
+            return partnerSameComputer.getAsBoolean();
+        } catch (RuntimeException ex) {
+            return false;
+        }
+    }
+
     public static void send(String type, String body) {
         try {
             sink.accept(new Outbound(type, body));
@@ -354,6 +372,7 @@ public final class JointHooks {
         identity = UnaryOperator.identity();
         sink = message -> { };
         partnerName = () -> "";
+        partnerSameComputer = () -> false;
         followToggle = null;
         followActive = null;
         doctrineWriter = null;

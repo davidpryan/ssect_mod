@@ -368,6 +368,9 @@ Owns: every wire type, since the enum lives here.
     partner's machine send their keys and mouse as `JK1` lines inside `JOINT_ORDER` (`JP1` there is a join any battle request);
     `JointRemotePilot` on the fighting machine keeps the newest and publishes it as engine custom
     data `coop.remotePilot.p<N>`, which the Cooperative Combat fork reads as player N's keys and aim.
+    With the test bridge on and the partner on this computer (`JointHooks.partnerSameComputer`, read
+    once per battle) it also writes `coop.remotePilot.testAiWhenAway`, so in a test run the fork's AI
+    flies a ship whose remote pilot sent nothing for 3 s (never in a normal game).
   - the battle view: `JointViewCapture` on the fighting machine reads the engine into a
     `JointViewFrame` (`JOINT_VIEW`, about 20 Hz while `JointViewWatch` says the partner is looking;
     `JointViewDefSchedule` decides which sprite definitions ride along); on the partner's machine

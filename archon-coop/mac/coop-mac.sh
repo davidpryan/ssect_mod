@@ -14,6 +14,7 @@
 #   coop-mac.sh role APP host          host on port 7777 (APP: /Applications/Starsector.app)
 #   coop-mac.sh address                the address to give your partner (Tailscale, or the same network)
 #   coop-mac.sh password APP PW [NAME] the session password (the same on both computers) and your name
+#   coop-mac.sh testoff                before playing for real: every test flag off (bridge, self-test, ...)
 #
 # The semi-automated test (the runner drives both games through the mod's in-game test bridge):
 #   coop-mac.sh bridge both on         give both copies the test bridge (loopback only, random token);
@@ -22,6 +23,7 @@
 #   coop-mac.sh drive                  run the test; it says when it needs you and in which window
 #   coop-mac.sh burst                  record every frame both games draw for 4 s (fly or follow first)
 #   coop-mac.sh bridge both off        take the bridge off again when you are done testing
+#   coop-mac.sh testoff                or take every test flag off both copies at once
 #
 # Every command:
 #   coop-mac.sh check   [APP]          show what the script finds in the app, change nothing
@@ -36,6 +38,11 @@
 #                                      small wallet, gift, standing and trade changes (verbs=test,campaign);
 #                                      basic allows the runner's verbs only (verbs=test). Off removes all
 #                                      three flags
+#   coop-mac.sh testoff [host|guest|both|APP]   take every test-only flag off (default: both copies):
+#                                      the bridge, the self-test, -Dcoop.viewcheck, -Dcoop.joint.probe and
+#                                      the -Dcoop.debug.* switches. The role, seed and stream stay. A copy
+#                                      keeps its test flags until this (or bridge/selftest off) runs, and
+#                                      the game says so in its message feed when a session starts
 #   coop-mac.sh drive   [OPTIONS]      run the semi-automated test (coopbot drive; --help lists options)
 #   coop-mac.sh burst   [OPTIONS]      one motion burst in both games now, to measure jerkiness
 #                                      (coopbot burst; --help lists options)
@@ -156,6 +163,9 @@ show() {
     else
       say "Test bridge:  off"
     fi
+    local tf; tf="$(test_flags)"
+    if [ -n "$tf" ]; then say "Test tools:   ON: $tf (for test runs; before real play: coop-mac.sh testoff)"
+    else say "Test tools:   none (ready for real play)"; fi
   fi
   say "Password:     $(password_state)"
   local m; for m in xstream-1.4.10.jar log4j-1.2.9.jar json.jar lwjgl.jar lwjgl_util.jar; do
@@ -170,6 +180,15 @@ flag_value() {
   v="$(grep -o -- "-Dcoop\.$1=[^ \"']*" "$LAUNCH" | head -1 | cut -d= -f2- || true)"
   [ -n "$v" ] || return 1
   printf '%s' "$v"
+}
+
+# The test-only flags on this copy's launch line, as one short list ("bridge selftest=script"), or
+# nothing. The role, the seed, the password and the stream quality are real-play settings: not listed.
+test_flags() {
+  [ -n "$LAUNCH" ] || return 0
+  grep -Eo -- '-Dcoop\.(debug\.[A-Za-z.]+|selftest|viewcheck|joint\.probe)=[^ "'"'"']*' "$LAUNCH" 2>/dev/null \
+    | grep -Ev -- '^-Dcoop\.debug\.bridge\.(token|verbs)=' \
+    | sed -E -e 's/^-Dcoop\.//' -e 's/^debug\.bridge=.*/bridge/' | tr '\n' ' ' | sed 's/ $//' || true
 }
 
 # A fresh sector seed: MN- and a random number that fits a signed 64-bit long, the only shape the
@@ -396,6 +415,35 @@ PY3
   else say "Test bridge:  off"; fi
 }
 
+# Takes every test-only flag off this copy's launch line: the test bridge (port, token and verbs), the
+# self-test, the battle view content check, the joint command probe and the -Dcoop.debug.* switches.
+# The role, the seed and the stream quality stay: they are how this copy plays for real.
+set_testoff() {
+  [ -n "$LAUNCH" ] || die "could not find the file that starts the game"
+  local before; before="$(test_flags)"
+  if [ -z "$before" ]; then say "Test tools:   none on $APP"; return 0; fi
+  [ -f "$LAUNCH.coop-backup" ] || cp "$LAUNCH" "$LAUNCH.coop-backup"
+  python3 - "$LAUNCH" <<'PY4'
+import re, sys
+path = sys.argv[1]
+s = open(path, encoding='utf-8', errors='surrogateescape').read()
+s = re.sub(r'(?<=\s)-Dcoop\.(debug\.[A-Za-z.]+|selftest|viewcheck|joint\.probe)=\S*[ \t]*', '', s)
+open(path, 'w', encoding='utf-8', errors='surrogateescape').write(s)
+PY4
+  say "Test tools:   off on $APP (took off: $before)"
+}
+
+testoff_cmd() {
+  case "${1:-both}" in
+    host)  resolve_app "$HOST_APP"; set_testoff ;;
+    guest) need_guest_copy; resolve_app "$GUEST_APP"; set_testoff ;;
+    both)  resolve_app "$HOST_APP"; set_testoff
+           if [ -d "$GUEST_APP" ]; then resolve_app "$GUEST_APP"; set_testoff; fi ;;
+    *)     resolve_app "$1"; set_testoff ;;
+  esac
+  say "Restart a running game for it to take effect. The role, seed and stream settings are unchanged."
+}
+
 bridge_cmd() {
   local which="${1:-}" mode="${2:-}" port="${3:-}"
   case "$which" in
@@ -511,6 +559,11 @@ make_guest_copy() {
 # Opens $APP as a new instance and brings its window to the front. A window opened from Terminal can
 # come up without focus, so clicks do nothing until the game is activated.
 launch_one() {
+  local tf; tf="$(test_flags)"
+  if [ -n "$tf" ]; then
+    say "Test tools ON in $APP: $tf"
+    say "  They are for test runs. Playing with your partner for real? Quit it and run: coop-mac.sh testoff"
+  fi
   open -n "$APP"
   say "Started $APP ($(plays_as)). Waiting for its window..."
   sleep "${COOP_LAUNCH_WAIT:-8}"
@@ -746,6 +799,7 @@ case "$cmd" in
   selftest) resolve_app "${1:-}"; set_selftest "${2:-}"; show ;;
   stream)  resolve_app "${1:-}"; shift || true; set_stream "${1:-}" "${@:2}"; show ;;
   bridge)  bridge_cmd "${1:-}" "${2:-}" "${3:-}" ;;
+  testoff) testoff_cmd "${1:-}" ;;
   drive)   [ -f "$BOT" ] || die "the test bot is missing from this checkout ($BOT). Run git pull"
            sh "$BOT" drive --host "$HOST_APP" --guest "$GUEST_APP" "$@" ;;
   burst)   [ -f "$BOT" ] || die "the test bot is missing from this checkout ($BOT). Run git pull"
