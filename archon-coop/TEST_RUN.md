@@ -121,7 +121,10 @@ Then follow the runner:
 9. **After:** the runner leaves the host's post-battle dialog (if it offers only loot, it asks you to
    finish it), checks both games are still in the session and the join prompt is gone.
 10. **Trade:** nothing for you to do. The guest game docks at the nearest market that trades with
-    you (jumping to the nearest one elsewhere if its system has none), buys 5 supplies (or fuel or
+    you (jumping to the nearest one elsewhere if its system has none). While it is docked, the host
+    listens in on its market dialog (Listen in, `coop.listenIn`): the host's read-only copy must open
+    with the guest's text and options, a suggestion from the copy must reach the guest (its option
+    flashes), and Stop listening must close the copy again. Then the guest buys 5 supplies (or fuel or
     food) and sells them back. The host's wallet must follow both, and the host's own shop at that
     market must lose the 5 and get them back. Then the host docks at the same market and does the same;
     the guest's wallet must follow. Each dock dialog is closed again afterwards. The trade is the
@@ -153,8 +156,8 @@ At the end it prints `Done: N pass, N fail`, the report's path and the zip's:
 Both games picture their own window at: both campaigns loaded, the lobby, the session live, before and
 after the teleport, the host's encounter dialog, the deployment screen, the battle starting, the
 guest's join prompt, flying, the battle view, every 5 seconds of the battle, the post-battle dialog,
-and after it; after the shared checks; each game docked at the market, and after the trades; and after
-the save. A shot costs its game one frame of a few tens of milliseconds. Each step's shot waits
+and after it; after the shared checks; each game docked at the market, the host listening in, and
+after the trades; and after the save. A shot costs its game one frame of a few tens of milliseconds. Each step's shot waits
 0.8 seconds first, so a dialog that just opened or closed has finished fading in.
 
 - The title screen is not covered: the bridge starts when a campaign loads.

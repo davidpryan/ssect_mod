@@ -83,7 +83,10 @@ class CoopMessageTypePolicyTest {
             // table below: not coalesced, not connection-scoped, not reliable, not allowed during
             // the grace window, and dropped at the drop edge (the guest has given up by then).
             CoopMessages.Type.TELEPORT_REQUEST, CoopMessages.Type.TELEPORT_RESULT,
-            CoopMessages.Type.JOINT_FRAME);
+            CoopMessages.Type.JOINT_FRAME,
+            // Archon track Listen in: the view and the listen flag are coalesced whole state; the
+            // suggestion is a one-shot ping. None is reliable or allowed during the grace window.
+            CoopMessages.Type.CONVO_VIEW, CoopMessages.Type.CONVO_LISTEN, CoopMessages.Type.CONVO_SUGGEST);
 
     // ---- table: CoopNetService.coalesceKey(Message) ------------------------------------------
     // Whitelist of whole-state snapshots that may supersede a queued copy of themselves; every
@@ -98,7 +101,9 @@ class CoopMessageTypePolicyTest {
             CoopMessages.Type.JOINT_TACTICAL, CoopMessages.Type.JOINT_VIEW, CoopMessages.Type.FLEET_REFIT,
             CoopMessages.Type.JOINT_DOCTRINE,
             // Archon track battle stream: only the newest video frame is worth sending.
-            CoopMessages.Type.JOINT_FRAME);
+            CoopMessages.Type.JOINT_FRAME,
+            // Archon track Listen in: the newest view and listen flag replace older ones.
+            CoopMessages.Type.CONVO_VIEW, CoopMessages.Type.CONVO_LISTEN);
 
     // ---- table: CoopNetService.isConnectionScopedControl(Type) -------------------------------
     // The lobby round and the verdicts that end it: meaning is scoped to the TCP connection that
@@ -234,7 +239,10 @@ class CoopMessageTypePolicyTest {
             // Archon track: a doctrine edit outlives the socket.
             CoopMessages.Type.JOINT_DOCTRINE,
             // Archon track: the host's bounties are a world fact, resent whole on change.
-            CoopMessages.Type.BOUNTY_SET);
+            CoopMessages.Type.BOUNTY_SET,
+            // Archon track Listen in: the partner's conversation as it stood. The listen flag and
+            // a suggestion do not survive: the drop closed the copy they were about.
+            CoopMessages.Type.CONVO_VIEW);
 
     // ---- table: CoopNetPump.isTerminalRejectType(Type) ---------------------------------------
     // The peer's verdicts on a join, dispatched a few lines early out of the pre-drop drain so
@@ -262,7 +270,9 @@ class CoopMessageTypePolicyTest {
             CoopMessages.Type.STORM_GRID, CoopMessages.Type.STORM_CONTROL,
             CoopMessages.Type.STREAM_ADD,
             CoopMessages.Type.BATTLE_STATUS, CoopMessages.Type.JOINT_TACTICAL, CoopMessages.Type.JOINT_VIEW,
-            CoopMessages.Type.JOINT_FRAME);
+            CoopMessages.Type.JOINT_FRAME,
+            // Listen in: ten views a second while listened, a listen flag every five seconds.
+            CoopMessages.Type.CONVO_VIEW, CoopMessages.Type.CONVO_LISTEN);
 
     private static CoopMessages.Message message(CoopMessages.Type type) {
         return new CoopMessages.Message(type, "session-a", 1L, 0L, "{}");

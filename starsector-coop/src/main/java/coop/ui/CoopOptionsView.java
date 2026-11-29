@@ -155,12 +155,14 @@ public record CoopOptionsView(List<Section> sections) {
         LABELS.put(CoopOptionsRegistry.GUEST_QUESTS, "Guest's own quests and bounties");
         LABELS.put(CoopOptionsRegistry.GUEST_FACTION_ACTIONS, "Guest's faction relation changes count");
         LABELS.put(CoopOptionsRegistry.SHARE_STATIONS, "Two players at one station");
+        LABELS.put(CoopOptionsRegistry.LISTEN_IN, "Listen in on partner conversations");
         LABELS.put(CoopOptionsRegistry.JOINT_DOCTRINE, "Shared doctrine");
         LABELS.put(CoopOptionsRegistry.HUD_DISABLE, "Hide the link HUD");
         LABELS.put(CoopOptionsRegistry.HUD_CORNER, "Link HUD corner");
         LABELS.put(CoopOptionsRegistry.FEED_VERBOSITY, "Event feed detail");
         LABELS.put(CoopOptionsRegistry.PARTNER_COLOR, "Partner marker colour");
         LABELS.put(CoopOptionsRegistry.MARK_KEY, "Log marker key");
+        LABELS.put(CoopOptionsRegistry.LISTEN_KEY, "Listen in key");
         LABELS.put(CoopOptionsRegistry.PARTNER_HUD_LINE, "Partner line on the HUD");
         LABELS.put(CoopOptionsRegistry.PARTNER_ARROW, "Arrow to an off-screen partner");
         LABELS.put(CoopOptionsRegistry.PARTNER_INTEL, "Partner intel entry and map marker");
@@ -403,7 +405,8 @@ public record CoopOptionsView(List<Section> sections) {
             CoopOptionsRegistry.GUEST_QUESTS,
             CoopOptionsRegistry.GUEST_FACTION_ACTIONS,
             CoopOptionsRegistry.SHARE_STATIONS,
-            CoopOptionsRegistry.NEXERELIN_COMPAT);
+            CoopOptionsRegistry.NEXERELIN_COMPAT,
+            CoopOptionsRegistry.LISTEN_IN);
 
     /** Added to a rule that is switched on but not in force, because Archon mode is off. */
     public static final String WAITS_FOR_ARCHON = " (waits for Archon mode)";

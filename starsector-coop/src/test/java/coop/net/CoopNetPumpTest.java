@@ -649,6 +649,11 @@ class CoopNetPumpTest {
         assertEquals("already_claimed_by:host-player", CoopMessages.requiredPayloadString(reject, "reason"));
     }
 
+    /** What the pump sent, without Listen in's CONVO_* messages, which ride along with any open dialog. */
+    private static java.util.List<CoopMessages.Message> withoutListenIn(java.util.List<CoopMessages.Message> sent) {
+        return sent.stream().filter(m -> !m.type().name().startsWith("CONVO_")).toList();
+    }
+
     @Test
     void guestSendsInteractionClaimAndReleaseForLocalDialog() {
         RecordingNetService service = new RecordingNetService(CoopConnectionRole.GUEST);
@@ -662,12 +667,15 @@ class CoopNetPumpTest {
 
         pump.advance(0f);
 
-        assertEquals(2, service.sent.size());
-        CoopMessages.Message pauseOpen = service.sent.get(0);
+        // Listen in (on by default under Archon mode) announces the open dialog to the partner too.
+        assertEquals(1, countOfType(service, CoopMessages.Type.CONVO_VIEW));
+        java.util.List<CoopMessages.Message> sent = withoutListenIn(service.sent);
+        assertEquals(2, sent.size());
+        CoopMessages.Message pauseOpen = sent.get(0);
         assertEquals(CoopMessages.Type.PAUSE_INTENT, pauseOpen.type());
         assertEquals("SCREEN", CoopMessages.requiredPayloadString(pauseOpen, "source"));
         assertEquals("true", CoopMessages.requiredPayloadString(pauseOpen, "paused"));
-        CoopMessages.Message claim = service.sent.get(1);
+        CoopMessages.Message claim = sent.get(1);
         assertEquals(CoopMessages.Type.INTERACTION_CLAIM, claim.type());
         assertEquals("market-1", CoopMessages.requiredPayloadString(claim, "entityId"));
         assertEquals("Jangala", CoopMessages.requiredPayloadString(claim, "entityName"));
@@ -676,12 +684,13 @@ class CoopNetPumpTest {
         ui.target = null;
         pump.advance(0f);
 
-        assertEquals(4, service.sent.size());
-        CoopMessages.Message pauseClose = service.sent.get(2);
+        sent = withoutListenIn(service.sent);
+        assertEquals(4, sent.size());
+        CoopMessages.Message pauseClose = sent.get(2);
         assertEquals(CoopMessages.Type.PAUSE_INTENT, pauseClose.type());
         assertEquals("SCREEN", CoopMessages.requiredPayloadString(pauseClose, "source"));
         assertEquals("false", CoopMessages.requiredPayloadString(pauseClose, "paused"));
-        CoopMessages.Message release = service.sent.get(3);
+        CoopMessages.Message release = sent.get(3);
         assertEquals(CoopMessages.Type.INTERACTION_RELEASE, release.type());
         assertEquals("market-1", CoopMessages.requiredPayloadString(release, "entityId"));
         assertEquals("guest-player", CoopMessages.requiredPayloadString(release, "playerId"));

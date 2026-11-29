@@ -1197,7 +1197,10 @@ public class CoopNetService {
                  // Archon track: the partner's map wants the latest picture only.
                  JOINT_TACTICAL, JOINT_VIEW, FLEET_REFIT, JOINT_DOCTRINE,
                  // Archon track battle stream: only the newest video frame is worth sending.
-                 JOINT_FRAME -> {
+                 JOINT_FRAME,
+                 // Archon track, Listen in: the newest view and the newest listen flag replace older
+                 // ones. A suggestion is not here: two clicks are two suggestions.
+                 CONVO_VIEW, CONVO_LISTEN -> {
                 return message.type().name();
             }
             case STATE_DATAGRAM -> {

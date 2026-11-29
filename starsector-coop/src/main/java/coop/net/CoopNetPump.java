@@ -591,6 +591,16 @@ public class CoopNetPump implements EveryFrameScript {
     /** Archon track: join any battle, the player who is not fighting ({@code coop.joint.JoinBattleController}). */
     private final coop.joint.JoinBattleController joinBattle = new coop.joint.JoinBattleController(this::nowMillis);
     /**
+     * Archon track, Listen in ({@code coop.convo}): the game side (reading this player's dialog, the
+     * copy of the partner's, the key) and the two-sided core it serves. The id prefix is this run's
+     * own, so a restarted game never reuses a conversation id the partner still remembers.
+     */
+    private final coop.convo.CoopConvoLive convoLive = new coop.convo.CoopConvoLive(this::nowMillis);
+    private final coop.convo.CoopConvo convo = new coop.convo.CoopConvo(new ConvoLink(), convoLive,
+            "c" + Long.toHexString(System.nanoTime() & 0xFFFFFFL));
+    /** The session the listen-in state belongs to; a new session id forgets it. */
+    private String convoSessionKey = "";
+    /**
      * The marker itself: the per-session counter, both log lines, the partner's copy and the HUD
      * acknowledgement. Every seam is a bound {@code this::} reference rather than a lambda over a
      * field, because the fields below it are not assigned yet when this initialiser runs.
@@ -3682,6 +3692,9 @@ public class CoopNetPump implements EveryFrameScript {
         joinBattle.tick(battleBridge.remoteBattleId(), battleBridge.remoteStatus(), battleBridge.remoteStatusBody(),
                 higherCoopDialog);
         jointMap.tick(battleBridge.isRemoteBattleActive(), higherCoopDialog || joinBattle.isRequested());
+        // Archon track, Listen in: after the other coop dialogs, which get the slot first. Reads this
+        // player's own dialog and keeps the copy of the partner's in step; untimed, like the two above.
+        tickConvo();
         t = profiler.split(SECTION_LOBBY, t);
         // Phase 21: after the lobby, so the release that starts the session is already visible and
         // isSessionPlayable() is true on the very frame the first sample is taken.
@@ -4866,6 +4879,9 @@ public class CoopNetPump implements EveryFrameScript {
                  FLEET_REFIT,
                  // Archon track: a doctrine edit is still the player's wish after the drop.
                  JOINT_DOCTRINE,
+                 // Archon track, Listen in: the partner's open conversation as it stood, the best
+                 // picture there is. Listen in itself ends on the drop and starts again on its own.
+                 CONVO_VIEW,
                  // 0.1.1, and the one member of isConnectionScopedControl that survives: a pre-drop
                  // ack is the partner saying it applied those seqs, which stays true after the drop.
                  // Honouring it is what stops the resume replaying messages that already landed.
@@ -4885,6 +4901,10 @@ public class CoopNetPump implements EveryFrameScript {
                  TELEPORT_REQUEST, TELEPORT_RESULT,
                  // Archon track battle view and stream: a picture of a moment the drop already ended.
                  JOINT_FRAME,
+                 // Archon track, Listen in: the drop closed the listener's copy, so a "listening"
+                 // from before it would have the speaker stream to nobody, and a suggestion points at
+                 // a conversation that has moved on.
+                 CONVO_LISTEN, CONVO_SUGGEST,
                  PING, PONG, UDP_PROBE, PATH_PROBE -> false;
         };
     }
@@ -5702,6 +5722,11 @@ public class CoopNetPump implements EveryFrameScript {
             case TELEPORT_REQUEST, TELEPORT_RESULT -> {
                 if (isGameplaySessionActive()) {
                     campaignReplicator.handleTeleport(message);
+                }
+            }
+            case CONVO_VIEW, CONVO_LISTEN, CONVO_SUGGEST -> {
+                if (isGameplaySessionActive()) {
+                    convo.onMessage(message.type(), CoopMessages.parseBody(message), clockMillis.getAsLong());
                 }
             }
             case GUEST_SNAPSHOT -> handleGuestSnapshot(message);
@@ -10519,12 +10544,56 @@ public class CoopNetPump implements EveryFrameScript {
             // Both roles: either player may be the one who sees something wrong.
             timeLock.syncMarkInputListener(connectedActive, this::onMarkKey);
             syncMarkSession();
+            // Archon track, Listen in: the key exists while a session does; it does nothing until the
+            // partner is in a conversation.
+            convoLive.syncKey(connectedActive);
         } catch (RuntimeException ex) {
             CoopLog.warn(CoopNetPump.class, "Failed to sync coop campaign input listeners", ex);
         }
     }
 
     // ---- in-game log markers ----------------------------------------------------------------------
+
+    // ---- Archon track, Listen in --------------------------------------------------------------------
+
+    /**
+     * One frame of Listen in. A new session forgets the last one's conversations first. The partner's
+     * battle closes the copy: the battle needs the screen, and the join prompt wants the slot.
+     */
+    private void tickConvo() {
+        try {
+            String session = isGameplaySessionActive() && sessionState.sessionId() != null
+                    ? sessionState.sessionId() : "";
+            if (!session.equals(convoSessionKey)) {
+                convoSessionKey = session;
+                convo.reset();
+            }
+            coop.convo.CoopConvo.install(session.isEmpty() ? null : convo);
+            convo.tick(clockMillis.getAsLong(), battleBridge.isRemoteBattleActive());
+            convoLive.tick();
+        } catch (RuntimeException | LinkageError ex) {
+            CoopLog.warn(CoopNetPump.class, "Coop listen-in tick failed", ex);
+        }
+    }
+
+    /** Listen in's wire: live only in a gameplay session on a proven connection. */
+    private final class ConvoLink implements coop.convo.CoopConvo.Link {
+        @Override
+        public boolean live() {
+            return service.isConnected() && isGameplaySessionActive() && !reconnect.active();
+        }
+
+        @Override
+        public void send(CoopMessages.Type type, String body) {
+            service.send(CoopMessages.bodyMessage(type, sessionState.sessionId(), service.nextSeq(),
+                    clockMillis.getAsLong(), body));
+        }
+
+        @Override
+        public String partnerName() {
+            return sessionState.remoteName();
+        }
+    }
 
     /** The marker counter is per session: a new session id starts again at {@code #1}. */
     private void syncMarkSession() {
@@ -11443,6 +11512,9 @@ public class CoopNetPump implements EveryFrameScript {
                 || type == CoopMessages.Type.BATTLE_STATUS
                 || type == CoopMessages.Type.JOINT_TACTICAL
                 || type == CoopMessages.Type.JOINT_VIEW
-                || type == CoopMessages.Type.JOINT_FRAME;
+                || type == CoopMessages.Type.JOINT_FRAME
+                // Listen in: ten views a second while the partner listens, a listen flag every few.
+                || type == CoopMessages.Type.CONVO_VIEW
+                || type == CoopMessages.Type.CONVO_LISTEN;
     }
 }

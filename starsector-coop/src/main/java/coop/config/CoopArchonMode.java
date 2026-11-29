@@ -41,7 +41,8 @@ public final class CoopArchonMode {
             CoopOptionsRegistry.GUEST_QUESTS,
             CoopOptionsRegistry.GUEST_FACTION_ACTIONS,
             CoopOptionsRegistry.SHARE_STATIONS,
-            CoopOptionsRegistry.NEXERELIN_COMPAT);
+            CoopOptionsRegistry.NEXERELIN_COMPAT,
+            CoopOptionsRegistry.LISTEN_IN);
 
     /** The boolean rules Archon mode turns on. */
     public static final Set<String> COVERED = Set.copyOf(COVERED_ORDER);

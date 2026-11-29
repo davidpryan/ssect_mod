@@ -301,6 +301,15 @@ One extra source of drift: `OpenMarketPlugin.writeReplace` clears ship and weapo
 - **The guest's shop stock is re-requested when the host leaves the counter.** Host trades are not pushed into a guest's market, so the guest's options stay greyed until the fresh `MARKET_SNAPSHOT` lands (the sync gate's 5 s timeout still applies).
 - **A hotkey into the shop while the partner holds it** is closed back to the dialog (`VisualPanelAPI.closeCoreUI`), falling back to the intel tab; one frame of the shop screen may show.
 
+### Listen in reads a dialog off its widgets
+
+The API has no read access to an interaction dialog's text, and none worth using for its options: `TextPanelAPI` has no getter for its paragraphs, and `OptionPanelAPI.getSavedOptionList()` returns the values of an internal map (RC9 bytecode) whose elements are an obfuscated class with no API type. Listen in (`coop.convo`, Archon track) walks both panels as `UIPanelAPI` with `getChildrenCopy2()` and reads `LabelAPI.getText()` / `getColor()` and `ButtonAPI.getText()` / `isEnabled()`. Facts and costs:
+
+- **A pick is seen only through vanilla's echo.** There is no option-selected event. Rule-based and fleet dialogs call `InteractionDialogAPI.addOptionSelectedText` first, which adds the option's own text as a paragraph in the button colour; the speaker treats that paragraph as the pick. A dialog that does not echo shows no "chose" moment, and a pick that closes the dialog shows only the end.
+- **Highlights inside a paragraph are lost.** A label gives its base colour only; the copy shows each paragraph in that colour.
+- **Hover is not visible.** Option tooltips and the partner's mouse are not read; the copy's own tooltips say only who can choose.
+- **The copy is a dialog,** so it takes the listener's dialog slot and pauses its map like any dialog. The key therefore works only with nothing of the listener's own open, and the copy's Stop listening (or Escape) is how it closes.
+
 ### Mercenary level is rolled before the snapshot
 
 `OfficerManagerEvent.createOfficer` draws a mercenary's level with `Misc.random.nextInt(maxLevel + 1 - minLevel)` and the officer-vs-merc bump with `(float) Math.random() > 0.75f` (`OfficerManagerEvent.java:378,388`). Both clients roll independently. The host's pool rides the `MARKET_SNAPSHOT` as one stock line per person and the guest strips its own pool and rebuilds the host's through `OfficerManagerEvent.addAvailable`/`addAvailableAdmin`, so the divergence is visible only between the guest's market screen opening and the host's reply arriving, and only in the comm directory. Not worth a suppressor: `OfficerManagerEvent` also runs the timeout pruning that keeps stale offers from accumulating.

@@ -56,6 +56,13 @@
     },
     {
       "sev": "scope",
+      "sevLabel": "Archon track",
+      "head": "Live-check Listen in on partner conversations",
+      "state": "built and unit-tested; never run in a game",
+      "body": "One player talks at a market, bar or fleet; the other presses L. Pass: the copy shows the same text, portrait and options, the partner's pick flashes and moves on, a suggestion flashes on the talker's screen, and the copy closes on the end, a battle or Stop listening. Steps: <code>ARCHON_TRACK.md</code> checks LI1 to LI14."
+    },
+    {
+      "sev": "scope",
       "sevLabel": "before public listing",
       "head": "Publication follow-ups: forum-thread metadata and the COOP TEST start",
       "state": "post-sign-off reminders; Phase 23 is complete",

@@ -38,7 +38,7 @@ class World:
                  stream_only=False, old_build=False, shots_fail=False, no_bursts=False, burst_never_ends=False,
                  jerk_frame=40, real_clock_bursts=False, campaign_verbs=True, rules=None, xp_not_shared=False,
                  fit_lost=False, rep_stuck=False, stock_not_synced=False, no_bounty=False, one_ship=False,
-                 partner_ui=False):
+                 partner_ui=False, convo=True):
         self.lock = threading.RLock()
         self.t = 0.0
         self.host_idle = host_idle            # the host stops answering once the guest connects (the old bug)
@@ -81,6 +81,12 @@ class World:
         # The partner line and arrow (the UI helpers branch): False for a build without them, True for
         # a working one, "stale" for one whose line never says "beside you".
         self.partner_ui = partner_ui
+        # Listen in (coop.convo): True works; False is a build without the convo verb; "deaf" opens a copy
+        # that never fills; "sticky" ignores Stop listening; "lost" never delivers a suggestion.
+        self.convo = convo
+        self.listening = {"host": None, "guest": None}
+        self.listen_at = {"host": 0.0, "guest": 0.0}
+        self.suggestion = {"host": "", "guest": ""}
         self.pending = []                     # (at, fn): a change on its way to the other game
         self.wallet = {"host": 64000, "guest": 32000}
         self.merged = False
@@ -219,6 +225,8 @@ class World:
             if combat and cmd not in COMBAT_VERBS:
                 return {"ok": False, "error": "SecurityException: busy: a battle is on screen"}
             fn = getattr(self, f"v_{cmd}", None)
+            if cmd == "convo" and self.convo is False:
+                fn = None
             if fn is None:
                 return {"ok": False, "error": f"IllegalArgumentException: unknown command: {cmd}"}
             try:
@@ -373,6 +381,8 @@ class World:
         if not self.session:
             raise ValueError("dock needs a session past the lobby")
         wanted = args.get("marketId")
+        if self.listening[name]:
+            raise ValueError("close the open dialog first")
         if self.docked[name]:
             if not wanted or wanted == self.docked[name]:
                 return {"marketId": self.docked[name], "marketName": self.markets[self.docked[name]]["name"],
@@ -401,6 +411,57 @@ class World:
             self.stock_ready_at = self.t + 1.0
         return {"marketId": market_id, "marketName": market["name"], "locationId": market["locationId"],
                 "docked": True, "jumping": False}
+
+    MARKET_OPTIONS = ["Trade or hire", "Visit the bar", "Leave"]
+
+    def _own_convo(self, name):
+        market_id = self.docked.get(name)
+        if not self.session or not market_id:
+            return None
+        return {"dialogId": f"{name[0]}-1", "rev": 3, "state": "OPEN", "full": True,
+                "title": self.markets[market_id]["name"], "screen": "", "person": "", "paraCount": 3,
+                "lastPara": "The docks are busy.", "options": list(self.MARKET_OPTIONS),
+                "enabled": [True] * len(self.MARKET_OPTIONS), "pickSeq": 0, "pickIndex": -1, "pickText": ""}
+
+    def v_convo(self, name, args):
+        if not self.session:
+            return {"active": False}
+        other = self._other(name)
+        rule = self.rules.get("coop.archonMode", True) and self.rules.get("coop.listenIn", True)
+        partner = self._own_convo(other) if rule else None
+        if self.listening[name] and (partner is None or partner["dialogId"] != self.listening[name]):
+            self.listening[name] = None
+        out = {"active": True}
+        if "listen" in args:
+            want = bool(args["listen"])
+            if want == bool(self.listening[name]):
+                result = "already"
+            elif want:
+                result = ("Guest is not in a conversation." if partner is None
+                          else "Close your own screen first." if self.docked[name] else "ok")
+                if result == "ok":
+                    self.listening[name] = partner["dialogId"]
+                    self.listen_at[name] = self.t
+            else:
+                result = "ok"
+                if self.convo != "sticky":
+                    self.listening[name] = None
+            out["listenResult"] = result
+        if "suggest" in args:
+            index = int(args["suggest"])
+            ok = bool(self.listening[name]) and partner is not None and 0 <= index < len(partner["options"])
+            if ok and self.convo != "lost":
+                text = partner["options"][index]
+                self._later(0.5, lambda: self.suggestion.__setitem__(other, text))
+            out["suggested"] = ok
+        shown = bool(self.listening[name])
+        filled = shown and self.t - self.listen_at[name] >= 0.5 and self.convo != "deaf"
+        mirror = dict(partner) if filled else (dict(partner, paraCount=0, options=[]) if shown else None)
+        out.update({"ruleOn": rule, "keyWanted": partner is not None, "listening": shown,
+                    "listeningTo": self.listening[name] or "", "lastEnd": "",
+                    "partnerListening": bool(self.listening[other]), "lastSuggestion": self.suggestion[name],
+                    "own": self._own_convo(name), "partner": partner, "mirror": mirror, "mirrorShown": shown})
+        return out
 
     def v_market(self, name, args):
         stock = self.stock[name].get(args.get("marketId"))

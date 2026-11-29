@@ -7,7 +7,9 @@ person bounties on the guest's intel screen. With a rule off, it checks the othe
 
 Step trade (after the battle) docks each game at the same market in turn and makes one small trade there
 (buy five, sell them back): the other game's wallet must follow both, and a guest's trade must reach the
-host's shop. Step save has the host save and checks both games are still in one session; the end of the
+host's shop. While the guest is docked, the host also listens in on the guest's market dialog (Listen in,
+coop.listenIn): the host's copy must open with the guest's text and options, a suggestion from the copy must
+reach the guest, and Stop listening must close the copy. Step save has the host save and checks both games are still in one session; the end of the
 run looks for the guest's paired autosave in its log.
 
 Every change is small and undone again, apart from 200 experience (vanilla cannot take experience back)
@@ -35,6 +37,11 @@ QUIET_WAIT = 6.0
 REP_WAIT = 45.0
 DOCK_WAIT = 40.0
 STOCK_WAIT = 10.0
+# Listen in: how long the host gets to hear of the guest's dialog, to fill its copy, and to see the
+# suggestion land on the guest (headers go out every half second, the copy's views every tenth).
+HEAR_WAIT = 8.0
+COPY_WAIT = 8.0
+SUGGEST_WAIT = 5.0
 SAVE_SETTLE = 8.0
 # The small amounts the checks move, then move back.
 WALLET_STEP = 500
@@ -437,7 +444,7 @@ class CampaignSteps:
                                f"the guest could not dock at a market: {why}")
         market = docked["marketId"]
         self.shot("guest-docked")
-        results = [self._trade_at(self.guest, docked, shared)]
+        results = [self._listen_in(docked), self._trade_at(self.guest, docked, shared)]
         self.guest.poll("dialog", dismiss=True)
         # The guest's claim on the market is released when its game sees the dialog gone.
         self._idle(2.0)
@@ -452,6 +459,73 @@ class CampaignSteps:
         self.shot("traded")
         return self._record_checks("trade", results, {"market": docked,
                                                        "checks": [c for c in self.checks if c["step"] == "trade"]})
+
+    def _convo(self, bridge, **args):
+        data, _ = bridge.poll("convo", **args)
+        return data or {}
+
+    def _listen_in(self, docked):
+        """The host listens in on the guest's market dialog, suggests an option, and stops."""
+        name = "listen in"
+        where = docked.get("marketName") or docked["marketId"]
+        first, why = self.host.poll("convo")
+        if first is None:
+            return self._check(name, SKIP if _missing_verb(why) else WARN,
+                               f"the host has no convo verb ({why})" if _missing_verb(why)
+                               else f"the host did not answer convo: {why}")
+        if not first.get("active") or not first.get("ruleOn"):
+            return self._check(name, SKIP, "Listen in is off on the host (coop.listenIn, or Archon mode)")
+        heard, took, how = self._watch(lambda: self._convo(self.host).get("partner"),
+                                       lambda p: bool(p) and p.get("state") != "ENDED", HEAR_WAIT,
+                                       "the host to hear of the guest's dialog")
+        if not heard or heard.get("state") == "ENDED":
+            return self._check(name, FAIL, f"the guest is docked at {where}, but the host never heard of its "
+                                           f"dialog ({how})")
+        try:
+            started = self._convo(self.host, listen=True)
+            if started.get("listenResult") not in ("ok", "already"):
+                return self._check(name, FAIL, "the host could not start listening: "
+                                               f"{started.get('listenResult') or 'no answer'}")
+            copy, took, how = self._watch(
+                lambda: self._convo(self.host),
+                lambda c: bool(c.get("mirrorShown")) and (c.get("mirror") or {}).get("paraCount", 0) > 0,
+                COPY_WAIT, "the host's copy of the guest's dialog")
+            mirror = (copy or {}).get("mirror") or {}
+            if not (copy or {}).get("mirrorShown") or not mirror.get("paraCount"):
+                return self._check(name, FAIL, f"the host's copy of the guest's dialog at {where} never filled "
+                                               f"(shown={bool((copy or {}).get('mirrorShown'))}, "
+                                               f"lines={mirror.get('paraCount', 0)}; {how})")
+            own = self._convo(self.guest).get("own") or {}
+            self.shot("host-listening")
+            if mirror.get("options") != own.get("options"):
+                return self._check(name, FAIL, f"the copy shows options {mirror.get('options')}, the guest has "
+                                               f"{own.get('options')}")
+            if not self._convo(self.guest).get("partnerListening"):
+                return self._check(name, FAIL, "the copy is open, but the guest's game does not know the host "
+                                               "is listening")
+            enabled = [i for i, on in enumerate(mirror.get("enabled") or []) if on]
+            if not enabled:
+                return self._check(name, WARN, f"the copy followed the guest at {where}, but it has no enabled "
+                                               "option to suggest")
+            pick = mirror["options"][enabled[0]]
+            sent = self._convo(self.host, suggest=enabled[0])
+            if not sent.get("suggested"):
+                return self._check(name, FAIL, f"the host's copy refused to suggest '{pick}'")
+            got, _, how = self._watch(lambda: self._convo(self.guest).get("lastSuggestion"),
+                                      lambda s: s == pick, SUGGEST_WAIT, "the suggestion to reach the guest")
+            if got != pick:
+                return self._check(name, FAIL, f"the host suggested '{pick}', the guest heard "
+                                               f"'{got or 'nothing'}' ({how})")
+            detail = (f"the host's copy followed the guest at {where} ({mirror.get('paraCount')} lines, "
+                      f"{len(mirror.get('options') or [])} options) in {took}s and the suggestion '{pick}' "
+                      "reached the guest")
+        finally:
+            self._convo(self.host, listen=False)
+        closed, _, how = self._watch(lambda: self._convo(self.host), lambda c: not c.get("mirrorShown"),
+                                     COPY_WAIT, "the host's copy to close")
+        if (closed or {}).get("mirrorShown"):
+            return self._check(name, FAIL, f"{detail}, but Stop listening left the copy open ({how})")
+        return self._check(name, PASS, detail + "; Stop listening closed the copy")
 
     def _dock(self, bridge, market_id):
         """(the dock answer once the dialog is open, None) or (None, why). Open means open on two polls

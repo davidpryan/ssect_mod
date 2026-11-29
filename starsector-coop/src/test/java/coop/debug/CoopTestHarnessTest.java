@@ -49,7 +49,7 @@ class CoopTestHarnessTest {
         for (String verb : harness.keySet()) {
             assertFalse(existing.containsKey(verb), verb);
         }
-        assertEquals(14, harness.size());
+        assertEquals(15, harness.size());
     }
 
     @Test
@@ -58,7 +58,7 @@ class CoopTestHarnessTest {
         JSONObject response = new JSONObject(line);
         assertTrue(response.getBoolean("ok"), line);
         assertEquals(CoopTestHarness.VERSION, response.getJSONObject("data").getInt("version"));
-        assertEquals(14, response.getJSONObject("data").getJSONArray("verbs").length());
+        assertEquals(15, response.getJSONObject("data").getJSONArray("verbs").length());
     }
 
     @Test

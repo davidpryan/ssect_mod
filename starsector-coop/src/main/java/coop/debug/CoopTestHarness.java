@@ -79,6 +79,9 @@ import java.util.TreeSet;
  *   <tr><td>battle</td><td>{variants?, faction?, killEnemiesAfter?, killPartnerShips?, endAfter?, open?}</td><td>host: spawn a hostile fleet beside the player, arm the combat script, open the encounter</td></tr>
  *   <tr><td>combatscript</td><td>{clear?}</td><td>the armed script's state, or disarm it</td></tr>
  *   <tr><td>cleanup</td><td>none</td><td>despawn every fleet {@code battle} spawned</td></tr>
+ *   <tr><td>convo</td><td>{listen?, suggest?}</td><td>Listen in on both sides: this game's own conversation as sent,
+ *       the partner's as heard, the copy; listen true/false is the key or Stop listening, suggest n a click on option n
+ *       of the copy ({@link coop.convo.CoopConvoBridge})</td></tr>
  * </table>
  */
 public final class CoopTestHarness {
@@ -101,7 +104,8 @@ public final class CoopTestHarness {
             CoopOptionsRegistry.SHARED_XP, CoopOptionsRegistry.SHARED_STORY_POINTS,
             CoopOptionsRegistry.FREE_RESPEC, CoopOptionsRegistry.ALLY_RECOVERY,
             CoopOptionsRegistry.GUEST_QUESTS, CoopOptionsRegistry.GUEST_FACTION_ACTIONS,
-            CoopOptionsRegistry.NEXERELIN_COMPAT, CoopOptionsRegistry.JOINT_COMMAND};
+            CoopOptionsRegistry.NEXERELIN_COMPAT, CoopOptionsRegistry.JOINT_COMMAND,
+            CoopOptionsRegistry.SHARE_STATIONS, CoopOptionsRegistry.LISTEN_IN};
 
     /** Largest single wallet, XP or story point write, so a typo cannot wreck a save. */
     static final long MAX_WALLET_DELTA = 100_000_000L;
@@ -130,6 +134,8 @@ public final class CoopTestHarness {
         map.put("battle", CoopTestHarness::battle);
         map.put("combatscript", CoopTestHarness::combatscript);
         map.put("cleanup", CoopTestHarness::cleanup);
+        // Archon track, Listen in: both sides' state, and the key and a suggestion click.
+        map.put("convo", (args, context) -> coop.convo.CoopConvoBridge.answer(args, System.currentTimeMillis()));
     }
 
     // ---- combat script seam -----------------------------------------------------------------------

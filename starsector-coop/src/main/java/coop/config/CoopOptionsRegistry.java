@@ -301,6 +301,12 @@ public final class CoopOptionsRegistry {
      */
     public static final String SHARE_STATIONS = "coop.shareStations";
     /**
+     * Archon track, Listen in: while one player is in a conversation, the other can open a read-only
+     * copy of it and watch it live, and point at an option ({@code coop.convo.CoopConvo}). Read on
+     * both sides; the guest follows the host's value.
+     */
+    public static final String LISTEN_IN = "coop.listenIn";
+    /**
      * Archon track: the shared doctrine, {@code coop.joint.JointDoctrine}'s {@code JD1} line. Either
      * player edits it on the options page (design J8); a guest's edit reaches the host as
      * {@code JOINT_DOCTRINE}.
@@ -314,6 +320,8 @@ public final class CoopOptionsRegistry {
     public static final String FEED_VERBOSITY = "coop.feedVerbosity";
     public static final String PARTNER_COLOR = "coop.partnerColor";
     public static final String MARK_KEY = "coop.markKey";
+    /** Archon track, Listen in: the key that opens and closes the copy of the partner's conversation. */
+    public static final String LISTEN_KEY = "coop.listenKey";
     /** Archon track: the partner line under the link HUD (where they are and what they are doing). */
     public static final String PARTNER_HUD_LINE = "coop.partner.hudLine";
     /** Archon track: the arrow at the screen edge pointing at a partner who is off screen. */
@@ -525,6 +533,15 @@ public final class CoopOptionsRegistry {
                         + " a time; the other's shop options wait, greyed, until it is free. Time stays"
                         + " paused while either player is in a menu. false keeps one player per station."
                         + " In force only while Archon mode (coop.archonMode) is on."));
+        options.add(boolOption(LISTEN_IN, Tier.POLICY, "true", "Archon track",
+                "immediately", ApplyBoundary.IMMEDIATE,
+                "true lets a player watch the partner's conversations: while one player is talking to"
+                        + " someone, at a market or in a fleet encounter, the other gets a message-feed"
+                        + " line and can press the listen-in key (coop.listenKey, L) to open a read-only"
+                        + " copy that follows the text, the options and the partner's pick live. Only"
+                        + " the player in the conversation chooses; clicking an option in the copy"
+                        + " flashes it on the partner's screen as a suggestion. false sends nothing."
+                        + " In force only while Archon mode (coop.archonMode) is on."));
         options.add(stringOption(JOINT_DOCTRINE, Tier.POLICY, "", true, "Archon track",
                 "next battle", ApplyBoundary.IMMEDIATE,
                 "The shared doctrine for joint battles: retreat ships below a hull or combat-readiness"
@@ -563,6 +580,14 @@ public final class CoopOptionsRegistry {
                         + " session can be lined up afterwards. An LWJGL key name (F10, F12, HOME,"
                         + " ...); an unknown name is warned about in the log and falls back to"
                         + " F10. On a Mac, press fn with F-keys."));
+        // Read when the key listener is installed, like coop.markKey.
+        options.add(stringOption(LISTEN_KEY, Tier.CLIENT, "L", false, "Archon track",
+                "next game load", ApplyBoundary.NEXT_CONNECTION,
+                "Which key opens the read-only copy of your partner's conversation (coop.listenIn),"
+                        + " and closes it. An LWJGL key name (L, F9, HOME, ...); an unknown name is"
+                        + " warned about in the log and falls back to L. The key is taken only while"
+                        + " your partner is in a conversation and you are on the map with nothing of"
+                        + " your own open, so it does its usual job the rest of the time."));
 
         // Archon track: the partner helpers. Local presentation, on by default (the owner wants
         // shared features on unless switched off), each re-read by CoopPartnerWatch every 400 ms.
