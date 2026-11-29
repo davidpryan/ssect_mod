@@ -1,6 +1,6 @@
 # Codebase Map
 
-Orientation map for the Starsector co-op mod. Last checked against the tree on 2026-11-28 (0.2.2 RC9 port plus the Archon-track branch, through `archon/shared-bounties`, Follow Partner smoothing, the usability pass, Teleport to Partner, remote pilot, the battle view, the battle stream, the view-lag pass, the background-run fix, the test bridge's token, allow-list and drive verbs, the test run's notices, moveaway, one-time unpause and in-game screenshots, its motion bursts, and its campaign checks' dock and trade verbs).
+Orientation map for the Starsector co-op mod. Last checked against the tree on 2026-11-28 (0.2.2 RC9 port plus the Archon-track branch, through `archon/shared-bounties`, Follow Partner smoothing, the usability pass, Teleport to Partner, remote pilot, the battle view, the battle stream, the view-lag pass, the background-run fix, the test bridge's token, allow-list and drive verbs, the test run's notices, moveaway, one-time unpause and in-game screenshots, its motion bursts, its campaign checks' dock and trade verbs, and two players at one station with Join partner at station).
 
 P26 remains PARTIAL. M1/M2, shared wrecks and M3 are accepted within their recorded scope. M4/M5 have bounded MCP execution, lifecycle and travel evidence; native visual acceptance remains open. Guest-proximity encounter triggering remains unbuilt. Decisions and deferred gates live in [the plan](COOP_MP_IMPLEMENTATION_PLAN_V1.md#phase-26-hyperspace-ambient-world-replication-post-v1--slipstreams--abyssal-encounters); dated M3, M4 and M4/M5 acceptance reports retain the run history.
 
@@ -133,7 +133,7 @@ CoopFleetMirrorRegistry     host coopFleetId -> CoopNpcMirror, driven by replica
 CoopFleetMirror             the partner's player fleet as an AI-mode CampaignFleetAPI
 CoopBarGenerationSuppressor the guest rolls no bar offers; the host's pool is the only pool
 CoopMarketSyncGate          "this shop is not canonical yet" until MARKET_SNAPSHOT lands
-CoopCampaignInputBlocker    swallows the guest's time keys, suspended while a screen owns input
+CoopCampaignInputBlocker    swallows the guest's time keys (and, while the partner is busy, map clicks only), suspended while a screen owns input
 CoopStoryChainGate          publishes "this client is the guest" into sector memory for rules.csv
 ```
 
@@ -393,7 +393,9 @@ Owns: every wire type, since the enum lives here.
   and `CoopExchangeAbility` (`COOP_GIFT`; every sentence it and the receiver's feed show is in
   the engine-free `CoopExchangeText`), `CoopFollowPartnerAbility`, `CoopTeleportAbility` /
   `CoopTeleport` / `CoopTeleportLive` (`TELEPORT_REQUEST` guest to host, `TELEPORT_RESULT` back; the
-  host approves every jump and picks the spot); `coop.ui.CoopSessionTips`
+  host approves every jump and picks the spot; while the partner holds a shared station dock the
+  answer is `JOIN` and the joiner is placed at once and docks there, `coop.shareStations`);
+  `coop.ui.CoopSessionTips`
   (transient script: once per load, a few feed lines when the session first goes live, naming
   the `coop_` abilities and where the shared rules are); `coop.fleet.CoopMirrorRefits`
   (`FLEET_REFIT`, the partner's real loadouts on their mirror); `coop.combat.CoopPartnerRecovery`,
@@ -456,16 +458,21 @@ Owns: every wire type, since the enum lives here.
 - **`coop.seed`** (3) - `CoopSeedSync` holds `coop.seedLong`, `coop.seedString`,
   `coop.sectorFingerprint`, `coop.campaignId`, `coop.localPlayerId`; `CoopSectorFingerprint` and
   `CoopSectorProcGen` compute the structural check. Owns `SEED_LOCK_REQUEST` / `_ACK` / `_REJECT`.
-- **`coop.interaction`** (4) - `CoopInteractionGate` arbitrates claims on shared entities;
-  `CoopInteractionClaim`, `CoopRejectTracker` (force-close a rejected dialog), `CoopClaimWaitTracker`.
-  Owns `INTERACTION_CLAIM` / `_ACCEPT` / `_REJECT` / `_RELEASE`.
+- **`coop.interaction`** (5) - `CoopInteractionGate` arbitrates claims on shared entities, one
+  player per entity except two `shared` station docks; `CoopInteractionClaim`, `CoopSharedStation`
+  (Archon track: shared-dock and `coop:shop:<station>` counter naming, `coop.shareStations`),
+  `CoopRejectTracker` (force-close a rejected dialog, or send a lost shop race back to the dock),
+  `CoopClaimWaitTracker`. Owns `INTERACTION_CLAIM` / `_ACCEPT` (optional `"shared":"true"`) /
+  `_REJECT` / `_RELEASE`.
 - **`coop.config`** (3) - `CoopOptionsRegistry`, the one typed schema for every `coop.*` setting,
   tiered `LAUNCH` / `POLICY` / `CLIENT`; `CoopOptionsStore`, the precedence stack (`-D` beats the
   settings file beats the install default); `CoopOptionsPolicy`, the host-authoritative POLICY values
   with a pending/applied split so nothing applies retroactively. Owns `OPTIONS_SNAPSHOT`,
   `OPTIONS_APPLIED`.
-- **`coop.input`** (3) - `CoopCampaignInputBlocker` (guest time keys, `setSuspended` while a blocking
-  screen owns input), `CoopHostPauseInputListener`, `CoopMarkInputListener`.
+- **`coop.input`** (3) - `CoopCampaignInputBlocker` (guest time keys; while the partner holds a claim,
+  map clicks in `processCampaignInputPreFleetControl` and nothing else, so the guest's own screens
+  open; `setSuspended` while a blocking screen owns input), `CoopHostPauseInputListener`,
+  `CoopMarkInputListener`.
 - **`coop.stats`** (3) - `CoopSessionStats` (host-tallied, persisted under `coop.sessionStats`),
   `CoopSessionStatsCodec`, `CoopSessionStatsStore`. Owns `SESSION_STATS`, `SHIP_LOST`.
 - **`coop.mark`** (3) - `CoopMarkService`, `CoopMarkKey`, `CoopMarkFormat`: the `coop.markKey`
