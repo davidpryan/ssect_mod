@@ -22,7 +22,7 @@
       "key": "next",
       "icon": "▶",
       "label": "Next up",
-      "note": "Run the paired native P26 storm and ghost/trail visual checks."
+      "note": "Complete the separate full runner (#59), then run the owed live checks with william."
     },
     {
       "key": "queued",

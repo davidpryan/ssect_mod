@@ -1337,3 +1337,14 @@ Test runner fixes after the first Mac run, and the game side of the expanded run
 | FT6 | `coop-mac.sh logs` from the folder `drive` ran in | the Desktop zip holds `drive-<time>/report.md` and `drive-<time>/shots/` beside `host/` and `guest/` |
 | FT7 | In a session past the lobby: `coopbot bridge host battle variants='["kite_Standard"]' autoDeploy=true unpause=true killEnemiesAfter=30 endAfter=40`, then press through the encounter | both fleets are on the field at once and no deployment screen opens; `coopbot bridge host combat` shows `autoDeploy: applied` and `deploymentDialog: false`; the host log has `Coop harness combat auto-deploy on` |
 | FT8 | A launch line with `-Dcoop.debug.bridge.verbs=test,campaign,full`, two copies on one Mac, session live: `coopbot bridge host testcampaign mark=true`, then `coopbot bridge host seed credits=1000000 'commodities={"supplies":500}'` | the mark is refused before the session is live; after it, the seed adds the credits and supplies, the guest's wallet follows (shared wallet on), and every later session on that campaign shows the orange "marked as a co-op test campaign" line; `seed` on an unmarked campaign is refused |
+
+Build identity warnings (issue #105; owed checks on #77). The runner warning and the report ignore
+rule were already merged. `check` now reads the installed jar manifest and uses the runner's same
+comparison; a rejected connect names both builds in the feed. Not observed in a game.
+
+| # | Check | Pass looks like |
+| --- | --- | --- |
+| BLD1 | Pull a mod change, skip install, run `coop-mac.sh check` for each copy | warning names installed and checkout commits and says `coop-mac.sh install` and restart |
+| BLD2 | Install one clean build in both copies with old `coopbot-reports/` still present, then run `drive` | both `hello.build` stamps match the checkout without `-dirty` |
+| BLD3 | Re-run the hand checks previously made on the old PR #31 build | only checks observed passing on the current build are ticked under #52 |
+| BLD4 | Connect different builds, then matching builds | different: refused as before, both feeds name host and guest builds with `COOP-MODS` and the reinstall/restart remedy; matching: no mismatch feed |
