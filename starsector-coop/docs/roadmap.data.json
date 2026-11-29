@@ -37,8 +37,8 @@
       "note": "P26 awaits visual checks, P22/P25/P27 remain queued, and P33 has native follow-ups."
     }
   ],
-  "hereHead": "You are here: RC5 preview ready; P26 visual checks remain.",
-  "here": "<b>0.2.1 targets Starsector 0.98.5a-RC5.</b> The port ran fresh and migrated campaigns on two clients. The stable release is still 0.1.5. Next are paired M4 storm and M5 ghost and trail visual checks. Guest-proximity encounter generation remains open.",
+  "hereHead": "You are here: RC9 Archon work built; live checks remain.",
+  "here": "<b>Starsector 0.98.5a-RC9 is the target.</b> The Archon features and the expanded test run's game support are built. Installed-build warnings now share the runner's comparison and connect refusals name both builds. Next: the separate full runner (#59) and the owed in-game checks under #52; no new live acceptance is claimed.",
   "attention": [
     {
       "sev": "scope",

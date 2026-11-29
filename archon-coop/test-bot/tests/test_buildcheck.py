@@ -2,6 +2,7 @@ import os
 import subprocess
 import tempfile
 import unittest
+import zipfile
 
 from coopbot import buildcheck
 
@@ -57,6 +58,47 @@ class BuildCheckTest(unittest.TestCase):
 
     def test_no_git_or_no_checkout_says_nothing(self):
         self.assertIsNone(buildcheck.stale("0.2.2 abcdef123456", repo=os.path.join(self.repo, "missing")))
+
+    def jar(self, commit):
+        folder = os.path.join(self.repo, "installed", "jars")
+        os.makedirs(folder, exist_ok=True)
+        with zipfile.ZipFile(os.path.join(folder, "coop.jar"), "w") as jar:
+            jar.writestr("META-INF/MANIFEST.MF", "Manifest-Version: 1.0\r\nCoop-Git-Commit: " + commit + "\r\n")
+        return os.path.dirname(folder)
+
+    def test_installed_jar_check_names_copy_both_commits_and_reinstall(self):
+        mod = self.jar(self.first)
+        head = self.commit("starsector-coop/Mod.java", "two")
+        line = buildcheck.check_installed(mod, "host test copy", repo=self.repo)
+        for word in (self.first, head, "host test copy", "WARNING", "coop-mac.sh install", "restart"):
+            self.assertIn(word, line)
+
+    def test_current_jar_and_runner_only_changes_do_not_warn(self):
+        mod = self.jar(self.first)
+        self.commit("archon-coop/TEST_RUN.md", "docs")
+        self.assertNotIn("WARNING", buildcheck.check_installed(mod, repo=self.repo))
+
+    def test_folded_stamp_and_missing_or_corrupt_jars(self):
+        mod = self.jar(self.first[:7] + "\r\n " + self.first[7:])
+        self.assertEqual(self.first, buildcheck.installed(mod))
+        path = os.path.join(mod, "jars", "coop.jar")
+        with open(path, "w", encoding="utf-8") as handle:
+            handle.write("not a jar")
+        self.assertIsNone(buildcheck.installed(mod))
+        os.unlink(path)
+        self.assertIn("could not be read", buildcheck.check_installed(mod, repo=self.repo))
+
+    def test_reports_are_ignored_but_untracked_mod_edits_still_dirty_the_tree(self):
+        with open(os.path.join(buildcheck.REPO, ".gitignore"), encoding="utf-8") as handle:
+            rules = handle.read()
+        self.commit(".gitignore", rules)
+        os.makedirs(os.path.join(self.repo, "coopbot-reports", "drive-test"))
+        with open(os.path.join(self.repo, "coopbot-reports", "drive-test", "report.md"), "w") as handle:
+            handle.write("report")
+        self.assertEqual("", _git(self.repo, "status", "--porcelain"))
+        with open(os.path.join(self.repo, "starsector-coop", "New.java"), "w") as handle:
+            handle.write("source edit")
+        self.assertIn("New.java", _git(self.repo, "status", "--porcelain"))
 
 
 if __name__ == "__main__":

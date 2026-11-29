@@ -58,17 +58,19 @@ Other open work by area:
 - **Docs behind `main`:** #88.
 - **A decision for william:** #113 (may the partner join a refit Simulator battle?).
 
-## State at the snapshot date: nothing in flight
+## Work in flight after the snapshot
 
-At the snapshot time there was **no open PR, no claimed issue and no agent building**. Every open
-issue is `for another agent`. Start every piece of work from `main`.
+The snapshot below has been superseded by active Codex chats. #105 is on
+`codex/issue-105-build-warnings` (separate checkout); #59 follows in its own branch and PR. Another
+chat owns #99/#119, and a third owns #111. Consult current issue labels and comments before claiming
+anything. Never install or drive the shared games concurrently; ask william before install/setup.
 
 Where the most recent work stopped:
 
 | Issue | Where it stopped | Start from |
 | --- | --- | --- |
 | #59 expanded test run | The game side merged in PR #118 (full verb list, test-campaign mark and seeding, auto-deploy in the test battle). The new runner (`coopbot full`, `coop-mac.sh fulltest`) is **not written**; the plan is on #59 | `main` |
-| #105 no warning for an old installed build | The runner's warning merged in PR #118 and the guides now install in the pull block (PR #122). Still to do: the same warning in `coop-mac.sh check`, a line in the game when host and guest builds differ, and the `-dirty` stamp from `coopbot-reports/` | `main` |
+| #105 build identity warnings | Remaining warning built on `codex/issue-105-build-warnings`: `check` shares the runner comparison, connect feed names both mismatched builds. Reports were already ignored; regression checked. Live checks BLD1-BLD4 remain on #77. Full-suite Mac baseline failures recorded in #128 | PR branch from `main` |
 | #99 a Simulator battle drops the partner's link | Cause found by reading `main`, fix designed in the issue's comment, **nothing built**. The guide works around it by closing the guest's game first | `main` |
 | #107 crash recovery | Code read and the cases table filled in on #107; gaps are its sub-issues #110, #112, #114, #115, #116, #119, #120, live checks #117; **nothing built** | `main` |
 | #111 guest storage at the abandoned station is lost | From logs only; the cause in the issue is a guess | `main` |
