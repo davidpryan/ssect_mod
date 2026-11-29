@@ -94,8 +94,11 @@ final class JointViewContent {
             case "missile" -> {
                 if (loads(w.missileSprite(), spriteLoads)) {
                     out.add(f(w, Level.OK, "missile: drawn with its sprite and glow"));
+                } else if (blank(w.missileSprite())) {
+                    // The game gives it no picture either: its own script or glow is what a player sees.
+                    out.add(f(w, Level.NOTE, "missile with no sprite of its own: drawn as a streak in its glow colour"));
                 } else {
-                    out.add(f(w, Level.WARN, "missile sprite does not load: drawn as a streak"));
+                    out.add(f(w, Level.WARN, "missile sprite " + w.missileSprite() + " does not load: drawn as a streak"));
                 }
             }
             case "projectile" -> {
