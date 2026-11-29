@@ -41,6 +41,9 @@ final class CoopNewGameChoices {
     }
 
     /** Resolved world settings plus any warnings the caller should log once. */
+    /** The only difficulty a co-op new game uses. */
+    static final String COOP_DIFFICULTY = "normal";
+
     record Choices(String sectorSize, StarAge sectorAge, List<String> warnings) {
         Choices {
             warnings = warnings == null ? List.of() : List.copyOf(warnings);
@@ -51,6 +54,10 @@ final class CoopNewGameChoices {
             data.setSectorAge(sectorAge);
             // Survival applies different campaign mechanics and start scripts before the seed lock.
             data.setExtMode(false);
+            // rules.csv forces Normal on the vanilla start path (section 2 explains why a mismatch
+            // shapes the shared world). Nexerelin replaces that path with its own new-game screens,
+            // whose "easy mode" box calls setDifficulty("easy") directly, so the pin has to be here.
+            data.setDifficulty(COOP_DIFFICULTY);
         }
     }
 

@@ -1,6 +1,6 @@
 # Codebase Map
 
-Orientation map for the Starsector co-op mod. Last checked against the tree on 2026-11-29 (0.2.2 RC9 port plus the Archon-track branch, through `archon/shared-bounties`, Follow Partner smoothing, the usability pass, Teleport to Partner, remote pilot, the battle view, the battle stream, the view-lag pass, the background-run fix, the test bridge's token, allow-list and drive verbs, the test run's notices, moveaway, one-time unpause and in-game screenshots, its motion bursts, its campaign checks' dock and trade verbs, two players at one station with Join partner at station, and shared knowledge over `KNOWLEDGE_SET`, and its campaign checks' dock and trade verbs, and the save pairing check plus the periodic state check, and the shared faction: blueprints, saved designs, custom production and administrators, and shared missions with the `missions` and `missionseed` verbs, and Listen in on the partner's conversations, and the state check over shared knowledge, the faction share and shared missions).
+Orientation map for the Starsector co-op mod. Last checked against the tree on 2026-11-29 (0.2.2 RC9 port plus the Archon-track branch, through `archon/shared-bounties`, Follow Partner smoothing, the usability pass, Teleport to Partner, remote pilot, the battle view, the battle stream, the view-lag pass, the background-run fix, the test bridge's token, allow-list and drive verbs, the test run's notices, moveaway, one-time unpause and in-game screenshots, its motion bursts, its campaign checks' dock and trade verbs, two players at one station with Join partner at station, and shared knowledge over `KNOWLEDGE_SET`, and its campaign checks' dock and trade verbs, and the save pairing check plus the periodic state check, and the shared faction: blueprints, saved designs, custom production and administrators, and shared missions with the `missions` and `missionseed` verbs, and Listen in on the partner's conversations, and the state check over shared knowledge, the faction share and shared missions, and the Nexerelin two-player pass: the guest's commission, host-only Nexerelin options and the Nexerelin new-game record).
 
 P26 remains PARTIAL. M1/M2, shared wrecks and M3 are accepted within their recorded scope. M4/M5 have bounded MCP execution, lifecycle and travel evidence; native visual acceptance remains open. Guest-proximity encounter triggering remains unbuilt. Decisions and deferred gates live in [the plan](COOP_MP_IMPLEMENTATION_PLAN_V1.md#phase-26-hyperspace-ambient-world-replication-post-v1--slipstreams--abyssal-encounters); dated M3, M4 and M4/M5 acceptance reports retain the run history.
 
@@ -306,7 +306,7 @@ Owns: every wire type, since the enum lives here.
   beside colony income; the pump acknowledges those grants through
   `CoopCampaignReplicator.creditGrantSettled`, never the gift ledger alone). `CoopFollowPartnerAbility` / `CoopFollowSteering` / `CoopFollowPartner` (Archon track: the
   local `coop_follow` toggle; the pure `CoopFollowSteering` keeps the player fleet on station behind
-  the partner's mirror while it moves and inside the follow ring while it is stopped). `CoopRepDelta` / `CoopFactionRelations` / `CoopCommissionSync` / `CoopCreditTransfer` /
+  the partner's mirror while it moves and inside the follow ring while it is stopped). `CoopRepDelta` / `CoopFactionRelations` / `CoopCommissionSync` / `CoopGuestCommissionGuard` (the guest ends a commission its own engine started, such as a Nexerelin faction start's) / `CoopCreditTransfer` /
   `CoopAbilityArbiter` / `CoopAbilityEffectApplier` / `CoopOrbitSync` / `CoopCampaignEventListener` /
   `CoopStoryChainGate` / `CoopDelimited` / `CoopAllyToggleAbility` (Phase 33: the `coop_ally` row in
   `data/campaign/abilities.csv`, a toggle whose effect is nothing and whose state is everything). Owns `MARKET_OPEN`, `MARKET_SNAPSHOT`, `MARKET_TXN`,
@@ -434,14 +434,18 @@ Owns: every wire type, since the enum lives here.
   (`CoopConvoMirrorDialog`, text followed by `CoopConvoMirrorText`) through its own
   `CoopDialogController`, and installs `CoopConvoKey`. Ticked by `CoopNetPump.tickConvo` after the
   other coop dialogs; the bridge verb is `convo` (`CoopConvoBridge`).
-- **`coop.compat.nex`** (7) - Archon track Nexerelin support, host policy `coop.nexerelinCompat`.
+- **`coop.compat.nex`** (9) - Archon track Nexerelin support, host policy `coop.nexerelinCompat`.
   `CoopMarketOwnershipSync` (pure core) + `CoopMarketStateWatcher` + `CoopLiveMarketEngine`: market
   owners, sizes and new NPC colonies on `WORLD_DELTA(MARKET_OWNER / MARKET_SIZE / MARKET_CREATED)`,
   ticked from `CoopCampaignReplicator.tickSkeletonMutations`. `CoopNexGuestScripts` lists the
   Nexerelin sims the guest removes; `CoopNpcFleetSuppressor` calls `CoopNexCompat.removeGuestSims`.
   `CoopMirrorBattleGuard`, ticked by `CoopNetPump.tickNexCompat`, puts pulled-in mirrors back out of
-  the local battle. `CoopNexBridge` is the one `MethodHandles` call into Nexerelin
-  (`SectorManager.transferMarket`).
+  the local battle; beside it `CoopNexHostOnlyOptions` greys out, on the guest, the Nexerelin dialog
+  options only the host's sims can carry out. `CoopNexBridge` is the one `MethodHandles` call into
+  Nexerelin (`SectorManager.transferMarket`). `CoopNexSetupRecord` reads Nexerelin's new-game settings
+  (also through `MethodHandles`) at `onNewGameAfterProcGen` into `coop.nexSetup`; the host sends it as
+  the optional `nexSetup` field of `SEED_LOCK_REQUEST`, and the guest names the differing settings in
+  a fingerprint reject or warns about the ones a fingerprint cannot see.
 - **`coop.missions`** (10) - Archon track shared missions and bounties, host policy
   `coop.sharedMissions`. Each game reads its own missions (`CoopMissionCapture`, which has each
   entry draw itself into `CoopTextTooltip`, a recorder of `TooltipMakerAPI` text) and sends the

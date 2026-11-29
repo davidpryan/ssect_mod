@@ -9,12 +9,14 @@ import coop.util.CoopLog;
 /**
  * Publishes "this client is the guest" into sector memory, where the rules engine can read it.
  *
- * <p>Two things are gated on it, and the mechanism is the same for both: the mod's
- * {@code data/campaign/rules.csv} replaces a vanilla row by id with a verbatim copy carrying one
- * extra condition, {@link #GUEST_RULE_CONDITION}. The Galatia Academy story chain (below), and the
- * faction-commission dialog options — see {@link CoopCommissionSync} for why a guest must not sign
- * or resign one of its own. {@link #GUEST_GATED_OPTIONS} names the options that vanish, for the log
- * line and for {@code CoopRulesFileTest}.
+ * <p>Two things are gated on it. The Galatia Academy story chain (below): the mod's
+ * {@code data/campaign/rules.csv} replaces each root row by id with a verbatim copy carrying one
+ * extra condition, {@link #GUEST_RULE_CONDITION}. And the faction-commission dialog options — see
+ * {@link CoopCommissionSync} for why a guest must not sign or resign one of its own: there the CSV
+ * adds one row of its own that runs only on a guest and removes both options, because Nexerelin
+ * ships its own rows under the vanilla ids and a replacement would drop Nexerelin's version on the
+ * host too. {@link #GUEST_GATED_OPTIONS} names the options that vanish, for the log line and for
+ * {@code CoopRulesFileTest}.
  *
  * <p><b>Why.</b> The Galatia Academy story chain — {@code GAIntro}, {@code GAIntro2},
  * {@code GATalkToBaird}, {@code GAKallichore}, {@code GAFindingCoureuse}, {@code GAProjectZiggurat},

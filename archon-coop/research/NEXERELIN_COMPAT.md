@@ -18,6 +18,9 @@ release, 22 Nov 2026). The code compiles and passes its tests outside the game, 
   as in 0.12.2d (section 2a).
 - **Left to do:** one or two evenings of two-PC testing (six checks below), then fixes. Some
   Nexerelin features stay host-only in this version (section 4).
+- **Two-player audit (2026-11-29, section 8):** every Nexerelin system checked for what breaks
+  with two players. Six fixes on the branch after PR #42: the commission, host-only actions on the
+  guest, new-game settings, difficulty and milestone story points.
 
 ## 1. Bundling Nexerelin
 
@@ -107,11 +110,11 @@ and is now corrected.
 - **Hidden markets are not copied:** Nexerelin's faction respawn bases and the player outpost. They
   are not in the fingerprint, so they don't break reconnects, but the guest doesn't have them.
 - **The guest's own agents** (covert ops) act on the guest only, and the host's relation copy
-  overwrites their effect. Run agent missions from the host.
+  overwrites their effect. Run agent missions from the host (open decision, section 8).
 - **Play the campaign only together.** A host that plays alone moves markets the guest's save lacks,
   and the next reconnect is refused.
 - **Nexerelin settings must match.** The handshake checks the version, not `exerelin_config.json` or
-  LunaLib values. The content-fingerprint work in the build thread may close this.
+  LunaLib values. New-game settings are now compared at connect (section 8), config files are not.
 - A rebellion created on the guest by its own capture runs until the next session; anything it does
   to ownership is undone by the host.
 
@@ -148,3 +151,69 @@ Two questions are yours to decide. Both are on cards in the thread.
 2. **The guest's role in Nexerelin's war.** The host runs it and the guest's own invasions count
    (recommended for this version, and what is built), or full parity later: the guest's agents,
    alliances and intel too (the optional rows above).
+
+## 8. Two-player audit (2026-11-29)
+
+Read against Nexerelin 0.12.3 source and the starsector-coop tree after PR #42 (PRs #33 to #42).
+For each system: what runs where with two players, and what that does to the shared rules (wallet,
+experience and story points, missions, colonies, factions; the commission is the host's). Fixes
+are on the branch after #42; compiled and unit-tested against the RC9 game jars, not run in a game.
+
+### Fixed in this pass
+
+| # | Problem | Fix |
+| --- | --- | --- |
+| 1 | **Commission rows clash.** Nexerelin ships `cmsn_askForCommissionOpt` and `cmsn_resignCommissionOpt` under the vanilla ids with its own checks (`Nex_Commission`). Co-op replaced those rows to hide them on the guest, and co-op loads after Nexerelin, so the host lost Nexerelin's commission checks | The replacement rows are gone. One new guest-only row (`coopGuestNoCommissionOpts`) removes the two options instead, so whichever version loaded runs unchanged on the host |
+| 2 | **A Nexerelin faction start commissions the guest.** `NexUtilsFaction.grantCommission` runs during sector setup on both computers. The guest would pay a second salary into the shared wallet and settle its own commission bounties | `CoopGuestCommissionGuard` ends any commission running on the guest within 2 s: listener, script and intel gone, no reputation undo, `$fcm_faction` put back to the host's value, one feed line |
+| 3 | **Guest actions that need the host's sims.** Fleet requests, player task groups, alliances, market transfers, buy or cede a colony, autonomy, stabilization packages and donating an administrator either call a manager the guest does not run, or make a change the host refuses or nobody mirrors. Each cost shared credits and did nothing, or did something on one screen | `CoopNexHostOnlyOptions` greys out those 17 options on the guest with the tooltip "Co-op: only the host can do this..." |
+| 4 | **Different new-game settings.** Nexerelin remembers each computer's last new-game settings, so two players' first co-op game usually starts from different ones (random sector, system count, factions, start faction). The reconnect is refused with two fingerprint hashes | `CoopNexSetupRecord` records the settings at new game; the host sends them on `SEED_LOCK_REQUEST`; a fingerprint reject now names the settings that differ. Hard mode, stipend, respawns and quest skips (which no fingerprint sees) are warned about on connect |
+| 5 | **Easy mode.** Co-op forces Normal on the vanilla start path. Nexerelin's new-game screens replace that path, and its easy-mode box sets the difficulty directly | The new-game dialog pins Normal every frame and after every option |
+| 6 | **Milestone story points twice.** `MilestoneTracker` is an intel that listens to battles. The host's copy heard the guest's battle through the partner-battle credit, and the guest's own copy awarded the same milestone, with story points shared | The tracker is excluded from the partner-battle credit |
+
+### System by system
+
+| System | With two players | Verdict |
+| --- | --- | --- |
+| NPC invasions, raids, colony expeditions, respawns | Host only (guest removes the sims); results reach the guest as market owners, sizes and new colonies | works, no intel on the guest |
+| Diplomacy, war weariness, strategic AI, vassals | Host only; relations reach the guest through `FACTION_REL_DELTA` | works, no intel on the guest; Nexerelin's war weariness and vengeance fleets hear only the host's own battles |
+| Alliances | Host only; the guest's alliance options are now greyed | works for the host; no alliance intel on the guest |
+| Player invasions (ground battles) | Each player's own ground battle runs on their own game; a capture for the player or commission faction is kept by the host | works; the guest cannot join the host's NPC ground battles; a guest capture for any other faction is undone |
+| Market transfer, buy or cede colony, autonomy | Host only (guest options greyed) | works for the host |
+| Rebellions | Host only; a rebellion a guest capture starts runs until the next session | as before |
+| Starting options | Each computer runs its own new game from its own remembered settings | now named on a mismatch (fix 4); difficulty forced (fix 5); a faction start's commission ends on the guest (fix 2); an own-faction start must be picked on both, or the homeworld differs |
+| Agents (covert ops) | Guest can hire agents; relation results are forwarded to the host; sabotage, destabilization, stock theft and incite-rebellion change only the guest's game | **open decision**, see below |
+| Prisoners | Per player; ransoms and sales go to the shared wallet once | works |
+| Insurance | Per player, for their own losses | works |
+| Mining | Per player; Nexerelin's mining fleets are removed on the guest | works |
+| Mercenaries, fleet requests | Mercenary hire is per player; fleet requests are host only now | works |
+| Player outposts, respawn bases | Hidden markets, not fingerprinted, not copied | limitation (as before) |
+| Prism Freeport | An ordinary market in the fingerprint; its stock is per game | works; only owner and size are shared |
+| Nexerelin faction bounties | Guest's bounty manager removed; the host's `FactionBountyIntel` pays for the partner's kills through the partner-battle credit | works |
+| Commission bounties and salary | Host's commission only; pays for the partner's kills | works |
+| Conquest missions | Each player gets their own; a guest's for a faction other than the commission's cannot complete, because the host refuses that capture | limitation |
+| Milestones | Per player; the host no longer counts the guest's battles (fix 6), but each player can still earn the same milestone once | small limitation, story points for a milestone can be paid twice over a campaign |
+| Stipend | Nexerelin pays it on each game; with the shared wallet it is paid twice | small limitation |
+| Colony manager | Its tick is removed on the guest; storage rebate and hard mode income multiplier for new colonies are host only | minor |
+| Nexerelin config files and LunaLib values | Not compared | must match by hand |
+
+### Open decision
+
+**Guest agents.** Today the guest can run Nexerelin agent actions; relation changes reach the host,
+but sabotage, destabilization, stock theft and incite-rebellion change only the guest's game. Either
+grey out agent actions on the guest like the options above (small, fits the "host runs Nexerelin"
+model), or forward them to the host so the host's game carries them out (parity, about a week). A
+third, cheaper middle: keep agents for the guest but only the relation actions, greying the others.
+
+### Check first in a live game
+
+1. Both start a new co-op game with Nexerelin's own screens and their own remembered settings,
+   then connect. If refused, the reason should name the Nexerelin settings that differ.
+2. Pick the same faction start on both. The guest's feed should say its own commission was ended,
+   and only the host's intel screen should have a commission.
+3. On the guest, talk to a faction official and open Nexerelin's alliance and fleet request options:
+   no commission options, and the Nexerelin ones greyed with the co-op tooltip.
+4. On the host, the same official should show Nexerelin's commission conversation, with its
+   requirements check.
+5. Let a Nexerelin invasion take a market, save, quit and reconnect (check 22 above).
+6. Guest wins its first battle: shared story points rise once.
+

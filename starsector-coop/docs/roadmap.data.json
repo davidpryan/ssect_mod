@@ -63,6 +63,13 @@
     },
     {
       "sev": "scope",
+      "sevLabel": "Archon track",
+      "head": "Live-check Nexerelin with two players",
+      "state": "built and unit-tested; never run in a game",
+      "body": "Start a new co-op game on each computer with Nexerelin's screens, connect, take the same faction start, and open the commission, alliance and fleet request options on the guest. Pass: a refused connect names the differing settings, the guest's commission ends, its host-only options are greyed. Steps: <code>ARCHON_TRACK.md</code> checks NX1 to NX7."
+    },
+    {
+      "sev": "scope",
       "sevLabel": "before public listing",
       "head": "Publication follow-ups: forum-thread metadata and the COOP TEST start",
       "state": "post-sign-off reminders; Phase 23 is complete",

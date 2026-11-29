@@ -70,7 +70,8 @@ class CoopNewGameChoicesTest {
         CoopNewGameChoices.resolve("small", "young", "normal", StarAge.ANY).applyTo(data);
 
         assertEquals(Map.of("setSectorSize", "small", "setSectorAge", StarAge.YOUNG,
-                "setExtMode", false), values);
+                "setExtMode", false, "setDifficulty", "normal"), values,
+                "Normal difficulty too: Nexerelin's easy-mode box writes setDifficulty directly");
     }
 
     @Test

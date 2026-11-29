@@ -312,6 +312,9 @@ public final class CoopCampaignReplicator
             new CoopStorageUnlockSync(CoopStorageUnlockSync.liveEngine());
     private final CoopCommissionSync commissionSync =
             new CoopCommissionSync(CoopCommissionSync.liveEngine());
+    /** Guest backstop: a commission the guest's own engine started (a Nexerelin faction start). */
+    private final CoopGuestCommissionGuard guestCommissionGuard =
+            new CoopGuestCommissionGuard(CoopGuestCommissionGuard.liveEngine());
 
     /**
      * Guest {@code MARKET_TXN}s for a hidden base this engine has not been paired with yet, held
@@ -737,6 +740,7 @@ public final class CoopCampaignReplicator
         // No-op unless this engine is the one that mirrored it.
         commissionSync.clearMirrored();
         commissionSync.reset();
+        guestCommissionGuard.reset();
         lastBarPoolPollMillis = 0L;
         barPoolCapture.reset();
         barPoolInjector.reset();
@@ -6144,8 +6148,20 @@ public final class CoopCampaignReplicator
         }
     }
 
-    /** Phase 32: the host's commission, mirrored to the guest as one memory key. Host-only. */
+    /**
+     * Phase 32: the host's commission, mirrored to the guest as one memory key. The poll is
+     * host-only; the guest runs {@link CoopGuestCommissionGuard}, which retires a commission the
+     * guest's own engine started (a Nexerelin faction start grants one during sector setup).
+     */
     private void tickCommission() {
+        if (isGuest()) {
+            try {
+                guestCommissionGuard.tick(true, commissionSync.lastRemoteValue(), now());
+            } catch (RuntimeException | LinkageError ex) {
+                CoopLog.warn(CoopCampaignReplicator.class, "Guest commission guard failed", ex);
+            }
+            return;
+        }
         if (!isHost()) {
             return;
         }

@@ -221,14 +221,21 @@ public final class CoopMissionRules {
         GLOBAL
     }
 
+    /** Nexerelin's story-point milestones; see {@link #notifies}. */
+    public static final String NEX_MILESTONES = "exerelin.campaign.intel.MilestoneTracker";
+
     /**
      * Whether the host tells this listener about the partner's battle. Intel entries only (missions,
      * bounties, the commission, the colony crisis): they are the listeners that pay or progress, and
      * they are what vanilla would have told had the host fought the battle itself. On a quest fleet
      * ({@code $missionImportant}) every listener counts, so a mod's quest logic that is not an intel
      * class still hears about its fleet. Never the mod's own classes, never the person bounty (its
-     * own credit path runs first and pays it), and never the topography meter (its progress is shared
-     * on its own path, so counting the partner's battle here would count it twice).
+     * own credit path runs first and pays it), never the topography meter (its progress is shared
+     * on its own path, so counting the partner's battle here would count it twice), and never
+     * Nexerelin's milestone tracker ({@link #NEX_MILESTONES}): it is an intel that awards story
+     * points for "first battle", "first capital kill" and the like, the partner's own tracker already
+     * awards them for the partner's battle, and story points are shared, so the host's copy hearing
+     * the same battle would pay the same milestone twice.
      */
     public static boolean notifies(ListenerScope scope, String className, boolean isIntel,
                                    boolean fleetMissionImportant) {
@@ -237,7 +244,8 @@ public final class CoopMissionRules {
             return false;
         }
         String simple = name.substring(name.lastIndexOf('.') + 1);
-        if (simple.equals("PersonBountyIntel") || simple.equals("HyperspaceTopographyEventIntel")) {
+        if (simple.equals("PersonBountyIntel") || simple.equals("HyperspaceTopographyEventIntel")
+                || name.equals(NEX_MILESTONES)) {
             return false;
         }
         if (isIntel) {
