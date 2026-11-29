@@ -741,6 +741,8 @@ public class CoopNetPump implements EveryFrameScript {
      * shares the pump's injected clock.
      */
     private coop.compat.quests.CoopGuestQuestFleetSync questFleets;
+    /** Archon track: abilities, map, topography, the faction's look and doctrine, contacts. */
+    private coop.campaign.CoopSharedKnowledge sharedKnowledge;
     /**
      * Archon track, shared host bounties: pays a bounty whose target the guest's battle killed,
      * before the reconcile. The campaign replicator's, read at call time; a test seam replaces it.
@@ -1006,6 +1008,8 @@ public class CoopNetPump implements EveryFrameScript {
         this.timeLock.setFastForwardLock(fastForwardLock);
         this.npcFleetRegistry = new CoopFleetMirrorRegistry(CoopFleetMirror::new, clockMillis);
         this.questFleets = new coop.compat.quests.CoopGuestQuestFleetSync(clockMillis);
+        this.sharedKnowledge = new coop.campaign.CoopSharedKnowledge(
+                new coop.campaign.CoopSharedKnowledgeLive(() -> service.role() == CoopConnectionRole.HOST));
         // The sweep asks only about fleets it would remove; with the policy off the answer is no.
         this.npcFleetSuppressor.setKeeper(questFleets::keepLocal);
         this.campaignReplicator = new CoopCampaignReplicator(service, sessionState, clockMillis);
@@ -3794,6 +3798,9 @@ public class CoopNetPump implements EveryFrameScript {
         // Archon track: the host's person bounties on the guest. Inert unless coop.guestQuests is on.
         // Timed with the expedition warnings, the same kind of set, so the profiler pins nothing new.
         campaignReplicator.tickSharedBounties();
+        // Archon track: abilities, map, topography, the faction's look and doctrine, contacts. Inert
+        // unless one of its rules is in force; timed with the same section for the same reason.
+        tickSharedKnowledge();
         t = profiler.split(SECTION_REPLICATOR_EXPEDITIONS, t);
         // Phase 20 M6: runs after the inbound drain that would have applied the snapshot, so a
         // snapshot that arrived this frame releases the gate before the options are re-asserted.
@@ -4866,6 +4873,8 @@ public class CoopNetPump implements EveryFrameScript {
                  FLEET_REFIT,
                  // Archon track: a doctrine edit is still the player's wish after the drop.
                  JOINT_DOCTRINE,
+                 // Archon track: what the partner had learned is still true after the drop.
+                 KNOWLEDGE_SET,
                  // 0.1.1, and the one member of isConnectionScopedControl that survives: a pre-drop
                  // ack is the partner saying it applied those seqs, which stays true after the drop.
                  // Honouring it is what stops the resume replaying messages that already landed.
@@ -5068,6 +5077,8 @@ public class CoopNetPump implements EveryFrameScript {
             // it is here so the guest branch gets it too.
             lastSentRosterHash = "";
             rosterCache.reset();
+            // Archon track: both roles owe the partner their whole learned state again.
+            sharedKnowledge.rearm();
             if (previous == CoopReconnectCoordinator.State.HOST_WAIT) {
                 forceFullRebroadcast();
             } else {
@@ -5702,6 +5713,11 @@ public class CoopNetPump implements EveryFrameScript {
             case TELEPORT_REQUEST, TELEPORT_RESULT -> {
                 if (isGameplaySessionActive()) {
                     campaignReplicator.handleTeleport(message);
+                }
+            }
+            case KNOWLEDGE_SET -> {
+                if (isGameplaySessionActive()) {
+                    receiveSharedKnowledge(CoopMessages.parseBody(message));
                 }
             }
             case GUEST_SNAPSHOT -> handleGuestSnapshot(message);
@@ -10459,6 +10475,41 @@ public class CoopNetPump implements EveryFrameScript {
         }
     }
 
+    /**
+     * Archon track shared knowledge, both roles while a gameplay session is live: sends this side's
+     * whole learned state when it changed, every half minute and at once after a session edge.
+     */
+    private void tickSharedKnowledge() {
+        if (!isGameplaySessionActive() || service.role() == CoopConnectionRole.NONE) {
+            return;
+        }
+        try {
+            String body = sharedKnowledge.tick(clockMillis.getAsLong(), sessionState.sessionId());
+            if (body != null) {
+                service.send(CoopMessages.bodyMessage(CoopMessages.Type.KNOWLEDGE_SET, sessionState.sessionId(),
+                        service.nextSeq(), clockMillis.getAsLong(), body));
+            }
+        } catch (RuntimeException | LinkageError ex) {
+            CoopLog.warn(CoopNetPump.class, "Failed to tick coop shared knowledge", ex);
+        }
+    }
+
+    private void receiveSharedKnowledge(String body) {
+        try {
+            coop.campaign.CoopSharedKnowledge.Applied applied = sharedKnowledge.receive(body);
+            if (applied.any()) {
+                CoopLog.info(CoopNetPump.class, "Coop KNOWLEDGE_SET applied " + applied.summary());
+            }
+        } catch (RuntimeException | LinkageError ex) {
+            CoopLog.warn(CoopNetPump.class, "Failed to apply a coop KNOWLEDGE_SET", ex);
+        }
+    }
+
+    /** The shared-knowledge rules' state, for the test bridge. */
+    public coop.campaign.CoopSharedKnowledge sharedKnowledge() {
+        return sharedKnowledge;
+    }
+
     private void tickNpcThreatWatcher() {
         if (!shouldStreamFleet() || service.role() != CoopConnectionRole.HOST) {
             return;
@@ -10768,6 +10819,11 @@ public class CoopNetPump implements EveryFrameScript {
     /** Test seam: what the host does with a guest battle result before reconciling it. */
     void installPartnerBountyCreditForTest(java.util.function.Consumer<CoopBattleResult> credit) {
         this.partnerBountyCredit = Objects.requireNonNull(credit, "credit");
+    }
+
+    /** Archon track: shared knowledge over a fake engine. */
+    void installSharedKnowledgeForTest(coop.campaign.CoopSharedKnowledge knowledge) {
+        this.sharedKnowledge = Objects.requireNonNull(knowledge, "knowledge");
     }
 
     /** Archon track: a quest-fleet sync over headless mirrors; re-binds the sweep's exception too. */
