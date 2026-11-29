@@ -1,6 +1,6 @@
 # Codebase Map
 
-Orientation map for the Starsector co-op mod. Last checked against the tree on 2026-11-28 (0.2.2 RC9 port plus the Archon-track branch, through `archon/shared-bounties`, Follow Partner smoothing, the usability pass, Teleport to Partner, remote pilot, the battle view, the battle stream, the view-lag pass, the background-run fix, the test bridge's token, allow-list and drive verbs, the test run's notices, moveaway, one-time unpause and in-game screenshots, its motion bursts, its campaign checks' dock and trade verbs, two players at one station with Join partner at station, and shared knowledge over `KNOWLEDGE_SET`).
+Orientation map for the Starsector co-op mod. Last checked against the tree on 2026-11-28 (0.2.2 RC9 port plus the Archon-track branch, through `archon/shared-bounties`, Follow Partner smoothing, the usability pass, Teleport to Partner, remote pilot, the battle view, the battle stream, the view-lag pass, the background-run fix, the test bridge's token, allow-list and drive verbs, the test run's notices, moveaway, one-time unpause and in-game screenshots, its motion bursts, its campaign checks' dock and trade verbs, two players at one station with Join partner at station, and shared knowledge over `KNOWLEDGE_SET`, and its campaign checks' dock and trade verbs, and the save pairing check plus the periodic state check).
 
 P26 remains PARTIAL. M1/M2, shared wrecks and M3 are accepted within their recorded scope. M4/M5 have bounded MCP execution, lifecycle and travel evidence; native visual acceptance remains open. Guest-proximity encounter triggering remains unbuilt. Decisions and deferred gates live in [the plan](COOP_MP_IMPLEMENTATION_PLAN_V1.md#phase-26-hyperspace-ambient-world-replication-post-v1--slipstreams--abyssal-encounters); dated M3, M4 and M4/M5 acceptance reports retain the run history.
 
@@ -155,7 +155,7 @@ toggle too).
   and the Phase 20.4 abuse limits.
 - `CoopNetPump` - the `EveryFrameScript` that drives everything: ~9.5k lines, the frame order above.
 - `CoopNetPumpInstaller` - installs it as a transient script.
-- `CoopMessages` - the `Type` enum (104 constants), the envelope codec, datagram header parse,
+- `CoopMessages` - the `Type` enum (107 constants), the envelope codec, datagram header parse,
   `isReliableOneShot`, `wireToken`, `MAX_DATAGRAM_CHUNKS`.
 - `CoopPeerLink` - everything known about one peer: TCP channel, half-written frame, inbound
   assembly, validated send address, watermarks.
@@ -202,7 +202,7 @@ Owns: every wire type, since the enum lives here.
   `CoopMotionSpeedProbe`. Owns `FLEET_SNAPSHOT`, `FLEET_ROSTER`,
   `FLEET_ROSTER_REQUEST`, `NPC_FLEET_SET`, `NPC_FLEET_MOTION`, `RESPAWN_PLAYER`.
 
-### `coop.campaign` (76 classes) - shared world state
+### `coop.campaign` (77 classes) - shared world state
 
 - `CoopCampaignReplicator` - the hub; the pump calls its `tickWorldDeltas`, `tickOrbitSync`,
   `tickPlayerRepSync`, `tickBarAcceptance`, `tickBarPool`, `tickColony*`, `tickExpeditionWarnings`,
@@ -307,9 +307,17 @@ Owns: every wire type, since the enum lives here.
   `CoopStoryChainGate` / `CoopDelimited` / `CoopAllyToggleAbility` (Phase 33: the `coop_ally` row in
   `data/campaign/abilities.csv`, a toggle whose effect is nothing and whose state is everything). Owns `MARKET_OPEN`, `MARKET_SNAPSHOT`, `MARKET_TXN`,
   `WORLD_DELTA`, `MISSION_POOL_SNAPSHOT`, `MISSION_CLAIM_*`, `REP_DELTA`, `GUEST_REP_DELTA`,
-  `PLAYER_REP_SNAPSHOT`, `FACTION_REL_DELTA`, `ABILITY_ACTIVATE`, `ORBIT_SNAPSHOT`, `BASE_SET`,
-  `STREAM_SET`, `STREAM_ADD`, `STREAM_DESPAWN`, `STREAM_REMOVE`, `ENC_SET`,
-  `CREDITS_GRANT`.
+  `PLAYER_REP_SNAPSHOT`, `FACTION_REL_DELTA`, `FACTION_REL_SET`, `ABILITY_ACTIVATE`, `ORBIT_SNAPSHOT`,
+  `BASE_SET`, `STREAM_SET`, `STREAM_ADD`, `STREAM_DESPAWN`, `STREAM_REMOVE`, `ENC_SET`,
+  `CREDITS_GRANT`, `STATE_DIGEST`, `STATE_REPAIR`.
+
+  `CoopStateDigest` is the periodic state check: once a minute the host sends `STATE_DIGEST`, one
+  16-hex hash per shared domain (`rel` faction pairs, `rep` player standings, `cr` wallet, `xp`,
+  `sp` story points, `mkt` the sector fingerprint); a domain a side cannot read settled is left out.
+  Two misses in a row make the guest send `STATE_REPAIR`, and the host answers with that domain's
+  whole state (`FACTION_REL_SET`, or its periodic sync pulled forward); after three repairs that do
+  not take, both players get one warning. The host also sends `FACTION_REL_SET` at every session
+  start and resume, since `FACTION_REL_DELTA` only carries changes.
 
   Credit transfers bind their wallet to the originating sector, register outgoing gifts before
   sending, and refund discarded gifts there. `CoopNetPump` acknowledges a grant only after the
@@ -450,10 +458,11 @@ Owns: every wire type, since the enum lives here.
   `CoopColonyManagement` (industries, construction queue, toggles), `CoopColonyIncome`,
   `CoopRaidOutcomeSync`, `CoopExpeditionWarning` + `Sync` + `Intel`. Owns `COLONY_FOUNDED`,
   `COLONY_ABANDONED`, `COLONY_MGMT`, `COLONY_INCOME`, `EXPEDITION_WARNING`, `RAID_RESULT`.
-- **`coop.save`** (7) - `CoopSaveCheckpoint` (host saves -> guest autosaves), `CoopGuestSnapshot` /
+- **`coop.save`** (9) - `CoopSaveCheckpoint` (host saves -> guest autosaves), `CoopGuestSnapshot` /
   `Factory` / `Store`, `CoopSaveIndex` + `CoopSaveIndexSchema`, `CoopCampaignGuard` (the only reader
   of `coop.expectedCampaignId`; a loaded save whose campaign id differs from the invite's, or that
-  carries none at all, gets the wrong-campaign notice). Owns `SAVE_CHECKPOINT`,
+  carries none at all, gets the wrong-campaign notice), `CoopSavePairing` + `CoopSavePairingStore`
+  (the save pair tag: which save each player loaded, compared at the seed lock). Owns `SAVE_CHECKPOINT`,
   `SAVE_CHECKPOINT_RESULT`, `GUEST_SNAPSHOT`.
 - **`coop.session`** (6) - `CoopSessionState`, `CoopPlayerInfo`, `CoopLobbyState`, `CoopLobbyRoster`,
   `CoopJoinPhase` (the five named join steps), `CoopIronModeGuard`. Owns `READY_STATE`,
@@ -518,7 +527,7 @@ Owns: every wire type, since the enum lives here.
 
 ## Wire Protocol
 
-Types are declared in `coop/net/CoopMessages.java` as `CoopMessages.Type`: **104 constants**. The
+Types are declared in `coop/net/CoopMessages.java` as `CoopMessages.Type`: **107 constants**. The
 envelope is flat JSON with six fields. Structured payloads travel as primitive text using their
 record codec, including delimiter or length-prefixed formats:
 
@@ -545,11 +554,13 @@ depth-2 redundancy on a lossy floor (`CoopDatagramRedundancy`).
   `FACTION_REL_DELTA`, `MARK`, `ALLY_BATTLE_RESULT`, `COOP_GIFT`. Campaign events with no producer that would resend them, so the
   transport acks (`RELIABLE_ACK`) and replays them across a socket replacement. Credit grants are
   acknowledged after wallet application. Resume accepts must match the live connection generation.
-- **Whole-set messages:** `EXPEDITION_WARNING` and the Archon track's `BOUNTY_SET` carry the host's
-  complete current set every time, and the host sends it again in full when a session starts or
-  resumes. Neither is a reliable one-shot or coalesced; both survive the drop edge. The Archon
-  track's `KNOWLEDGE_SET` is whole-state too, sent by both sides, but coalesced (only the newest
-  state matters) and resent every 30 s; it also survives the drop edge.
+- **Whole-set messages:** `EXPEDITION_WARNING`, `FACTION_REL_SET` and the Archon track's `BOUNTY_SET`
+  carry the host's complete current set every time, and the host sends it again in full when a
+  session starts or resumes. None is a reliable one-shot; all survive the drop edge.
+  `FACTION_REL_SET` is coalesced (the newest set wins), and the state check's `STATE_DIGEST` is
+  coalesced too; `STATE_DIGEST` and `STATE_REPAIR` are dropped at the drop edge, because they
+  compare the two games as they are now. The Archon track's `KNOWLEDGE_SET` is whole-state too,
+  sent by both sides, coalesced and resent every 30 s; it also survives the drop edge.
 - **Pre-session gating:** campaign traffic that arrives before a session is live is dropped with one
   warn per session (`preSessionCampaignDropWarned`). During a reconnect grace only
   `SESSION_RESUME_*`, `LOBBY_HELLO`, `LOBBY_CHALLENGE`, `PING`, `PONG` are accepted from an unproven
@@ -613,7 +624,8 @@ host: effectivePaused = hostPauseIntent || guestKeyPauseIntent
 Everything the mod writes into persistent sector data, and who reads it back, is tabulated in
 `README_DEV.md` ("Save-Visible State"). The keys: `coop.seedLong`, `coop.seedString`,
 `coop.sectorFingerprint`, `coop.campaignId`, `coop.localPlayerId`, `coop.guestFleetSnapshot`,
-`coop.sessionStats`, `coop.options.<key>`, `coop.optionsPolicyVersion`. Renaming a class named there
+`coop.sessionStats`, `coop.options.<key>`, `coop.optionsPolicyVersion`, `coop.pairTag`,
+`coop.pairTagClock`. Renaming a class named there
 needs an XStream alias in `CoopModPlugin.configureXStream`;
 `coop.colony.CoopExpeditionWarningIntel` reaches a save under its own class name with **no alias**.
 
@@ -627,6 +639,14 @@ seed string and structural fingerprint are pure functions of the seed and pass i
 two files stay temporally aligned. `autosave()` is silently a no-op while a dialog is open, so the
 guest parks the checkpoint and retries every frame up to a ten-minute backstop, reporting progress
 back over `SAVE_CHECKPOINT_RESULT`.
+
+**Save pairing.** `CoopSavePairing`: each host save writes a fresh pair tag into the file
+(`beforeGameSave`; a second save of the same paused moment keeps the tag it has), `SAVE_CHECKPOINT`
+carries it, and the guest writes it into its own save on the frame its coordinated autosave runs.
+`SEED_LOCK_REQUEST` and `SEED_LOCK_ACK` carry both tags and both clocks, so each side can say which
+save is older, in game dates, and which save to load. It warns and never blocks. A sector
+fingerprint reject carries a `savePairing:` line, which turns the seed dialog's "different sectors"
+into "saves from different points in this campaign".
 
 `saves/common` holds two files, both written through `SettingsAPI`'s `...Common` calls (which append
 `.data`):

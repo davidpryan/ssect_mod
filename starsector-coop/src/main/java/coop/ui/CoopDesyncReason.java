@@ -266,6 +266,9 @@ public final class CoopDesyncReason {
     private final String hostFingerprint;
     private final String guestFingerprint;
     private final boolean campaignIdMismatch;
+    /** The two save pair stamps a fingerprint reject carries ({@code coop.save.CoopSavePairing}), or null. */
+    private final coop.save.CoopSavePairing.Stamp hostPairing;
+    private final coop.save.CoopSavePairing.Stamp guestPairing;
     private final String hostCampaignId;
     private final String guestCampaignId;
 
@@ -297,6 +300,8 @@ public final class CoopDesyncReason {
         this.hostFingerprint = builder.hostFingerprint;
         this.guestFingerprint = builder.guestFingerprint;
         this.campaignIdMismatch = builder.campaignIdMismatch;
+        this.hostPairing = builder.hostPairing;
+        this.guestPairing = builder.guestPairing;
         this.hostCampaignId = builder.hostCampaignId;
         this.guestCampaignId = builder.guestCampaignId;
         this.modRows = List.copyOf(builder.modRows);
@@ -417,6 +422,26 @@ public final class CoopDesyncReason {
     /** True when the reject was about campaign identity rather than the sector itself. */
     public boolean campaignIdMismatch() {
         return campaignIdMismatch;
+    }
+
+    /** The host's save pair stamp on a fingerprint reject, or null when the reject carried none. */
+    public coop.save.CoopSavePairing.Stamp hostPairing() {
+        return hostPairing;
+    }
+
+    /** The guest's save pair stamp on a fingerprint reject, or null. */
+    public coop.save.CoopSavePairing.Stamp guestPairing() {
+        return guestPairing;
+    }
+
+    /**
+     * Whether a sector-fingerprint reject is really two saves of this campaign from different points:
+     * both stamps are there, and they are not one pair. Same campaign, same seed, so the markets that
+     * differ moved between the two saves; the fix is loading the matching save, not a new game.
+     */
+    public boolean savesFromDifferentPoints() {
+        return hostPairing != null && guestPairing != null
+                && coop.save.CoopSavePairing.compare(hostPairing, guestPairing).mismatched();
     }
 
     public String hostCampaignId() {
@@ -571,6 +596,12 @@ public final class CoopDesyncReason {
                 builder.hostFingerprint = sides[0];
                 builder.guestFingerprint = sides[1];
                 matched = true;
+            } else if (line.startsWith(coop.save.CoopSavePairing.REASON_PREFIX)) {
+                coop.save.CoopSavePairing.Stamp[] stamps = coop.save.CoopSavePairing.parseReasonLine(line);
+                if (stamps != null) {
+                    builder.hostPairing = stamps[0];
+                    builder.guestPairing = stamps[1];
+                }
             } else if (line.startsWith("campaignId:")) {
                 String[] sides = parseHostGuest(line.substring("campaignId:".length()));
                 builder.hostCampaignId = cutAtAdvice(sides[0]);
@@ -853,6 +884,8 @@ public final class CoopDesyncReason {
         builder.hostFingerprint = hostFingerprint;
         builder.guestFingerprint = guestFingerprint;
         builder.campaignIdMismatch = campaignIdMismatch;
+        builder.hostPairing = hostPairing;
+        builder.guestPairing = guestPairing;
         builder.hostCampaignId = hostCampaignId;
         builder.guestCampaignId = guestCampaignId;
         builder.modRows = modRows;
@@ -881,6 +914,8 @@ public final class CoopDesyncReason {
         private String hostFingerprint = "";
         private String guestFingerprint = "";
         private boolean campaignIdMismatch;
+        private coop.save.CoopSavePairing.Stamp hostPairing;
+        private coop.save.CoopSavePairing.Stamp guestPairing;
         private String hostCampaignId = "";
         private String guestCampaignId = "";
         private List<ModRow> modRows = List.of();

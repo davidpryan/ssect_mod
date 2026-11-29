@@ -1780,6 +1780,35 @@ Implement Phase 16 from COOP_MP_IMPLEMENTATION_PLAN_V1.md (read the 2026-06-10 r
 - No runtime code touches `java.io.*`/`java.nio.file.*`; no custom save-file artifacts exist outside the two vanilla saves (the common-folder API remains documented as the only legal escape hatch if one is ever needed).
 - The resume-from-saves flow works end to end after a coordinated save pair.
 
+**Long-session pass (2026-11-28, user request: anything that can desync over hours of play, and how
+saving and loading a campaign in progress works).** Audit result: the wallet, XP, story points and
+standings already heal on timers (15 s, 15 s, 15 s, 30 s); bounties, warnings and missions travel as
+whole sets on every session edge; ledgers, replay windows and seq counters are bounded; floats cross
+the wire as `Float.toString` and back exactly. Two real gaps, both fixed:
+
+- [x] **Saves that are not a pair were never noticed.** The seed lock proves the two saves are one
+  campaign, not one moment of it, so a guest on last week's save connected silently, and a market
+  difference between two saves of one campaign was refused with "different sectors, start a New
+  Game". Now `CoopSavePairing`: every host save mints a pair tag into its file (`beforeGameSave`;
+  a second save at the same campaign timestamp keeps the tag, so a manual save plus its autosave is
+  still one guest autosave), `SAVE_CHECKPOINT` carries it and the guest writes it into its save on
+  the frame its coordinated autosave runs (never before, so an abandoned autosave leaves the old tag).
+  `SEED_LOCK_REQUEST`/`ACK` carry both stamps; each side gets a message naming the older save in game
+  dates and the save to load, and a feed line for a clock gap of a day or more. Warn, never block,
+  like `CoopCampaignGuard`. A fingerprint reject carries a `savePairing:` line and the seed dialog
+  explains it as two points of one campaign.
+- [x] **Faction-to-faction relations were reconciled nowhere.** `FACTION_REL_DELTA` only carries
+  changes and the first scan of a session recorded silently, so two saves that disagreed on a war
+  (or one lost delta) stayed different for the rest of the campaign. The host now sends
+  `FACTION_REL_SET` (every pair) at each session start and resume; the guest reports its own
+  unscanned move first, then adopts.
+- [x] **Periodic state check.** `CoopStateDigest`: the host sends `STATE_DIGEST` every 60 s (FNV-1a
+  hashes of relations, standings, wallet, XP, story points and the sector fingerprint; relations
+  rounded to 1/1000; a domain with a change in flight is left out). Two misses in a row make the
+  guest send `STATE_REPAIR`; the host answers with the domain's whole state. After three repairs
+  that do not take, both players are warned once, and told again when it clears. Live checks 81 to
+  84 in `docs/ARCHON_TRACK.md`.
+
 ## Phase 17: Fleet Wipe — Harden the Vanilla Respawn for Coop
 
 > **Rescoped 2026-08-20 (user decision, research session).** The original spec (inject a `wolf_Starting` in `reportPlayerEngagement` so the defeat check never fires, then grant 5,000 credits at the last friendly station) is **cancelled — do not build it**. It rested on a wrong engine-facts block: vanilla 0.98a has a full fleet-wipe respawn, and both of its call sites are gated on `!isValidPlayerFleet()`, so the injection would have *suppressed* a vanilla flow that is strictly better than its replacement (two ships vs one, 80% of credits vs a 5,000 floor, officers/abilities/mission cargo carried, narrated dialog, bounty-level rollback). Decisions locked 2026-08-20: keep vanilla's random respawn market (no `setRespawnLocation` override, `CoopRespawnPointTracker` cancelled); the pre-battle autosave stays `ENGAGE_GUEST`-only (a `kind=PLAYER` battle gets no rollback point — accepted, since wipes are survivable).

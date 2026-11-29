@@ -1199,7 +1199,9 @@ public class CoopNetService {
                  // Archon track battle stream: only the newest video frame is worth sending.
                  JOINT_FRAME,
                  // Archon track: the newer shared-knowledge state holds everything the older did.
-                 KNOWLEDGE_SET -> {
+                 KNOWLEDGE_SET,
+                 // The state check's digest and its relation set: whole state, the newest wins.
+                 STATE_DIGEST, FACTION_REL_SET -> {
                 return message.type().name();
             }
             case STATE_DATAGRAM -> {

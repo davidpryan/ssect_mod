@@ -84,6 +84,24 @@ public final class CoopSaveCheckpoint {
         boolean sendCheckpointResult(long checkpointId, String outcome, long waitedMillis);
     }
 
+    /**
+     * The save pair tags ({@link CoopSavePairing}), behind a seam so the rules are testable. Null
+     * (every existing test) means no tags: saves behave exactly as before.
+     */
+    public interface PairTags {
+        /** True on the host: each save of this game mints a fresh tag. */
+        boolean mintsOnSave();
+
+        /** Writes a fresh tag into the game about to be saved. */
+        void mint();
+
+        /** The tag the game holds right now, or {@code ""}. */
+        String currentTag();
+
+        /** Guest: writes the host's tag into the game about to be autosaved. */
+        void adopt(String tag, long tagClock);
+    }
+
     /** The engine surface the deferred autosave needs, behind a seam so the deferral is testable. */
     public interface AutosaveTarget {
         /** True when {@code autosave()} would actually be honoured this frame. */
@@ -96,11 +114,17 @@ public final class CoopSaveCheckpoint {
 
     private Sender sender;
     private ResultReporter resultReporter;
+    private PairTags pairTags;
+    /** Host: the pair tag the last sent checkpoint carried; a save with a new tag is never debounced. */
+    private String lastSentTag = "";
     private long nextCheckpointId;
     private long lastSentAtMillis = Long.MIN_VALUE;
 
     private boolean autosavePending;
     private String pendingReason = "";
+    /** Guest: the host's pair tag for the parked autosave; the newest checkpoint's wins. */
+    private String pendingTag = "";
+    private long pendingTagClock;
     private long pendingSinceMillis;
     private long pendingCheckpointId;
     /**
@@ -130,6 +154,32 @@ public final class CoopSaveCheckpoint {
     }
 
     /**
+     * Any role, just before a save is serialized: the host mints the save's pair tag here, so the
+     * tag is inside the file. Never throws.
+     */
+    public static void notifyBeforeLocalSave() {
+        CoopSaveCheckpoint checkpoint = active;
+        if (checkpoint != null) {
+            checkpoint.beforeLocalSave();
+        }
+    }
+
+    /** Mints this save's pair tag when this game is the one that mints them. Never throws. */
+    public void beforeLocalSave() {
+        PairTags tags = pairTags;
+        if (tags == null) {
+            return;
+        }
+        try {
+            if (tags.mintsOnSave()) {
+                tags.mint();
+            }
+        } catch (RuntimeException | LinkageError ex) {
+            CoopLog.warn(CoopSaveCheckpoint.class, "Coop could not mint this save's pair tag", ex);
+        }
+    }
+
+    /**
      * Host: the session is ending gracefully. This is a <em>notice</em>, not a save order — the guest
      * deliberately does not autosave on it (see {@link #onCheckpointReceived}), because the host has
      * not saved either: the engine replaces the sector when another game is loaded and never writes
@@ -151,6 +201,11 @@ public final class CoopSaveCheckpoint {
         this.resultReporter = resultReporter;
     }
 
+    /** Where save pair tags are minted, read and adopted. Null disables them. */
+    public void setPairTags(PairTags pairTags) {
+        this.pairTags = pairTags;
+    }
+
     /**
      * Sends a checkpoint unless one went out inside the debounce window.
      *
@@ -160,7 +215,10 @@ public final class CoopSaveCheckpoint {
         if (sender == null) {
             return false;
         }
-        if (!shouldSend(lastSentAtMillis, nowMillis)) {
+        String tag = currentTag();
+        // A save that minted a new pair tag is a different save point, so its checkpoint goes out
+        // even inside the debounce window: the guest's save must carry the tag the host's file has.
+        if (!shouldSend(lastSentAtMillis, nowMillis) && tag.equals(lastSentTag)) {
             CoopLog.debug(CoopSaveCheckpoint.class,
                     "Coop save checkpoint suppressed as a duplicate: " + reason);
             return false;
@@ -169,10 +227,24 @@ public final class CoopSaveCheckpoint {
         boolean sent = sender.sendCheckpoint(checkpointId, reason == null ? REASON_HOST_SAVE : reason);
         if (sent) {
             lastSentAtMillis = nowMillis;
+            lastSentTag = tag;
         } else {
             nextCheckpointId--;
         }
         return sent;
+    }
+
+    private String currentTag() {
+        PairTags tags = pairTags;
+        if (tags == null) {
+            return "";
+        }
+        try {
+            String tag = tags.currentTag();
+            return tag == null ? "" : tag.trim();
+        } catch (RuntimeException | LinkageError ex) {
+            return "";
+        }
     }
 
     /** Pure debounce predicate; the MIN_VALUE sentinel means "never sent". */
@@ -203,6 +275,15 @@ public final class CoopSaveCheckpoint {
      * autosave already parked from a real host save — that one still pairs with a save that exists.
      */
     public void onCheckpointReceived(long checkpointId, String reason, long nowMillis) {
+        onCheckpointReceived(checkpointId, reason, "", 0L, nowMillis);
+    }
+
+    /**
+     * {@link #onCheckpointReceived(long, String, long)} with the host's save pair tag, which the
+     * parked autosave writes into the guest's save just before it runs ({@link CoopSavePairing}).
+     */
+    public void onCheckpointReceived(long checkpointId, String reason, String pairTag, long pairTagClock,
+                                     long nowMillis) {
         if (checkpointId == lastHandledCheckpointId) {
             CoopLog.debug(CoopSaveCheckpoint.class,
                     "Coop save checkpoint " + checkpointId + " already handled, ignoring the repeat");
@@ -224,6 +305,7 @@ public final class CoopSaveCheckpoint {
             // Supersede, not fold: same single autosave, same episode clock, newest identity.
             pendingCheckpointId = checkpointId;
             pendingReason = parkedReason;
+            notePendingTag(pairTag, pairTagClock);
             CoopLog.debug(CoopSaveCheckpoint.class, "Coop save checkpoint " + checkpointId
                     + " superseded the one already waiting for a clear screen; the wait keeps"
                     + " running from " + pendingSinceMillis);
@@ -232,10 +314,26 @@ public final class CoopSaveCheckpoint {
         autosavePending = true;
         pendingCheckpointId = checkpointId;
         pendingReason = parkedReason;
+        pendingTag = "";
+        pendingTagClock = 0L;
+        notePendingTag(pairTag, pairTagClock);
         pendingSinceMillis = nowMillis;
         deferralReported = false;
         CoopLog.info(CoopSaveCheckpoint.class, "Coop save checkpoint " + checkpointId
                 + " received (" + pendingReason + "); autosaving as soon as no screen is open");
+    }
+
+    private void notePendingTag(String tag, long tagClock) {
+        String value = tag == null ? "" : tag.trim();
+        if (!value.isEmpty()) {
+            pendingTag = value;
+            pendingTagClock = tagClock;
+        }
+    }
+
+    /** The host pair tag the parked autosave will carry, or {@code ""}; tests and diagnostics. */
+    public String pendingPairTag() {
+        return pendingTag;
     }
 
     /** True while a received checkpoint has not produced an autosave yet. */
@@ -253,6 +351,8 @@ public final class CoopSaveCheckpoint {
         autosavePending = false;
         pendingReason = "";
         pendingCheckpointId = 0L;
+        pendingTag = "";
+        pendingTagClock = 0L;
         deferralReported = false;
     }
 
@@ -261,6 +361,7 @@ public final class CoopSaveCheckpoint {
         cancel();
         nextCheckpointId = 0L;
         lastSentAtMillis = Long.MIN_VALUE;
+        lastSentTag = "";
         lastHandledCheckpointId = Long.MIN_VALUE;
     }
 
@@ -280,10 +381,18 @@ public final class CoopSaveCheckpoint {
                 long checkpointId = pendingCheckpointId;
                 long waited = Math.max(0L, nowMillis - pendingSinceMillis);
                 boolean owedAReport = deferralReported;
+                String tag = pendingTag;
+                long tagClock = pendingTagClock;
                 autosavePending = false;
                 pendingReason = "";
                 pendingCheckpointId = 0L;
+                pendingTag = "";
+                pendingTagClock = 0L;
                 deferralReported = false;
+                // The host's pair tag goes into this save, so the next connect can tell the two
+                // files are a pair. Only here, on the frame the autosave really runs: an autosave
+                // that never happens must leave the older tag standing.
+                adoptTag(tag, tagClock);
                 // The save index cannot otherwise tell an autosave from a manual one - the engine
                 // keeps its autosave flag to itself and hands the mod hooks nothing - and this is one
                 // of the two autosaves the mod asks for itself. autosave() runs the whole save inline,
@@ -329,6 +438,18 @@ public final class CoopSaveCheckpoint {
             cancel();
             CoopLog.warn(CoopSaveCheckpoint.class, "Coop coordinated autosave failed", ex);
             return false;
+        }
+    }
+
+    private void adoptTag(String tag, long tagClock) {
+        PairTags tags = pairTags;
+        if (tags == null || tag == null || tag.isEmpty()) {
+            return;
+        }
+        try {
+            tags.adopt(tag, tagClock);
+        } catch (RuntimeException | LinkageError ex) {
+            CoopLog.warn(CoopSaveCheckpoint.class, "Coop could not put the host's pair tag in this save", ex);
         }
     }
 

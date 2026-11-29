@@ -672,3 +672,19 @@ patrol on the guest; checks K1, K6 and K5 settle them. The bridge's `archon` ver
 | K5 | Guest renames the faction and changes the flag (faction screen); then the host changes the doctrine's aggression | the host's faction screen shows the guest's name and flag; the guest's doctrine screen shows the host's aggression; feed lines on the side that changed |
 | K6 | Host develops a contact at a market; then both save, quit and reload | the guest has the same person as a contact at that market, with the same portrait, before and after the reload |
 | K7 | Switch `coop.sharedAbilities` off on Coop Options, then the host learns another ability | the guest does not get it; switching it back on brings it within a few seconds |
+
+Save pairing and the state check (2026-11-28). Core mod, not an Archon rule, so there is no switch;
+the ledger is the Phase 16 entry in `docs/COOP_MP_IMPLEMENTATION_PLAN_V1.md`. Every host save writes
+a pair tag into its file and the guest's coordinated autosave carries the same tag, so at connect
+each side can say whether the two loaded saves are a pair and, if not, which is older by game date.
+It warns and never blocks. The host also sends every faction-to-faction relation at each session
+start and resume, and once a minute a digest of the shared state, which the guest compares and asks
+to repair after two misses in a row. Compiled and unit-tested against the RC9 game jars; not yet run
+in a game.
+
+| # | Check | Pass looks like |
+| --- | --- | --- |
+| 81 | Host saves (F5) with the guest connected, both quit, both load their newest co-op save, connect | no pairing message on either screen; host log `Coop save pairing MATCHED`; host log `Coop sent FACTION_REL_SET (session start): N faction pairs` and guest log `Coop applied FACTION_REL_SET: 0 of N` |
+| 82 | Same, but the guest loads the co-op save before that one | both get a message once the lobby closes: the guest's says `your save is older than the host's` with both game dates and names its matching save; the host's says `<guest> loaded an older save than yours`; the session still starts; log `Coop save pairing GUEST_OLDER` |
+| 83 | The host loads an older save than the guest's newest | the host reads `you loaded an older save than <guest>` and the guest `the host loaded an older save than yours`, each naming the save from the later date |
+| 84 | Play 20 minutes together, then search the guest log for `Coop state check` | no `still differing` line; any `differ from the host this time` line is followed within a minute by quiet, or by `repair requested` and then `back in step` |

@@ -501,7 +501,10 @@ difference. The campaign version opens with "This save is not from the host's co
 because co-op stamps a campaign with an id the first time a session runs in it, and points you at the
 co-op save from that campaign. Ticking "Start over inside the host's campaign (guest)" on the
 Developer tab of the launcher's Settings window is named there as the way to take the host's world
-instead, at the cost of this save's progress. Neither version offers a "join anyway".
+instead, at the cost of this save's progress. When both saves are from the same campaign but a
+planet's owner or a colony's size differs between them, the dialog opens with "Your save and the
+host's save are from different points in this campaign." instead, says which save is older by game
+date, and names the save each of you should load. None of the versions offers a "join anyway".
 
 **`COOP-MODS` means the two installs differ.** One line per differing mod, each with its own verdict
 and its own remedy, and the remedy points at whichever side is actually behind rather than always at

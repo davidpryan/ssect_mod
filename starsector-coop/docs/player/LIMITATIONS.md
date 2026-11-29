@@ -85,6 +85,25 @@ so two campaigns' autosaves cannot be confused. Load a save from a different cam
 has never been in a co-op session, and the mod says so in game and names the right one; it is a
 warning you close, not a refusal.
 
+**Both of you load the newest pair.** Every host save makes the guest's game save at the same moment,
+and both files carry the same pair tag. When you connect, the two tags are compared. If one of you
+loaded an older save, both of you get a message once the lobby closes, saying whose save is older,
+by game date, and which save to load. It is a warning: carry on and the world, the wallet and your
+standings follow the host's game, the guest's clock follows the host's (it jumps forward when
+behind, and runs slow when ahead, never backwards), and the guest's own fleet keeps what its save
+had. When the gap changed a planet's owner or a colony's size, the
+connection is refused instead, with "Your save and the host's save are from different points in this
+campaign." and the save to load; it never tells you to start over. Saves from before this check carry
+no tag, so they are not judged.
+
+**A check once a minute.** While you play, the host's game sends a short fingerprint of what you
+share: relations between factions, your standings, the shared wallet, experience and story points,
+and planet owners and colony sizes. If the guest's game differs two checks in a row, the host sends
+that part over again in full. If it still differs after three tries, both of you are told once which
+part disagrees, and told again when it is back in step. Relations between factions are also sent in
+full at the start of every session, so a war one save had and the other did not cannot outlive the
+first minute.
+
 **A mod update can end a campaign in progress.** Save compatibility across releases is not promised,
 because the co-op state written into a save is versioned with the code that wrote it. Unless a
 release note says a save carries over, finish a campaign on the build you started it on. And update
