@@ -249,12 +249,42 @@ public final class CoopTestCombatScript {
         return false;
     }
 
+    /**
+     * Whether the battle should open with both fleets already deployed and no deployment screen
+     * (the expanded run's {@code battle autoDeploy=true}). Vanilla has that path inside the combat
+     * engine (its pre-deploy switch, which deploys every ship on both sides and skips the screen);
+     * {@link CoopTestAutoDeploy} turns it on from the harness plugin's {@code init}, before the
+     * battle decides, and off again on the first frame. Test battles only: the switch is read from
+     * this armed script, which only the bridge can arm.
+     */
+    private boolean autoDeploy;
+    /** What became of the request: "", "applied", "skipped: why" or "failed: why". */
+    private String autoDeployResult = "";
+
+    public CoopTestCombatScript withAutoDeploy(boolean on) {
+        this.autoDeploy = on;
+        return this;
+    }
+
+    public boolean autoDeploy() {
+        return autoDeploy;
+    }
+
+    public void noteAutoDeploy(String result) {
+        this.autoDeployResult = result == null ? "" : result;
+    }
+
+    public String autoDeployResult() {
+        return autoDeployResult;
+    }
+
     /** One-line state for the log and for the bridge's {@code combatscript} read. */
     public String describe() {
         return "killEnemiesAfter=" + killEnemiesAfter + "s killPartnerShips=" + killPartnerShips
                 + " endAfter=" + endAfter + "s started=" + started() + " enemiesKilled=" + enemiesKilledCount
                 + " partnerKilled=" + partnerKilledIds + " ended=" + ended
                 + (unpauseAtStart ? " unpause=" + (unpauseDone ? "done" : "pending") : "")
-                + (enemyDamage < 1f ? " enemyDamage=" + enemyDamage : "");
+                + (enemyDamage < 1f ? " enemyDamage=" + enemyDamage : "")
+                + (autoDeploy ? " autoDeploy=" + (autoDeployResult.isEmpty() ? "pending" : autoDeployResult) : "");
     }
 }

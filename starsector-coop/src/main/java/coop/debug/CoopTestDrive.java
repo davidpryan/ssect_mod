@@ -75,6 +75,8 @@ public final class CoopTestDrive {
         CoopTestFactionShare.register(map);
         // The shared-missions check: missions (read, test verbs), missionseed (test,campaign only).
         CoopTestMissions.register(map);
+        // The expanded run's test-campaign mark and seeding (test,campaign,full verbs only).
+        CoopTestSeed.register(map);
     }
 
     // ---- hello --------------------------------------------------------------------------------------

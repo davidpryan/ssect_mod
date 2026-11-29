@@ -105,6 +105,28 @@ class CoopBridgeAccessTest {
     }
 
     @Test
+    void theFullPresetAddsSeedingOptionsAndRefitOnTopOfTheCampaignList() {
+        CoopBridgeAccess full = new CoopBridgeAccess(null, "test,campaign,full");
+        for (String verb : new String[]{"hello", "battle", "wallet", "trade", "testcampaign", "seed", "option",
+                "refit"}) {
+            assertTrue(full.allows(verb), verb);
+        }
+        for (String verb : new String[]{"memory", "give", "addship", "netfault", "setcr", "teleport", "lightspawn",
+                "wreckspawn", "encounterspawn"}) {
+            assertFalse(full.allows(verb), "the full list is still not the QA levers: " + verb);
+        }
+        CoopBridgeAccess campaign = new CoopBridgeAccess(null, "test,campaign");
+        for (String verb : CoopBridgeAccess.FULL_VERBS) {
+            assertFalse(campaign.allows(verb), "bridge both on (test,campaign) must not seed: " + verb);
+        }
+        assertTrue(CoopBridgeAccess.namesFullList("test,campaign,full"));
+        assertTrue(CoopBridgeAccess.namesFullList(" FULL "));
+        assertFalse(CoopBridgeAccess.namesFullList("test,campaign"));
+        assertFalse(CoopBridgeAccess.namesFullList("fullish"));
+        assertFalse(CoopBridgeAccess.namesFullList(null));
+    }
+
+    @Test
     void everyTestVerbExistsInTheLiveRegistry() {
         Set<String> live = new CoopAgentCommands(CoopAgentCommands.liveHandlers(), CoopBridgeAccess.open()).verbs();
         for (String verb : CoopBridgeAccess.TEST_VERBS) {
@@ -115,6 +137,9 @@ class CoopBridgeAccessTest {
         }
         for (String verb : CoopBridgeAccess.CAMPAIGN_VERBS) {
             assertTrue(live.contains(verb), "the campaign set names a verb nothing answers: " + verb);
+        }
+        for (String verb : CoopBridgeAccess.FULL_VERBS) {
+            assertTrue(live.contains(verb), "the full set names a verb nothing answers: " + verb);
         }
     }
 

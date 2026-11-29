@@ -44,13 +44,55 @@ public final class CoopTestHarnessCombatPlugin extends BaseEveryFrameCombatPlugi
         return lastRun;
     }
 
+    /** True while this plugin has the engine's pre-deploy switch on (until its first frame). */
+    private boolean preDeployOn;
+
     @Override
     public void init(CombatEngineAPI engine) {
         this.engine = engine;
+        // The expanded run's battle with nobody at the deployment screen: vanilla decides how the
+        // battle opens right after every plugin's init, so this is the one moment to ask for it.
+        CoopTestCombatScript script = CoopTestHarness.armedScript();
+        if (script == null || !script.autoDeploy() || engine == null) {
+            return;
+        }
+        try {
+            if (!campaignBattle(engine)) {
+                script.noteAutoDeploy("skipped: not a campaign battle");
+                return;
+            }
+            String why = CoopTestAutoDeploy.set(engine, true);
+            preDeployOn = why == null;
+            script.noteAutoDeploy(why == null ? "applied" : "failed: " + why);
+            CoopLog.info(CoopTestHarnessCombatPlugin.class, "Coop harness combat auto-deploy "
+                    + (why == null ? "on: both fleets deploy at once, no deployment screen" : "failed: " + why));
+        } catch (RuntimeException | LinkageError ex) {
+            script.noteAutoDeploy("failed: " + ex);
+            CoopLog.warn(CoopTestHarnessCombatPlugin.class, "Coop harness combat auto-deploy failed", ex);
+        }
+    }
+
+    private static boolean campaignBattle(CombatEngineAPI e) {
+        return e.isInCampaign() && !e.isInCampaignSim() && !e.isSimulation() && !e.isMission();
+    }
+
+    /** The switch goes off on the first frame: the battle has opened by then, deployed or not. */
+    private void endPreDeploy() {
+        if (!preDeployOn) {
+            return;
+        }
+        preDeployOn = false;
+        CombatEngineAPI e = engine != null ? engine : Global.getCombatEngine();
+        String why = CoopTestAutoDeploy.set(e, false);
+        if (why != null) {
+            CoopLog.warn(CoopTestHarnessCombatPlugin.class, "Coop harness combat could not turn the pre-deploy"
+                    + " switch off again (" + why + "); the engine is rebuilt for the next battle anyway");
+        }
     }
 
     @Override
     public void advance(float amount, List<InputEventAPI> events) {
+        endPreDeploy();
         // The agent bridge's frame hook is a campaign script, and the campaign does not run during a
         // battle; pumping it here keeps the test runner's combat reads answering. Free (one null
         // check) when no bridge is installed, which is every launch without -Dcoop.debug.bridge.
@@ -349,6 +391,7 @@ public final class CoopTestHarnessCombatPlugin extends BaseEveryFrameCombatPlugi
         out.put("ships", ships);
         CoopTestCombatScript script = CoopTestHarness.armedScript();
         out.put("script", script == null ? "" : script.describe());
+        out.put("autoDeploy", script == null || !script.autoDeploy() ? "" : script.autoDeployResult());
         out.put("lastRun", lastRun);
         return out;
     }
