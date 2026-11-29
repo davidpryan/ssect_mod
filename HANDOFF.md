@@ -2,7 +2,7 @@
 
 For any agent or person taking over: another Claude session, ChatGPT / Codex, or a human. GitHub
 issues are the source of truth for open work. This file is the map to them. Snapshot date:
-**2026-11-29, about 21:00 UTC**. If it is older than a few days, trust the issues over this file.
+**2026-11-29, 21:05 UTC**. If it is older than a few days, trust the issues over this file.
 
 To move the whole project to a different tool or account, read
 `archon-coop/MOVE_TO_ANOTHER_AGENT.md` first.
@@ -39,15 +39,15 @@ claim labels (see "Claiming an issue" below):
 - [`for another agent`](https://github.com/whryan/ssect_mod/issues?q=is%3Aissue+is%3Aopen+label%3A%22for+another+agent%22):
   free to pick up, written to be picked up cold.
 - [`claimed: claude`](https://github.com/whryan/ssect_mod/issues?q=is%3Aissue+is%3Aopen+label%3A%22claimed%3A+claude%22):
-  a Claude thread was working on it at the snapshot date. Its last comment says the state and the
-  branch.
+  a Claude thread is working on it. Its last comment says the state and the branch. None at the
+  snapshot date.
 
 Three parent issues group most of it:
 
 | Tracker | What it groups |
 | --- | --- |
-| **#52** Run the in-game checks owed for merged work | 28 `live-check` issues (#53 to #79, #96, #100, #117), each with every check and its pass text |
-| **#101** The test bridge runs every check that is done by hand today | The long-term test automation goal; #59 (expanded run), #104, #106, #105 |
+| **#52** Run the in-game checks owed for merged work | 29 `live-check` issues (#53 to #79, #96, #100, #117, #125), each with every check and its pass text |
+| **#101** The test bridge runs every check that is done by hand today | The long-term test automation goal; #59 (expanded run), #105 |
 | **#107** Recover cleanly from crashes, freezes and link drops | Crash and reconnect work; sub-issues #110, #112, #114, #115, #116, #119, #120, with #99 related |
 
 Other open work by area:
@@ -58,17 +58,32 @@ Other open work by area:
 - **Docs behind `main`:** #88.
 - **A decision for william:** #113 (may the partner join a refit Simulator battle?).
 
-## In flight at the snapshot date
+## State at the snapshot date: nothing in flight
 
-| Issue | State | Branch / PR |
+At the snapshot time there was **no open PR, no claimed issue and no agent building**. Every open
+issue is `for another agent`. Start every piece of work from `main`.
+
+Where the most recent work stopped:
+
+| Issue | Where it stopped | Start from |
 | --- | --- | --- |
-| #104 runner stops at screens; #106 logs zip without screenshots; the runner half of #105 (old-build warning); the game side of #59 | Built and unit-tested, PR open for william, brought up to date with `main` on 2026-11-29. Never run in a game (live checks FT1 to FT8 in `ARCHON_TRACK.md`) | PR #118, `claude/project-thread-7uib03` |
-| #59 expanded test run: the new runner (`coopbot full`, `coop-mac.sh fulltest`) | Not written yet; the plan and state are on #59 | starts from PR #118's branch |
-| #98 view check ran in the main menu's battle | Fixed by PR #109, merged 2026-11-29; owes one run in the game (VC2a, VC3a) | merged |
-| #99 a Simulator battle drops the partner's link | Cause found by reading `main`, fix designed in the issue's comment, **nothing built** | none |
-| #103 test guide: install step after `git pull`, Simulator step | Guide edits done, PR open for william: `setup` sits in the same command block as `git pull`, and the guest's game is closed before the host's Simulator view check. The new step order has not been run on a current build | PR #122, `claude/project-thread-hfcdrh` |
-| #107 crash recovery | Code read and the cases table filled in on #107; gaps opened as sub-issues #110, #112, #114, #115, #116, #119, #120, live checks #117; **nothing built** | none |
-| #111 guest storage at the abandoned station is lost | From logs only; the cause in the issue is a guess | none |
+| #59 expanded test run | The game side merged in PR #118 (full verb list, test-campaign mark and seeding, auto-deploy in the test battle). The new runner (`coopbot full`, `coop-mac.sh fulltest`) is **not written**; the plan is on #59 | `main` |
+| #105 no warning for an old installed build | The runner's warning merged in PR #118 and the guides now install in the pull block (PR #122). Still to do: the same warning in `coop-mac.sh check`, a line in the game when host and guest builds differ, and the `-dirty` stamp from `coopbot-reports/` | `main` |
+| #99 a Simulator battle drops the partner's link | Cause found by reading `main`, fix designed in the issue's comment, **nothing built**. The guide works around it by closing the guest's game first | `main` |
+| #107 crash recovery | Code read and the cases table filled in on #107; gaps are its sub-issues #110, #112, #114, #115, #116, #119, #120, live checks #117; **nothing built** | `main` |
+| #111 guest storage at the abandoned station is lost | From logs only; the cause in the issue is a guess | `main` |
+
+Merged on 2026-11-29 and **never run in a game**. Each has its checks written out:
+
+| PR | What | Checks |
+| --- | --- | --- |
+| #118 | Test runner fixes (closed #104, #106), old-build warning, game side of #59 | #125 (FT1 to FT8, RUN3, LOG2) |
+| #109 | View check waits for a real Simulator battle; report in the logs zip (closed #98) | #53, plus VC2a and VC3a written in the closed #98 |
+| #122 | Test guides: install in the pull block, view check with the guest closed (closed #103) | the guide's own steps, on a current build |
+| #102 | Hidden bases in one place; guest support fleets | #100 |
+| #97 | Salvage site guardians and repairs; NPC fleets talk to the guest | #96 |
+
+Keep this section true: when your PR merges, its row goes; when you stop, your row says where.
 
 ## The test run of 2026-11-29: read before trusting any result
 
@@ -77,10 +92,11 @@ william ran `coop-mac.sh drive` and some hand checks on one Mac. Three things to
 1. **Both games ran an old mod build** (`5973f6d`, PR #31, 91 commits behind `main`), because the
    guide did not say to reinstall after `git pull`. Issue #105. Nothing under #52 may be ticked from
    that run. After every `git pull`, run `coop-mac.sh install` for each copy.
-2. Problems found, each with its issue: #99 (Simulator drops the link), #98 (view check ran in the
-   wrong battle), #104 (runner needed hand clicks and lost a ship), #106 (screenshots missing from
-   the logs zip), #111 (abandoned station storage), #107 (the reconnect was never answered and
-   "Give up" dropped 7 credit grants).
+2. Problems found, each with its issue. Fixed and merged the same day, not yet run in a game: #98
+   (view check ran in the wrong battle), #104 (runner needed hand clicks and lost a ship), #106
+   (screenshots missing from the logs zip). Still open: #99 (Simulator drops the link), #111
+   (abandoned station storage), #107 (the reconnect was never answered and "Give up" dropped 7
+   credit grants).
 3. #99 and #111 were diagnosed from the old build's logs plus a reading of `main`. Neither has been
    reproduced on a current build.
 

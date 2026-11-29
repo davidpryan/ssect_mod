@@ -95,7 +95,7 @@ branch `<branch named in the issue's last comment>`."
   the branch.
 - Good for running in parallel, because they touch different files: the Nexerelin issues (#82, #83),
   the guest-gap issues (#51, #80, #93, #94, #95), the small features (#84, #85), the docs issue
-  (#88). The test runner issues (#59, #104, #106) share files with each other, so give them to one
+  (#88). The test runner issues (#59, #105, #101) share files with each other, so give them to one
   agent. The same goes for the crash and reconnect issues (#99, #107 and its sub-issues).
 - The `live-check` issues under #52 need the real game on your Mac. An agent can only do them if it
   runs on the Mac and drives the test runner; otherwise they are yours.
