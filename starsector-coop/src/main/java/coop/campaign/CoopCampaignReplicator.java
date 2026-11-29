@@ -2178,9 +2178,10 @@ public final class CoopCampaignReplicator
         String requestedSubmarketId = CoopMessages.requiredPayloadString(message, "submarketId");
         MarketAPI market = findMarket(marketId);
         if (market == null) {
-            // Expected, not an anomaly: the guest opens uncolonized/procgen entities (derelicts,
-            // survey targets, ruins) whose "market" is a local, unregistered MarketAPI with no
-            // counterpart in the host's economy. There is nothing canonical to snapshot, so the
+            // Some guest-only procgen entities have no matching market anywhere on the host.
+            // Entity-attached markets (including abandoned stations) were also checked by
+            // findMarket; absence from the economy alone does not make a locker guest-local.
+            // There is nothing canonical to snapshot for a genuinely missing market, so the
             // guest's own local one stands. Debug level so a routine exploration run does not spam
             // warnings.
             CoopLog.debug(CoopCampaignReplicator.class,
@@ -8620,7 +8621,7 @@ public final class CoopCampaignReplicator
     }
 
     /**
-     * The economy lookup every market-id-keyed apply in this class goes through, and therefore the
+     * The lookup every market-id-keyed apply in this class goes through, and therefore the
      * one place an inbound id is resolved to a local market (Phase 32 addition A).
      *
      * <p>{@link CoopMarketIds#toLocal(String)} is the identity function for every market whose id
@@ -8630,11 +8631,7 @@ public final class CoopCampaignReplicator
      * callers holding a local id (the colony path, the bridge) are unaffected.
      */
     private MarketAPI findMarket(String marketId) {
-        SectorAPI sector = Global.getSector();
-        if (sector == null || sector.getEconomy() == null) {
-            return null;
-        }
-        return sector.getEconomy().getMarket(marketIds.toLocal(marketId));
+        return CoopMarketLookup.find(Global.getSector(), marketIds.toLocal(marketId));
     }
 
     private float playerRelationshipTo(String factionId) {

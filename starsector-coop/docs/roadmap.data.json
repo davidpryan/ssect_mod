@@ -10,7 +10,7 @@
       "key": "built",
       "icon": "✓",
       "label": "Built",
-      "note": "RC9 Archon features and test-bridge game support are built; in-game acceptance remains open."
+      "note": "The Archon track targets RC9; #111 storage is compiled and unit-tested, with live checks still owed."
     },
     {
       "key": "partial",
@@ -37,15 +37,15 @@
       "note": "P26 awaits visual checks, P22/P25/P27 remain queued, and P33 has native follow-ups."
     }
   ],
-  "hereHead": "You are here: build-warning PR ready; full runner handed off.",
-  "here": "<b>Starsector 0.98.5a-RC9 is the target.</b> Build warnings are ready for review in PR #131. The separate full runner (#59) is still unwritten and is handed to a new Claude Code session; its game support merged in PR #118. Live checks under #52 remain open. Current Mac test-suite failures are recorded on #128.",
+  "hereHead": "You are here: RC9 Archon track; abandoned-station storage live checks owed.",
+  "here": "<b>The Archon track targets Starsector 0.98.5a-RC9.</b> Issue #111 resolves entity-attached storage markets and retains once-only guest transactions. It is compiled and unit-tested against the RC9 jars; current-build game checks AS1–AS7 are still owed under #129/#52. P26 native visual checks remain open.",
   "attention": [
     {
       "sev": "scope",
-      "sevLabel": "Agent handoff",
-      "head": "Continue the separate full runner",
-      "state": "#59 free; PR #131 ready for william",
-      "body": "Read the Claude Code handoff linked from #59. Claim #59 before coding, preserve the current drive runner, and leave #99/#119 to their owning chat. Build identity live checks BLD1-BLD4 remain on #77."
+      "sevLabel": "Issue #111",
+      "head": "Live-check abandoned-station storage",
+      "state": "RC9 compile and regression tests; no current-game reproduction",
+      "body": "Run AS1–AS7 in issue #129 under #52. Pass: Corvus, Yma and Mairaath storage agrees after either player deposits or withdraws, each guest action applies once across resume, and old guest-only stock is recovered safely from a disposable save copy before connecting."
     },
     {
       "sev": "scope",
@@ -1103,7 +1103,7 @@
       "theme": "economy",
       "track": "v1",
       "status": "built",
-      "summary": "Host-canonical storage, black market and military submarket on the same snapshot-on-open plus guest-delta path the open market uses. Shared storage at every market is how the two players park and exchange ships; ship listings gained weapon groups, hull damage, display name and module loadouts so a refitted ship survives the round trip. Hidden-base markets are paired across the two engines, and credits move between players from the Coop Options page.",
+      "summary": "Host-canonical storage, black market and military submarket on the same snapshot-on-open plus guest-delta path the open market uses. Shared storage at every market is how the two players park and exchange ships; ship listings gained weapon groups, hull damage, display name and module loadouts so a refitted ship survives the round trip. Entity-only abandoned-station markets resolve by exact market id (#111). Hidden-base markets are paired across the two engines, and credits move between players from the Coop Options page.",
       "introduces": [
         "submarketId on MARKET_OPEN / MARKET_SNAPSHOT / MARKET_TXN",
         "submarketCargo allowlist accessor (open, black, military, storage; local_resources denied)",
@@ -1114,6 +1114,7 @@
         "CREDITS_GRANT + Send credits row on the options page (addition B)"
       ],
       "residue": [
+        "#111: AS1–AS7 at Corvus, Yma and Mairaath; current-build diagnosis, reconnect and old guest-stock recovery remain unrun (#129/#52)",
         "two-instance smoke pending: refit round trip, non-colony unlock, black-market leftovers, commission-gated item, deposit across a cut, pirate base both ways, credits both ways",
         "red-team smoke additions: storage reconcile keeps identity, host killed mid-gift refunds, unlock right after a blip, commission ended while the guest is away, 30+ hull locker",
         "smuggling suspicion, blueprint learn-from-sale and price impact stay per engine",
