@@ -6398,7 +6398,8 @@ public class CoopNetPump implements EveryFrameScript {
                     lockedSeed.sectorFingerprint(),
                     campaignId.id(),
                     campaignId.minted(),
-                    currentSavePairingStamp());
+                    currentSavePairingStamp(),
+                    currentNexSetupRecord());
             service.send(request);
             seedLockRequestSent = true;
             log("outbound", request);
@@ -6598,6 +6599,8 @@ public class CoopNetPump implements EveryFrameScript {
 
         coop.save.CoopSavePairing.Stamp hostPairing = CoopMessages.pairingStamp(message);
         coop.save.CoopSavePairing.Stamp guestPairing = currentSavePairingStamp();
+        String hostNexSetup = CoopMessages.nexSetup(message);
+        String guestNexSetup = currentNexSetupRecord();
         String mismatch = CoopSeedSync.fingerprintMismatch(hostFingerprint, guestFingerprint);
         if (!mismatch.isEmpty()) {
             // Same campaign, same seed, different markets: the two saves are from different points
@@ -6605,6 +6608,12 @@ public class CoopNetPump implements EveryFrameScript {
             // dialog say which save is older instead of showing two hashes.
             if (hostPairing != null) {
                 mismatch = mismatch + "\n" + coop.save.CoopSavePairing.reasonLine(hostPairing, guestPairing);
+            }
+            // Or, with Nexerelin, two new games started from different Nexerelin settings: each
+            // computer remembers its own last choices, so this is the common first-session failure.
+            String nexLine = coop.compat.nex.CoopNexSetupRecord.mismatchLine(hostNexSetup, guestNexSetup);
+            if (!nexLine.isEmpty()) {
+                mismatch = mismatch + "\n" + nexLine;
             }
             String correlationId = desyncCorrelationId();
             sessionState.rejectHandshake(mismatch, true);
@@ -6643,6 +6652,22 @@ public class CoopNetPump implements EveryFrameScript {
                         + " sectorFingerprint=" + hostFingerprint);
         if (hostPairing != null) {
             announceSavePairing(hostPairing, guestPairing, false);
+        }
+        // Same sector, but Nexerelin settings the fingerprint cannot see (hard mode, the stipend,
+        // respawns, quest skips) may still differ. Not a reject: the host's rules run the campaign.
+        String nexWarning = coop.compat.nex.CoopNexSetupRecord.warningLine(hostNexSetup, guestNexSetup);
+        if (!nexWarning.isEmpty()) {
+            CoopLog.warn(CoopNetPump.class, nexWarning);
+            coop.ui.CoopFeed.post(nexWarning, new java.awt.Color(255, 170, 0));
+        }
+    }
+
+    /** This campaign's Nexerelin new-game record, or {@code ""}. Never throws. */
+    private static String currentNexSetupRecord() {
+        try {
+            return coop.compat.nex.CoopNexSetupRecord.stored(Global.getSector());
+        } catch (RuntimeException | LinkageError ex) {
+            return "";
         }
     }
 

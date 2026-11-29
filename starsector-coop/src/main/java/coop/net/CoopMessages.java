@@ -941,6 +941,21 @@ public final class CoopMessages {
     public static Message seedLockRequest(String sessionId, long seq, long sentAtMillis, long seedLong,
                                           String seedString, String sectorFingerprint, String campaignId,
                                           boolean campaignIdMinted, coop.save.CoopSavePairing.Stamp pairing) {
+        return seedLockRequest(sessionId, seq, sentAtMillis, seedLong, seedString, sectorFingerprint,
+                campaignId, campaignIdMinted, pairing, null);
+    }
+
+    /**
+     * {@code nexSetup} is the host campaign's Nexerelin new-game record
+     * ({@code coop.compat.nex.CoopNexSetupRecord}); null or empty leaves the field off, which a
+     * reader takes as "not a Nexerelin game, or a build from before the record".
+     */
+    public static Message seedLockRequest(String sessionId, long seq, long sentAtMillis, long seedLong,
+                                          String seedString, String sectorFingerprint, String campaignId,
+                                          boolean campaignIdMinted, coop.save.CoopSavePairing.Stamp pairing,
+                                          String nexSetup) {
+        String nexField = nexSetup == null || nexSetup.isEmpty() ? ""
+                : ",\"" + NEX_SETUP_FIELD + "\":\"" + escapeJson(nexSetup) + "\"";
         return new Message(Type.SEED_LOCK_REQUEST, requireText(sessionId, "sessionId"), seq, sentAtMillis,
                 "{\"seedLong\":" + seedLong + ","
                         + "\"seedString\":\"" + escapeJson(requireText(seedString, "seedString")) + "\","
@@ -948,7 +963,19 @@ public final class CoopMessages {
                         + escapeJson(requireText(sectorFingerprint, "sectorFingerprint")) + "\","
                         + "\"campaignId\":\"" + escapeJson(requireText(campaignId, "campaignId")) + "\","
                         + "\"campaignIdMinted\":\"" + campaignIdMinted + "\""
-                        + pairingFields(pairing) + "}");
+                        + pairingFields(pairing) + nexField + "}");
+    }
+
+    /** The optional {@code SEED_LOCK_REQUEST} field holding the host's Nexerelin new-game record. */
+    public static final String NEX_SETUP_FIELD = "nexSetup";
+
+    /** The host's Nexerelin new-game record on a {@code SEED_LOCK_REQUEST}, or {@code ""}. Never throws. */
+    public static String nexSetup(Message message) {
+        try {
+            return payload(message).optionalString(NEX_SETUP_FIELD, "");
+        } catch (RuntimeException ex) {
+            return "";
+        }
     }
 
     public static Message seedLockAck(String sessionId, long seq, long sentAtMillis, String sectorFingerprint) {

@@ -177,6 +177,10 @@ class CoopMissionRulesTest {
                 "the person bounty is paid by its own credit path first");
         assertFalse(CoopMissionRules.notifies(global,
                 "com.fs.starfarer.api.impl.campaign.intel.events.HyperspaceTopographyEventIntel", true, false));
+        assertFalse(CoopMissionRules.notifies(global, "exerelin.campaign.intel.MilestoneTracker", true, false),
+                "Nexerelin's milestones: the partner's own tracker awards the story points");
+        assertTrue(CoopMissionRules.notifies(global, "exerelin.campaign.intel.FactionBountyIntel", true, false),
+                "Nexerelin's faction bounty pays the host for the partner's kills");
         assertFalse(CoopMissionRules.notifies(global, "coop.campaign.CoopSomething", true, false));
         assertFalse(CoopMissionRules.notifies(fleet, null, false, false));
     }

@@ -263,6 +263,9 @@ two players install themselves; nothing here links against it.
 | New NPC colony | host | `WORLD_DELTA(MARKET_CREATED)`, host-only, payload a `CoopColonySync.Event`; applied by `CoopColonySync.applyToEngine` and then made NPC-owned |
 | Nexerelin's world sims | host only | the guest removes them: `CoopNexGuestScripts.REMOVED`, plus any subclass of a spawner, matched by the same name rule as vanilla (`KNOWN_SPAWNERS` or the `FleetManager` / `RouteManager` / `BountyManager` ending): `Nex_PirateBaseManager` goes as `PirateBaseManager`, `MiningFleetManagerV2` as `DisposableFleetManager` |
 | A mirror in the local battle | the other engine | `CoopMirrorBattleGuard` makes it leave, unless it is the dialog target or its owner invited it |
+| Faction commission | host | the guest never signs: a guest-only `rules.csv` row (`coopGuestNoCommissionOpts`) removes the two options, leaving Nexerelin's own commission rows in charge on the host. A Nexerelin faction start still grants the guest one during sector setup, so `CoopGuestCommissionGuard` ends it within 2 s (listener, script and intel gone, no reputation undo) and puts `$fcm_faction` back to the host's value |
+| Actions only Nexerelin's host-side sims can carry out | host | `CoopNexHostOnlyOptions` disables 17 options on the guest, with a tooltip line: fleet requests, player task groups, alliances, market transfers and buy/cede colony, autonomy, stabilization packages, donating an administrator. In Nexerelin's agent orders dialog it also disables the five agent actions that act on a market the host owns (destabilize, sabotage, destroy stocks, incite rebellion, infiltrate a cell); travel, relations, procurement, finding a pirate base and recruiting stay |
+| Nexerelin new-game settings | each computer's own (Nexerelin remembers the last ones used) | `CoopNexSetupRecord`, captured at `onNewGameAfterProcGen` into `coop.nexSetup`, rides `SEED_LOCK_REQUEST` as the optional `nexSetup` field. A fingerprint reject names the differing settings; matching sectors with different hard mode, stipend, respawns or quest skips get a warning, not a reject |
 
 - **Polling.** `CoopMarketOwnershipSync` rides the skeleton poll (5 s) and reads exactly the markets
   `CoopSectorFingerprint` hashes. The first poll of a session seeds silently. On a resume the host
@@ -282,7 +285,13 @@ two players install themselves; nothing here links against it.
   prisoner loot and the guest's own market screens).
 - **Off.** With the policy off nothing above runs, and the host logs and posts a warning once a
   session when Nexerelin is enabled.
-- **No new message types.** `CoopMessageTypePolicyTest` is unchanged.
+- **No new message types.** `CoopMessageTypePolicyTest` is unchanged; `nexSetup` is an optional
+  field old builds ignore.
+- **Difficulty.** Nexerelin's new-game screens replace the vanilla path `rules.csv` forces Normal on,
+  and its easy-mode box writes the difficulty directly, so `CoopNewGameDialogPlugin` pins Normal every
+  frame and after every option.
+- **Milestones.** Nexerelin's `MilestoneTracker` is excluded from the host's partner-battle credit:
+  the partner's own tracker awards the story points for its battle, and story points are shared.
 
 Known gaps, by design for this pass:
 
@@ -296,6 +305,14 @@ Known gaps, by design for this pass:
   start; anything it does to ownership is refused and undone by the host.
 - A host that plays the campaign without the guest moves markets the guest's save does not have, and
   the next reconnect is refused, exactly as it would be for a decivilization.
+- The guest's own agents keep only the actions that work for one player (see the table); forwarding
+  the others to the host is an open decision.
+- Nexerelin's vengeance fleets and war weariness hear only the host's own battles
+  (`CampaignEventListener.reportBattleFinished` is not replayed for the partner's).
+- A conquest mission the guest accepts for a faction other than the commission's cannot complete:
+  the host refuses a guest capture for that faction.
+- Milestones and the Nexerelin stipend run per player, so with the shared pool and wallet each
+  milestone can pay once per player and a stipend is paid twice.
 
 ## Guest parity design (`coop.compat.quests`, `coop.guestFactionActions`)
 
@@ -975,3 +992,20 @@ yet run in a game. Unverified: the exact text vanilla's factors and threats give
 | CM1 | The host founds a colony and lets a month pass; the guest opens Intel, the Colonies tag | an entry `Colony Crises (host's meter)` with the same progress as the host's own Colony Crises page, the same monthly factors, and the systems the host's page lists; host log `Coop sent EXPEDITION_WARNING ... crisisMeter=yes`, guest log `Coop crisis meter page: SHOW` |
 | CM2 | Let time pass until the host's meter moves | the guest's progress follows within a few seconds of the host's page changing; nothing on the guest's page can be clicked to change it |
 | CM3 | Host: Coop Options, `Colony crisis meter for the guest` off | the guest's page goes within a few seconds (guest log `Coop crisis meter page: CLEAR`); on again brings it back |
+
+Nexerelin with two players (2026-11-29): the commission, host-only Nexerelin actions on the guest,
+new-game settings and difficulty, milestone story points. The full system-by-system audit is
+`archon-coop/research/NEXERELIN_COMPAT.md` section 8. Compiled and unit-tested against the RC9 game
+jars; not yet run in a game. Nexerelin 0.12.3 on both computers, `coop.nexerelinCompat` on.
+
+| # | Check | Pass looks like |
+| --- | --- | --- |
+| NX1 | Both start a new co-op game with Nexerelin's new-game screens, leaving each computer's own defaults; then connect | if the settings differ the reject names them (`Nexerelin new-game settings differ: ...`); with the same settings it connects. Both logs have `Coop recorded Nexerelin new-game settings` |
+| NX2 | Both start with the same settings but tick Nexerelin's easy mode on the guest | both logs show `difficulty easy set back to normal` (or no line if it never left Normal); in game, Settings shows Normal on both |
+| NX3 | Both pick the same faction start (for example Hegemony), then connect | the guest's feed `Co-op: commissions belong to the host. Your own Hegemony commission was ended...`; the guest's intel screen has no commission entry; the host's commission pays one salary into the shared wallet at the month's end |
+| NX4 | On the guest, talk to a faction official who offers commissions; on the host, the same | the guest sees neither "I'd like to be commissioned" nor "resign"; the host sees Nexerelin's version of the commission conversation (with its requirements check) |
+| NX5 | Guest docks at an NPC market and opens Nexerelin's diplomacy and fleet request options (and an own colony's autonomy and transfer options) | those options are greyed with the `Co-op: only the host can do this` tooltip; the host's same screens are unchanged |
+| NX6 | Guest wins a battle against a fleet that loses a ship (its first battle of the campaign) | the guest's milestone intel shows "first battle" and the shared story points rise once; the host's milestone list does not gain it from the guest's battle |
+| NX7 | Host plays with Nexerelin hard mode, guest without, same sector otherwise | connects; the guest's feed `your Nexerelin new-game settings differ from the host's (hard mode host true, here false)` |
+| NX8 | Guest hires an agent at a bar, opens the agent's intel entry and orders a new action at an NPC market | Sabotage, Destabilize, Destroy commodities, Instigate rebellion and Infiltrate cell are greyed with `Co-op: this agent action would change only your game`; Travel and Raise relations can be ordered; the host's agent dialog is unchanged |
+

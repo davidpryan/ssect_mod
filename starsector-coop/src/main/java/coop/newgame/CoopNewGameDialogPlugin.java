@@ -24,7 +24,8 @@ import coop.util.CoopLog;
  *
  * <p><b>Why the pinning is repeated.</b> The engine's new-game options panel
  * ({@code visual.showNewGameOptionsPanel}) writes seed, sector size, star age and campaign mode
- * straight onto {@link CharacterCreationData}. The widget has no per-field API to disable editing.
+ * straight onto {@link CharacterCreationData}, and Nexerelin's new-game screens write the
+ * difficulty there too (its "easy mode" box). The widget has no per-field API to disable editing.
  * To keep the co-op values in effect this
  * plugin therefore pins in {@code init} (right after the panel opens), on every {@code advance}
  * frame while the panel is up, and once more in {@code optionSelected} for Continue before the
@@ -95,6 +96,32 @@ public class CoopNewGameDialogPlugin extends NewGameDialogPluginImpl {
             pin("continue");
         }
         super.optionSelected(text, optionData);
+        if (coopLaunch) {
+            // Nexerelin's new-game screens are rules options, and one of them can set the difficulty
+            // and start the game in the same click, with no advance frame in between.
+            repinDifficulty();
+        }
+    }
+
+    /** Puts the difficulty back to Normal after an option; logs once when it had to. */
+    private void repinDifficulty() {
+        if (data == null) {
+            return;
+        }
+        try {
+            String before = data.getDifficulty();
+            if (!CoopNewGameChoices.COOP_DIFFICULTY.equals(before)) {
+                data.setDifficulty(CoopNewGameChoices.COOP_DIFFICULTY);
+                CoopLog.info(CoopNewGameDialogPlugin.class, "Coop new game: difficulty " + before
+                        + " set back to " + CoopNewGameChoices.COOP_DIFFICULTY
+                        + " (co-op games always use Normal on both computers)");
+            }
+        } catch (Throwable ex) {
+            if (!pinFailureLogged) {
+                pinFailureLogged = true;
+                CoopLog.warn(CoopNewGameDialogPlugin.class, "Unable to pin the coop difficulty", ex);
+            }
+        }
     }
 
     private void resetCoopState() {

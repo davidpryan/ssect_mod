@@ -27,13 +27,16 @@ import coop.util.CoopLog;
  * <p><b>The guest never gets a {@code FactionCommissionIntel}, and the mod enforces that.</b> This
  * used to be asserted here and left to good behaviour; nothing stopped a guest docking at any
  * faction market and signing one through vanilla (red-team P1-5). It now cannot: the mod's
- * {@code data/campaign/rules.csv} replaces vanilla's {@code cmsn_askForCommissionOpt} and
- * {@code cmsn_resignCommissionOpt} rows — the only two {@code PopulateOptions} entries that offer
- * {@code cmsn_askCommission} and {@code cmsn_resignCommission} — with copies carrying
- * {@link CoopStoryChainGate#GUEST_RULE_CONDITION}, exactly the mechanism the Galatia Academy chain
- * is gated with. Resigning is gated for the same reason as signing: the flag this class writes makes
- * {@code Commission hasFactionCommission} true on the guest, so vanilla would have offered a guest
- * the option to resign a commission that belongs to the host's intel, and unset the mirrored key.
+ * {@code data/campaign/rules.csv} adds a {@code PopulateOptions} row, gated on
+ * {@link CoopStoryChainGate#GUEST_RULE_CONDITION}'s flag, that removes {@code cmsn_askCommission} and
+ * {@code cmsn_resignCommission} on the guest. It removes the options rather than replacing the rows
+ * that add them, because Nexerelin ships rows with the same ids and a replacement would have
+ * dropped Nexerelin's own commission checks on the host as well. Resigning is gated for the same
+ * reason as signing: the flag this class writes makes {@code Commission hasFactionCommission} true
+ * on the guest, so vanilla would have offered a guest the option to resign a commission that
+ * belongs to the host's intel, and unset the mirrored key. The one path that is not a dialog, a
+ * Nexerelin faction start granting a commission during sector setup, is
+ * {@link CoopGuestCommissionGuard}'s.
  *
  * <p>The intel object is the thing
  * that runs the commission: it is registered as a sector script and a listener, it pays the monthly
@@ -153,6 +156,15 @@ public final class CoopCommissionSync {
      */
     public boolean lastPollWasSessionBaseline() {
         return lastPollWasSessionBaseline;
+    }
+
+    /**
+     * Guest: the commission faction the host last sent, or {@code ""} for none or nothing received
+     * yet this session. {@link CoopGuestCommissionGuard} puts the key back to this after it retires
+     * a commission the guest's own engine started.
+     */
+    public String lastRemoteValue() {
+        return seeded && lastSeen != null ? lastSeen : "";
     }
 
     /** Guest: write (or clear) the key vanilla reads. See the class javadoc for what is not done. */

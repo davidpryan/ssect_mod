@@ -66,6 +66,23 @@ class CoopCommissionSyncTest {
     }
 
     @Test
+    void lastRemoteValueIsWhatTheHostSentAndEmptyBeforeThat() {
+        // CoopGuestCommissionGuard puts $fcm_faction back to this after ending a guest's own
+        // commission, so "nothing received yet" has to read as no commission, not as stale state.
+        FakeEngine engine = new FakeEngine();
+        CoopCommissionSync sync = new CoopCommissionSync(engine);
+
+        assertEquals("", sync.lastRemoteValue());
+        sync.applyRemote(" hegemony ");
+        assertEquals("hegemony", sync.lastRemoteValue());
+        sync.applyRemote("");
+        assertEquals("", sync.lastRemoteValue());
+        sync.applyRemote("tritachyon");
+        sync.reset();
+        assertEquals("", sync.lastRemoteValue(), "a new session waits for the host's baseline");
+    }
+
+    @Test
     void aSessionThatStartsWithNoCommissionSaysSoOutLoud() {
         // Red-team P1-5. This used to be silent, on the argument that "no commission" is the state a
         // guest is in anyway. It is not, after a reconnect: the guest may be carrying a mirrored

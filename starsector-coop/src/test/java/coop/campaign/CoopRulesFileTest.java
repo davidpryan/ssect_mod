@@ -29,7 +29,8 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
  * and so survive the CSV parser and occupy an id - two identical comment lines anywhere in the file
  * are a hard load failure that no amount of reading the diff makes obvious.
  *
- * <p>Then the Galatia Academy gate: every root entry into the story chain has to be present as a
+ * <p>Then the guest gates. The commission options are removed by one guest-only row (see
+ * {@link #COMMISSION_REMOVER}). The Galatia Academy gate: every root entry into the story chain has to be present as a
  * replacement row carrying {@link CoopStoryChainGate#GUEST_RULE_CONDITION}, with the vanilla
  * conditions it was copied from still in place, so the row is unreachable on a guest and byte-for-byte
  * vanilla on the host. A sample of each row's vanilla conditions is listed here rather than the whole
@@ -44,18 +45,16 @@ class CoopRulesFileTest {
     private static final Map<String, List<String>> ACADEMY_GATE = academyGate();
 
     /**
-     * The two commission entries, same shape. They are the only {@code PopulateOptions} rows in
-     * vanilla that offer {@code cmsn_askCommission} / {@code cmsn_resignCommission}, so replacing
-     * them removes the whole branch on a guest; every other {@code cmsn_*} row is a
-     * {@code DialogOptionSelected} on an option that is never shown.
+     * The one row that withholds the commission options on a guest. It removes them rather than
+     * replacing the rows that add them: Nexerelin ships {@code cmsn_askForCommissionOpt} and
+     * {@code cmsn_resignCommissionOpt} under the vanilla ids with its own conditions, and the co-op
+     * mod loads after it, so a replacement row would silently drop Nexerelin's version on the host.
      */
-    private static final Map<String, List<String>> COMMISSION_GATE = Map.of(
-            "cmsn_askForCommissionOpt",
-            List.of("$isPerson", "Commission personCanGiveCommission",
-                    "!Commission hasFactionCommission"),
-            "cmsn_resignCommissionOpt",
-            List.of("$isPerson", "Commission personCanGiveCommission",
-                    "Commission hasFactionCommission"));
+    private static final String COMMISSION_REMOVER = "coopGuestNoCommissionOpts";
+
+    /** The vanilla (and Nexerelin) rows that offer the two options; the mod must not replace them. */
+    private static final List<String> COMMISSION_OFFER_ROWS =
+            List.of("cmsn_askForCommissionOpt", "cmsn_resignCommissionOpt");
 
     private static Map<String, List<String>> academyGate() {
         Map<String, List<String>> gate = new LinkedHashMap<>();
@@ -143,22 +142,48 @@ class CoopRulesFileTest {
      * {@code $fcm_faction} its own intel would later clear out from under the mirrored value.
      */
     @Test
-    void bothCommissionOptionsAreGatedOnTheGuestFlag() throws IOException {
-        assertGated(COMMISSION_GATE);
+    void bothCommissionOptionsAreRemovedOnTheGuestOnly() throws IOException {
+        List<String> row = rows().stream()
+                .filter(r -> COMMISSION_REMOVER.equals(r.get(0)))
+                .findFirst().orElseThrow(() -> new AssertionError("no " + COMMISSION_REMOVER + " row"));
+
+        assertEquals("PopulateOptions", row.get(1));
+        List<String> conditions = row.get(2).lines().map(String::trim).toList();
+        assertTrue(conditions.contains("$isPerson"), "only person conversations offer a commission");
+        // The flag itself, not its negation: this row must fire on the guest and nowhere else.
+        assertTrue(conditions.contains(CoopStoryChainGate.GUEST_RULE_CONDITION.substring(1)),
+                "the remover must run only where the guest flag is set");
+        assertFalse(conditions.contains(CoopStoryChainGate.GUEST_RULE_CONDITION));
+        assertEquals("", row.get(5), "the remover must not offer options of its own");
+    }
+
+    /**
+     * The Nexerelin clash. With both mods on, a row here under a vanilla commission id replaces
+     * Nexerelin's row too (same id, later mod wins), and the host loses Nexerelin's commission
+     * checks ({@code Nex_Commission personCanGiveCommission}).
+     */
+    @Test
+    void theCommissionOfferRowsAreLeftToVanillaAndNexerelin() throws IOException {
+        Set<String> ids = new LinkedHashSet<>();
+        for (List<String> row : rows()) {
+            ids.add(row.get(0));
+        }
+        for (String id : COMMISSION_OFFER_ROWS) {
+            assertFalse(ids.contains(id), id + " is replaced, which also replaces Nexerelin's row");
+        }
     }
 
     @Test
     void theGatedOptionIdsTheLogNamesAreTheOnesTheCsvActuallyWithholds() throws IOException {
-        Map<String, String> optionsById = new LinkedHashMap<>();
-        for (List<String> row : rows()) {
-            optionsById.put(row.get(0), row.get(5));
-        }
+        List<String> script = rows().stream()
+                .filter(r -> COMMISSION_REMOVER.equals(r.get(0)))
+                .findFirst().orElseThrow().get(3).lines().map(String::trim).toList();
         for (String optionId : CoopStoryChainGate.GUEST_GATED_OPTIONS) {
-            assertTrue(optionsById.values().stream().anyMatch(o -> o.contains(optionId + ":")),
-                    "the log names " + optionId + " but no replaced row offers it");
+            assertTrue(script.contains("RemoveOption " + optionId),
+                    "the log names " + optionId + " but the remover does not remove it");
         }
-        assertTrue(optionsById.get("cmsn_askForCommissionOpt").contains("cmsn_askCommission:"));
-        assertTrue(optionsById.get("cmsn_resignCommissionOpt").contains("cmsn_resignCommission:"));
+        assertEquals(CoopStoryChainGate.GUEST_GATED_OPTIONS.size(), script.size(),
+                "the remover removes something the log does not name");
     }
 
     private static void assertGated(Map<String, List<String>> gate) throws IOException {

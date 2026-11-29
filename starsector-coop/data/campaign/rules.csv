@@ -219,7 +219,7 @@ gaDevMenuOption,PopulateOptions,"$id == station_galatia_academy
 $global.isDevMode
 !$global.coopIsGuest",SetOptionColor gaDev_optionsMenu gray,,200:gaDev_optionsMenu:>> (dev) GA test options,
 ,,,,,,
-"# (5) FACTION COMMISSIONS, OFF ON THE GUEST. Same flag, same mechanism as section (4).",,,,,,
+"# (5) FACTION COMMISSIONS, OFF ON THE GUEST. Same flag as section (4).",,,,,,
 "# A commission is run by a FactionCommissionIntel: it is registered as a sector script and a",,,,,,
 "# listener, it pays the monthly salary, it posts and settles commission bounties, and it undoes",,,,,,
 "# its own reputation changes when the commission ends. None of that is on the wire, and a",,,,,,
@@ -231,23 +231,24 @@ $global.isDevMode
 "# vanilla, giving it a private salary, private bounties, and an $fcm_faction its own intel",,,,,,
 "# would later CLEAR out from under the mirrored value.",,,,,,
 ,,,,,,
-"# Two rows, both PopulateOptions, both copied verbatim with the guest condition appended.",,,,,,
-"# They are the only entries in vanilla rules.csv that offer these two options, so gating them",,,,,,
-"# removes the whole conversation branch rather than stopping it halfway; every cmsn_* row",,,,,,
-"# downstream is a DialogOptionSelected on an option the guest is never shown.",,,,,,
-"#   - cmsn_askForCommissionOpt: offers cmsn_askCommission, the only way into Commission accept.",,,,,,
-"#   - cmsn_resignCommissionOpt: offers cmsn_resignCommission, the only way into Commission",,,,,,
-"#     resign. Gated for the mirror's sake, not the host's: its vanilla condition is",,,,,,
-"#     'Commission hasFactionCommission', which reads the very $fcm_faction the mirror writes,",,,,,,
-"#     so on a guest it is TRUE for the host's commission. Vanilla would have offered the guest",,,,,,
-"#     the option to resign a commission that belongs to the other client's intel, and unset the",,,,,,
-"#     mirrored key on the way out.",,,,,,
+"# One row that REMOVES the two entry options on the guest. It used to be two rows that replaced",,,,,,
+"# vanilla's cmsn_askForCommissionOpt and cmsn_resignCommissionOpt with the guest condition added.",,,,,,
+"# That broke with Nexerelin: Nexerelin ships rows with those same ids (its versions use",,,,,,
+"# Nex_Commission, which adds Nexerelin's own commission checks), and the co-op mod loads after",,,,,,
+"# it, so the old override replaced Nexerelin's rows too and the HOST lost those checks. A",,,,,,
+"# separate PopulateOptions row leaves whichever version loaded (vanilla or Nexerelin) alone.",,,,,,
+"# FireAll adds the options of every matching row before it runs any row's script, so the",,,,,,
+"# RemoveOption calls below always run after both options exist, whatever the row order.",,,,,,
+"# removeOption on an option that is not there returns without doing anything (RC9 bytecode).",,,,,,
+"#   - cmsn_askCommission: the only way into Commission accept (Nex_Commission accept with Nex).",,,,,,
+"#   - cmsn_resignCommission: the only way into resign. Removed for the mirror's sake, not the",,,,,,
+"#     host's: hasFactionCommission reads the very $fcm_faction the mirror writes, so on a guest",,,,,,
+"#     it is TRUE for the host's commission. Vanilla would have offered the guest the option to",,,,,,
+"#     resign a commission that belongs to the other client's intel, and unset the mirrored key.",,,,,,
+"# Every cmsn_* row downstream is a DialogOptionSelected on an option the guest is never shown.",,,,,,
+"# coop.campaign.CoopGuestCommissionGuard is the backstop for the one path rules cannot see:",,,,,,
+"# a Nexerelin new game that starts the guest already commissioned.",,,,,,
 ,,,,,,
-cmsn_askForCommissionOpt,PopulateOptions,"$isPerson
-Commission personCanGiveCommission
-!Commission hasFactionCommission
-!$global.coopIsGuest",,,"20:cmsn_askCommission:""I'd like to be commissioned by $theFaction""",
-cmsn_resignCommissionOpt,PopulateOptions,"$isPerson
-Commission personCanGiveCommission
-Commission hasFactionCommission
-!$global.coopIsGuest",,,"20:cmsn_resignCommission:""I'd like to resign my $faction commission""",
+coopGuestNoCommissionOpts,PopulateOptions,"$isPerson
+$global.coopIsGuest","RemoveOption cmsn_askCommission
+RemoveOption cmsn_resignCommission",,,

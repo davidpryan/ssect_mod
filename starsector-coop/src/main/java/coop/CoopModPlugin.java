@@ -763,6 +763,9 @@ public class CoopModPlugin extends BaseModPlugin {
         // Sector size and star age have no getter on a generated sector, so the pair the new-game
         // dialog pinned is written down here or lost. Nothing pending means nothing recorded.
         CoopWorldSettings.storePendingIntoCurrentSector();
+        // Nexerelin keeps this game's new-game choices only in a static until the next new game, and
+        // the seed lock needs them to explain a mismatch. Nothing without Nexerelin.
+        coop.compat.nex.CoopNexSetupRecord.captureIntoSector(Global.getSector());
     }
 
     /**
