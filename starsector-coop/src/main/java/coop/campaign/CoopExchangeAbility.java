@@ -180,16 +180,44 @@ public class CoopExchangeAbility extends BaseDurationAbility {
         }
     }
 
+    /**
+     * A vanilla stack as a wire stack; null for anything this cannot name (it stays here). Shared by
+     * a cargo gift and the partner's look-only view of this hold ({@link CoopPartnerInventoryLive}).
+     */
+    static CoopGift.Stack stackToWire(CargoStackAPI stack) {
+        if (stack == null || stack.isNull() || stack.getSize() <= 0f) {
+            return null;
+        }
+        String id;
+        String data = "";
+        if (stack.isCommodityStack()) {
+            id = stack.getCommodityId();
+        } else if (stack.isWeaponStack()) {
+            id = stack.getWeaponSpecIfWeapon().getWeaponId();
+        } else if (stack.isFighterWingStack()) {
+            id = stack.getFighterWingSpecIfWing().getId();
+        } else if (stack.isSpecialStack()) {
+            id = stack.getSpecialDataIfSpecial().getId();
+            data = stack.getSpecialDataIfSpecial().getData();
+        } else {
+            return null;
+        }
+        return new CoopGift.Stack(stack.getType().name(), id, data, stack.getSize());
+    }
+
     private static final class ExchangeDialog implements InteractionDialogPlugin {
         private static final Object SHIP = "coop.exchange.ship";
         private static final Object CARGO = "coop.exchange.cargo";
         private static final Object LEAVE = "coop.exchange.leave";
+        private static final Object VIEW_SHIPS = "coop.exchange.viewShips";
+        private static final Object VIEW_CARGO = "coop.exchange.viewCargo";
         private InteractionDialogAPI dialog;
 
         @Override
         public void init(InteractionDialogAPI dialog) {
             this.dialog = dialog;
-            dialog.getTextPanel().addPara(CoopExchangeText.intro(partnerName()));
+            dialog.getTextPanel().addPara(CoopPartnerInventory.viewOn()
+                    ? CoopExchangeText.introWithViews(partnerName()) : CoopExchangeText.intro(partnerName()));
             options();
         }
 
@@ -197,6 +225,11 @@ public class CoopExchangeAbility extends BaseDurationAbility {
             dialog.getOptionPanel().clearOptions();
             dialog.getOptionPanel().addOption("Give ships", SHIP);
             dialog.getOptionPanel().addOption("Send cargo", CARGO);
+            // Archon track coop.partnerInventory: look-only views of the partner's fleet and hold.
+            if (CoopPartnerInventory.viewOn()) {
+                dialog.getOptionPanel().addOption(CoopExchangeText.viewShipsOption(partnerName()), VIEW_SHIPS);
+                dialog.getOptionPanel().addOption(CoopExchangeText.viewCargoOption(partnerName()), VIEW_CARGO);
+            }
             dialog.getOptionPanel().addOption("Leave", LEAVE);
             dialog.setOptionOnEscape("Leave", LEAVE);
         }
@@ -210,6 +243,10 @@ public class CoopExchangeAbility extends BaseDurationAbility {
                     pickShip();
                 } else if (optionData == CARGO) {
                     pickCargo();
+                } else if (optionData == VIEW_SHIPS) {
+                    viewPartnerShips();
+                } else if (optionData == VIEW_CARGO) {
+                    viewPartnerCargo();
                 }
             } catch (RuntimeException | LinkageError ex) {
                 CoopLog.warn(CoopExchangeAbility.class, "Coop partner exchange failed", ex);
@@ -321,12 +358,81 @@ public class CoopExchangeAbility extends BaseDurationAbility {
                     });
         }
 
+        /**
+         * The partner's mirror fleet beside this player's, in the dialog's visual panel, with the
+         * game's own ship tooltips. The mirror already carries every ship, officer, CR and (with
+         * coop.partnerInventory on) the real loadouts; nothing here touches it.
+         */
+        private void viewPartnerShips() {
+            CampaignFleetAPI me = Global.getSector().getPlayerFleet();
+            CampaignFleetAPI partner = coop.ui.CoopPartnerWatch.currentFleet();
+            int ships = partner == null || partner.getFleetData() == null ? 0 : partner.getFleetData().getNumMembers();
+            if (ships <= 0) {
+                dialog.getTextPanel().addPara(CoopExchangeText.partnerShipsMissing(partnerName()));
+                return;
+            }
+            dialog.getVisualPanel().showFleetInfo("Your fleet", me,
+                    capitalized(CoopExchangeText.possessive(partnerName())) + " fleet", partner);
+            dialog.getTextPanel().addPara(CoopExchangeText.partnerShipsShown(partnerName(), ships));
+        }
+
+        /**
+         * The partner's last cargo picture in the game's cargo screen. The screen holds a new cargo
+         * object attached to no fleet, so whatever the player clicks in it, nothing moves anywhere.
+         */
+        private void viewPartnerCargo() {
+            final CoopPartnerInventory.Received view = CoopPartnerInventory.partnerView();
+            if (view == null) {
+                dialog.getTextPanel().addPara(CoopExchangeText.partnerCargoMissing(partnerName()));
+                return;
+            }
+            CargoAPI copy = CoopPartnerInventoryLive.viewCargo(view.hold());
+            final String note = CoopExchangeText.partnerCargoNote(partnerName(),
+                    CoopPartnerInventory.summary(view.hold()),
+                    CoopPartnerInventory.age(view.receivedAtMillis(), System.currentTimeMillis()));
+            dialog.showCargoPickerDialog(CoopExchangeText.partnerCargoTitle(partnerName()), "Close", "Back",
+                    true, 310f, copy, new CargoPickerListener() {
+                        @Override
+                        public void pickedCargo(CargoAPI picked) {
+                            if (picked != null && !picked.isEmpty()) {
+                                dialog.getTextPanel().addPara(CoopExchangeText.partnerCargoNothingTaken(partnerName()));
+                            }
+                        }
+
+                        @Override
+                        public void cancelledCargoSelection() {
+                        }
+
+                        @Override
+                        public void recreateTextPanel(TooltipMakerAPI panel, CargoAPI cargo,
+                                                      CargoStackAPI pickedUp, boolean pickedUpFromSource,
+                                                      CargoAPI combined) {
+                            panel.addPara(note, 0f);
+                        }
+
+                        /** The logistics strip would show this player's own capacity, not the partner's. */
+                        @Override
+                        public boolean withLogistics() {
+                            return false;
+                        }
+
+                        @Override
+                        public boolean withReset() {
+                            return false;
+                        }
+                    });
+        }
+
+        private static String capitalized(String text) {
+            return text == null || text.isEmpty() ? "" : Character.toUpperCase(text.charAt(0)) + text.substring(1);
+        }
+
         private void sendCargo(final CampaignFleetAPI fleet, final CargoAPI picked) {
             List<CoopGift.Stack> stacks = new ArrayList<>();
             final List<CargoStackAPI> going = new ArrayList<>();
             List<CoopExchangeText.Item> items = new ArrayList<>();
             for (CargoStackAPI stack : picked.getStacksCopy()) {
-                CoopGift.Stack wire = toWire(stack);
+                CoopGift.Stack wire = stackToWire(stack);
                 if (wire != null) {
                     stacks.add(wire);
                     going.add(stack);
@@ -334,7 +440,7 @@ public class CoopExchangeAbility extends BaseDurationAbility {
                 }
             }
             CoopGift gift = CoopGift.active();
-            // Only what went on the wire leaves the hold: a stack toWire cannot name stays here
+            // Only what went on the wire leaves the hold: a stack stackToWire cannot name stays here
             // rather than being removed with nothing sent for it.
             boolean sent = gift != null && !stacks.isEmpty() && gift.giveCargo(stacks, () -> {
                 for (CargoStackAPI stack : going) {
@@ -353,28 +459,6 @@ public class CoopExchangeAbility extends BaseDurationAbility {
             } catch (RuntimeException | LinkageError ex) {
                 return fallback;
             }
-        }
-
-        /** A vanilla stack as a wire stack; null for anything this cannot name (it stays here). */
-        static CoopGift.Stack toWire(CargoStackAPI stack) {
-            if (stack == null || stack.isNull() || stack.getSize() <= 0f) {
-                return null;
-            }
-            String id;
-            String data = "";
-            if (stack.isCommodityStack()) {
-                id = stack.getCommodityId();
-            } else if (stack.isWeaponStack()) {
-                id = stack.getWeaponSpecIfWeapon().getWeaponId();
-            } else if (stack.isFighterWingStack()) {
-                id = stack.getFighterWingSpecIfWing().getId();
-            } else if (stack.isSpecialStack()) {
-                id = stack.getSpecialDataIfSpecial().getId();
-                data = stack.getSpecialDataIfSpecial().getData();
-            } else {
-                return null;
-            }
-            return new CoopGift.Stack(stack.getType().name(), id, data, stack.getSize());
         }
 
         @Override public void optionMousedOver(String optionText, Object optionData) { }

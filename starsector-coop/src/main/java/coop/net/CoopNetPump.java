@@ -766,6 +766,8 @@ public class CoopNetPump implements EveryFrameScript {
     private coop.compat.quests.CoopGuestQuestFleetSync questFleets;
     /** Archon track: abilities, map, topography, the faction's look and doctrine, contacts. */
     private coop.campaign.CoopSharedKnowledge sharedKnowledge;
+    /** Archon track ({@code coop.partnerInventory}): this side's cargo, and the partner's last picture. */
+    private coop.campaign.CoopPartnerInventory partnerInventory;
     /**
      * Archon track, shared host bounties: pays a bounty whose target the guest's battle killed,
      * before the reconcile. The campaign replicator's, read at call time; a test seam replaces it.
@@ -1033,6 +1035,8 @@ public class CoopNetPump implements EveryFrameScript {
         this.questFleets = new coop.compat.quests.CoopGuestQuestFleetSync(clockMillis);
         this.sharedKnowledge = new coop.campaign.CoopSharedKnowledge(
                 new coop.campaign.CoopSharedKnowledgeLive(() -> service.role() == CoopConnectionRole.HOST));
+        this.partnerInventory = new coop.campaign.CoopPartnerInventory(new coop.campaign.CoopPartnerInventoryLive());
+        coop.campaign.CoopPartnerInventory.install(partnerInventory);
         // The sweep asks only about fleets it would remove; with the policy off the answer is no.
         this.npcFleetSuppressor.setKeeper(questFleets::keepLocal);
         this.campaignReplicator = new CoopCampaignReplicator(service, sessionState, clockMillis);
@@ -3871,6 +3875,8 @@ public class CoopNetPump implements EveryFrameScript {
         // Archon track: abilities, map, topography, the faction's look and doctrine, contacts. Inert
         // unless one of its rules is in force; timed with the same section for the same reason.
         tickSharedKnowledge();
+        // Archon track: this side's cargo for the partner's look-only view (coop.partnerInventory).
+        tickPartnerInventory();
         // Archon track: each side's missions on the other's intel screen (coop.sharedMissions).
         campaignReplicator.tickSharedMissions();
         t = profiler.split(SECTION_REPLICATOR_EXPEDITIONS, t);
@@ -4957,6 +4963,8 @@ public class CoopNetPump implements EveryFrameScript {
                  // Archon track, Listen in: the partner's open conversation as it stood, the best
                  // picture there is. Listen in itself ends on the drop and starts again on its own.
                  CONVO_VIEW,
+                 // Archon track: the partner's cargo as it stood, the best picture there is.
+                 CARGO_VIEW,
                  // 0.1.1, and the one member of isConnectionScopedControl that survives: a pre-drop
                  // ack is the partner saying it applied those seqs, which stays true after the drop.
                  // Honouring it is what stops the resume replaying messages that already landed.
@@ -5168,6 +5176,8 @@ public class CoopNetPump implements EveryFrameScript {
             rosterCache.reset();
             // Archon track: both roles owe the partner their whole learned state again.
             sharedKnowledge.rearm();
+            // ...and their whole cargo picture.
+            partnerInventory.rearm();
             if (previous == CoopReconnectCoordinator.State.HOST_WAIT) {
                 forceFullRebroadcast();
             } else {
@@ -5812,6 +5822,11 @@ public class CoopNetPump implements EveryFrameScript {
             case CONVO_VIEW, CONVO_LISTEN, CONVO_SUGGEST -> {
                 if (isGameplaySessionActive()) {
                     convo.onMessage(message.type(), CoopMessages.parseBody(message), clockMillis.getAsLong());
+                }
+            }
+            case CARGO_VIEW -> {
+                if (isGameplaySessionActive()) {
+                    receivePartnerInventory(CoopMessages.parseBody(message));
                 }
             }
             case GUEST_SNAPSHOT -> handleGuestSnapshot(message);
@@ -10298,7 +10313,9 @@ public class CoopNetPump implements EveryFrameScript {
 
     /**
      * Archon track: sends this player's real loadouts while Fight Alongside is on, so the ships that
-     * fight beside the partner fly what this player fitted (see {@link coop.fleet.CoopMirrorRefits}).
+     * fight beside the partner fly what this player fitted (see {@link coop.fleet.CoopMirrorRefits}),
+     * and while {@code coop.partnerInventory} is in force, so the partner's look at this fleet shows
+     * the real weapons and hullmods rather than the stock variant.
      */
     private void tickRefitBroadcast() {
         long now = clockMillis.getAsLong();
@@ -10309,7 +10326,8 @@ public class CoopNetPump implements EveryFrameScript {
                 Global.getSector() == null ? null : Global.getSector().getPlayerFleet();
         com.fs.starfarer.api.characters.AbilityPlugin ally = fleet == null ? null
                 : fleet.getAbility(coop.campaign.CoopAllyToggleAbility.ABILITY_ID);
-        if (ally == null || !ally.isActive()) {
+        boolean fighting = ally != null && ally.isActive();
+        if (fleet == null || !(fighting || partnerInventory.ruleOn())) {
             refitBroadcast.reset();
             return;
         }
@@ -10714,6 +10732,38 @@ public class CoopNetPump implements EveryFrameScript {
         return sharedKnowledge;
     }
 
+    /**
+     * Archon track {@code coop.partnerInventory}, both roles while a gameplay session is live: sends
+     * this side's cargo picture when it changed, every half minute and at once after a session edge.
+     */
+    private void tickPartnerInventory() {
+        if (!isGameplaySessionActive() || service.role() == CoopConnectionRole.NONE) {
+            return;
+        }
+        try {
+            String body = partnerInventory.tick(clockMillis.getAsLong(), sessionState.sessionId());
+            if (body != null) {
+                service.send(CoopMessages.bodyMessage(CoopMessages.Type.CARGO_VIEW, sessionState.sessionId(),
+                        service.nextSeq(), clockMillis.getAsLong(), body));
+            }
+        } catch (RuntimeException | LinkageError ex) {
+            CoopLog.warn(CoopNetPump.class, "Failed to tick the coop partner cargo view", ex);
+        }
+    }
+
+    private void receivePartnerInventory(String body) {
+        try {
+            partnerInventory.receive(body, clockMillis.getAsLong(), sessionState.sessionId());
+        } catch (RuntimeException | LinkageError ex) {
+            CoopLog.warn(CoopNetPump.class, "Failed to read a coop CARGO_VIEW", ex);
+        }
+    }
+
+    /** The partner cargo view's state, for the test bridge. */
+    public coop.campaign.CoopPartnerInventory partnerInventory() {
+        return partnerInventory;
+    }
+
     private void tickNpcThreatWatcher() {
         if (!shouldStreamFleet() || service.role() != CoopConnectionRole.HOST) {
             return;
@@ -11075,6 +11125,11 @@ public class CoopNetPump implements EveryFrameScript {
     /** Archon track: shared knowledge over a fake engine. */
     void installSharedKnowledgeForTest(coop.campaign.CoopSharedKnowledge knowledge) {
         this.sharedKnowledge = Objects.requireNonNull(knowledge, "knowledge");
+    }
+
+    /** Archon track: the partner cargo view over a fake engine. */
+    void installPartnerInventoryForTest(coop.campaign.CoopPartnerInventory inventory) {
+        this.partnerInventory = Objects.requireNonNull(inventory, "inventory");
     }
 
     /** Archon track: a quest-fleet sync over headless mirrors; re-binds the sweep's exception too. */
@@ -11755,6 +11810,8 @@ public class CoopNetPump implements EveryFrameScript {
                 || type == CoopMessages.Type.JOINT_FRAME
                 // Listen in: ten views a second while the partner listens, a listen flag every few.
                 || type == CoopMessages.Type.CONVO_VIEW
-                || type == CoopMessages.Type.CONVO_LISTEN;
+                || type == CoopMessages.Type.CONVO_LISTEN
+                // Partner cargo view: every few seconds while a fleet burns fuel.
+                || type == CoopMessages.Type.CARGO_VIEW;
     }
 }

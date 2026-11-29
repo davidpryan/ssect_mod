@@ -122,7 +122,7 @@ public final class CoopTestHarness {
             CoopOptionsRegistry.SHARED_MAP_KNOWLEDGE, CoopOptionsRegistry.SHARED_TOPOGRAPHY,
             CoopOptionsRegistry.SHARED_FACTION_IDENTITY, CoopOptionsRegistry.SHARED_FLEET_DOCTRINE,
             CoopOptionsRegistry.SHARED_CONTACTS, CoopOptionsRegistry.JOINT_COMMAND,
-            CoopOptionsRegistry.LISTEN_IN};
+            CoopOptionsRegistry.LISTEN_IN, CoopOptionsRegistry.PARTNER_INVENTORY};
 
     /** Largest single wallet, XP or story point write, so a typo cannot wreck a save. */
     static final long MAX_WALLET_DELTA = 100_000_000L;
@@ -201,6 +201,48 @@ public final class CoopTestHarness {
         return out;
     }
 
+    /**
+     * Archon track {@code coop.partnerInventory}: whether the views are on, what this side sent, and
+     * the partner's last cargo picture. {@code partner.stacks} counts stacks; {@code partner.ids}
+     * names the first few, so a check can look for an item it just moved.
+     */
+    static JSONObject inventoryJson(CoopNetPump pump, long nowMillis) throws JSONException {
+        JSONObject out = new JSONObject();
+        coop.campaign.CoopPartnerInventory inventory = pump == null ? null : pump.partnerInventory();
+        if (inventory == null) {
+            return out;
+        }
+        out.put("ruleOn", inventory.ruleOn());
+        out.put("viewOn", coop.campaign.CoopPartnerInventory.viewOn());
+        out.put("sent", inventory.sentCount());
+        out.put("lastSentAgeMs", inventory.sentCount() == 0 ? -1L : nowMillis - inventory.lastSentAt());
+        coop.campaign.CoopPartnerInventory.Received received = inventory.received();
+        if (received == null) {
+            out.put("partner", JSONObject.NULL);
+            return out;
+        }
+        coop.campaign.CoopPartnerInventory.Hold hold = received.hold();
+        JSONObject partner = new JSONObject();
+        partner.put("ageMs", nowMillis - received.receivedAtMillis());
+        partner.put("stacks", hold.stacks().size());
+        partner.put("truncated", hold.truncated());
+        partner.put("credits", hold.credits());
+        partner.put("fuel", hold.commodity("fuel"));
+        partner.put("supplies", hold.commodity("supplies"));
+        partner.put("crew", hold.commodity("crew"));
+        partner.put("marines", hold.commodity("marines"));
+        partner.put("cargoUsed", hold.cargoUsed());
+        partner.put("cargoMax", hold.cargoMax());
+        partner.put("summary", coop.campaign.CoopPartnerInventory.summary(hold));
+        org.json.JSONArray ids = new org.json.JSONArray();
+        for (int i = 0; i < hold.stacks().size() && i < 40; i++) {
+            ids.put(hold.stacks().get(i).id());
+        }
+        partner.put("ids", ids);
+        out.put("partner", partner);
+        return out;
+    }
+
     static JSONObject knowledgeStateJson(coop.campaign.CoopSharedKnowledge.State state) throws JSONException {
         JSONObject out = new JSONObject();
         out.put("abilities", new org.json.JSONArray(state.abilities()));
@@ -259,6 +301,8 @@ public final class CoopTestHarness {
         out.put("partnerUi", coop.ui.CoopPartnerWatch.bridgeJson());
         // Archon track shared knowledge: this side's learned state and the partner's last one.
         out.put("knowledge", knowledgeJson(pump));
+        // Archon track: the look-only cargo view of the partner (coop.partnerInventory).
+        out.put("inventory", inventoryJson(pump, System.currentTimeMillis()));
 
         JSONObject seeded = new JSONObject();
         Map<String, Object> persistent = sector.getPersistentData();

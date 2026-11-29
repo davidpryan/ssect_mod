@@ -93,7 +93,10 @@ class CoopMessageTypePolicyTest {
             CoopMessages.Type.FACTION_REL_SET,
             // Archon track Listen in: the view and the listen flag are coalesced whole state; the
             // suggestion is a one-shot ping. None is reliable or allowed during the grace window.
-            CoopMessages.Type.CONVO_VIEW, CoopMessages.Type.CONVO_LISTEN, CoopMessages.Type.CONVO_SUGGEST);
+            CoopMessages.Type.CONVO_VIEW, CoopMessages.Type.CONVO_LISTEN, CoopMessages.Type.CONVO_SUGGEST,
+            // Archon track partner cargo view: coalesced whole state kept across the drop edge, not
+            // reliable (its producer resends it), logged at DEBUG.
+            CoopMessages.Type.CARGO_VIEW);
 
     // ---- table: CoopNetService.coalesceKey(Message) ------------------------------------------
     // Whitelist of whole-state snapshots that may supersede a queued copy of themselves; every
@@ -114,7 +117,9 @@ class CoopMessageTypePolicyTest {
             // The state check: the newest digest and the newest relation set are the only ones worth sending.
             CoopMessages.Type.STATE_DIGEST, CoopMessages.Type.FACTION_REL_SET,
             // Archon track Listen in: the newest view and listen flag replace older ones.
-            CoopMessages.Type.CONVO_VIEW, CoopMessages.Type.CONVO_LISTEN);
+            CoopMessages.Type.CONVO_VIEW, CoopMessages.Type.CONVO_LISTEN,
+            // Archon track: the newest cargo picture holds everything the older one did.
+            CoopMessages.Type.CARGO_VIEW);
 
     // ---- table: CoopNetService.isConnectionScopedControl(Type) -------------------------------
     // The lobby round and the verdicts that end it: meaning is scoped to the TCP connection that
@@ -259,7 +264,9 @@ class CoopMessageTypePolicyTest {
             CoopMessages.Type.MISSION_SET,
             // Archon track Listen in: the partner's conversation as it stood. The listen flag and
             // a suggestion do not survive: the drop closed the copy they were about.
-            CoopMessages.Type.CONVO_VIEW);
+            CoopMessages.Type.CONVO_VIEW,
+            // Archon track: the partner's cargo as it stood, the best picture there is.
+            CoopMessages.Type.CARGO_VIEW);
 
     // ---- table: CoopNetPump.isTerminalRejectType(Type) ---------------------------------------
     // The peer's verdicts on a join, dispatched a few lines early out of the pre-drop drain so
@@ -289,7 +296,9 @@ class CoopMessageTypePolicyTest {
             CoopMessages.Type.BATTLE_STATUS, CoopMessages.Type.JOINT_TACTICAL, CoopMessages.Type.JOINT_VIEW,
             CoopMessages.Type.JOINT_FRAME,
             // Listen in: ten views a second while listened, a listen flag every five seconds.
-            CoopMessages.Type.CONVO_VIEW, CoopMessages.Type.CONVO_LISTEN);
+            CoopMessages.Type.CONVO_VIEW, CoopMessages.Type.CONVO_LISTEN,
+            // Partner cargo view: every few seconds while a fleet burns fuel.
+            CoopMessages.Type.CARGO_VIEW);
 
     private static CoopMessages.Message message(CoopMessages.Type type) {
         return new CoopMessages.Message(type, "session-a", 1L, 0L, "{}");

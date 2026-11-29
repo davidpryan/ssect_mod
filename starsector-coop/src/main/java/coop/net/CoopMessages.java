@@ -453,7 +453,13 @@ public final class CoopMessages {
          * the speaker's screen. Advisory and one-shot: a suggestion that arrives late points at a
          * conversation that has moved on, so it is neither coalesced nor resent.
          */
-        CONVO_SUGGEST
+        CONVO_SUGGEST,
+        /**
+         * Archon track ({@code coop.campaign.CoopPartnerInventory}): the sender's whole cargo hold, for
+         * the partner's look-only view, either direction. Whole state, latest wins: coalesced, resent
+         * on change and every half minute by its producer, so not reliable.
+         */
+        CARGO_VIEW
     }
 
     /**
@@ -566,6 +572,8 @@ public final class CoopMessages {
                  // Archon track, Listen in: the view and the listen flag are whole state resent by
                  // their producers; a suggestion is advisory and stale a moment later.
                  CONVO_VIEW, CONVO_LISTEN, CONVO_SUGGEST,
+                 // Archon track: the partner's look-only cargo view, whole state resent by its producer.
+                 CARGO_VIEW,
                  PING, PONG, UDP_PROBE, PATH_PROBE -> false;
         };
     }

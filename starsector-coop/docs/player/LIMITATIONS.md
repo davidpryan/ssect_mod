@@ -193,6 +193,14 @@ Coop Options. Its limits: some dialogs do not show the moment of a pick, only wh
 coloured words inside a paragraph show in the paragraph's colour; you cannot see what your partner
 hovers over; and a very long conversation shows only its last 80 paragraphs.
 
+**You can look at your partner's cargo and ships, but not take from them.** The Coop Partner intel
+entry lists their fuel, supplies, crew, marines and cargo space and shows their cargo and ships, and
+Partner Exchange has View partner's ships and View partner's cargo. These are copies: to move
+something, its owner sends it with Partner Exchange. The cargo list is at most a few seconds old
+(the intel entry says how old) and at most 400 stacks long; officers without a ship, and what your
+partner keeps in station storage, are not shown. The host can turn this off with `See your
+partner's cargo and ships` on Coop Options.
+
 ---
 
 ## Shared, per-player, and neither

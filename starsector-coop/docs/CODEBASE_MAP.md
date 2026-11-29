@@ -202,7 +202,7 @@ Owns: every wire type, since the enum lives here.
   `CoopMotionSpeedProbe`. Owns `FLEET_SNAPSHOT`, `FLEET_ROSTER`,
   `FLEET_ROSTER_REQUEST`, `NPC_FLEET_SET`, `NPC_FLEET_MOTION`, `RESPAWN_PLAYER`.
 
-### `coop.campaign` (78 classes) - shared world state
+### `coop.campaign` (81 classes) - shared world state
 
 - `CoopCampaignReplicator` - the hub; the pump calls its `tickWorldDeltas`, `tickOrbitSync`,
   `tickPlayerRepSync`, `tickBarAcceptance`, `tickBarPool`, `tickColony*`, `tickFactionShare`,
@@ -217,6 +217,11 @@ Owns: every wire type, since the enum lives here.
   the partner's kill paid on the host before the battle result's reconcile, through vanilla's
   `reportBattleOccurred` and a synthetic battle. `CoopCreditTransfer.forwardBountyPayout` sends the
   payout on when the wallets are separate.
+- `CoopPartnerInventory` / `CoopPartnerInventoryLive` - Archon track, host policy
+  `coop.partnerInventory`: each side sends its whole cargo hold as `CARGO_VIEW` (on change, polled
+  every 5 s, resent every 30 s and on a resume) and keeps the partner's last picture; the Coop
+  Partner intel entry and Partner Exchange's look-only views draw it as a cargo object attached to no
+  fleet. Ships come from the mirror fleet; the rule also sends `FLEET_REFIT` with Fight Alongside off.
 - `CoopSharedKnowledge` / `CoopSharedKnowledgeLive` - Archon track, six host policies
   (`coop.sharedAbilities`, `.sharedMapKnowledge`, `.sharedTopography`, `.sharedFactionIdentity`,
   `.sharedFleetDoctrine`, `.sharedContacts`): learned abilities, entered systems, discoveries, the
@@ -610,7 +615,9 @@ depth-2 redundancy on a lossy floor (`CoopDatagramRedundancy`).
   `FACTION_REL_SET` is coalesced (the newest set wins), and the state check's `STATE_DIGEST` is
   coalesced too; `STATE_DIGEST` and `STATE_REPAIR` are dropped at the drop edge, because they
   compare the two games as they are now. The Archon track's `KNOWLEDGE_SET` is whole-state too,
-  sent by both sides, coalesced and resent every 30 s; it also survives the drop edge.
+  sent by both sides, coalesced and resent every 30 s; it also survives the drop edge. So is the
+  Archon track's `CARGO_VIEW` (each side's cargo hold for the partner's look-only view), which is
+  also logged at DEBUG.
   `MISSION_SET` is the same shape as `BOUNTY_SET` from either side: each game's own missions; not a
   reliable one-shot or coalesced, and it survives the drop edge.
 - **Pre-session gating:** campaign traffic that arrives before a session is live is dropped with one
@@ -894,6 +901,7 @@ Most important first.
 | Guest-side mirror behaviour | `coop/fleet/CoopFleetMirror.java`; `coop/fleet/CoopNpcMirror.java`; `coop/fleet/CoopFleetMirrorRegistry.java`; `coop/fleet/CoopMotionInterpolator.java` + `CoopMotionTimeline.java`; `coop/fleet/CoopNpcFleetSuppressor.java`; `coop/fleet/CoopMirrorTags.java` |
 | Market or storage sync | `coop/campaign/CoopMarketSync.java`; `coop/campaign/CoopMarketSyncGate.java`; `coop/campaign/CoopStorageUnlockSync.java`; `coop/campaign/CoopMarketIds.java` + `CoopMemberIds.java`; `coop/campaign/CoopShipDetail.java` + `CoopPersonDetail.java` |
 | The guest's own quests, bounties and faction moves | `coop/compat/quests/CoopGuestQuestFleets.java`; `coop/compat/quests/CoopGuestQuestFleetSync.java`; `coop/campaign/CoopGuestRelationWatcher.java`; `coop/fleet/CoopNpcFleetSuppressor.java` (`shouldRemove`); `docs/ARCHON_TRACK.md` "Guest parity design" |
+| The partner's cargo and ships view | `coop/campaign/CoopPartnerInventory.java` (codec, cadence, what the screens read); `coop/campaign/CoopPartnerInventoryLive.java` (reading the hold, the look-only cargo); `coop/ui/CoopPartnerIntel.java` (`renderInventory`); `coop/campaign/CoopExchangeAbility.java` (the two View options); `coop/net/CoopNetPump.java` (`tickPartnerInventory`, `tickRefitBroadcast`); `docs/ARCHON_TRACK.md` "Partner cargo and ships view" |
 | Shared abilities, map, topography, faction look, doctrine or contacts | `coop/campaign/CoopSharedKnowledge.java` (codec, merge rules, cadence); `coop/campaign/CoopSharedKnowledgeLive.java` (the game calls); `coop/net/CoopNetPump.java` (`tickSharedKnowledge`, `receiveSharedKnowledge`); `docs/ARCHON_TRACK.md` "Shared knowledge design" |
 | Shared missions and bounties | `coop/missions/CoopSharedMissions.java` (send, show, hand back a duplicate, the guest's story-fight shield); `coop/missions/CoopMissionCapture.java` + `CoopTextTooltip.java` (what is read); `coop/missions/CoopPartnerBattleCredit.java` (the guest's battle on the host's missions); `coop/missions/CoopMissionRules.java`; `coop/net/CoopNetPump.java` (`creditPartnerBounties`, `assertMirrorEngagementShields`); `docs/ARCHON_TRACK.md` "Shared missions design"; `archon-coop/research/SHARED_MISSIONS.md` (coverage) |
 | The host's bounties on the guest | `coop/campaign/CoopBountyAuthority.java` (capture, kill credit); `coop/campaign/CoopBountySync.java` (kill rule, reconcile, guest styling); `coop/campaign/CoopPersonBountyIntel.java`; `coop/net/CoopNetPump.java` (`handleBattleResult`, the pre-reconcile hook); `coop/combat/CoopBattleResultReconciler.java` (`survivorCaptainsFirst`); `docs/ARCHON_TRACK.md` "Shared host bounties design" |

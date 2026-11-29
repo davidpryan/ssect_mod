@@ -440,7 +440,9 @@ are, once per load.
 - **Partner Exchange**, an ability bar button. Give ships (pick several at once; never your
   flagship) or some of your cargo straight to your partner. A ship arrives with its fit, D-mods and
   damage. Its officer stays with you. Your partner has to be connected; when the button is greyed
-  out, its tooltip says why. Both of you see what was sent, by name and count.
+  out, its tooltip says why. Both of you see what was sent, by name and count. It can also show you
+  your partner's ships (their fleet beside yours) and cargo (the game's cargo screen), look only;
+  the Coop Partner intel entry lists the same (`coop.partnerInventory`).
 - **Teleport to Partner**, an ability bar button. Your fleet jumps straight to your partner's fleet,
   in the same system, in another one or out in hyperspace, and lands just beside it (behind it if
   it is moving). It is free: no fuel, supplies or combat readiness. While your partner is docked at a
@@ -627,6 +629,7 @@ campaign already in progress; use the options page for that.
 | `coop.sharedAdmins` | `true` (needs Archon mode) | Archon track. `true` gives both players one roster of colony administrators: either can hire, let go or assign one, and the other's game follows. Each salary is paid once between you (half each). `false` keeps each player's own roster and salaries. |
 | `coop.sharedCrisisMeter` | `true` (needs Archon mode) | Archon track. `true` gives the guest a read-only copy of the host's colony crisis meter for the shared colonies, on the intel screen under Colonies and Coop: the progress, what is coming next, the factors pushing it and the hardest-hit systems. The crises still run only in the host's game, and nothing on the copy can change them. `false` leaves the guest with only the warnings for attacks on the way. Takes effect within a few seconds. |
 | `coop.listenIn` | `true` (needs Archon mode) | Archon track. `true` lets you watch your partner's conversations. While one of you is talking to someone, at a market or planet, or meeting a fleet, the other gets a message-feed line and can press the listen-in key (`coop.listenKey`, `L`) on the map to open a read-only copy. The copy follows the text, the portrait and the options live, and flashes the option your partner picks. Only the player in the conversation chooses: clicking an option in the copy flashes it on your partner's screen as a suggestion. `Stop listening` or ESC closes the copy. Takes effect at once. |
+| `coop.partnerInventory` | `true` (needs Archon mode) | Archon track. `true` lets each of you look at the other's cargo and ships. The Coop Partner intel entry (Intel, Coop) lists your partner's fuel, supplies, crew, marines and cargo space, draws their cargo and ship icons, and says how long ago the cargo list came. Partner Exchange on the ability bar gains `View <partner>'s ships` (their fleet beside yours, with the game's ship tooltips) and `View <partner>'s cargo` (the game's cargo screen). Look only: these are copies, so nothing can be taken or changed from them; to move something, the owner sends it with Partner Exchange. Each game sends its cargo list when it changes (checked every five seconds) and every half minute, and its real ship loadouts even with Fight Alongside off. `false` sends neither. Takes effect within a few seconds. |
 
 **Your preferences.** Local, never sent to your partner.
 
