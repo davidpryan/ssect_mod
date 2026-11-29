@@ -413,6 +413,11 @@ public final class CoopOptionsPolicy {
             applied.put(option.key(), value);
         }
         Integer storedVersion = readStoredVersion(data);
+        if (storedVersion != null && data.get(CoopArchonMode.RULES_VERSION_KEY) == null) {
+            // Stored by a build that read a rule under Archon mode as "its own switch or Archon
+            // mode". Rewrite those values once so every rule stays as it was.
+            wroteAnything |= migrateArchonRules(data);
+        }
         version = storedVersion == null ? FIRST_VERSION : Math.max(FIRST_VERSION, storedVersion);
         seeded = true;
         if (wroteAnything || storedVersion == null) {
@@ -420,6 +425,33 @@ public final class CoopOptionsPolicy {
         }
         CoopLog.info(CoopOptionsPolicy.class, "Coop campaign policy " + (wroteAnything
                 ? "seeded from install defaults" : "loaded from the save") + " (v" + version + ")");
+        return true;
+    }
+
+    /**
+     * Moves an older campaign's stored Archon rules to the per-rule switches
+     * ({@link CoopArchonMode#migrateFromEitherRule}). A rule with no stored value had the old default.
+     *
+     * @return true, so the marker that says the campaign has moved is written with the policy
+     */
+    private boolean migrateArchonRules(Map<String, Object> data) {
+        Map<String, String> old = new LinkedHashMap<>();
+        old.put(CoopOptionsRegistry.ARCHON_MODE, effective.get(CoopOptionsRegistry.ARCHON_MODE));
+        for (String key : CoopArchonMode.COVERED_ORDER) {
+            String stored = readStored(data, CoopOptionsRegistry.require(key));
+            old.put(key, stored == null ? "false" : effective.get(key));
+        }
+        String storedMode = readStored(data, CoopOptionsRegistry.require(CoopOptionsRegistry.JOINT_MODE));
+        old.put(CoopOptionsRegistry.JOINT_MODE, storedMode == null ? CoopArchonMode.JOINT_OFF
+                : effective.get(CoopOptionsRegistry.JOINT_MODE));
+        Map<String, String> moved = CoopArchonMode.migrateFromEitherRule(old);
+        for (Map.Entry<String, String> entry : moved.entrySet()) {
+            String value = CoopOptionsRegistry.require(entry.getKey()).coerce(entry.getValue()).value();
+            effective.put(entry.getKey(), value);
+            applied.put(entry.getKey(), value);
+        }
+        CoopLog.info(CoopOptionsPolicy.class, "Coop Archon rules moved to one switch per rule, in force as"
+                + " before: " + moved);
         return true;
     }
 
@@ -601,6 +633,7 @@ public final class CoopOptionsPolicy {
                 data.put(PERSIST_PREFIX + entry.getKey(), entry.getValue());
             }
             data.put(PERSIST_VERSION_KEY, String.valueOf(version));
+            data.put(CoopArchonMode.RULES_VERSION_KEY, CoopArchonMode.RULES_VERSION);
         } catch (RuntimeException | LinkageError ex) {
             warnPersistOnce("Could not store the campaign policy; it holds for this session only", ex);
         }

@@ -1,17 +1,18 @@
 # Archon track: separate fleets, one faction, shared battles
 
-First pass, 2026-11-28, branch `archon/shared-treasury-coopcombat`. Pairs this mod with a small fork
-of Nick XR's Cooperative Combat (MIT, https://bitbucket.org/NickWWest/starsectorcoopcombat), branch
-`coop-partner-pilot`. **Not yet run in a live game.** Both mods compile against the 0.98a API source
-(jaghaimo/starsector-api mirror) plus this repo's `forks/`. The whole test suite ran outside Gradle:
-4,716 tests, all green except 6 that fail identically on untouched `main` in a Linux container
-(Windows path separators and the Dweller bridge commands).
+First pass 2026-11-28 on branch `archon/shared-treasury-coopcombat`, now on `main` of
+github.com/whryan/ssect_mod. Pairs this mod with a small fork of Nick XR's Cooperative Combat (MIT,
+https://bitbucket.org/NickWWest/starsectorcoopcombat), kept in that repo's `cooperative-combat/`.
+Both mods target 0.98.5a-RC9 and compile against the real RC9 game jars; the whole test suite passes
+outside Gradle apart from tests that need the network. It has run in two-window sessions on one Mac
+(the test runner in `archon-coop/TEST_RUN.md`), but most of the live checks at the end of this page are
+still owed, and it has not yet been played Mac to Windows over the internet.
 
 ## What it adds
 
 | Feature | Where | Default |
 | --- | --- | --- |
-| Archon mode: one switch for every sharing rule below (all but experimental joint command), and joint command as `CO_ADMIRALS` | `coop.config.CoopArchonMode`, host policy `coop.archonMode` | on |
+| Archon mode: one switch for every sharing rule below (all but experimental joint command). Each rule keeps its own switch under it on the options page, on by default; a rule is in force while both are on, so one rule turns off alone and Archon mode off turns them all off | `coop.config.CoopArchonMode`, host policy `coop.archonMode`; the page's Archon mode section | on |
 | Shared treasury: one wallet for both players | `coop.campaign.CoopSharedTreasury`, host policy `coop.sharedTreasury` | on (Archon mode) |
 | Shared story points: one pool, first session keeps the higher | `CoopSharedTreasury` in MAX mode under `sp:` reasons, host policy `coop.sharedStoryPoints` | on (Archon mode) |
 | Free skill respec: the vanilla respec's story point comes back | `coop.campaign.CoopFreeRespec`, host policy `coop.freeRespec` | on (Archon mode) |
@@ -27,7 +28,7 @@ of Nick XR's Cooperative Combat (MIT, https://bitbucket.org/NickWWest/starsector
 | Shared experience: both players level up together | `CoopSharedTreasury` in MAX mode under `xp:` reasons, host policy `coop.sharedXp` | on (Archon mode) |
 | Partner's officers get their vanilla share of battle XP | `CoopPartnerOfficerXp` + `CoopCampaignReplicator.tickPartnerOfficerXp`, `oxp:<member>` grants | with `coop.sharedXp` |
 | Recovery offer for ships lost in the partner's battle | `CoopPartnerRecovery` / `CoopRecoveryPen`, host policy `coop.allyRecovery` | on (Archon mode) |
-| Joint command over the stream (route B hotkeys) and the partner's own tactical map (route A) | `coop.joint` add-on, host policy `coop.joint.mode`, orders free with `coop.joint.cp` `FREE` | `OFF`; `CO_ADMIRALS` under Archon mode |
+| Joint command over the stream (route B hotkeys) and the partner's own tactical map (route A) | `coop.joint` add-on, host policy `coop.joint.mode`, orders free with `coop.joint.cp` `FREE` | `CO_ADMIRALS` (Archon mode); `OFF` without it |
 | Joint command: the fighting player orders the partner's deployed ships from the tactical map | `coop.combat.CoopJointCommand`, host policy `coop.jointCommand` | off (experimental) |
 | Follow Partner: your fleet keeps pace about half the follow distance behind your moving partner, and closes to within it when they stop; a click hands you the helm for 2 s and for as long as you stay inside the ring | `coop.campaign.CoopFollowPartnerAbility` (`coop_follow`, local) carrying out `CoopFollowSteering`; distance is the client setting `coop.followDistance` (100 to 2000) | off until toggled |
 | Join any battle: when either player fights, the other may fly one ship of that battle (their own, the fighting player's, or a reserve it deploys) as Cooperative Combat player 2 over the stream, even with their fleet far away | `coop.joint` (`JoinBattleController` on the joiner's machine, `JoinBattleHost` on the fighting one) and the fork's pilot requests | on; `-Dcoop.joint.joinBattles=false` turns the prompt off |
@@ -133,14 +134,16 @@ have been offered after their own battle. The offer is transient: a game load or
 `coop_exchange` opens a dialog: Give ships (several at once, any but the flagship, so never the last
 ship) or Send cargo. The dialog, the giver's result line and the receiver's feed line name the
 partner, each ship and each cargo item with its count.
-A ship travels as a `CoopShipDetail` line, the same record shared storage uses, so the refit,
-D-mods, S-mods, hull, CR, name and modules arrive intact. The officer stays with the giver, and an AI
-core goes back into the giver's cargo. The giver removes the gift only after the send (for cargo,
-only the stacks that went on the wire); the receiver adds it once per ledger id. The transport
-acknowledges a gift on arrival, so a receiver that cannot add it retries each frame for about 5 s
-and then sends it back under `return-<ledger id>`, which is never bounced again. A gift the transport
-discards undelivered goes back into the giver's fleet; the refund and a send-back share that
-`return-` id, so only one of them lands.
+A ship travels as a `CoopShipDetail` line, the same record shared storage uses, so the refit, D-mods,
+S-mods, hull, CR, name and modules arrive intact. The officer stays with the giver, and an AI core
+goes back into the giver's cargo. A ship whose AI core is integrated (vanilla's unremovable captain)
+is not offered, since the core cannot leave it, and ship gifts wait while the partner is in a battle:
+the gift would land only after it, so a mirror destroyed there would come back whole. The giver
+removes the gift only after the send (for cargo, only the stacks that went on the wire); the receiver
+adds it once per ledger id. The transport acknowledges a gift on arrival, so a receiver that cannot
+add it retries each frame for about 5 s and then sends it back under `return-<ledger id>`, which is
+never bounced again. A gift the transport discards undelivered goes back into the giver's fleet; the
+refund and a send-back share that `return-` id, so only one of them lands.
 
 While a player's Fight Alongside is on, their pump sends `FLEET_REFIT` every time their loadouts
 or flagship change and once a minute: a first `@flagship|<member id>` line naming their flagship,
@@ -300,8 +303,8 @@ host still the one authority for the shared world. Feasibility report:
 - **No new message types.** `CoopMessageTypePolicyTest` is unchanged; `NPC_FLEET_SET` simply flows
   the other way too, and `CoopRepDelta.TargetType` gains `FACTION_PAIR`.
 - **On by default.** Archon mode, on by default, covers both policies (the owner asked for everything
-  as shared as possible, 2026-11-28); each keeps its own switch for a campaign with Archon mode off.
-  With `coop.guestQuests` off (and Archon mode off) the sweep is unchanged and the host drops any
+  as shared as possible, 2026-11-28), and each has its own switch under it, also on by default.
+  With `coop.guestQuests` off (or Archon mode off) the sweep is unchanged and the host drops any
   guest mirrors on its next frame; with `coop.guestFactionActions` off the host ignores
   `FACTION_PAIR` and the guest's watcher is reset.
 
@@ -348,8 +351,8 @@ both players see the host's bounties and either one's kill pays.
   second) so it can engage it.
 - **Off.** With `coop.guestQuests` off the host reads no intel and sends nothing; turned off mid-session
   it sends one empty set and the guest's entries go. The guest drops its entries when the session ends,
-  and an entry nothing refreshes for 10 days ends itself (the expedition warning's rule). Archon mode,
-  on by default, turns this on.
+  and an entry nothing refreshes for 10 days ends itself (the expedition warning's rule). On by
+  default: Archon mode and `coop.guestQuests` are both on.
 - **One new message type.** `BOUNTY_SET` is in `CoopMessageTypePolicyTest`'s known and drop-edge tables
   and nowhere else: not coalesced (a set replaces the last one anyway, and the guest acts on the newest
   sequence), not a reliable one-shot.
@@ -431,7 +434,7 @@ joiner's log says why once. The contract gains `coop.ccPilotRequests`, `coop.pil
 | 12 | Partner's tactical map, once the `JOINT_*` messages are wired: offer, open, order, a paused minute, close | as in `docs/JOINT_COMMAND.md` "Then the partner's map"; no `no BATTLE_STATUS for` warning during the pause |
 | 9 | Follow Partner on, partner flies off in-system | your fleet trails about 125 units behind at the partner's pace with no surging or stopping; when the partner stops, it slows and parks once beside them; click inside the ring works and following waits until you leave it |
 | 9a | Partner's fleet with Follow Partner off, both games on one machine | the partner's icon glides; `Coop interpolation delay ->` lines widen at once and narrow only after 30 calm seconds, not every 5 s |
-| 13 | Host turns on `coop.archonMode` only | every rule in the table reads on; `coop.joint.mode` reads `CO_ADMIRALS` |
+| 13 | New campaign, nothing changed on the options page; then the host turns Shared experience off in the Archon mode section | first every rule in the table reads on and `coop.joint.mode` reads `CO_ADMIRALS`; then only experience stops mirroring, every other rule stays shared; Archon mode off turns them all off and each row says "waits for Archon mode" |
 | 14 | Shared story points: either player spends one, then both level up together | both pools drop by one, then rise by one (not two) |
 | 15 | Free respec: Character screen, respec | `Coop free respec: gave back the story point` in the log, story points unchanged afterwards. If vanilla's respec does not lower skill levels in the same frame window, nothing is refunded: report it |
 | 16 | Partner Exchange: give a refitted ship, then send 100 supplies | it arrives with the same weapons, hullmods, D-mods and hull damage; the giver's officer is unassigned, not gone; a ship with an AI core leaves the core in the giver's cargo |
@@ -444,7 +447,7 @@ joiner's log says why once. The contract gains `coop.ccPilotRequests`, `coop.pil
 | 21 | Guest invades a market for the player | host gets the market and the `MarketTransferIntel`; guest's size matches the host's; no `refused guest market owner` warning |
 | 22 | Nexerelin colony expedition lands on the host | host log `Coop new NPC market`; the colony exists on the guest with the same name, owner and size; reconnect accepted |
 | 23 | Guest engages an NPC with another NPC fleet close by | guest log `Coop put mirror ... back out of the local battle`; the battle has one enemy fleet |
-| 24 | Nexerelin on, `coop.nexerelinCompat` and `coop.archonMode` both off | host feed line and log warning once per session; nothing else changes |
+| 24 | Nexerelin on, `coop.nexerelinCompat` or `coop.archonMode` off | host feed line and log warning once per session; nothing else changes |
 | 25 | Either player changes the shared doctrine on the Coop Options page, then a joint battle | both pages agree; a ship under the hull line retreats by itself; as in `docs/JOINT_COMMAND.md` "Then the shared doctrine" |
 | 26 | `coop.guestQuests` on: the guest takes a contact mission that spawns a target fleet (or a MagicLib bounty) | guest log `Coop guest quest fleet kept: ... mission-important`; the fleet stays on the guest's map |
 | 27 | Same, on the host | host log `Coop guest quest fleets on the host: 1 [guest:...]`; the fleet is on the host's map near where the guest sees it, tooltip "the partner's quest"; clicking it starts no battle |
@@ -465,6 +468,7 @@ joiner's log says why once. The contract gains `coop.ccPilotRequests`, `coop.pil
 | 42 | Hover over Partner Exchange in the lobby, then once the session is live | `Unavailable: the session has not started...` in red, then `Ready: <partner> is connected.` in green |
 | 43 | Start a session on both sides and wait 5 s on the campaign map | each feed shows `Co-op is live with <partner>`, the `coop_` abilities by name, and where the rules are; log `Coop session tips shown` once per load, not again after a reconnect |
 | 44 | `coop.guestQuests` on, the host has a person bounty | within about 2 s host log `Coop sent BOUNTY_SET bounties=1`; the guest's intel screen shows "Personal Bounty - <name>" with the host's reward, days left and hideout |
+| 45 | Battle view, partner flying their ship from their own game: click another app for 5 s, then come back and press a key; once in a test run (bridges on), once in a normal game | test run: about 3 s after the click the ship fights on its own (fork log `(test run) ... the AI flies <ship> until they are back`), the key press hands it back (`is back`). Normal game: the ship just waits, no such log line |
 | 45 | The guest flies to that target, the host elsewhere | the target is hostile on the guest's map and the guest can engage it |
 | 46 | The guest kills the target, shared treasury on | host log `Coop bounty paid for the partner's kill`; both wallets rise by the reward once; both intel screens read "Bounty Completed"; the host's reputation moves as it does solo |
 | 47 | Same with `coop.sharedTreasury` off | the guest's credits rise by the reward and the host's do not; guest feed `Bounty payout: N credits.`; host feed `Your partner collected the bounty on ...` |

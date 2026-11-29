@@ -350,6 +350,8 @@ Owns: every wire type, since the enum lives here.
     partner's machine send their keys and mouse as `JK1` lines inside `JOINT_ORDER` (`JP1` there is a join any battle request);
     `JointRemotePilot` on the fighting machine keeps the newest and publishes it as engine custom
     data `coop.remotePilot.p<N>`, which the Cooperative Combat fork reads as player N's keys and aim.
+    With the test bridge on it also writes `coop.remotePilot.testAiWhenAway`, so in a test run the
+    fork's AI flies a ship whose remote pilot sent nothing for 3 s (never in a normal game).
   - the battle view: `JointViewCapture` on the fighting machine reads the engine into a
     `JointViewFrame` (`JOINT_VIEW`, about 20 Hz while `JointViewWatch` says the partner is looking;
     `JointViewDefSchedule` decides which sprite definitions ride along); on the partner's machine
@@ -384,7 +386,9 @@ Owns: every wire type, since the enum lives here.
   combat plugins keep their network work going from the render pass if `advance` stops while
   paused.
 - **Archon track, outside `coop.joint`.** `coop.config.CoopArchonMode` (the one switch, on by default; it
-  covers every sharing policy except the experimental `coop.jointCommand`);
+  covers every sharing policy except the experimental `coop.jointCommand`, and each covered policy
+  keeps its own switch, on by default and in force only while Archon mode is on; older saves are
+  moved over once in `CoopOptionsPolicy.ensureSeeded`);
   `coop.campaign.CoopSharedTreasury` (wallet, `xp:` and `sp:` counters), `CoopFreeRespec`, `CoopGift`
   and `CoopExchangeAbility` (`COOP_GIFT`; every sentence it and the receiver's feed show is in
   the engine-free `CoopExchangeText`), `CoopFollowPartnerAbility`, `CoopTeleportAbility` /

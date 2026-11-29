@@ -102,8 +102,12 @@ grep -E "CoopModPlugin loaded|game version check|CoopNetPump registered|ERROR" <
 
 `setup` runs `install`, makes the guest copy at `~/Applications/Starsector-Guest.app` if there is
 none, and sets both roles: the original hosts on port 7777, the copy joins 127.0.0.1:7777, and both
-get one shared sector seed. The copy is a full second game, about the size of the install, with its
+get one fresh sector seed. The copy is a full second game, about the size of the install, with its
 own mods and saves. `check ~/Applications/Starsector-Guest.app` shows `Plays as: guest`.
+
+Before each new campaign, run `./archon-coop/mac/coop-mac.sh seed new`. It writes one fresh random
+seed onto both copies, so the next New Game in both windows makes a sector you have not played. A
+loaded save keeps its own sector whatever the seed says, so continuing a campaign needs nothing.
 
 - `role <app> off` removes the flags again, for normal play.
 - For two Macs, skip the copy. Run `install` and `role <app> host` on one, and `install` and

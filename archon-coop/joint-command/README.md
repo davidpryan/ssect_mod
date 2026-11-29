@@ -50,7 +50,7 @@ contains this add-on and the Right Ctrl keys. Then fetch `archon/joint-doctrine`
 ## Quick test over Parsec (hotkeys)
 
 1. Build the integration branch and deploy it to both test clients.
-2. On the host, turn on `coop.archonMode` (or set `coop.joint.mode` to `CO_ADMIRALS`). Then add
+2. On the host, keep `coop.archonMode` on with `coop.joint.mode` at `CO_ADMIRALS` (both defaults). Then add
    `-Dcoop.joint.probe=read` to the host's JVM flags, so the probe answers the engine questions in
    the log.
 3. The partner turns on `coop_ally` and stays close. The host engages a fleet, and the partner

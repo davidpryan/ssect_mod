@@ -82,6 +82,8 @@ public record CoopOptionsView(List<Section> sections) {
 
     /** Section titles. */
     public static final String SECTION_POLICY = "Session rules (host)";
+    /** Archon mode and the rules under it, right after the other session rules. */
+    public static final String SECTION_ARCHON = "Archon mode (host)";
     public static final String SECTION_CLIENT = "Your preferences";
     public static final String SECTION_LAUNCH = "Connection (read at launch)";
 
@@ -140,7 +142,7 @@ public record CoopOptionsView(List<Section> sections) {
         LABELS.put(CoopOptionsRegistry.INCOME_SPLIT, "Colony income split");
         LABELS.put(CoopOptionsRegistry.GUEST_COLONIZATION_CONSENT, "Guest asks before colonizing");
         LABELS.put(CoopOptionsRegistry.SHARED_TREASURY, "Shared treasury (one wallet)");
-        LABELS.put(CoopOptionsRegistry.ARCHON_MODE, "Archon mode (turn on every shared rule)");
+        LABELS.put(CoopOptionsRegistry.ARCHON_MODE, "Archon mode (every shared rule below)");
         LABELS.put(CoopOptionsRegistry.SHARED_STORY_POINTS, "Shared story points");
         LABELS.put(CoopOptionsRegistry.FREE_RESPEC, "Free skill respec");
         LABELS.put(CoopOptionsRegistry.FOLLOW_DISTANCE, "Follow Partner distance");
@@ -231,10 +233,25 @@ public record CoopOptionsView(List<Section> sections) {
         Objects.requireNonNull(reader, "reader");
         boolean guest = role == CoopConnectionRole.GUEST;
         List<Section> sections = new ArrayList<>();
+        List<Row> policyRows = rows(CoopOptionsRegistry.Tier.POLICY, role, sessionActive, reader);
+        List<Row> archonRows = new ArrayList<>();
+        for (String key : ARCHON_SECTION_ORDER) {
+            for (Row row : policyRows) {
+                if (row.key().equals(key)) {
+                    archonRows.add(row);
+                }
+            }
+        }
+        policyRows.removeAll(archonRows);
         sections.add(new Section(SECTION_POLICY, guest
                 ? "Set by the host. You see them here so you know the rules you are playing under."
                 : "These travel with this campaign's save, not with your install.",
-                rows(CoopOptionsRegistry.Tier.POLICY, role, sessionActive, reader)));
+                policyRows));
+        sections.add(new Section(SECTION_ARCHON, guest
+                ? "Set by the host. Archon mode shares everything below; any rule switched off here is not shared."
+                : "One switch shares everything below. Each rule also has its own switch, on by default:"
+                        + " turn one off and only that rule stops. Archon mode off turns them all off.",
+                archonRows));
         sections.add(new Section(SECTION_CLIENT, "Local to this install; never sent to your partner.",
                 rows(CoopOptionsRegistry.Tier.CLIENT, role, sessionActive, reader)));
         sections.add(new Section(SECTION_LAUNCH, sessionActive
@@ -373,28 +390,37 @@ public record CoopOptionsView(List<Section> sections) {
         return "";
     }
 
-    /** Shown for a rule whose own switch is off while Archon mode turns it on. */
-    public static final String ARCHON_ON = "on (Archon mode)";
+    /** The Archon section's rows, in order: the switch, then each rule under it. */
+    public static final List<String> ARCHON_SECTION_ORDER = List.of(
+            CoopOptionsRegistry.ARCHON_MODE,
+            CoopOptionsRegistry.SHARED_TREASURY,
+            CoopOptionsRegistry.SHARED_XP,
+            CoopOptionsRegistry.SHARED_STORY_POINTS,
+            CoopOptionsRegistry.FREE_RESPEC,
+            CoopOptionsRegistry.ALLY_RECOVERY,
+            CoopOptionsRegistry.JOINT_MODE,
+            CoopOptionsRegistry.GUEST_QUESTS,
+            CoopOptionsRegistry.GUEST_FACTION_ACTIONS,
+            CoopOptionsRegistry.NEXERELIN_COMPAT);
+
+    /** Added to a rule that is switched on but not in force, because Archon mode is off. */
+    public static final String WAITS_FOR_ARCHON = " (waits for Archon mode)";
 
     /**
-     * A rule Archon mode turns on reads as on, not as its own switch's off, so the page shows what is
-     * in force; {@code coop.joint.mode} OFF reads as the mode Archon mode raises it to. The row's raw
-     * value stays the switch's own, so the toggle still flips that switch.
+     * A rule under Archon mode is in force only while Archon mode is on too. With Archon mode off, a
+     * rule whose own switch is on says it is waiting, so the page never shows a rule as on that is
+     * not. The row's raw value stays the switch's own, so the toggle still flips that switch.
      */
     static String withArchonMode(CoopOptionsRegistry.Option option, String value, String text,
                                  boolean archonOn) {
-        if (!archonOn) {
+        if (archonOn || !CoopArchonMode.isUnderArchon(option.key())) {
             return text;
         }
-        String key = option.key();
         String raw = value == null ? "" : value.trim();
-        if (CoopArchonMode.COVERED.contains(key) && !Boolean.parseBoolean(raw)) {
-            return ARCHON_ON;
-        }
-        if (CoopOptionsRegistry.JOINT_MODE.equals(key) && (raw.isEmpty() || "OFF".equalsIgnoreCase(raw))) {
-            return CoopArchonMode.ARCHON_JOINT_MODE + " (Archon mode)";
-        }
-        return text;
+        boolean ownOn = CoopOptionsRegistry.JOINT_MODE.equals(option.key())
+                ? !raw.isEmpty() && !CoopArchonMode.JOINT_OFF.equalsIgnoreCase(raw)
+                : Boolean.parseBoolean(raw);
+        return ownOn ? text + WAITS_FOR_ARCHON : text;
     }
 
     private static boolean archonModeOn(Reader reader) {

@@ -41,20 +41,20 @@ class CoopNexCompatPolicyTest {
     }
 
     @Test
-    void offWhenArchonModeAndItsOwnSwitchAreOff() {
+    void offWhenArchonModeIsOffEvenWithItsOwnSwitchOn() {
         CoopOptionsPolicy policy = new CoopOptionsPolicy(() -> true, HashMap::new);
         policy.set(CoopOptionsRegistry.ARCHON_MODE, "false");
+        policy.set(CoopNexCompat.KEY, "true");
         CoopOptionsPolicy.install(policy);
         assertFalse(CoopNexCompat.enabled());
     }
 
     @Test
-    void onWhenTheHostTurnsItOn() {
+    void offWhenTheHostTurnsJustThisRuleOff() {
         CoopOptionsPolicy policy = new CoopOptionsPolicy(() -> true, HashMap::new);
-        policy.set(CoopOptionsRegistry.ARCHON_MODE, "false");
-        policy.set(CoopNexCompat.KEY, "true");
+        policy.set(CoopNexCompat.KEY, "false");
         CoopOptionsPolicy.install(policy);
-        assertTrue(CoopNexCompat.enabled());
+        assertFalse(CoopNexCompat.enabled());
     }
 
     /** Archon mode covers it: without Nexerelin the market sync is harmless and the removal finds nothing. */

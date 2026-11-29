@@ -85,13 +85,19 @@ public final class CoopSessionTips implements EveryFrameScript {
      * @param partnerName  the partner's display name, or blank
      * @param abilityNames the co-op abilities on this player's fleet, in bar order
      * @param archonOn     Archon mode is in force
+     * @param shared       what the players share under it, from the rules in force ("one wallet",
+     *                     "experience", "story points"); a rule switched off on its own is left out
      */
     static List<String> lines(CoopConnectionRole role, String partnerName, List<String> abilityNames,
-                              boolean archonOn) {
+                              boolean archonOn, List<String> shared) {
         List<String> out = new ArrayList<>();
         String who = partnerName == null || partnerName.trim().isEmpty() ? "your partner" : partnerName.trim();
-        out.add("Co-op is live with " + who + "."
-                + (archonOn ? " Archon mode is on: you share one wallet, experience and story points." : ""));
+        String archon = "";
+        if (archonOn) {
+            archon = shared == null || shared.isEmpty() ? " Archon mode is on."
+                    : " Archon mode is on: you share " + join(shared) + ".";
+        }
+        out.add("Co-op is live with " + who + "." + archon);
         if (abilityNames != null && !abilityNames.isEmpty()) {
             out.add("Co-op abilities on your ability bar: " + join(abilityNames)
                     + ". Hover over one to see what it does.");
@@ -131,7 +137,8 @@ public final class CoopSessionTips implements EveryFrameScript {
             if (ui == null || ui.isShowingDialog()) {
                 return;
             }
-            for (String line : lines(model.localRole(), model.partnerName(), coopAbilityNames(), archonOn())) {
+            for (String line : lines(model.localRole(), model.partnerName(), coopAbilityNames(), archonOn(),
+                    sharedInForce())) {
                 ui.addMessage(line);
             }
             CoopLog.info(CoopSessionTips.class, "Coop session tips shown");
@@ -147,6 +154,25 @@ public final class CoopSessionTips implements EveryFrameScript {
         } catch (RuntimeException | LinkageError ex) {
             return false;
         }
+    }
+
+    /** The tip's words for the shared wallet, experience and story points, where each is in force. */
+    private static List<String> sharedInForce() {
+        List<String> out = new ArrayList<>();
+        try {
+            if (coop.config.CoopArchonMode.on(coop.config.CoopOptionsRegistry.SHARED_TREASURY)) {
+                out.add("one wallet");
+            }
+            if (coop.config.CoopArchonMode.on(coop.config.CoopOptionsRegistry.SHARED_XP)) {
+                out.add("experience");
+            }
+            if (coop.config.CoopArchonMode.on(coop.config.CoopOptionsRegistry.SHARED_STORY_POINTS)) {
+                out.add("story points");
+            }
+        } catch (RuntimeException | LinkageError ex) {
+            out.clear();
+        }
+        return out;
     }
 
     /** Names of the player's {@code coop_} abilities, in the abilities.csv sort order. */

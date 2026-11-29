@@ -142,4 +142,20 @@ class CoopExchangeTextTest {
         assertTrue(intro.startsWith("Hand ships or cargo to Keito."), intro);
         assertTrue(intro.contains("Officers stay with you"), intro);
     }
+
+    @Test
+    void shipGiftsWaitForThePartnersBattle() {
+        assertEquals("Keito is in a battle, so ships stay with you until it ends. Cargo can still go now.",
+                CoopExchangeText.shipsWaitForBattle("Keito"));
+        assertTrue(CoopExchangeText.shipsWaitForBattle("").startsWith("Your partner is in a battle"));
+    }
+
+    @Test
+    void integratedCoreShipsAreNamedOnce() {
+        assertEquals("The Lumen stays with you: an integrated AI core cannot leave its ship.",
+                CoopExchangeText.integratedCoresStay(List.of("Lumen")));
+        assertEquals("The Lumen and the Glimmer stay with you: an integrated AI core cannot leave its ship.",
+                CoopExchangeText.integratedCoresStay(List.of("Lumen", "Glimmer")));
+        assertEquals("", CoopExchangeText.integratedCoresStay(List.of()));
+    }
 }

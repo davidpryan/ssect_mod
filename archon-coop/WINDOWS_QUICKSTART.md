@@ -10,8 +10,8 @@ yet.** The last section lists what was checked and what to confirm on the first 
   zips every mod ticked on that Mac, exactly as installed there, together with the Windows script.
 - On the Windows PC, `coop-win.bat` copies those mods into the game under the same folder names. It
   ticks the same mod list and puts `coop-forks.jar` first on the classpath in `vmparams`. Then it
-  sets the same role flags and sector seed that `coop-mac.sh role` sets. Nothing is built on
-  Windows, so the PC needs no Java, Git or Python.
+  sets the same role flags that `coop-mac.sh role` sets, with the host's sector seed from the pack.
+  Nothing is built on Windows, so the PC needs no Java, Git or Python.
 - When the guest connects, the game compares the two installs: the mod list, each mod's version and
   folder name, and the co-op build. A pack made after the host's latest install makes them match. So
   **make a new pack after every `install` on the Mac**, and install it on the PC again.
@@ -23,9 +23,16 @@ cd ~/ssect_mod
 ./archon-coop/mac/coop-mac.sh install
 ./archon-coop/mac/coop-mac.sh role /Applications/Starsector.app host
 ./archon-coop/mac/coop-mac.sh password /Applications/Starsector.app pick-one Host   # optional
+./archon-coop/mac/coop-mac.sh seed new   # before a new campaign: a fresh sector seed
 ./archon-coop/mac/coop-mac.sh pack       # writes coop-pack-<build>-<time>.zip to the Desktop
 ./archon-coop/mac/coop-mac.sh address    # the address your partner types
 ```
+
+The pack carries the Mac's sector seed, and the PC takes it, so a New Game on both makes the same
+sector. If you roll a new seed after sending the pack, `seed new` prints a line for the other
+computer, `coop-win.bat seed MN-...`; your partner runs that line. (`coop-mac.sh seed` arrives with
+the random-seed change to `coop-mac.sh`; until then the Mac keeps one fixed seed and the pack carries
+that.)
 
 Send the zip to your partner, for example through a shared drive or a chat app. With LunaLib,
 LazyLib and the two co-op mods it is a few megabytes; Nexerelin adds much more. Tell your partner
@@ -109,8 +116,11 @@ Everything the script changes is in the Starsector folder:
 3. Both games show the co-op lobby. The guest presses **Ready**, then the host presses
    **Start session**.
 
-Both roles get the same sector seed (`MN-1234567890123456789`, as on the Mac), so a New Game on both
-sides makes the same sector.
+A New Game builds its sector from the seed on the launch line, so both sides need the same one.
+`setup` takes the host's seed from the pack, and `role` keeps the seed already there. Before a new
+campaign, the host runs `seed new` and the other computer runs the line it prints: `coop-win.bat seed
+MN-...` on a PC, `coop-mac.sh seed MN-...` on a Mac. `coop-win.bat seed show` prints this PC's seed
+and that line. A loaded save keeps its own sector and ignores the seed.
 
 **Pass:** the corner status line reads `HOST · session active` on the host and the same with `GUEST`
 on the guest, and both maps show the same sector. Then follow the checks in `MAC_QUICKSTART.md`
@@ -137,7 +147,8 @@ Run these from a Command Prompt in the pack's folder (`cd` into it first), or do
 | `coop-win.bat setup host` | Install the pack, then host on port 7777 |
 | `coop-win.bat install` | Install the pack only (mods, mod list, classpath) |
 | `coop-win.bat enable` | Tick the host's mod list again without copying |
-| `coop-win.bat role host`, `role guest ADDRESS`, `role off` | Change the role only. `off` is single player |
+| `coop-win.bat role host`, `role guest ADDRESS`, `role off` | Change the role only. `off` is single player. The role keeps this PC's seed, else takes the pack's, else rolls a fresh one |
+| `coop-win.bat seed show`, `seed new`, `seed MN-DIGITS` | The sector seed a New Game uses. `new` rolls a fresh one (the host, before a new campaign); `MN-DIGITS` takes the partner's. Both print the line to run on the other computer. Changes only the seed flag, and only once a role is set |
 | `coop-win.bat password PASSWORD [NAME]`, `password off` | The session password and, optionally, your name |
 | `coop-win.bat name NAME` | Your player name only |
 | `coop-win.bat address` | This PC's addresses, Tailscale first, to give your partner when you host |
@@ -155,7 +166,7 @@ Options for any command: `--game "D:\Games\Starsector"` when the script cannot f
 
 The script sets the same flags as `coop-mac.sh role`: `-Dcoop.hostPort=7777` for the host,
 `-Dcoop.connectHost=ADDRESS -Dcoop.connectPort=7777` for the guest, and
-`-Dcoop.newGameSeed=MN-1234567890123456789` for both. They go just before `-classpath` on the one
+`-Dcoop.newGameSeed=MN-<digits>` for both, with the same seed on both. They go just before `-classpath` on the one
 line in `vmparams`. These `-D` flags beat whatever the mod's own launcher wrote into
 `coop_options.json.data`, so the two cannot fight.
 
@@ -164,6 +175,7 @@ line in `vmparams`. These `-D` flags beat whatever the mod's own launcher wrote 
 | What you see | What to do |
 | --- | --- |
 | The guest is refused with `Mod mismatch`, or told the two installs do not have the same mods | On the Mac, run `install`, then `pack`, and send the new zip. On the PC, run `coop-win.bat` from the new folder. `check` on both sides shows the co-op build on its `Pack:` line |
+| After a New Game the two maps show different sectors | The seeds differ. Run `coop-win.bat seed show` here and `coop-mac.sh seed show` on the Mac, run the printed line on one of them, then start the New Game again on both |
 | The guest waits and never reaches the lobby | Start the host first and wait for its lobby. Check the address with `coop-win.bat check` (`Plays as`), that Tailscale shows both computers as connected, and `ping` (section 2) |
 | `Fatal: kotlin/jvm/internal/Intrinsics` at load | LazyLib is missing or unticked. Run `coop-win.bat enable`; if it says `Not found`, install the pack again |
 | `is coop-forks.jar on the JVM classpath?` in the log | Run `coop-win.bat check`. If `Classpath` is not `first`, run `install` again. A Starsector update rewrites `vmparams`, so redo `install` after one |
@@ -183,7 +195,9 @@ line in `vmparams`. These `-D` flags beat whatever the mod's own launcher wrote 
   the same regular expressions in Python on a stock-shaped RC9 Windows `vmparams` line, including
   running each edit twice. The result matches the classpath entry the mod's own launcher writes.
   The Mac's new `pack`, `password` and `address` commands were run against a stand-in app folder
-  on Linux, not on a Mac.
+  on Linux, not on a Mac. The seed handling was checked the same way: the seed-only edit leaves the
+  role alone, the seed check takes exactly `MN-` and digits up to 9223372036854775807, and the pack
+  carries the Mac copy's seed.
 - To confirm on the first evening:
   - The layout of a 0.98.5a-RC9 Windows install: `starsector.exe`, `vmparams`, `starsector-core`,
     `jre`, `mods` and `saves` in one folder, and `starsector.log` in `starsector-core`.
