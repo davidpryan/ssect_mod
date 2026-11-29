@@ -512,6 +512,13 @@ you. Iron Mode on either side, a Starsector version difference and a co-op build
 a line above the mod list. The list is capped, with "... and N more" pointing at the log. A mod that
 matches on version but not on file contents is called out separately, in its own paragraph, because
 that is the case people refuse to believe: a partial download does it.
+Two installs with the same mods can still differ in what the games loaded, and each difference is
+one `content` line: `content hulls` (or weapons, hullmods, wings, commodities, items, industries,
+factions, skills) when a file was edited or a mod was patched under the same version, and
+`content rules` when the two `settings.json` disagree on a value you share (colony stability and
+industry limits, upkeep, the level cap and experience rate, market prices, the storage fee). For the
+rules, each game's `starsector.log` has a `Coop shared rules:` line listing the values; compare the
+two and make them match. Fleet size, battle size, dev mode and cosmetic settings are not compared.
 
 **`COOP-GAME` means this install's Starsector is not the version the mod was built for.** It is the
 one refusal that does not involve your partner at all: the check runs as the game loads, names both

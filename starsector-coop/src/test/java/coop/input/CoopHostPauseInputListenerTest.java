@@ -1,13 +1,16 @@
 package coop.input;
 
 import com.fs.starfarer.api.input.InputEventAPI;
+import coop.time.CoopFastForwardKeys;
 import coop.time.CoopSharedPauseCoordinator;
 import org.junit.jupiter.api.Test;
 
 import java.lang.reflect.Proxy;
 import java.util.List;
 
+import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class CoopHostPauseInputListenerTest {
@@ -46,11 +49,46 @@ class CoopHostPauseInputListenerTest {
         assertFalse(notDown.consumed);
     }
 
+    @Test
+    void aHoldModeHostFastForwardPressIsTakenFromVanillaAndRecorded() {
+        CoopSharedPauseCoordinator coordinator = new CoopSharedPauseCoordinator();
+        CoopFastForwardKeys keys = new CoopFastForwardKeys();
+        CoopHostPauseInputListener listener = new CoopHostPauseInputListener(coordinator, keys, () -> true);
+        RecordingPauseEvent press = new RecordingPauseEvent("FAST_FORWARD", true, false);
+
+        listener.processCampaignInputPreCore(List.of(press.proxy()));
+
+        // Consumed, so vanilla's forced toggle mode does not flip the speed; the pump holds it instead.
+        assertTrue(press.consumed);
+        assertEquals(54, keys.heldKeyCode());
+        assertEquals(Boolean.TRUE, keys.tick(CoopFastForwardKeys.Mode.HOLD, false, true));
+        assertFalse(coordinator.hostPauseIntent(), "a speed press is not a pause press");
+    }
+
+    @Test
+    void aTapModeHostFastForwardPressIsLeftToVanilla() {
+        CoopSharedPauseCoordinator coordinator = new CoopSharedPauseCoordinator();
+        CoopFastForwardKeys keys = new CoopFastForwardKeys();
+        CoopHostPauseInputListener listener = new CoopHostPauseInputListener(coordinator, keys, () -> false);
+        RecordingPauseEvent press = new RecordingPauseEvent("FAST_FORWARD", true, false);
+
+        listener.processCampaignInputPreCore(List.of(press.proxy()));
+
+        assertFalse(press.consumed, "vanilla's own toggle handles a tap, as before");
+        assertNull(keys.tick(CoopFastForwardKeys.Mode.TAP, false, false));
+    }
+
     private static final class RecordingPauseEvent {
+        private final String control;
         private final boolean down;
         private boolean consumed;
 
         private RecordingPauseEvent(boolean down, boolean consumed) {
+            this("GENERAL_PAUSE", down, consumed);
+        }
+
+        private RecordingPauseEvent(String control, boolean down, boolean consumed) {
+            this.control = control;
             this.down = down;
             this.consumed = consumed;
         }
@@ -69,7 +107,10 @@ class CoopHostPauseInputListenerTest {
                                 return null;
                             }
                             case "isControlDownEvent" -> {
-                                return down && "GENERAL_PAUSE".equals(args[0]);
+                                return down && control.equals(args[0]);
+                            }
+                            case "getEventValue" -> {
+                                return 54;
                             }
                             default -> throw new UnsupportedOperationException(method.getName());
                         }

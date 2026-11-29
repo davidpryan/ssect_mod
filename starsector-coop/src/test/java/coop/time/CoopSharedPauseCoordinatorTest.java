@@ -110,6 +110,22 @@ class CoopSharedPauseCoordinatorTest {
     }
 
     @Test
+    void guestFastForwardRequestsShareThePauseIntentWatermark() {
+        CoopSharedPauseCoordinator coordinator = new CoopSharedPauseCoordinator();
+
+        assertTrue(coordinator.acceptGuestFastForwardIntent(4L));
+        assertFalse(coordinator.acceptGuestFastForwardIntent(4L), "a duplicate is dropped");
+        assertFalse(coordinator.acceptGuestFastForwardIntent(2L), "a late one is dropped");
+
+        // One counter for all three sources: a pause press after the request is newer, and a
+        // speed request older than that press is stale.
+        assertTrue(coordinator.applyGuestKeyPauseIntent(true, 5L));
+        assertFalse(coordinator.acceptGuestFastForwardIntent(5L));
+        assertTrue(coordinator.acceptGuestFastForwardIntent(6L));
+        assertTrue(coordinator.guestKeyPauseIntent(), "a speed request leaves the pause alone");
+    }
+
+    @Test
     void forceClearGuestKeyPauseLeavesScreenPause() {
         CoopSharedPauseCoordinator coordinator = new CoopSharedPauseCoordinator();
         coordinator.applyGuestKeyPauseIntent(true, 1L);

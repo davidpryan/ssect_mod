@@ -1314,7 +1314,7 @@ Full pass over `CoreLifecyclePluginImpl.addScriptsIfNeeded()` (API source, lines
 | `DecivTracker` | `new Random()` (`DecivTracker.java:52`, roll at :179) | independent (= divergent) deciv rolls | **SUPPRESS** + replicate host decivs via `WORLD_DELTA(DECIV)` — market-existence mutation is exactly what the Phase 6b fingerprint mutability contract requires us to replicate, or reconnect hard-rejects |
 | `WarSimScript` | `Math.random()` (`WarSimScript.java:93` etc.) | local war-sim objective flips | **SUPPRESS** + replicate host objective ownership via `WORLD_DELTA(OBJECTIVE_OWNERSHIP)` (objectives are gen-time entities → ids match) |
 | `PunitiveExpeditionManager` | route seeds via `Misc.genRandomSeed()` | guest-local punitive expeditions | **SUPPRESS** — expedition fleets arrive via the normal Phase 9 NPC replication |
-| `FactionHostilityManager` | `new Random()` (line ~128) | guest-local war/peace rolls | **SUPPRESS** — host war/peace changes already flow through the Phase 12 faction-relations sync; residual divergence is only the hostility *intel* items (cosmetic, accepted) |
+| `FactionHostilityManager` | `new Random()` (line ~128) | guest-local war/peace rolls | **SUPPRESS** — host war/peace changes already flow through the Phase 12 faction-relations sync; residual divergence is only the hostility *intel* items (cosmetic, accepted; copied from the host since 2026-11-29, `CoopHostilities`) |
 | `PersonalFleet*` story-fleet scripts, SDF spawners (`SDFHegemony` etc.) | route seeds, time-derived | named story/SDF fleets | **SUPPRESS** — but note these class names do **not** end in the matched suffixes; verify at implementation time which of them the Phase 9 smoke test actually caught (diagnostic step below) |
 
 **Accepted divergences (document in `docs/starsector-runtime-limitations.md`, no code):**
@@ -1822,6 +1822,28 @@ the wire as `Float.toString` and back exactly. Two real gaps, both fixed:
   read-only copy of the host's colony crisis meter; only the host's game runs the meter, so there is
   one set of crises. Archon rule `coop.sharedCrisisMeter` (on by default), riding an optional
   `crisis` field on `EXPEDITION_WARNING`; guest page `CoopCrisisMeterIntel`. Live checks CM1 to CM3.
+- [x] **The host's NPC wars and Pather cells on the guest (2026-11-29).** william asked for the
+  guest's missing war entries and other gaps of that kind. Two suppressed managers caused them:
+  `FactionHostilityManager` left the guest no "Hostilities" entries (and vanilla's three opening wars,
+  restarted on every guest load, frozen there), and `LuddicPathBaseManager` left it no Pather cells,
+  so its colonies read one stability point above the host's. Both ride `EXPEDITION_WARNING` as
+  optional `hostilities` and `cells` sets (`CoopHostilities`, `CoopPatherCells`). Always on in a
+  session, with no rule, because they correct a divergence, as the expedition warnings do. william
+  then asked for the cells' sabotage too: each cell carries the host's last incident, stamped with
+  the host's clock; the guest takes it once (disruption to the host's end time; unrest and the feed
+  line only within 3 days). Still host-only: `TradeFleetDepartureIntel`, Nexerelin intel. Live
+  checks WS7 to WS12.
+- Other co-op mods' problems (2026-11-29, william: "do a broad online search for issues which seem to
+  affect other coop mods"). Read: RimWorld Multiplayer's FAQ, desync guide and issues; Skyrim
+  Together; Bannerlord Co-op, Nitrox and Kenshi co-op issues; Nebula (Dyson Sphere Program); a
+  Timberborn co-op guide. Already handled here: guest-side randomness, focus loss (PR #22), stuck
+  menus on disconnect, the speed key (WS3), duplicated world events on reload (the opening wars),
+  game version and mod mismatch, older saves (pairing and the state check). One gap fixed:
+  RimWorld's most cited desync, mismatched mod configs. `settings.json` was never compared, and
+  every mod merges into it; the content fingerprint gains a `rules` category over the values both
+  games apply to something shared (`SHARED_RULE_KEYS`), refusing with `content rules` and logging
+  `Coop shared rules:` on both sides. Decided not to fix: console and dev-mode world edits on the
+  guest (documented; cheat on the host). Live check WS13.
 
 ## Phase 17: Fleet Wipe — Harden the Vanilla Respawn for Coop
 
@@ -2493,6 +2515,8 @@ Implement Phase 21 from COOP_MP_IMPLEMENTATION_PLAN_V1.md. Build the multiplayer
 - Under `false` the host's `forceClearGuestKeyPauseIntent` path is a no-op by construction; keep the guest sending `PAUSE_INTENT(KEY)` on every press anyway (the no-sticky-bit rule) so flipping the option mid-session needs no resync.
 
 **Part B — guest-requested shared fast-forward (AND-of-intents):**
+
+> **Built differently on the Archon track (2026-11-29):** william's standing rule is that either player may decide, so guest fast-forward shipped as last-writer-wins, not AND: either player's key starts or stops it for both, with no pending state and no new message type. The guest's press rides `PAUSE_INTENT` with source `FAST_FORWARD` on the pause intents' `intentSeq` watermark, and the host writes the field (`CoopNetPump.tickFastForwardKeys`, `applyPauseIntent`). The same pass gave each player their own key mode back: `CoopFastForwardKeys` plays a hold on top of the forced toggle mode for a player whose own setting is hold. The AND design below is kept for the record; Part A is untouched.
 
 - **Polarity is the opposite of pause, by design:** pause is OR (either player can stop the world — stopping is safe); fast-forward is AND (both must consent to skip time — skipping is missable). `effectiveFastForward = hostFFIntent && guestFFIntent` (N-guest form: AND over the roster; `CoopPeerLink` capacity is 1 today, so one guest term). Free safety property: either player tapping off kills FF instantly. `coop.ff.disable` still pins everyone at 1x regardless of intents.
 - **Host side:** the host's Shift tap stops being vanilla input and becomes an intent. Intercept the `FAST_FORWARD` press edge in `CoopHostPauseInputListener` exactly as it does `GENERAL_PAUSE` today (consume the event, flip intent; rename the class since it then handles both keys). The field turns from input into output: `CoopFastForwardLock.writeFastForward(effective)` becomes the only writer on the host too, called from the pump's host tick before `CoopTimeLock.capture` reads it, so `TIME_SNAPSHOT.fastForward` keeps meaning "effective FF" and the guest mirror path is unchanged. Host FF intent resolves against *observed effective FF* — the same opposite-of-what-I-see rule that fixed the Phase 11 phantom-pause bug applies verbatim.

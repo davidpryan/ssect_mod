@@ -2,10 +2,12 @@ package coop.input;
 
 import com.fs.starfarer.api.campaign.listeners.CampaignInputListener;
 import com.fs.starfarer.api.input.InputEventAPI;
+import coop.time.CoopFastForwardKeys;
 import coop.time.CoopSharedPauseCoordinator;
 
 import java.util.List;
 import java.util.Objects;
+import java.util.function.BooleanSupplier;
 
 /**
  * Phase 11 host-side pause capture. The host is authoritative over the shared clock, so it must not
@@ -22,15 +24,35 @@ import java.util.Objects;
  *
  * <p>Unlike {@link CoopCampaignInputBlocker} (guest) this does not block world input or fast-forward;
  * the host plays normally apart from the pause-key capture.
+ *
+ * <p><b>Archon track: a hold-mode fast-forward key.</b> The session forces vanilla's toggle mode, so a
+ * host whose own setting is hold mode would get a tap. While {@code holdMode} answers true, the
+ * {@code FAST_FORWARD} press edge is consumed here (so vanilla does not flip the field) and recorded on
+ * {@link CoopFastForwardKeys}; the pump turns fast-forward on, and off again when the key is let go.
+ * In tap mode the press is left to vanilla's own toggle, as before.
  */
 public final class CoopHostPauseInputListener implements CampaignInputListener {
     private static final int INPUT_PRIORITY = Integer.MAX_VALUE;
     private static final String GENERAL_PAUSE = "GENERAL_PAUSE";
+    private static final String FAST_FORWARD = "FAST_FORWARD";
 
     private final CoopSharedPauseCoordinator pauseCoordinator;
+    private final CoopFastForwardKeys fastForwardKeys;
+    private final BooleanSupplier holdMode;
 
     public CoopHostPauseInputListener(CoopSharedPauseCoordinator pauseCoordinator) {
+        this(pauseCoordinator, null, () -> false);
+    }
+
+    /**
+     * @param fastForwardKeys where a hold-mode fast-forward press goes; null leaves the key to vanilla
+     * @param holdMode        whether this player works the fast-forward key as a hold
+     */
+    public CoopHostPauseInputListener(CoopSharedPauseCoordinator pauseCoordinator,
+                                      CoopFastForwardKeys fastForwardKeys, BooleanSupplier holdMode) {
         this.pauseCoordinator = Objects.requireNonNull(pauseCoordinator, "pauseCoordinator");
+        this.fastForwardKeys = fastForwardKeys;
+        this.holdMode = holdMode == null ? () -> false : holdMode;
     }
 
     @Override
@@ -41,11 +63,16 @@ public final class CoopHostPauseInputListener implements CampaignInputListener {
     @Override
     public void processCampaignInputPreCore(List<InputEventAPI> events) {
         for (InputEventAPI event : events) {
-            if (event.isConsumed() || !isPauseDownEdge(event)) {
+            if (event.isConsumed()) {
                 continue;
             }
-            pauseCoordinator.onHostPauseKey();
-            event.consume();
+            if (isPauseDownEdge(event)) {
+                pauseCoordinator.onHostPauseKey();
+                event.consume();
+            } else if (fastForwardKeys != null && isFastForwardDownEdge(event) && holdMode.getAsBoolean()) {
+                fastForwardKeys.recordPress(event.getEventValue());
+                event.consume();
+            }
         }
     }
 
@@ -60,6 +87,14 @@ public final class CoopHostPauseInputListener implements CampaignInputListener {
     private boolean isPauseDownEdge(InputEventAPI event) {
         try {
             return event.isControlDownEvent(GENERAL_PAUSE);
+        } catch (IllegalArgumentException ex) {
+            return false;
+        }
+    }
+
+    private boolean isFastForwardDownEdge(InputEventAPI event) {
+        try {
+            return event.isControlDownEvent(FAST_FORWARD);
         } catch (IllegalArgumentException ex) {
             return false;
         }

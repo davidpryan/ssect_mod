@@ -156,16 +156,19 @@ session exists, and three of those are visible immediately:
 
 ## Fast-forward
 
-Fast-forward works and both clocks move together, but the mod switches Starsector to toggle mode for
-the duration of a session, so Shift is a tap rather than a hold. Your own preference is restored when
-the session ends. The campaign speed multiplier is also forced to 2, the engine default, on both
+Fast-forward works for both of you and both clocks move together. Either player's fast-forward key
+sets the speed for both games, and the last press wins. Each of you keeps your own feel for the key:
+with vanilla's "speed up time is a toggle" ticked, Shift is a tap; without it (the vanilla default),
+time runs fast while you hold Shift and stops when you let go, and switching to another window
+counts as letting go. The campaign speed multiplier is forced to 2, the engine default, on both
 sides for the session, so a `campaignSpeedupMult` you raised in `settings.json` does not apply while
 you are playing together.
 
-Two edges to know about: leaving the campaign mid-session (exit to menu, load another save) leaves
-toggle mode on until the next session ends or you restart the game, and opening the vanilla settings
-menu during a session and clicking apply writes the forced value into your settings file. Neither
-breaks anything; both explain a "my Shift became a toggle" surprise.
+Underneath, the mod switches Starsector to toggle mode for the session and restores your own setting
+when it ends. Two edges come from that: leaving the campaign mid-session (exit to menu, load another
+save) leaves toggle mode on until the next session ends or you restart the game, and opening the
+vanilla settings menu during a session and clicking apply writes the forced value into your settings
+file. Neither breaks anything; both explain a "my Shift became a toggle" surprise.
 
 ## While your partner is in a menu
 
@@ -360,9 +363,25 @@ When the game drops a queued construction it can no longer build, it refunds the
 keeps half, so the shared wallet gets the refund back once (with separate wallets, each of you gets
 half).
 
-The guest has no hostile-activity meter. Its own copy predicted nothing real, because the fleets it
-would have spawned are suppressed, so the mod ends it. The co-op expedition warning, the one with a
-countdown, is the entry that shows the fleets actually coming, on both screens.
+Colony crises are the host's. The guest's game runs no crisis meter of its own, because the fleets
+it would have sent are held back; with the host's **Colony crisis meter for the guest** option (on
+with Archon mode) the guest sees a read-only copy of the host's. The co-op expedition warning, the
+one with a countdown, shows the fleets actually coming, on both screens.
+
+Luddic Path cells are the host's too. Cells the host's game plants on a market, your colonies
+included, appear on the guest's within a few seconds, with the same "Active Luddic Path cells"
+condition, the same stability cost and the same intel entry, and they go when the host's go. What
+the cells do is rolled on the host's game and copied to the guest's: a sabotage disrupts the same
+industry for the same days on both, a successful attack costs the same stability on both, and both
+of you get the "Incident" or "Incident Averted" line. A guest who was away when it happened gets the
+disruption and the entry's "Recent events", but not the stability cost, which the host's game has
+already started to wear off.
+
+**NPC wars on the intel screen.** When two NPC factions go to war on the host's game, the guest gets
+the same "Hostilities" entry under the same tab, and "Hostilities Ended" when they make peace. A few
+entries still appear on the host's screen only: an important trade fleet's departure notice and
+Nexerelin's entries (see Nexerelin). The monthly income report is each game's own reckoning, so
+its colony lines can differ by the shortage drift above, and the fleet lines are each player's own.
 
 **Bar offers.** The same offers appear for both of you, from the same people, for the same
 commodities, at different tonnage and different pay. The wire carries the offer's seed and each game
@@ -418,6 +437,16 @@ on save when the last roll is over 30 days old, and the two of you save at diffe
 converges them. Right after a guest opens a market, mercenary captains and their levels can differ for
 the second or two before the host's snapshot lands.
 
+**Console Commands and dev mode: cheat on the host's game.** What the host changes with a console
+command or in dev mode reaches the guest the way any other change does: a fleet the host spawns
+appears on the guest's map, a relation the host sets is copied over. On the guest's game, money,
+experience and story points work too, because every change to the shared wallet and pools is copied
+to the other player once, however it happened; ships and cargo the guest adds to their own fleet stay
+theirs. Changes to the shared world made on the guest do not stick. A fleet the guest spawns is
+removed at once, because the guest's game keeps only the host's fleets; a relation the guest changes
+is put back by the once-a-minute check; and any other world edit (a market, a planet, a condition)
+stays on the guest's computer, where the host never sees it.
+
 **Two abilities behave slightly differently for the guest.** An interdiction pulse the guest fires
 charges its reputation cost when the charge-up starts rather than when the pulse lands, and only for
 the fleets the guest's own game could see at the time. And a distress call the guest makes brings the
@@ -434,13 +463,15 @@ background window that is still visible runs its clock slow and looks from the o
 other client running fast. Keep both windows visible and the drift pulls back together within a
 minute.
 
-Minimising a window is a harder stop than a slow clock: that game stops advancing frames entirely,
-and the other side hears nothing from it. After about 15 seconds of silence the other side declares
+Minimising a window or switching to another app does not stop the game. Vanilla freezes a paused
+game whose window is not active, and the shared pause often has you paused, so the mod turns that off
+for co-op launches and a background game keeps talking to your partner. If a game does stop for
+another reason, the other side hears nothing from it, and after about 15 seconds of silence declares
 the link dead: a guest sees `Connection to <name> lost`, a host sees the `disconnected, holding the
 game` dialog, and either way its world is held paused (see "When the link drops" in `CONNECT.md`).
-Restoring the window resumes the stalled game on its own within a few seconds, with nothing rolled
-back. This holds for either role: a minimised host stalls the guest's session and a minimised guest
-stalls the host's. Fullscreen is where it was observed; whether windowed mode avoids it is untested.
+Bringing the window back resumes the stalled game on its own within a few seconds, with nothing
+rolled back. Not yet checked live: minimising from fullscreen on Windows, and macOS slowing a hidden
+window to save power (App Nap).
 
 ## Networking
 
@@ -451,7 +482,7 @@ password stops strangers from joining an open port; it is a gate, not encryption
 One guest. The wire format can carry more and the setting exists, but any value other than 1 is
 clamped back to 1 with a warning, because the gameplay side of a third player is not built.
 
-A minimised window looks like the link going dead, not the clock running slow. See Clocks, above.
+A game that stops running looks like the link going dead, not the clock running slow. See Clocks, above.
 
 The 60 second reconnect wait, and every five-minute extension of it up to the thirty minute ceiling,
 ends for whoever clears the lobby password first. The host runs the password gate on an incoming

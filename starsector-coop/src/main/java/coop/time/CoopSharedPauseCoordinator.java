@@ -130,6 +130,20 @@ public final class CoopSharedPauseCoordinator {
         return true;
     }
 
+    /**
+     * Archon track: whether a guest fast-forward request with this {@code seq} is fresh. It shares the
+     * guest's one intent counter and this one watermark, for the same reason the two pause sources
+     * do. The speed itself is not kept here: the host writes it straight onto its own game, and
+     * {@code TIME_SNAPSHOT} carries it back, so there is no second copy to fall out of step.
+     */
+    public synchronized boolean acceptGuestFastForwardIntent(long seq) {
+        if (seq <= appliedGuestSeq) {
+            return false;
+        }
+        appliedGuestSeq = seq;
+        return true;
+    }
+
     public synchronized boolean guestKeyPauseIntent() {
         return guestKeyPauseIntent;
     }

@@ -1,6 +1,7 @@
 package coop.input;
 
 import com.fs.starfarer.api.input.InputEventAPI;
+import coop.time.CoopFastForwardKeys;
 import coop.time.CoopSharedPauseCoordinator;
 import org.junit.jupiter.api.Test;
 
@@ -8,6 +9,7 @@ import java.lang.reflect.Proxy;
 import java.util.List;
 import java.util.Set;
 
+import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -181,6 +183,35 @@ class CoopCampaignInputBlockerTest {
         assertTrue(pauseHeld.consumed);
     }
 
+    @Test
+    void guestFastForwardDownEdgeRecordsAPressWithItsKeyAndStillConsumes() {
+        CoopSharedPauseCoordinator coordinator = new CoopSharedPauseCoordinator();
+        CoopFastForwardKeys keys = new CoopFastForwardKeys();
+        CoopCampaignInputBlocker blocker = new CoopCampaignInputBlocker(coordinator, keys);
+        RecordingInputEvent fastForwardDown = new RecordingInputEvent(
+                "FAST_FORWARD", true, true, false, Set.of("GENERAL_PAUSE", "FAST_FORWARD"));
+
+        blocker.processCampaignInputPreCore(List.of(fastForwardDown.proxy()));
+
+        // Recorded for the pump to send to the host; consumed so vanilla never speeds the guest up
+        // on its own.
+        assertEquals(42, keys.heldKeyCode());
+        assertEquals(Boolean.TRUE, keys.tick(CoopFastForwardKeys.Mode.TAP, false, true));
+        assertTrue(fastForwardDown.consumed);
+        assertFalse(coordinator.consumeGuestKeyPress(), "a speed press is not a pause press");
+    }
+
+    @Test
+    void guestFastForwardIsOnlySwallowedWithoutTheKeyState() {
+        CoopCampaignInputBlocker blocker = new CoopCampaignInputBlocker(new CoopSharedPauseCoordinator());
+        RecordingInputEvent fastForwardDown = new RecordingInputEvent(
+                "FAST_FORWARD", true, true, false, Set.of("GENERAL_PAUSE", "FAST_FORWARD"));
+
+        blocker.processCampaignInputPreCore(List.of(fastForwardDown.proxy()));
+
+        assertTrue(fastForwardDown.consumed);
+    }
+
     private static final class RecordingInputEvent {
         private final String controlName;
         private final boolean activated;
@@ -267,6 +298,9 @@ class CoopCampaignInputBlockerTest {
                             }
                             case "isKeyboardEvent" -> {
                                 return keyboardEvent;
+                            }
+                            case "getEventValue" -> {
+                                return 42;
                             }
                             default -> throw new UnsupportedOperationException(method.getName());
                         }
