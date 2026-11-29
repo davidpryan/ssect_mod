@@ -417,6 +417,13 @@ public final class CoopCampaignReplicator
             adminShare));
     private long lastFactionSharePollMillis;
     private boolean productionHoldRegistered;
+
+    // Archon track (coop.nexerelinCompat): both players can do every Nexerelin action, and each one
+    // happens once. The guest's choice rides COLONY_MGMT under its own "nex" field
+    // (CoopMessages.nexAction) to the host, whose game carries it out; see CoopNexActions.
+    private final coop.compat.nex.CoopNexActions nexActions = coop.compat.nex.CoopNexActions.live(
+            CoopCampaignReplicator::treasuryShared, id -> marketIds.toWire(id), id -> marketIds.toLocal(id),
+            this::sendNexAction);
     /** Splits an engine-aborted construction's refund, which both engines pay. */
     private final CoopConstructionRefunds constructionRefunds =
             new CoopConstructionRefunds(new CoopFactionShareLive.Refunds());
@@ -603,6 +610,7 @@ public final class CoopCampaignReplicator
         // wins on reconnect), and the guest's month-end production hold needs the same listener
         // manager. The hold does nothing on the host, or with coop.sharedProduction off.
         factionShare.start();
+        nexActions.rearm();
         designEngine.clearCache();
         lastFactionSharePollMillis = 0L;
         constructionRefunds.reset();
@@ -692,6 +700,7 @@ public final class CoopCampaignReplicator
         }
         productionHoldRegistered = false;
         factionShare.reset();
+        nexActions.clear();
         designEngine.clearCache();
         lastFactionSharePollMillis = 0L;
         constructionRefunds.reset();
@@ -4766,6 +4775,23 @@ public final class CoopCampaignReplicator
     }
 
     private void handleColonyMgmt(CoopMessages.Message message) {
+        // Archon track: a Nexerelin action record rides this type under its own field, as the
+        // shared-faction report does below; neither is a colony edit, so both are routed first.
+        String nex = CoopMessages.optionalPayloadString(message, CoopMessages.NEX_ACTION_FIELD, null);
+        if (nex != null) {
+            if (CoopNexCompat.enabled()) {
+                replayGuard.begin();
+                try {
+                    nexActions.receive(nex, isHost());
+                } finally {
+                    replayGuard.end();
+                }
+            } else {
+                CoopLog.warn(CoopCampaignReplicator.class, "Coop dropped a Nexerelin action record: "
+                        + CoopNexCompat.KEY + " is off here");
+            }
+            return;
+        }
         // Archon track: a shared-faction report rides this type under its own field and is not a
         // colony edit at all. Routed first, so it never reaches the colony decoder.
         String share = CoopMessages.optionalPayloadString(message, CoopMessages.FACTION_SHARE_FIELD, null);
@@ -6139,6 +6165,7 @@ public final class CoopCampaignReplicator
         stateTracker.reset();
         storageUnlockSync.reset();
         commissionSync.reset();
+        nexActions.rearm();
         if (CoopNexCompat.enabled() && isActive()) {
             npcMarketSync.rearm(isHost());
         }
@@ -6254,6 +6281,26 @@ public final class CoopCampaignReplicator
         }
     }
 
+    /**
+     * Archon track ({@code coop.nexerelinCompat}): the guest sends the Nexerelin actions its dialogs
+     * and agents queued; the host sends its alliances and governed colonies when they change. Here
+     * beside the commission because, like it, it must run with the player parked in hyperspace.
+     */
+    private void sendNexAction(String record) {
+        send(CoopMessages.nexAction(session.sessionId(), service.nextSeq(), now(), record));
+    }
+
+    private void tickNexActions() {
+        if (!CoopNexCompat.enabled()) {
+            return;
+        }
+        try {
+            nexActions.tick(isHost(), now());
+        } catch (RuntimeException | LinkageError ex) {
+            CoopLog.warn(CoopCampaignReplicator.class, "Coop Nexerelin actions tick failed", ex);
+        }
+    }
+
     /** Vanilla colony-deciv hook; the only capture point for {@link CoopWorldDelta.Kind#DECIV}. */
     private final class DecivCapture implements ColonyDecivListener {
         @Override
@@ -6284,6 +6331,7 @@ public final class CoopCampaignReplicator
         // the player's fleet parked in hyperspace, and the salvage scan below returns early there.
         tickStorageUnlock();
         tickCommission();
+        tickNexActions();
         long nowMillis = now();
         if (!shouldScanSalvage(lastSalvageScanMillis, nowMillis)) {
             return;

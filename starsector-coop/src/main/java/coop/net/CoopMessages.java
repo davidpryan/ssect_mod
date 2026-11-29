@@ -1406,6 +1406,21 @@ public final class CoopMessages {
     public static final String FACTION_SHARE_FIELD = "share";
 
     /**
+     * Archon track: one Nexerelin action record ({@code coop.compat.nex.CoopNexActionRecord}): a
+     * guest's request for the host's game to carry an action out, the host's answer, or the host's
+     * alliances and governed colonies. Rides {@code COLONY_MGMT} under its own {@code nex} field, as
+     * {@link #factionShare} does under {@code share}, for the same reliability; the replicator routes
+     * it before it reads {@code mgmt}.
+     */
+    public static Message nexAction(String sessionId, long seq, long sentAtMillis, String record) {
+        return new Message(Type.COLONY_MGMT, requireText(sessionId, "sessionId"), seq, sentAtMillis,
+                "{\"" + NEX_ACTION_FIELD + "\":\"" + escapeJson(requireText(record, "record")) + "\"}");
+    }
+
+    /** The {@code COLONY_MGMT} payload field that carries a {@link #nexAction} record. */
+    public static final String NEX_ACTION_FIELD = "nex";
+
+    /**
      * Phase 24 milestone 3: the host's canonical colony net for a finished economy month (reliable
      * TCP, host&rarr;guest). <b>Carries no money.</b> Credits are per-player local state and are never
      * transferred: both engines run the same replicated colonies, each pays its own player the full

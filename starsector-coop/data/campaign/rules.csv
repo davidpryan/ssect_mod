@@ -219,7 +219,10 @@ gaDevMenuOption,PopulateOptions,"$id == station_galatia_academy
 $global.isDevMode
 !$global.coopIsGuest",SetOptionColor gaDev_optionsMenu gray,,200:gaDev_optionsMenu:>> (dev) GA test options,
 ,,,,,,
-"# (5) FACTION COMMISSIONS, OFF ON THE GUEST. Same flag as section (4).",,,,,,
+"# (5) FACTION COMMISSIONS: SENT TO THE HOST FROM THE GUEST, OR OFF THERE. Same flag as section (4).",,,,,,
+"# With co-op's Nexerelin support on (coop.nexerelinCompat, part of Archon mode), the guest keeps",,,,,,
+"# both options and section (6) sends its accept or resign to the host's game, which signs or ends",,,,,,
+"# the one commission for both; $global.coopNexForward says so. Without it, the remover below.",,,,,,
 "# A commission is run by a FactionCommissionIntel: it is registered as a sector script and a",,,,,,
 "# listener, it pays the monthly salary, it posts and settles commission bounties, and it undoes",,,,,,
 "# its own reputation changes when the commission ends. None of that is on the wire, and a",,,,,,
@@ -250,5 +253,109 @@ $global.isDevMode
 "# a Nexerelin new game that starts the guest already commissioned.",,,,,,
 ,,,,,,
 coopGuestNoCommissionOpts,PopulateOptions,"$isPerson
-$global.coopIsGuest","RemoveOption cmsn_askCommission
+$global.coopIsGuest
+!$global.coopNexForward","RemoveOption cmsn_askCommission
 RemoveOption cmsn_resignCommission",,,
+,,,,,,
+# (6) NEXERELIN ACTIONS AND COMMISSIONS ON THE GUEST GO TO THE HOST'S GAME (coop.nexerelinCompat).,,,,,,
+"# william (2026-11-29): both players can do every action, and none happens twice. The guest does",,,,,,
+"# not run Nexerelin's alliance, diplomacy, colony and fleet managers; the host does. So on the guest",,,,,,
+"# only ($global.coopIsGuest and $global.coopNexForward, which coop.compat.nex.CoopNexCompat sets),",,,,,,
+# each row below wins over Nexerelin's own row for the same choice (score:100) and runs co-op's,,,,,,
+"# CoopNexAction command, which sends the choice to the host's game (coop.compat.nex.CoopNexActions).",,,,,,
+# The host's game carries it out with Nexerelin's own code; the result reaches the guest as market,,,,,,
+"# owners, relations, credits, fleets, the commission, and co-op's copy of alliances and governed",,,,,,
+# colonies. The rest of each row repeats what Nexerelin's row does after its command.,,,,,,
+"# Rows that also run Nexerelin's command first (stabilize, take temporary control, donate an",,,,,,
+"# administrator) change the guest's own copy too; the host applies only the market part, so",,,,,,
+# nothing is paid or reputed twice. The host never matches a row here: the guest flag is first.,,,,,,
+"# CoopNexAction startsWith replaces Nexerelin's Nex_OptionStartsWith so the rows also load, and do",,,,,,
+"# nothing, in a game without Nexerelin.",,,,,,
+,,,,,,
+coopNexAllianceJoin,DialogOptionSelected,"$global.coopIsGuest
+$global.coopNexForward score:100
+$option == exerelinJoinAlliance","CoopNexAction alliance.join
+FireAll ExerelinMarketSpecialInitialize",,,
+coopNexAllianceInvite,DialogOptionSelected,"$global.coopIsGuest
+$global.coopNexForward score:100
+$option == exerelinInviteToAlliance","CoopNexAction alliance.invite
+FireAll ExerelinMarketSpecialInitialize",,,
+coopNexAllianceMerge,DialogOptionSelected,"$global.coopIsGuest
+$global.coopNexForward score:100
+$option == exerelinMergeAlliance","CoopNexAction alliance.merge
+FireAll ExerelinMarketSpecialInitialize",,,
+coopNexAllianceMergeReverse,DialogOptionSelected,"$global.coopIsGuest
+$global.coopNexForward score:100
+$option == exerelinMergeAllianceReverse","CoopNexAction alliance.mergeReverse
+FireAll ExerelinMarketSpecialInitialize",,,
+coopNexAllianceForm,DialogOptionSelected,"$global.coopIsGuest
+$global.coopNexForward score:100
+$option == exerelinFormAlliance","CoopNexAction alliance.form
+FireAll ExerelinMarketSpecialInitialize",,,
+coopNexAllianceLeave,DialogOptionSelected,"$global.coopIsGuest
+$global.coopNexForward score:100
+$option == exerelinLeaveAlliance","CoopNexAction alliance.leave
+FireAll ExerelinMarketSpecialInitialize",,,
+coopNexBuyColony,DialogOptionSelected,"$global.coopIsGuest
+$global.coopNexForward score:100
+$option == nex_buyColony_confirm","FireBest Nex_BuyColonyConfirmDialog
+CoopNexAction colony.buy
+FireAll PopulateOptions",,,
+coopNexCedeColony,DialogOptionSelected,"$global.coopIsGuest
+$global.coopNexForward score:100
+$option == nex_cedeColony_confirm","FireBest Nex_CedeColonyConfirmDialog
+CoopNexAction colony.cede
+FireAll PopulateOptions",,,
+coopNexTransferMarket,DialogOptionSelected,"$global.coopIsGuest
+$global.coopNexForward score:100
+CoopNexAction startsWith nex_transferMarket_","CoopNexAction colony.transfer
+FireAll Nex_MarketPostTransfer",,,
+coopNexTransferAndGovern,DialogOptionSelected,"$global.coopIsGuest
+$global.coopNexForward score:100
+$option == nex_transferMarketAndGovern","CoopNexAction colony.transferAndGovern
+FireAll Nex_MarketPostTransfer",,,
+coopNexGrantAutonomy,DialogOptionSelected,"$global.coopIsGuest
+$global.coopNexForward score:100
+$option == nex_grantAutonomy_confirm","CoopNexAction autonomy.grant
+FireAll PopulateOptions",,,
+coopNexRevokeAutonomy,DialogOptionSelected,"$global.coopIsGuest
+$global.coopNexForward score:100
+$option == nex_revokeAutonomy_confirm","CoopNexAction autonomy.revoke
+FireAll PopulateOptions",,,
+coopNexSuspendAutonomy,DialogOptionSelected,"$global.coopIsGuest
+$global.coopNexForward score:100
+$option == nex_suspendAutonomy","Nex_GrantAutonomy suspend
+CoopNexAction autonomy.suspend
+FireAll PopulateOptions",,,
+coopNexSuspendAutonomyRemote,DialogOptionSelected,"$global.coopIsGuest
+$global.coopNexForward score:100
+CoopNexAction startsWith nex_suspendAutonomyRemote_","CoopNexAction autonomy.suspend
+Nex_RemoteSuspendAutonomy select",,,
+coopNexDonateAdmin,DialogOptionSelected,"$global.coopIsGuest
+$global.coopNexForward score:100
+CoopNexAction startsWith nex_donateAdmin_select_","CoopNexAction admin.donate
+Nex_DonateAdmin transfer",,cutCommLink:Cut the comm link,
+coopNexStabilize,DialogOptionSelected,"$global.coopIsGuest
+$global.coopNexForward score:100
+$option == nex_stabilizePackage_proceed","Nex_StabilizePackage proceed
+CoopNexAction stabilize
+FireAll PopulateOptions",,,
+coopNexFleetRequest,DialogOptionSelected,"$global.coopIsGuest
+$global.coopNexForward score:100
+$option == nex_fleetRequest_proceed","CoopNexAction fleet.request
+SetShortcut exerelinMarketSpecial ESCAPE",,"nex_fleetRequest_main:Continue
+exerelinMarketSpecial:Exit",
+coopNexCommissionAccept,DialogOptionSelected,"$global.coopIsGuest
+$global.coopNexForward score:100
+$option == cmsn_accept","FireBest CMSNTextWelcomePart1
+CoopNexAction commission.accept
+UpdateMemory
+FireBest CMSNTextWelcomePart2
+FireAll PopulateOptions",,,
+coopNexCommissionResignConfirm,PopulateOptions,"$isPerson
+$global.coopIsGuest
+$global.coopNexForward","CoopNexAction confirm cmsn_resignCommission ""Resign the commission? Your partner's game ends it for both of you, with the usual reputation loss.""",,,
+coopNexCommissionResign,DialogOptionSelected,"$global.coopIsGuest
+$global.coopNexForward score:100
+$option == cmsn_resignCommission","CoopNexAction commission.resign
+FireAll PopulateOptions",,,

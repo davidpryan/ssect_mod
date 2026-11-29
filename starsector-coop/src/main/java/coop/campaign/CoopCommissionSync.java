@@ -31,7 +31,10 @@ import coop.util.CoopLog;
  * {@link CoopStoryChainGate#GUEST_RULE_CONDITION}'s flag, that removes {@code cmsn_askCommission} and
  * {@code cmsn_resignCommission} on the guest. It removes the options rather than replacing the rows
  * that add them, because Nexerelin ships rows with the same ids and a replacement would have
- * dropped Nexerelin's own commission checks on the host as well. Resigning is gated for the same
+ * dropped Nexerelin's own commission checks on the host as well. With Nexerelin support on, that row
+ * stands down and co-op's own rows send the guest's accept or resign to the host's game instead
+ * ({@code coop.compat.nex.CoopNexActions}), which signs or resigns there, so the intel still exists on
+ * the host alone and this class mirrors the result. Resigning is gated for the same
  * reason as signing: the flag this class writes makes {@code Commission hasFactionCommission} true
  * on the guest, so vanilla would have offered a guest the option to resign a commission that
  * belongs to the host's intel, and unset the mirrored key. The one path that is not a dialog, a

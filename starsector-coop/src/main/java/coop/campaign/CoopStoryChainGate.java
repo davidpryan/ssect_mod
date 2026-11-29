@@ -15,8 +15,9 @@ import coop.util.CoopLog;
  * {@link CoopCommissionSync} for why a guest must not sign or resign one of its own: there the CSV
  * adds one row of its own that runs only on a guest and removes both options, because Nexerelin
  * ships its own rows under the vanilla ids and a replacement would drop Nexerelin's version on the
- * host too. {@link #GUEST_GATED_OPTIONS} names the options that vanish, for the log line and for
- * {@code CoopRulesFileTest}.
+ * host too. With Nexerelin support on, that row stands down and the guest's choice is sent to the
+ * host's game instead ({@code coop.compat.nex.CoopNexActions}). {@link #GUEST_GATED_OPTIONS} names
+ * the options that vanish, for the log line and for {@code CoopRulesFileTest}.
  *
  * <p><b>Why.</b> The Galatia Academy story chain — {@code GAIntro}, {@code GAIntro2},
  * {@code GATalkToBaird}, {@code GAKallichore}, {@code GAFindingCoureuse}, {@code GAProjectZiggurat},
@@ -102,7 +103,8 @@ public final class CoopStoryChainGate {
                     "Guest launch: the Galatia Academy story chain is off on this client, and so are"
                             + " the faction-commission dialog options "
                             + String.join(", ", GUEST_GATED_OPTIONS)
-                            + " (the host signs; CoopCommissionSync mirrors it here)");
+                            + " (the host signs; CoopCommissionSync mirrors it here). With Nexerelin"
+                            + " support on they stay, and the host's game carries out the choice");
         } else {
             // Not set-to-false: see the class note. Unset on a save that never carried the key is a
             // no-op, which is the overwhelmingly common case (host, and solo launches).
