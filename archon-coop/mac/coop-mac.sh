@@ -812,7 +812,6 @@ PY
   say "Make a new pack after every install here, so the two games stay the same."
 }
 
-# Both copies' logs and recordings, in one zip on the Desktop, ready to drag into a chat.
 # The newest test run's report folder (coop-mac.sh drive writes ./coopbot-reports/drive-<time>), or nothing.
 newest_run_report() {
   local d newest
@@ -835,6 +834,8 @@ copy_run_report() {
   done
 }
 
+# Both copies' logs and recordings, and the newest run report, in one zip on the Desktop, ready to
+# drag into a chat.
 collect_logs() {
   local host="${1:-$HOST_APP}" guest="${2:-$GUEST_APP}" base="$HOME/Desktop/coop-logs" dir zip run
   [ -f "$BOT" ] || die "the test bot is missing from this checkout ($BOT). Run git pull"
