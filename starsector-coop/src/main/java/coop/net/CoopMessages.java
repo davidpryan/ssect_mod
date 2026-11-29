@@ -1439,8 +1439,20 @@ public final class CoopMessages {
      */
     public static Message expeditionWarning(String sessionId, long seq, long sentAtMillis,
                                             String encodedSet) {
+        return expeditionWarning(sessionId, seq, sentAtMillis, encodedSet, "");
+    }
+
+    /**
+     * The same message with the host's colony crisis meter under {@code crisis}
+     * ({@code coop.colony.CoopCrisisMeter#encode}, Archon rule {@code coop.sharedCrisisMeter}). The
+     * empty string means no meter and clears the guest's read-only page; a message without the field
+     * (an older host) reads as the empty string too.
+     */
+    public static Message expeditionWarning(String sessionId, long seq, long sentAtMillis,
+                                            String encodedSet, String crisis) {
         return new Message(Type.EXPEDITION_WARNING, requireText(sessionId, "sessionId"), seq, sentAtMillis,
-                "{\"warnings\":\"" + escapeJson(encodedSet == null ? "" : encodedSet) + "\"}");
+                "{\"warnings\":\"" + escapeJson(encodedSet == null ? "" : encodedSet)
+                        + "\",\"crisis\":\"" + escapeJson(crisis == null ? "" : crisis) + "\"}");
     }
 
     /**

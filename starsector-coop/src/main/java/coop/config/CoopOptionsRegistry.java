@@ -334,6 +334,11 @@ public final class CoopOptionsRegistry {
     /** Archon track: a contact either player develops is the other's contact too. */
     public static final String SHARED_CONTACTS = "coop.sharedContacts";
     /**
+     * Archon track: the guest sees a read-only copy of the host's colony crisis meter
+     * ({@code coop.colony.CoopCrisisMeter}). Read on the host; the guest shows what arrives.
+     */
+    public static final String SHARED_CRISIS_METER = "coop.sharedCrisisMeter";
+    /**
      * Archon track, Listen in: while one player is in a conversation, the other can open a read-only
      * copy of it and watch it live, and point at an option ({@code coop.convo.CoopConvo}). Read on
      * both sides; the guest follows the host's value.
@@ -643,6 +648,13 @@ public final class CoopOptionsRegistry {
                         + " market (suspended when that would go over the other's contact limit)."
                         + " Priority and suspension stay each player's own, and so does losing a contact."
                         + " false keeps separate contacts."
+                        + " In force only while Archon mode (coop.archonMode) is on."));
+        options.add(boolOption(SHARED_CRISIS_METER, Tier.POLICY, "true", "Archon track",
+                "within a few seconds", ApplyBoundary.IMMEDIATE,
+                "true shows the guest a read-only copy of the host's colony crisis meter for the shared"
+                        + " colonies (progress, what is coming, the factors and the hardest-hit systems)."
+                        + " The crises still run only in the host's game. false shows the guest only the"
+                        + " warnings for attacks on the way."
                         + " In force only while Archon mode (coop.archonMode) is on."));
         options.add(boolOption(LISTEN_IN, Tier.POLICY, "true", "Archon track",
                 "immediately", ApplyBoundary.IMMEDIATE,
