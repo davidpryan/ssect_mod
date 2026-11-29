@@ -34,6 +34,7 @@ public final class JointHooks {
     private static Consumer<Outbound> sink = message -> { };
     private static Supplier<String> partnerName = () -> "";
     private static java.util.function.BooleanSupplier partnerSameComputer = () -> false;
+    private static java.util.function.LongSupplier partnerSilence = () -> -1L;
     private static Consumer<Boolean> followToggle;
     private static java.util.function.BooleanSupplier followActive;
     private static Predicate<String> doctrineWriter;
@@ -89,6 +90,14 @@ public final class JointHooks {
      */
     public static void setPartnerSameComputer(java.util.function.BooleanSupplier sameComputer) {
         partnerSameComputer = sameComputer == null ? () -> false : sameComputer;
+    }
+
+    /**
+     * How long since anything arrived from the partner, in millis, or negative when that cannot be
+     * measured (no session, or inbound reading paused). Read by {@link JointPilotDropWatch}.
+     */
+    public static void setPartnerSilence(java.util.function.LongSupplier silenceMillis) {
+        partnerSilence = silenceMillis == null ? () -> -1L : silenceMillis;
     }
 
     /**
@@ -306,6 +315,15 @@ public final class JointHooks {
         }
     }
 
+    /** {@link #setPartnerSilence}'s answer; -1 with no wiring or any error. */
+    public static long partnerSilenceMillis() {
+        try {
+            return partnerSilence.getAsLong();
+        } catch (RuntimeException ex) {
+            return -1L;
+        }
+    }
+
     public static void send(String type, String body) {
         try {
             sink.accept(new Outbound(type, body));
@@ -373,6 +391,7 @@ public final class JointHooks {
         sink = message -> { };
         partnerName = () -> "";
         partnerSameComputer = () -> false;
+        partnerSilence = () -> -1L;
         followToggle = null;
         followActive = null;
         doctrineWriter = null;

@@ -129,19 +129,73 @@ class CoopFastForwardLockTest {
     }
 
     @Test
-    void restoreDefaultsPutsBackTheRememberedToggleAndTheEngineDefaultMultiplier() {
+    void restoreDefaultsPutsBackTheRememberedToggleAndThePlayersOwnMultiplier() {
         FakeHandles handles = new FakeHandles(false, true);
         FakeMult mult = new FakeMult(1f);
         CoopFastForwardLock lock = new CoopFastForwardLock(() -> handles, mult, false);
 
         lock.enforceSessionState();
         assertTrue(handles.toggle);
+        assertEquals(CoopFastForwardLock.SESSION_MULT, mult.value);
 
         lock.restoreDefaults();
 
         assertFalse(handles.toggle, "the player had hold mode; the session must not keep toggle mode");
         assertEquals(List.of(true, false), handles.toggleWrites);
+        assertEquals(1f, mult.value, "the player's own multiplier comes back, not the engine's 2");
+    }
+
+    @Test
+    void aRaisedMultiplierFromSettingsJsonComesBackWhenTheSessionEnds() {
+        // Another co-op mod lists this as a known leak: the session's forced speed outlived it.
+        FakeHandles handles = new FakeHandles(false, false);
+        FakeMult mult = new FakeMult(4f);
+        CoopFastForwardLock lock = new CoopFastForwardLock(() -> handles, mult, false);
+
+        lock.enforceSessionState();
+        lock.enforceSessionState();
         assertEquals(CoopFastForwardLock.SESSION_MULT, mult.value);
+
+        lock.restoreDefaultsIfEnforcing();
+        assertEquals(4f, mult.value);
+
+        // A second session in the same game reads the player's value again, not the forced one.
+        lock.enforceSessionState();
+        lock.restoreDefaultsIfEnforcing();
+        assertEquals(4f, mult.value);
+    }
+
+    @Test
+    void aMultiplierThatCannotBeReadRestoresTheEngineDefault() {
+        FakeHandles handles = new FakeHandles(false, false);
+        FakeMult mult = new FakeMult(3f);
+        mult.throwOnRead = true;
+        CoopFastForwardLock lock = new CoopFastForwardLock(() -> handles, mult, false);
+
+        lock.enforceSessionState();
+        mult.throwOnRead = false;
+        mult.value = 7f;
+        lock.restoreDefaults();
+
+        assertEquals(CoopFastForwardLock.SESSION_MULT, mult.value);
+    }
+
+    @Test
+    void aSessionLeftForAnotherSaveGivesTheTogglePreferenceBackBeforeTheNextLockReadsIt() {
+        // CoopModPlugin.tearDownPreviousPump restores the outgoing lock. Before it did, the next
+        // pump's lock read the still-forced toggle as the player's own preference and kept toggle
+        // mode on for good.
+        FakeHandles handles = new FakeHandles(false, false);
+        CoopFastForwardLock outgoing = new CoopFastForwardLock(() -> handles, new FakeMult(2f), false);
+        outgoing.enforceSessionState();
+        assertTrue(handles.toggle);
+
+        outgoing.restoreDefaultsIfEnforcing(); // the teardown
+        CoopFastForwardLock next = new CoopFastForwardLock(() -> handles, new FakeMult(2f), false);
+        next.enforceSessionState();
+        next.restoreDefaultsIfEnforcing();
+
+        assertFalse(handles.toggle, "hold mode, the player's own choice, survives the second session");
     }
 
     @Test
@@ -248,6 +302,7 @@ class CoopFastForwardLockTest {
     private static final class FakeMult implements CoopFastForwardLock.MultSetting {
         private float value;
         private int writes;
+        private boolean throwOnRead;
 
         private FakeMult(float value) {
             this.value = value;
@@ -255,6 +310,9 @@ class CoopFastForwardLockTest {
 
         @Override
         public float read() {
+            if (throwOnRead) {
+                throw new IllegalStateException("settings not ready");
+            }
             return value;
         }
 

@@ -164,11 +164,11 @@ counts as letting go. The campaign speed multiplier is forced to 2, the engine d
 sides for the session, so a `campaignSpeedupMult` you raised in `settings.json` does not apply while
 you are playing together.
 
-Underneath, the mod switches Starsector to toggle mode for the session and restores your own setting
-when it ends. Two edges come from that: leaving the campaign mid-session (exit to menu, load another
-save) leaves toggle mode on until the next session ends or you restart the game, and opening the
-vanilla settings menu during a session and clicking apply writes the forced value into your settings
-file. Neither breaks anything; both explain a "my Shift became a toggle" surprise.
+Underneath, the mod switches Starsector to toggle mode for the session and puts back your own toggle
+setting and speed multiplier when it ends, including when you leave the campaign mid-session (exit to
+menu, load another save). One edge remains: opening the vanilla settings menu during a session and
+clicking apply writes the forced toggle value into your settings file. It breaks nothing, and it
+explains a "my Shift became a toggle" surprise.
 
 ## While your partner is in a menu
 
@@ -307,9 +307,10 @@ appears on your partner's map for them to pick up.
 **Storage is one locker, at every market that has one.** Whichever of you pays the 5000 credits opens
 that market's storage for both, and from then on what one of you parks the other can take out. A ship
 comes back the way it went in: refit, weapon groups, hull damage, modules. Two things follow from
-sharing it. Each game bills its own monthly storage fee against the same contents, so one locker
-costs two fees. And it opens from the trade screen, which serves one of you at a time even when you
-are both docked, so you take turns.
+sharing it. With the shared treasury on (the Archon default) only the host pays the monthly storage
+fee; with it off, each game bills its own fee against the same contents, so one locker costs two
+fees. And it opens from the trade screen, which serves one of you at a time even when you are both
+docked, so you take turns.
 
 **The black market and the military submarket are shared as well.** You buy from the same shelf your
 partner does, refreshed from the host's game each time either of you docks, so what they bought is

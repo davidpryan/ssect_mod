@@ -46,6 +46,22 @@ class JointHooksTest {
     }
 
     @Test
+    void partnerSilenceIsUnknownUnlessTheModMeasuresItAndNeverThrows() {
+        assertEquals(-1L, JointHooks.partnerSilenceMillis(), "unwired: unknown, never a drop");
+        JointHooks.setPartnerSilence(() -> 4_200L);
+        assertEquals(4_200L, JointHooks.partnerSilenceMillis());
+        JointHooks.setPartnerSilence(() -> {
+            throw new IllegalStateException("no link");
+        });
+        assertEquals(-1L, JointHooks.partnerSilenceMillis());
+        JointHooks.setPartnerSilence(() -> 4_200L);
+        JointHooks.reset();
+        assertEquals(-1L, JointHooks.partnerSilenceMillis(), "a new session starts unmeasured");
+        JointHooks.setPartnerSilence(null);
+        assertEquals(-1L, JointHooks.partnerSilenceMillis());
+    }
+
+    @Test
     void systemPropertiesWorkForAProbeBattle() {
         System.setProperty(JointCommandSettings.KEY_MODE, "CO_ADMIRALS");
         assertEquals(JointCommandMode.CO_ADMIRALS, JointHooks.settings().mode());

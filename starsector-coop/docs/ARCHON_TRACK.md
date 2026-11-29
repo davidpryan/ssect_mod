@@ -678,6 +678,15 @@ Pausing needed no change. The host holds both clocks while either side's battle 
 guest follows the host's clock, which stopped in the dialog that started the battle; the prompt is an
 interaction dialog, so it pauses its own machine too. `CoopBattleBridgeTest` covers both directions.
 
+If the joiner's connection drops while they fly a ship, the fighting machine notices: nothing at
+all (not even the 3 s ping) has arrived for 6 s, read from the link clock the mid-combat drain keeps
+current (`JointPilotDropWatch`, fed by `JointHooks.partnerSilenceMillis`). It pauses the battle once
+and says "<name> lost connection while flying a ship. Battle paused. Their ship sits idle until they
+are back."; the fighting player unpauses when ready, and "<name> is back in contact." follows when
+traffic returns. A joiner who only watched gets "Lost contact with <name>." and no pause, and one who
+stepped away on purpose still pings, so it never fires for that. Test runs (the AI flies a quiet
+partner's ship) say it without pausing.
+
 The prompt ranks `JOIN_BATTLE` in `CoopDialogArbiter`, below every other coop dialog and above the
 tactical map, which comes up once the prompt is closed. The joiner is player 2 on the fighting
 machine, so a local player 2 there and a remote joiner cannot both fly. A pick from the prompt is
@@ -1139,3 +1148,15 @@ jars; not yet run in a game.
 | WS8 | Connect to a host save with wars already running; later, let time pass until one of them ends on the host | on connect the guest shows each of the host's `Hostilities` entries, with no feed line; at the host's peace the guest's entry turns `Hostilities Ended` with a feed line and goes a few days later, as the host's does; ending the session removes the guest's copies |
 | WS9 | The host's colony gets Pather cells (heavy industry or an AI core, then time; the host's colony shows `Active Luddic Path cells`); the guest opens the same colony | the same condition and the same stability number on both screens, and a Luddic Path cells entry on both intel screens; guest log `Coop reconciled the host's Pather cells` |
 | WS10 | The host's cells go to sleep or go away (the Pather base that supplies them destroyed, or the cause removed) | the guest's condition follows within about 5 s and the two stability numbers match again. A sabotage the host's cells cause shows only on the host's game (expected) |
+
+Other co-op mods pass (2026-11-29): known problems other Starsector co-op mods hit, checked against
+this one. Compiled and unit-tested against the RC9 game jars; not yet run in a game.
+
+| # | Check | Pass looks like |
+| --- | --- | --- |
+| OC1 | Guest starts a battle, then minimizes their game (or opens the Esc menu) for two minutes and comes back to finish it | the host's map stays paused for the whole battle and shows no "connection lost"; the host's log has no `Coop no BATTLE_STATUS for` line; the battle's end and losses come through as usual |
+| OC2 | Guest starts a battle; quit the guest's game outright (Cmd+Q) | about 30 s later the host's log shows `Coop no BATTLE_STATUS for ... (link down)` and the host's map is free again; reconnecting works as before |
+| OC3 | Guest raises `campaignSpeedupMult` to 4 in its `settings.json`; connect (fast-forward runs at 2x on both); then load a different save from the guest's main menu and play solo | fast-forward is 4x again, and Shift is a hold again with the toggle setting unticked |
+| OC4 | The guest joins the host's battle and flies a ship from the battle view; turn off the guest's Wi-Fi | within about 6 s the host's battle pauses once and shows `<name> lost connection while flying a ship. Battle paused.`; the guest's ship sits still after the host unpauses |
+| OC5 | Same, then turn the Wi-Fi back on within the reconnect wait | the host sees `<name> is back in contact.` and the guest can fly again |
+| OC6 | The guest flies a ship, then closes the battle view (or switches to another window) for 20 s | no pause and no "lost connection" line on the host; the guest's ship sits still while they are away |

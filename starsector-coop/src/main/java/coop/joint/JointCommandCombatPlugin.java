@@ -106,6 +106,8 @@ public class JointCommandCombatPlugin extends BaseEveryFrameCombatPlugin {
      * bridge on and the partner on this computer), read once at {@link #init}, else null.
      */
     private Boolean testAiWhenAway;
+    /** The partner's connection dropping while they fly a ship here: pause once and say so. */
+    private final JointPilotDropWatch dropWatch = new JointPilotDropWatch();
     /** Whether the partner's battle view is open; the view streams only then. */
     private final JointViewWatch viewWatch = new JointViewWatch();
     private final JointViewCapture viewCapture = new JointViewCapture();
@@ -804,12 +806,54 @@ public class JointCommandCombatPlugin extends BaseEveryFrameCombatPlugin {
             data.put(JointRemotePilot.KEY_TEST_AI_WHEN_AWAY, Boolean.TRUE);
         }
         boolean active = value != null;
+        watchForDroppedPartner(nowMillis, active);
         if (pilotActiveLogged == null ? active : pilotActiveLogged != active) {
             pilotActiveLogged = active;
             CoopLog.info(JointCommandCombatPlugin.class, "Coop joint remote pilot " + (active
                     ? "flying as Cooperative Combat player " + pilotPlayer
                     : "let go (no input for " + JointRemotePilot.STALE_MILLIS + " ms)")
                     + "; lines accepted " + remotePilot.acceptedCount() + ", skipped " + remotePilot.rejectedCount());
+        }
+    }
+
+    /**
+     * The partner flew a ship here and then nothing at all arrived from them for
+     * {@link JointPilotDropWatch#DROP_AFTER_MILLIS}: their connection dropped, so their ship sits
+     * idle. Pause the battle once and say why, so the player still fighting is not left wondering;
+     * they unpause when ready. A partner who stepped away on purpose still pings, so this never
+     * fires for that. Test runs (the AI flies a quiet partner's ship) only log and say it.
+     */
+    private void watchForDroppedPartner(long nowMillis, boolean flying) {
+        JointPilotDropWatch.Change change = dropWatch.onFrame(nowMillis, flying, viewWatch.watching(nowMillis),
+                JointHooks.partnerSilenceMillis());
+        if (change == JointPilotDropWatch.Change.NONE) {
+            return;
+        }
+        String name = JointHooks.partnerName();
+        String who = name.isEmpty() ? "Your partner" : name;
+        switch (change) {
+            case LOST_WHILE_FLYING:
+                boolean pause = testAiWhenAway == null && !engine.isPaused() && !engine.isCombatOver();
+                if (pause) {
+                    engine.setPaused(true);
+                }
+                CoopLog.info(JointCommandCombatPlugin.class, "Coop joint remote pilot: nothing from the partner for "
+                        + JointPilotDropWatch.DROP_AFTER_MILLIS + " ms while they flew a ship (drop "
+                        + dropWatch.drops() + ")" + (pause ? "; battle paused" : ""));
+                message(who + " lost connection while flying a ship." + (pause ? " Battle paused." : "")
+                        + " Their ship sits idle until they are back.", Color.ORANGE);
+                break;
+            case LOST:
+                CoopLog.info(JointCommandCombatPlugin.class, "Coop joint: nothing from the partner for "
+                        + JointPilotDropWatch.DROP_AFTER_MILLIS + " ms (drop " + dropWatch.drops() + ")");
+                message("Lost contact with " + (name.isEmpty() ? "your partner" : name) + ".", Color.ORANGE);
+                break;
+            case BACK:
+                CoopLog.info(JointCommandCombatPlugin.class, "Coop joint: the partner's traffic is back");
+                message(who + " is back in contact.", Color.GREEN);
+                break;
+            default:
+                break;
         }
     }
 
