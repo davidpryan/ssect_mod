@@ -1314,7 +1314,7 @@ Full pass over `CoreLifecyclePluginImpl.addScriptsIfNeeded()` (API source, lines
 | `DecivTracker` | `new Random()` (`DecivTracker.java:52`, roll at :179) | independent (= divergent) deciv rolls | **SUPPRESS** + replicate host decivs via `WORLD_DELTA(DECIV)` — market-existence mutation is exactly what the Phase 6b fingerprint mutability contract requires us to replicate, or reconnect hard-rejects |
 | `WarSimScript` | `Math.random()` (`WarSimScript.java:93` etc.) | local war-sim objective flips | **SUPPRESS** + replicate host objective ownership via `WORLD_DELTA(OBJECTIVE_OWNERSHIP)` (objectives are gen-time entities → ids match) |
 | `PunitiveExpeditionManager` | route seeds via `Misc.genRandomSeed()` | guest-local punitive expeditions | **SUPPRESS** — expedition fleets arrive via the normal Phase 9 NPC replication |
-| `FactionHostilityManager` | `new Random()` (line ~128) | guest-local war/peace rolls | **SUPPRESS** — host war/peace changes already flow through the Phase 12 faction-relations sync; residual divergence is only the hostility *intel* items (cosmetic, accepted) |
+| `FactionHostilityManager` | `new Random()` (line ~128) | guest-local war/peace rolls | **SUPPRESS** — host war/peace changes already flow through the Phase 12 faction-relations sync; residual divergence is only the hostility *intel* items (cosmetic, accepted; copied from the host since 2026-11-29, `CoopHostilities`) |
 | `PersonalFleet*` story-fleet scripts, SDF spawners (`SDFHegemony` etc.) | route seeds, time-derived | named story/SDF fleets | **SUPPRESS** — but note these class names do **not** end in the matched suffixes; verify at implementation time which of them the Phase 9 smoke test actually caught (diagnostic step below) |
 
 **Accepted divergences (document in `docs/starsector-runtime-limitations.md`, no code):**
@@ -1822,6 +1822,14 @@ the wire as `Float.toString` and back exactly. Two real gaps, both fixed:
   read-only copy of the host's colony crisis meter; only the host's game runs the meter, so there is
   one set of crises. Archon rule `coop.sharedCrisisMeter` (on by default), riding an optional
   `crisis` field on `EXPEDITION_WARNING`; guest page `CoopCrisisMeterIntel`. Live checks CM1 to CM3.
+- [x] **The host's NPC wars and Pather cells on the guest (2026-11-29).** william asked for the
+  guest's missing war entries and other gaps of that kind. Two suppressed managers caused them:
+  `FactionHostilityManager` left the guest no "Hostilities" entries (and vanilla's three opening wars,
+  restarted on every guest load, frozen there), and `LuddicPathBaseManager` left it no Pather cells,
+  so its colonies read one stability point above the host's. Both ride `EXPEDITION_WARNING` as
+  optional `hostilities` and `cells` sets (`CoopHostilities`, `CoopPatherCells`). Always on in a
+  session, with no rule, because they correct a divergence, as the expedition warnings do. Still
+  host-only: cell incidents, `TradeFleetDepartureIntel`, Nexerelin intel. Live checks WS7 to WS10.
 
 ## Phase 17: Fleet Wipe — Harden the Vanilla Respawn for Coop
 

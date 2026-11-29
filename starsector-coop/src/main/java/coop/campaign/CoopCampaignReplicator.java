@@ -67,6 +67,7 @@ import coop.colony.CoopColonyIncome;
 import coop.colony.CoopConstructionRefunds;
 import coop.colony.CoopDesignShare;
 import coop.colony.CoopFactionShare;
+import coop.colony.CoopPatherCells;
 import coop.colony.CoopProductionHold;
 import coop.colony.CoopProductionShare;
 import coop.compat.nex.CoopLiveMarketEngine;
@@ -459,6 +460,23 @@ public final class CoopCampaignReplicator
     private long nextCrisisReadAtMillis;
     private java.util.function.Supplier<String> crisisSource = CoopCrisisMeterSync::captureHostBlob;
     private String desiredCrisis = "";
+    // The host's NPC wars (CoopHostilities) and Luddic Path cells (CoopPatherCells) ride the same
+    // message, for the guest's game, which runs neither manager. Host: the last good read of each
+    // (a read that fails keeps it). Guest: the last set received, and whether the session's first
+    // set has been shown (that one adds wars without a message: they did not just start).
+    private List<CoopHostilities.Hostility> hostHostilities = List.of();
+    private List<CoopPatherCells.Cell> hostCells = List.of();
+    private java.util.function.Supplier<List<CoopHostilities.Hostility>> hostilitiesSource =
+            CoopHostilities::captureHost;
+    private java.util.function.Supplier<List<CoopPatherCells.Cell>> cellsSource =
+            CoopPatherCells::captureHost;
+    private List<CoopHostilities.Hostility> desiredHostilities = List.of();
+    private List<CoopPatherCells.Cell> desiredCells = List.of();
+    private boolean hostilitiesShownThisSession;
+    private java.util.function.Function<IntelManagerAPI, CoopHostilities.World> hostilitiesWorld =
+            CoopHostilities.SectorWorld::new;
+    private java.util.function.Supplier<CoopPatherCells.World> cellsWorld =
+            CoopCampaignReplicator::sectorCellsWorld;
 
     // Archon track, shared host bounties (Phase 34 design): the host reads its vanilla person bounties
     // on a slow tick and sends the whole set on change; the guest reconciles its own entries against
@@ -721,6 +739,11 @@ public final class CoopCampaignReplicator
         desiredWarningsReceived = false;
         desiredCrisis = "";
         crisisBlob = "";
+        desiredHostilities = List.of();
+        desiredCells = List.of();
+        hostHostilities = List.of();
+        hostCells = List.of();
+        hostilitiesShownThisSession = false;
         // The shared bounties are coop-owned intel too, and a solo load must not show them.
         clearMirroredBounties(sector);
         resetBountyStreams();
@@ -4981,16 +5004,62 @@ public final class CoopCampaignReplicator
             return;
         }
         refreshCrisisMeter(nowMillis);
-        String hash = CoopExpeditionWarning.setHash(warnings) + "|" + CoopCrisisMeter.hashOf(crisisBlob);
+        refreshWorldNews();
+        String hash = CoopExpeditionWarning.setHash(warnings) + "|" + CoopCrisisMeter.hashOf(crisisBlob)
+                + "|" + CoopHostilities.setHash(hostHostilities)
+                + "|" + CoopPatherCells.setHash(hostCells);
         if (hash.equals(lastWarningSetHash)) {
             return;
         }
         lastWarningSetHash = hash;
         send(CoopMessages.expeditionWarning(session.sessionId(), service.nextSeq(), nowMillis,
-                CoopExpeditionWarning.encodeSet(warnings), crisisBlob));
+                CoopExpeditionWarning.encodeSet(warnings), crisisBlob,
+                CoopHostilities.encodeSet(hostHostilities), CoopPatherCells.encodeSet(hostCells)));
         CoopLog.info(CoopCampaignReplicator.class,
                 "Coop sent EXPEDITION_WARNING warnings=" + warnings.size()
-                        + " crisisMeter=" + (crisisBlob.isEmpty() ? "none" : "yes"));
+                        + " crisisMeter=" + (crisisBlob.isEmpty() ? "none" : "yes")
+                        + " wars=" + hostHostilities.size() + " patherCells=" + hostCells.size());
+    }
+
+    /** Host: this poll's NPC wars and Pather cells; a read that fails keeps the last one. */
+    private void refreshWorldNews() {
+        List<CoopHostilities.Hostility> wars = hostilitiesSource.get();
+        if (wars != null) {
+            hostHostilities = List.copyOf(wars);
+        }
+        List<CoopPatherCells.Cell> cells = cellsSource.get();
+        if (cells != null) {
+            hostCells = List.copyOf(cells);
+        }
+    }
+
+    /** Test seams: where the host reads its NPC wars and Pather cells. */
+    public void setWorldNewsSources(java.util.function.Supplier<List<CoopHostilities.Hostility>> wars,
+                                    java.util.function.Supplier<List<CoopPatherCells.Cell>> cells) {
+        this.hostilitiesSource = wars == null ? CoopHostilities::captureHost : wars;
+        this.cellsSource = cells == null ? CoopPatherCells::captureHost : cells;
+    }
+
+    /** Test seams: what the guest's reconcile writes to. */
+    public void setWorldNewsWorlds(java.util.function.Function<IntelManagerAPI, CoopHostilities.World> wars,
+                                   java.util.function.Supplier<CoopPatherCells.World> cells) {
+        this.hostilitiesWorld = wars == null ? CoopHostilities.SectorWorld::new : wars;
+        this.cellsWorld = cells == null ? CoopCampaignReplicator::sectorCellsWorld : cells;
+    }
+
+    private static CoopPatherCells.World sectorCellsWorld() {
+        SectorAPI sector = Global.getSector();
+        com.fs.starfarer.api.campaign.econ.EconomyAPI economy = sector == null ? null : sector.getEconomy();
+        return economy == null ? null : new CoopPatherCells.SectorWorld(economy);
+    }
+
+    /** Diagnostic seams: the wars and cells the guest's game follows. */
+    public List<CoopHostilities.Hostility> desiredHostilities() {
+        return desiredHostilities;
+    }
+
+    public List<CoopPatherCells.Cell> desiredPatherCells() {
+        return desiredCells;
     }
 
     /**
@@ -5059,8 +5128,36 @@ public final class CoopCampaignReplicator
             if (crisis == CoopCrisisMeterSync.Action.SHOW || crisis == CoopCrisisMeterSync.Action.CLEAR) {
                 CoopLog.info(CoopCampaignReplicator.class, "Coop crisis meter page: " + crisis);
             }
+            applyWorldNews(intel);
         } finally {
             replayGuard.end();
+        }
+    }
+
+    /** Guest: the host's NPC wars and Pather cells onto this game. */
+    private void applyWorldNews(IntelManagerAPI intel) {
+        try {
+            int steps = CoopHostilities.apply(hostilitiesWorld.apply(intel), desiredHostilities,
+                    hostilitiesShownThisSession);
+            hostilitiesShownThisSession = true;
+            if (steps > 0) {
+                CoopLog.info(CoopCampaignReplicator.class, "Coop reconciled the host's NPC wars: "
+                        + steps + " change(s), " + desiredHostilities.size() + " war(s)");
+            }
+        } catch (RuntimeException | LinkageError ex) {
+            CoopLog.warn(CoopCampaignReplicator.class, "Failed to show the host's NPC wars", ex);
+        }
+        try {
+            CoopPatherCells.World world = cellsWorld.get();
+            if (world != null) {
+                int steps = CoopPatherCells.apply(world, desiredCells);
+                if (steps > 0) {
+                    CoopLog.info(CoopCampaignReplicator.class, "Coop reconciled the host's Pather cells: "
+                            + steps + " change(s), " + desiredCells.size() + " market(s)");
+                }
+            }
+        } catch (RuntimeException | LinkageError ex) {
+            CoopLog.warn(CoopCampaignReplicator.class, "Failed to copy the host's Pather cells", ex);
         }
     }
 
@@ -5076,6 +5173,18 @@ public final class CoopCampaignReplicator
         desiredWarnings = CoopExpeditionWarning.decodeSet(
                 CoopMessages.requiredPayloadString(message, "warnings"));
         desiredCrisis = CoopMessages.optionalPayloadString(message, "crisis", "");
+        try {
+            desiredHostilities = CoopHostilities.decodeSet(
+                    CoopMessages.optionalPayloadString(message, "hostilities", ""));
+        } catch (IllegalArgumentException ex) {
+            CoopLog.warn(CoopCampaignReplicator.class, "Dropped a malformed set of the host's NPC wars", ex);
+        }
+        try {
+            desiredCells = CoopPatherCells.decodeSet(
+                    CoopMessages.optionalPayloadString(message, "cells", ""));
+        } catch (IllegalArgumentException ex) {
+            CoopLog.warn(CoopCampaignReplicator.class, "Dropped a malformed set of the host's Pather cells", ex);
+        }
         desiredWarningsReceived = true;
         // Reconcile on the very next tick rather than waiting out the low-rate interval.
         nextWarningReconcileAtMillis = 0L;
@@ -5112,6 +5221,13 @@ public final class CoopCampaignReplicator
             // The crisis meter page is coop-owned intel with no meaning outside a session too.
             if (new CoopCrisisMeterSync.SectorMeterWorld(intel).clearAll() > 0) {
                 CoopLog.info(CoopCampaignReplicator.class, "Coop cleared the crisis meter page on session end");
+            }
+            // So are the copies of the host's wars. The copied Pather cells stay: they are this
+            // game's markets as they last were, and the next session's set corrects them.
+            int wars = new CoopHostilities.SectorWorld(intel).clearAll();
+            if (wars > 0) {
+                CoopLog.info(CoopCampaignReplicator.class, "Coop cleared " + wars
+                        + " copied NPC war entries on session end");
             }
         } catch (RuntimeException | LinkageError ex) {
             CoopLog.warn(CoopCampaignReplicator.class,

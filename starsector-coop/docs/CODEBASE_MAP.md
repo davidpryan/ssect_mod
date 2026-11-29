@@ -1,6 +1,6 @@
 # Codebase Map
 
-Orientation map for the Starsector co-op mod. Last checked against the tree on 2026-11-29 (0.2.2 RC9 port plus the Archon-track branch, through `archon/shared-bounties`, Follow Partner smoothing, the usability pass, Teleport to Partner, remote pilot, the battle view, the battle stream, the view-lag pass, the background-run fix, the test bridge's token, allow-list and drive verbs, the test run's notices, moveaway, one-time unpause and in-game screenshots, its motion bursts, its campaign checks' dock and trade verbs, two players at one station with Join partner at station, and shared knowledge over `KNOWLEDGE_SET`, and its campaign checks' dock and trade verbs, and the save pairing check plus the periodic state check, and the shared faction: blueprints, saved designs, custom production and administrators, and shared missions with the `missions` and `missionseed` verbs, and Listen in on the partner's conversations, and the state check over shared knowledge, the faction share and shared missions, and the guest's read-only colony crisis meter, and the Nexerelin two-player pass: the guest's commission, every Nexerelin action from either player (carried out on the host's game over `COLONY_MGMT` field `nex`, with the `CoopNexAction` rules command) and the Nexerelin new-game record, and the weak-spot pass: the `SeededFleetManager` presence fork and either player's fast-forward key in tap or hold).
+Orientation map for the Starsector co-op mod. Last checked against the tree on 2026-11-29 (0.2.2 RC9 port plus the Archon-track branch, through `archon/shared-bounties`, Follow Partner smoothing, the usability pass, Teleport to Partner, remote pilot, the battle view, the battle stream, the view-lag pass, the background-run fix, the test bridge's token, allow-list and drive verbs, the test run's notices, moveaway, one-time unpause and in-game screenshots, its motion bursts, its campaign checks' dock and trade verbs, two players at one station with Join partner at station, and shared knowledge over `KNOWLEDGE_SET`, and its campaign checks' dock and trade verbs, and the save pairing check plus the periodic state check, and the shared faction: blueprints, saved designs, custom production and administrators, and shared missions with the `missions` and `missionseed` verbs, and Listen in on the partner's conversations, and the state check over shared knowledge, the faction share and shared missions, and the guest's read-only colony crisis meter, and the Nexerelin two-player pass: the guest's commission, every Nexerelin action from either player (carried out on the host's game over `COLONY_MGMT` field `nex`, with the `CoopNexAction` rules command) and the Nexerelin new-game record, and the weak-spot pass: the `SeededFleetManager` presence fork, either player's fast-forward key in tap or hold, and the host's NPC war entries and Luddic Path cells on the guest).
 
 P26 remains PARTIAL. M1/M2, shared wrecks and M3 are accepted within their recorded scope. M4/M5 have bounded MCP execution, lifecycle and travel evidence; native visual acceptance remains open. Guest-proximity encounter triggering remains unbuilt. Decisions and deferred gates live in [the plan](COOP_MP_IMPLEMENTATION_PLAN_V1.md#phase-26-hyperspace-ambient-world-replication-post-v1--slipstreams--abyssal-encounters); dated M3, M4 and M4/M5 acceptance reports retain the run history.
 
@@ -202,7 +202,7 @@ Owns: every wire type, since the enum lives here.
   `CoopMotionSpeedProbe`. Owns `FLEET_SNAPSHOT`, `FLEET_ROSTER`,
   `FLEET_ROSTER_REQUEST`, `NPC_FLEET_SET`, `NPC_FLEET_MOTION`, `RESPAWN_PLAYER`.
 
-### `coop.campaign` (78 classes) - shared world state
+### `coop.campaign` (81 classes) - shared world state
 
 - `CoopCampaignReplicator` - the hub; the pump calls its `tickWorldDeltas`, `tickOrbitSync`,
   `tickPlayerRepSync`, `tickBarAcceptance`, `tickBarPool`, `tickColony*`, `tickFactionShare`,
@@ -232,6 +232,9 @@ Owns: every wire type, since the enum lives here.
   mission and bar pools with first-come claims.
 - `CoopBaseAuthority` / `CoopBaseRecord` / `CoopSkeletonMutationWatcher` - dynamic pirate and
   Luddic-Path bases, campaign objectives, gates.
+- `CoopHostilities` / `CoopHostilitiesIntel` - the host's NPC wars as "Hostilities" entries on the
+  guest (`EXPEDITION_WARNING`'s optional `hostilities` field, reconciled as a set; vanilla's
+  `FactionHostilityIntel` cannot be built there, its constructor sets the relation).
 - `CoopSlipstreamAuthority` / `CoopSlipstreamRecord` / `CoopSlipstreamWorld` - Host seasonal
   streams, slipsurges and tagged native Leviathan/Calf trails. A 250 ms scan sends an ordered
   manifest and records on connect/resume, changed trail geometry and active fade checkpoints.
@@ -497,11 +500,13 @@ Owns: every wire type, since the enum lives here.
   `CoopAllyLossApplier` is the one place allowed to remove ships from, or write hull and CR on, the
   local player's real fleet. Owns `BATTLE_BEGIN`, `BATTLE_STATUS`, `BATTLE_END`, `BATTLE_RESULT`,
   `ENGAGE_GUEST`, `DIALOG_BEGIN`, `ALLY_BATTLE_JOIN`, `ALLY_BATTLE_RESULT`.
-- **`coop.colony`** (17) - shared player faction. `CoopColonySync` (found/abandon),
+- **`coop.colony`** (19) - shared player faction. `CoopColonySync` (found/abandon),
   `CoopColonyManagement` (industries, construction queue, toggles), `CoopColonyIncome`,
   `CoopRaidOutcomeSync`, `CoopExpeditionWarning` + `Sync` + `Intel`, and `CoopCrisisMeter` + `Sync` +
   `Intel` (`coop.sharedCrisisMeter`: the host's colony crisis meter as a read-only guest page, riding
-  `EXPEDITION_WARNING`'s optional `crisis` field). Archon track, the faction's
+  `EXPEDITION_WARNING`'s optional `crisis` field), and `CoopPatherCells` + `CoopMirroredCellsIntel`
+  (the host's Luddic Path cells on the guest's markets, under the optional `cells` field: vanilla's
+  cells class with its incident rolls off). Archon track, the faction's
   state outside the colony screen: `CoopFactionShare` (pure: polls each source's sections, sends the
   changed ones whole, host baseline then guest sections, a host echo for crossing edits) with its
   sources `CoopBlueprintShare` (`coop.sharedBlueprints`), `CoopDesignShare` (`coop.sharedDesigns`),

@@ -285,6 +285,10 @@ The replacement's `$ghostManager` cache handle is detached before saving and reb
 
 Smuggling suspicion, the odds a patrol scans you, learning a blueprint from a sale, and the price impact of a large trade all run on the trading player's engine against that player's cargo and rep. Since Phase 32 the black market and military submarket contents are shared, but the consequences are not: two players at the same black market can read different suspicion strings. The cargo moves; the consequences do not.
 
+### NPC war entries on the guest are copies
+
+`FactionHostilityManager` is in the guest suppression set, and `FactionHostilityIntel`'s constructor sets the two factions hostile itself (`FactionHostilityIntel.java:52`), so the guest cannot build vanilla's entry. The host's one-second warning poll reads its live `FactionHostilityIntel` entries (`isEnding()` is the "Hostilities (Ended)" stage), `EXPEDITION_WARNING` carries them under `hostilities`, and the guest reconciles `coop.campaign.CoopHostilitiesIntel` entries drawn as vanilla draws them. The relation itself still travels as `FACTION_REL_SET`. The guest's own vanilla entries are ended and removed on every pass (`endImmediately`, never `endHostilties`, which would put back the relation from before the war): with the manager held back they never advance, and `CoreLifecyclePluginImpl.addScriptsIfNeeded` starts its three opening wars again on every load of a save without the manager (RC9 too), which is every guest save after a session. A session's first set adds without a feed line, so wars already running do not announce themselves at every connect; the entries end with the session, and after 10 untouched days in a save loaded alone.
+
 ## Markets and the bar
 
 ### Shop listings diverge between opens
@@ -487,6 +491,10 @@ The residue is an undercharge: the guest's pulse only sees fleets the guest's cl
 ### The guest has no hostile-activity meter
 
 `HostileActivityManager` is in the guest suppression set, and the session-start pass ends any `HostileActivityEventIntel` the save holds, removes it and unsets `$hae_ref`. Every reader of `HostileActivityEventIntel.get()` in the pristine source tolerates null. The guest therefore has no meter and no `HOSTILE_ACTIVITY` colony condition; the mirrored `CoopExpeditionWarningIntel` entry, scanned off the host's live intel manager and reconciled as a set, is its only inbound-attack signal. The host is untouched.
+
+### Luddic Path cells on the guest are the host's, without the incidents
+
+`LuddicPathBaseManager` is in the guest suppression set, so the guest's game plants no cells; without a copy its colonies read one stability point above the host's wherever the host has active cells. The host's poll reads each market's `pather_cells` condition (`LuddicPathCells.getIntel()`), `EXPEDITION_WARNING` carries the set under `cells`, and the guest adds `coop.colony.CoopMirroredCellsIntel`, a `LuddicPathCellsIntel` subclass. Vanilla's constructor adds the condition (its param is the intel), the script and the entry (`addIntel` for a player-owned market, `queueIntel` otherwise), so the stability cost, `getCellsForMarket` and a Pather base's support list all see it. The subclass's `advanceImpl` only ends cells on a market that has left the economy; the incidents vanilla's rolls there (sabotage disruption, the planetbuster, smugglers) and their stability hit happen on the host only. Copied cells stay in the guest's save between sessions, and the next session's first set reconciles them. `LuddicPathCellsIntel`'s static init reads `Global.getSettings()`, so unit tests drive the reconcile through a fake world and never load the class.
 
 ### Construction progress drifts until an industry finishes
 

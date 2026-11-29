@@ -1485,9 +1485,23 @@ public final class CoopMessages {
      */
     public static Message expeditionWarning(String sessionId, long seq, long sentAtMillis,
                                             String encodedSet, String crisis) {
+        return expeditionWarning(sessionId, seq, sentAtMillis, encodedSet, crisis, "", "");
+    }
+
+    /**
+     * The same message with the host's other world news for the guest's game: its NPC wars under
+     * {@code hostilities} ({@code coop.campaign.CoopHostilities#encodeSet}) and its Luddic Path cells
+     * under {@code cells} ({@code coop.colony.CoopPatherCells#encodeSet}). The empty string is the
+     * empty set; a message without a field reads as the empty string.
+     */
+    public static Message expeditionWarning(String sessionId, long seq, long sentAtMillis,
+                                            String encodedSet, String crisis, String hostilities,
+                                            String cells) {
         return new Message(Type.EXPEDITION_WARNING, requireText(sessionId, "sessionId"), seq, sentAtMillis,
                 "{\"warnings\":\"" + escapeJson(encodedSet == null ? "" : encodedSet)
-                        + "\",\"crisis\":\"" + escapeJson(crisis == null ? "" : crisis) + "\"}");
+                        + "\",\"crisis\":\"" + escapeJson(crisis == null ? "" : crisis)
+                        + "\",\"hostilities\":\"" + escapeJson(hostilities == null ? "" : hostilities)
+                        + "\",\"cells\":\"" + escapeJson(cells == null ? "" : cells) + "\"}");
     }
 
     /**

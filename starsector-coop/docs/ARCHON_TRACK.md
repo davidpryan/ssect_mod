@@ -60,6 +60,8 @@ still owed, and it has not yet been played Mac to Windows over the internet.
 | Listen in: while one player is in a conversation (a bar visit, a contact, a mission talk, a market or planet dialog, a fleet encounter), the other presses L to open a live, read-only copy of it: the text as it comes, who is talking, the options, and the partner's pick as it happens. Clicking an option in the copy suggests it; it flashes on the partner's screen with a line saying so | `coop.convo` (`CoopConvo` ticked by the pump, `CoopConvoMirrorDialog` the copy), `CONVO_VIEW` / `CONVO_LISTEN` / `CONVO_SUGGEST`, host policy `coop.listenIn`, client key `coop.listenKey` | on (Archon mode) |
 | Either player's fast-forward key sets the shared speed (the guest's used to do nothing), and Shift keeps each player's own tap or hold setting; the last press wins | `coop.time.CoopFastForwardKeys`, guest presses over `PAUSE_INTENT` source `FAST_FORWARD` | always in a session |
 | Remnant system patrols come out for a guest flying alone, and stay while either player is near | `SeededFleetManager` presence fork in `coop-forks.jar` | always in a session |
+| The host's NPC wars on the guest's intel screen: the same "Hostilities" entry when two NPC factions go to war, and "Hostilities Ended" at peace | `coop.campaign.CoopHostilities` + `CoopHostilitiesIntel`, an optional `hostilities` field on `EXPEDITION_WARNING` | always in a session |
+| Luddic Path cells on the guest's game: the host's cells on every market, the guest's colonies included, with the same stability cost and intel entry; what the cells do stays on the host's game | `coop.colony.CoopPatherCells` + `CoopMirroredCellsIntel`, an optional `cells` field on `EXPEDITION_WARNING` | always in a session |
 
 Everything already shared stays as shipped: planets, colonies and raids, station storage (also how
 ships move between fleets), reputation, markets, the clock and fast-forward, and the Phase 33
@@ -574,6 +576,30 @@ host's game runs one. The copy is what that meter shows, read on the host and dr
 Compiled against the RC9 game jars; unit-tested (`CoopCrisisMeterTest`, `CoopCrisisMeterSyncTest`,
 `CoopCampaignReplicatorCrisisMeterTest`). Not yet run in a game: checks CM1 to CM3 below.
 
+## The host's NPC wars and Pather cells on the guest
+
+Two of vanilla's managers are held back on the guest, so their entries were missing there:
+`FactionHostilityManager` (NPC wars) and `LuddicPathBaseManager` (Pather bases and the cells they
+plant on markets, player colonies included). The wars themselves already reached the guest as
+relations; the cells did not reach it at all, so the guest's colonies read one stability point
+higher than the host's. Both now ride `EXPEDITION_WARNING` as optional whole-set fields next to
+`crisis`, read by the host's one-second warning poll and reconciled by the guest's five-second pass.
+
+- Wars (`hostilities`): one record per war, the two faction ids and whether it is in its ended days.
+  The guest shows `CoopHostilitiesIntel`, drawn as vanilla's `FactionHostilityIntel` (which cannot
+  be built there: its constructor sets the relation). The guest's own vanilla entries go: they never
+  ended, and vanilla restarted its three opening wars on every guest load. A session's first set adds without feed
+  lines; a later war announces itself, and peace shows `Hostilities Ended`. Session end removes the
+  copies, and a save loaded alone ends them after 10 days.
+- Cells (`cells`): one record per market, sleeper or active. The guest builds
+  `CoopMirroredCellsIntel`, vanilla's cells class with its incident step off, so the condition, its
+  stability cost and the entry are vanilla's. The cells stay in the guest's save between sessions.
+- Not copied: what the host's cells do (sabotage disrupting an industry and its stability hit), an
+  important trade fleet's departure notice, and Nexerelin's entries.
+
+Compiled against the RC9 game jars; unit-tested (`CoopHostilitiesTest`, `CoopPatherCellsTest`,
+`CoopCampaignReplicatorWorldNewsTest`). Not yet run in a game: checks WS7 to WS10 below.
+
 ## Joint battle flow
 
 1. Partner turns on `coop_ally` (Fight Alongside) and `coop_follow` (Follow Partner). Either
@@ -1039,9 +1065,20 @@ jars; not yet run in a game. Nexerelin 0.12.3 on both computers, `coop.nexerelin
 | NX13 | Guest forms or joins an alliance, and the link drops before the feed line arrives; reconnect | the action runs once: at most one `Coop ran the guest's Nexerelin action` line for that id on the host (a resend shows `already handled; same answer`), and the guest's feed line arrives after the reconnect |
 | NX14 | Guest opens Nexerelin's task group screen | "Create new" is greyed with `Co-op: only the host can create a task group for now...`; the host's screen is unchanged |
 | NX15 | Host turns `coop.nexerelinCompat` off in Coop Options | the guest's commission options are gone again, and Nexerelin's options run Nexerelin's own commands on the guest's game only, as without co-op support |
+
+Weak-spot pass (2026-11-29): Remnant patrols for the guest, either player's fast-forward key, and
+the host's NPC wars and Luddic Path cells on the guest. Compiled and unit-tested against the RC9 game
+jars; not yet run in a game.
+
+| # | Check | Pass looks like |
+| --- | --- | --- |
 | WS1 | Host flies at least 10 light years away from a Remnant system (a `Remnant` warning beacon marks it); the guest jumps into that system | the guest meets the system's Remnant patrols, as a solo player would; the host's game has them too (bridge or log), beside the guest's mirror |
 | WS2 | Same, then the host flies back while the guest stays | no Remnant fleet vanishes beside the guest; once both are far away the patrols go, and the ones not destroyed come back on the next visit |
 | WS3 | Both players with vanilla's "speed up time is a toggle" unticked (the default); unpause and hold Shift on the guest, then let go; then the same on the host | time runs fast on both screens while Shift is held and stops on release; guest log has no `could not read the fast-forward key`; host log `Coop guest fast-forward request applied fastForward=true`, then `=false` |
 | WS4 | Guest ticks the toggle setting, host leaves it unticked; the guest taps Shift once, then the host holds and lets go | the guest's tap turns fast-forward on for both and leaves it on; the host's hold sets it on and its release sets it off for both |
 | WS5 | Guest holds Shift and switches to another window while still holding it | fast-forward stops on both screens within a frame or two of the switch |
 | WS6 | End the session after WS3 and play solo | Shift is a hold again on both computers |
+| WS7 | Let time pass until the host's intel screen shows a new `Hostilities` entry (two NPC factions at war) | the guest's intel screen shows the same entry under the same tag within about 5 s, with a feed line; host log `Coop sent EXPEDITION_WARNING ... wars=N` with N one higher; guest log `Coop reconciled the host's NPC wars: 1 change(s)` |
+| WS8 | Connect to a host save with wars already running; later, let time pass until one of them ends on the host | on connect the guest shows each of the host's `Hostilities` entries, with no feed line; at the host's peace the guest's entry turns `Hostilities Ended` with a feed line and goes a few days later, as the host's does; ending the session removes the guest's copies |
+| WS9 | The host's colony gets Pather cells (heavy industry or an AI core, then time; the host's colony shows `Active Luddic Path cells`); the guest opens the same colony | the same condition and the same stability number on both screens, and a Luddic Path cells entry on both intel screens; guest log `Coop reconciled the host's Pather cells` |
+| WS10 | The host's cells go to sleep or go away (the Pather base that supplies them destroyed, or the cause removed) | the guest's condition follows within about 5 s and the two stability numbers match again. A sabotage the host's cells cause shows only on the host's game (expected) |

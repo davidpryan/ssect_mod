@@ -363,9 +363,22 @@ When the game drops a queued construction it can no longer build, it refunds the
 keeps half, so the shared wallet gets the refund back once (with separate wallets, each of you gets
 half).
 
-The guest has no hostile-activity meter. Its own copy predicted nothing real, because the fleets it
-would have spawned are suppressed, so the mod ends it. The co-op expedition warning, the one with a
-countdown, is the entry that shows the fleets actually coming, on both screens.
+Colony crises are the host's. The guest's game runs no crisis meter of its own, because the fleets
+it would have sent are held back; with the host's **Colony crisis meter for the guest** option (on
+with Archon mode) the guest sees a read-only copy of the host's. The co-op expedition warning, the
+one with a countdown, shows the fleets actually coming, on both screens.
+
+Luddic Path cells are the host's too. Cells the host's game plants on a market, your colonies
+included, appear on the guest's within a few seconds, with the same "Active Luddic Path cells"
+condition, the same stability cost and the same intel entry, and they go when the host's go. What
+the cells do (sabotage that disrupts an industry, the stability hit after it) happens on the host's
+game only, so for those days the guest's colony can read higher stability than the host's.
+
+**NPC wars on the intel screen.** When two NPC factions go to war on the host's game, the guest gets
+the same "Hostilities" entry under the same tab, and "Hostilities Ended" when they make peace. A few
+entries still appear on the host's screen only: an important trade fleet's departure notice and
+Nexerelin's entries (see Nexerelin). The monthly income report is each game's own reckoning, so
+its colony lines can differ by the shortage drift above, and the fleet lines are each player's own.
 
 **Bar offers.** The same offers appear for both of you, from the same people, for the same
 commodities, at different tonnage and different pay. The wire carries the offer's seed and each game
