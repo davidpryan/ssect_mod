@@ -1829,8 +1829,22 @@ the wire as `Float.toString` and back exactly. Two real gaps, both fixed:
   restarted on every guest load, frozen there), and `LuddicPathBaseManager` left it no Pather cells,
   so its colonies read one stability point above the host's. Both ride `EXPEDITION_WARNING` as
   optional `hostilities` and `cells` sets (`CoopHostilities`, `CoopPatherCells`). Always on in a
-  session, with no rule, because they correct a divergence, as the expedition warnings do. Still
-  host-only: cell incidents, `TradeFleetDepartureIntel`, Nexerelin intel. Live checks WS7 to WS10.
+  session, with no rule, because they correct a divergence, as the expedition warnings do. william
+  then asked for the cells' sabotage too: each cell carries the host's last incident, stamped with
+  the host's clock; the guest takes it once (disruption to the host's end time; unrest and the feed
+  line only within 3 days). Still host-only: `TradeFleetDepartureIntel`, Nexerelin intel. Live
+  checks WS7 to WS12.
+- Other co-op mods' problems (2026-11-29, william: "do a broad online search for issues which seem to
+  affect other coop mods"). Read: RimWorld Multiplayer's FAQ, desync guide and issues; Skyrim
+  Together; Bannerlord Co-op, Nitrox and Kenshi co-op issues; Nebula (Dyson Sphere Program); a
+  Timberborn co-op guide. Already handled here: guest-side randomness, focus loss (PR #22), stuck
+  menus on disconnect, the speed key (WS3), duplicated world events on reload (the opening wars),
+  game version and mod mismatch, older saves (pairing and the state check). One gap fixed:
+  RimWorld's most cited desync, mismatched mod configs. `settings.json` was never compared, and
+  every mod merges into it; the content fingerprint gains a `rules` category over the values both
+  games apply to something shared (`SHARED_RULE_KEYS`), refusing with `content rules` and logging
+  `Coop shared rules:` on both sides. Decided not to fix: console and dev-mode world edits on the
+  guest (documented; cheat on the host). Live check WS13.
 
 ## Phase 17: Fleet Wipe — Harden the Vanilla Respawn for Coop
 

@@ -3,6 +3,8 @@ package coop.handshake;
 import com.fs.starfarer.api.Global;
 import com.fs.starfarer.api.SettingsAPI;
 import coop.util.CoopLog;
+import org.json.JSONArray;
+import org.json.JSONObject;
 
 import java.util.ArrayList;
 import java.util.Collection;
@@ -19,6 +21,11 @@ import java.util.function.Function;
  * ids the engine loaded, plus ordnance points and hitpoints for hulls and ordnance points for
  * weapons, so a changed stat shows up as well. No file I/O, so the script sandbox allows it.
  *
+ * <p>The {@code rules} category is not content but {@code settings.json}: the values both games
+ * apply to something the two players share ({@link #SHARED_RULE_KEYS}). Every mod merges into that
+ * file, so a hand-edited value, or a mod whose {@code settings.json} changed under an unchanged
+ * version, slips past the mod list check exactly as an edited CSV does.
+ *
  * <p>Wire form: {@code hulls=xxxxxxxxxxxx/n;weapons=...}, categories in a fixed order. Captured once
  * per game launch.
  */
@@ -28,6 +35,30 @@ public final class CoopContentFingerprint {
     public static final String NOT_REPORTED = "not-reported";
 
     static final int HASH_CHARS = 12;
+
+    /**
+     * {@code settings.json} values each game applies on its own side to something shared: the
+     * colonies' stability and industry cap, upkeep and refunds (what each of you sees on a colony
+     * screen); the shared level cap and experience rate; the prices at any market either of you
+     * trades at; the storage fee on the shared locker. A mismatch here does not crash anything, it
+     * makes the two screens disagree about the same number, which is the divergence this whole
+     * check exists to stop at the door. Each key is one vanilla reads through {@code SettingsAPI}
+     * (0.98a source: {@code PopulationAndInfrastructure}, {@code PLStatLevel},
+     * {@code FleetEncounterContext}, {@code Misc}). Per-player choices are left out on purpose: fleet
+     * size, battle size, dev mode and everything cosmetic differ between two honest installs and
+     * change nothing the other player sees.
+     */
+    static final List<String> SHARED_RULE_KEYS = List.of(
+            "stabilityBaseValue", "maxIndustries", "overMaxIndustriesPenalty", "industryRefundFraction",
+            "industryImproveBase", "baseStabilizeCost", "idleAdminSalaryMult", "minUpkeepMult",
+            "upkeepReductionFromInFactionImports",
+            "playerMaxLevel", "xpGainMult",
+            "profitMarginFlat", "profitMarginMult", "shipWeaponSellPriceMult", "nonEconItemSellPriceMult",
+            "storageFreeFraction");
+
+    /** The log line both games write at capture, so a refused pair can see which value differs. */
+    static final String RULES_LOG_PREFIX = "Coop shared rules: ";
+
     private static String cached;
 
     private CoopContentFingerprint() {
@@ -37,7 +68,10 @@ public final class CoopContentFingerprint {
     public static synchronized String capture() {
         if (cached == null) {
             try {
-                cached = compute(categories(Global.getSettings()));
+                Map<String, List<String>> categories = categories(Global.getSettings());
+                CoopLog.info(CoopContentFingerprint.class,
+                        RULES_LOG_PREFIX + String.join(", ", categories.get("rules")));
+                cached = compute(categories);
             } catch (RuntimeException | LinkageError ex) {
                 CoopLog.warn(CoopContentFingerprint.class, "Coop could not fingerprint loaded content", ex);
                 cached = "unavailable";
@@ -61,7 +95,49 @@ public final class CoopContentFingerprint {
         out.put("industries", ids(s.getAllIndustrySpecs(), i -> i.getId()));
         out.put("factions", ids(s.getAllFactionSpecs(), f -> f.getId()));
         out.put("skills", new ArrayList<>(s.getSkillIds()));
+        JSONObject settings = s.getSettingsJSON();
+        out.put("rules", rules(settings == null ? key -> null : settings::opt));
         return out;
+    }
+
+    /**
+     * One {@code key=value} entry per {@link #SHARED_RULE_KEYS} key, in that order; a key the file
+     * lacks reads as an empty value on both sides alike. Numbers are written one way whichever way
+     * the file spelled them, so {@code 30} and {@code 30.0} agree.
+     */
+    static List<String> rules(Function<String, Object> settings) {
+        List<String> out = new ArrayList<>();
+        for (String key : SHARED_RULE_KEYS) {
+            String value;
+            try {
+                value = canonical(settings.apply(key));
+            } catch (RuntimeException ex) {
+                value = "?";
+            }
+            out.add(key + "=" + value);
+        }
+        return out;
+    }
+
+    static String canonical(Object value) {
+        if (value == null || value == JSONObject.NULL) {
+            return "";
+        }
+        if (value instanceof Number number) {
+            double d = number.doubleValue();
+            return d == Math.rint(d) && !Double.isInfinite(d) ? Long.toString((long) d) : Double.toString(d);
+        }
+        if (value instanceof JSONArray array) {
+            StringBuilder out = new StringBuilder("[");
+            for (int i = 0; i < array.length(); i++) {
+                if (i > 0) {
+                    out.append(',');
+                }
+                out.append(canonical(array.opt(i)));
+            }
+            return out.append(']').toString();
+        }
+        return String.valueOf(value);
     }
 
     private static <T> List<String> ids(Collection<T> specs, Function<T, String> id) {
@@ -110,8 +186,7 @@ public final class CoopContentFingerprint {
             String other = g.get(e.getKey());
             if (!e.getValue().equals(other)) {
                 lines.add("content " + e.getKey() + ": host=" + e.getValue() + " guest="
-                        + (other == null ? "missing" : other)
-                        + " (the two games loaded different " + e.getKey() + ")");
+                        + (other == null ? "missing" : other) + " (" + reason(e.getKey()) + ")");
             }
         }
         for (String key : g.keySet()) {
@@ -120,6 +195,14 @@ public final class CoopContentFingerprint {
             }
         }
         return lines;
+    }
+
+    private static String reason(String category) {
+        if ("rules".equals(category)) {
+            return "the two games' settings.json differ on a value you share; each starsector.log lists"
+                    + " them on its \"" + RULES_LOG_PREFIX.trim() + "\" line";
+        }
+        return "the two games loaded different " + category;
     }
 
     private static Map<String, String> parse(String fingerprint) {

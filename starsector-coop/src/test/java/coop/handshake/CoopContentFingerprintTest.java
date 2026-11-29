@@ -1,7 +1,9 @@
 package coop.handshake;
 
+import org.json.JSONArray;
 import org.junit.jupiter.api.Test;
 
+import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -54,5 +56,49 @@ class CoopContentFingerprintTest {
         CoopHandshakeManifest other = new CoopHandshakeManifest("0.98a-RC8", "1", "abc", "f1", List.of(),
                 "hulls=ffffffffffff/3");
         assertEquals(1, CoopHandshakeDiff.compare(manifest, other).lines().size());
+    }
+
+    @Test
+    void sharedRulesAreReadAsValuesWhicheverWayTheFileSpelledANumber() throws Exception {
+        Map<String, Object> host = new HashMap<>();
+        host.put("stabilityBaseValue", 5);
+        host.put("maxIndustries", new JSONArray("[1,1,1,2,3,4,4,5,6,7,8]"));
+        host.put("xpGainMult", 0.75);
+        Map<String, Object> guest = new HashMap<>(host);
+        guest.put("stabilityBaseValue", 5.0);
+        guest.put("maxIndustries", new JSONArray("[1.0,1,1,2,3,4,4,5,6,7,8]"));
+
+        List<String> rules = CoopContentFingerprint.rules(host::get);
+        assertEquals(CoopContentFingerprint.SHARED_RULE_KEYS.size(), rules.size());
+        assertTrue(rules.contains("stabilityBaseValue=5"), rules.toString());
+        assertTrue(rules.contains("maxIndustries=[1,1,1,2,3,4,4,5,6,7,8]"), rules.toString());
+        assertTrue(rules.contains("xpGainMult=0.75"), rules.toString());
+        assertTrue(rules.contains("playerMaxLevel="), "a key the file lacks is empty on both sides");
+        assertEquals(rules, CoopContentFingerprint.rules(guest::get));
+    }
+
+    @Test
+    void aChangedSharedRuleRefusesAndSaysWhereToLook() {
+        Map<String, Object> host = new HashMap<>(Map.of("playerMaxLevel", 15));
+        Map<String, Object> guest = new HashMap<>(Map.of("playerMaxLevel", 20));
+        Map<String, List<String>> h = content(List.of("a"), List.of());
+        h.put("rules", CoopContentFingerprint.rules(host::get));
+        Map<String, List<String>> g = content(List.of("a"), List.of());
+        g.put("rules", CoopContentFingerprint.rules(guest::get));
+
+        List<String> lines = CoopContentFingerprint.diff(CoopContentFingerprint.compute(h),
+                CoopContentFingerprint.compute(g));
+        assertEquals(1, lines.size(), lines.toString());
+        assertTrue(lines.get(0).startsWith("content rules:"), lines.get(0));
+        assertTrue(lines.get(0).contains("settings.json") && lines.get(0).contains("Coop shared rules"),
+                lines.get(0));
+    }
+
+    @Test
+    void aSettingThatCannotBeReadIsAMarkNotAFailure() {
+        List<String> rules = CoopContentFingerprint.rules(key -> {
+            throw new IllegalStateException("no settings");
+        });
+        assertEquals("stabilityBaseValue=?", rules.get(0));
     }
 }

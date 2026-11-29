@@ -189,6 +189,24 @@ class CoopCampaignReplicatorWorldNewsTest {
     }
 
     @Test
+    void theGuestTakesTheHostsCellIncidentOnce() {
+        RecordingNetService service = new RecordingNetService(CoopConnectionRole.GUEST);
+        CoopCampaignReplicator replicator = new CoopCampaignReplicator(service, activeGuestSession(), now::get);
+        FakeCells cells = new FakeCells();
+        replicator.setWorldNewsWorlds(null, () -> cells);
+        // No clock on the test sector reads as 0, so an incident at 0 is news.
+        Cell sabotaged = new Cell("my_colony", false,
+                new CoopPatherCells.Incident("INDUSTRY_SABOTAGE", true, "heavyindustry", 0L, 90L * 86_400_000L, 0));
+
+        replicator.handle(message(1L, List.of(), List.of(sabotaged)));
+        tick(replicator, CoopExpeditionWarningSync.GUEST_RECONCILE_INTERVAL_MILLIS);
+        tick(replicator, CoopExpeditionWarningSync.GUEST_RECONCILE_INTERVAL_MILLIS);
+
+        assertEquals(List.of("my_colony fresh"), cells.incidents);
+        assertEquals(List.of(sabotaged), replicator.desiredPatherCells());
+    }
+
+    @Test
     void aMalformedSetIsDroppedAndTheWarningsStillArrive() {
         RecordingNetService service = new RecordingNetService(CoopConnectionRole.GUEST);
         CoopCampaignReplicator replicator = new CoopCampaignReplicator(service, activeGuestSession(), now::get);
@@ -251,6 +269,7 @@ class CoopCampaignReplicatorWorldNewsTest {
 
     private static final class FakeCells implements CoopPatherCells.World {
         final List<Cell> markets = new ArrayList<>();
+        final List<String> incidents = new ArrayList<>();
 
         @Override
         public List<Cell> local() {
@@ -270,6 +289,17 @@ class CoopCampaignReplicatorWorldNewsTest {
         @Override
         public void remove(Cell record) {
             markets.removeIf(c -> c.marketId().equals(record.marketId()));
+        }
+
+        @Override
+        public void incident(Cell record, boolean fresh) {
+            incidents.add(record.marketId() + (fresh ? " fresh" : " recorded"));
+            markets.replaceAll(c -> c.marketId().equals(record.marketId()) ? record : c);
+        }
+
+        @Override
+        public int endLocalVanilla() {
+            return 0;
         }
     }
 }

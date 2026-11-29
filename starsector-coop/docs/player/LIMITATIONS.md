@@ -380,8 +380,11 @@ one with a countdown, shows the fleets actually coming, on both screens.
 Luddic Path cells are the host's too. Cells the host's game plants on a market, your colonies
 included, appear on the guest's within a few seconds, with the same "Active Luddic Path cells"
 condition, the same stability cost and the same intel entry, and they go when the host's go. What
-the cells do (sabotage that disrupts an industry, the stability hit after it) happens on the host's
-game only, so for those days the guest's colony can read higher stability than the host's.
+the cells do is rolled on the host's game and copied to the guest's: a sabotage disrupts the same
+industry for the same days on both, a successful attack costs the same stability on both, and both
+of you get the "Incident" or "Incident Averted" line. A guest who was away when it happened gets the
+disruption and the entry's "Recent events", but not the stability cost, which the host's game has
+already started to wear off.
 
 **NPC wars on the intel screen.** When two NPC factions go to war on the host's game, the guest gets
 the same "Hostilities" entry under the same tab, and "Hostilities Ended" when they make peace. A few
@@ -442,6 +445,16 @@ needs in-game checking.
 on save when the last roll is over 30 days old, and the two of you save at different moments. Docking
 converges them. Right after a guest opens a market, mercenary captains and their levels can differ for
 the second or two before the host's snapshot lands.
+
+**Console Commands and dev mode: cheat on the host's game.** What the host changes with a console
+command or in dev mode reaches the guest the way any other change does: a fleet the host spawns
+appears on the guest's map, a relation the host sets is copied over. On the guest's game, money,
+experience and story points work too, because every change to the shared wallet and pools is copied
+to the other player once, however it happened; ships and cargo the guest adds to their own fleet stay
+theirs. Changes to the shared world made on the guest do not stick. A fleet the guest spawns is
+removed at once, because the guest's game keeps only the host's fleets; a relation the guest changes
+is put back by the once-a-minute check; and any other world edit (a market, a planet, a condition)
+stays on the guest's computer, where the host never sees it.
 
 **Two abilities behave slightly differently for the guest.** An interdiction pulse the guest fires
 charges its reputation cost when the charge-up starts rather than when the pulse lands, and only for
