@@ -28,16 +28,16 @@ class CoopMidCombatParkTest {
         RecordingNetService service = new RecordingNetService(CoopConnectionRole.HOST);
         CoopNetPump pump = activeHostPump(service);
         service.inbound.add(time(10L, 1L));
-        service.inbound.add(CoopMessages.ping("session-a", 11L, 1000L));
+        service.inbound.add(mark(11L));
         service.inbound.add(time(12L, 2L));
-        service.inbound.add(CoopMessages.ping("session-a", 13L, 1000L));
+        service.inbound.add(mark(13L));
         service.inbound.add(time(14L, 3L));
 
         pump.drainJointOrdersMidCombat();
 
         List<CoopMessages.Message> parked = pump.deferredInboundForTest();
         assertEquals(List.of(14L, 11L, 13L), seqs(parked),
-                "the newest snapshot takes the first one's place; the pings keep their order");
+                "the newest snapshot takes the first one's place; campaign actions keep their order");
         assertEquals(2L, pump.parkedSupersededForTest());
     }
 
@@ -108,7 +108,7 @@ class CoopMidCombatParkTest {
         pump.parkedReplayNanoClock = () -> 0L;
         int parked = CoopNetPump.PARKED_REPLAY_MAX_PER_FRAME * 2 + 44;
         for (int i = 1; i <= parked; i++) {
-            service.inbound.add(CoopMessages.ping("session-a", i, 1000L));
+            service.inbound.add(mark(i));
         }
         pump.drainJointOrdersMidCombat();
         // Arrives after the battle, while the park is still replaying.
@@ -116,21 +116,19 @@ class CoopMidCombatParkTest {
         service.inbound.add(fresh);
 
         pump.advance(0f);
-        assertEquals(CoopNetPump.PARKED_REPLAY_MAX_PER_FRAME, pongSeqs(service).size());
+        assertEquals(CoopNetPump.PARKED_REPLAY_MAX_PER_FRAME, pump.parkedReplayedForTest());
         assertTrue(service.inbound.isEmpty(), "the socket keeps draining during the replay");
         List<CoopMessages.Message> waiting = pump.deferredInboundForTest();
         assertEquals(parked - CoopNetPump.PARKED_REPLAY_MAX_PER_FRAME + 1, waiting.size());
+        assertEquals(CoopNetPump.PARKED_REPLAY_MAX_PER_FRAME + 1L, waiting.get(0).seq());
         assertEquals(20_000L, waiting.get(waiting.size() - 1).seq(), "fresh traffic queues behind the park");
 
         pump.advance(0f);
-        assertEquals(CoopNetPump.PARKED_REPLAY_MAX_PER_FRAME * 2, pongSeqs(service).size());
+        assertEquals(CoopNetPump.PARKED_REPLAY_MAX_PER_FRAME * 2, pump.parkedReplayedForTest());
+        assertEquals(CoopNetPump.PARKED_REPLAY_MAX_PER_FRAME * 2 + 1L,
+                pump.deferredInboundForTest().get(0).seq());
 
         pump.advance(0f);
-        List<Long> answered = pongSeqs(service);
-        assertEquals(parked, answered.size());
-        for (int i = 0; i < parked; i++) {
-            assertEquals(i + 1L, answered.get(i), "parked messages replay in arrival order");
-        }
         assertEquals(parked + 1L, pump.parkedReplayedForTest());
         assertTrue(pump.deferredInboundForTest().isEmpty());
     }
@@ -142,7 +140,7 @@ class CoopMidCombatParkTest {
         pump.parkedReplayNanoClock = () -> 0L;
         int parked = CoopNetPump.PARKED_REPLAY_MAX_PER_FRAME + 10;
         for (int i = 1; i <= parked; i++) {
-            service.inbound.add(CoopMessages.ping("session-a", i, 1000L));
+            service.inbound.add(mark(i));
         }
         pump.drainJointOrdersMidCombat();
         service.inbound.add(CoopMessages.ping("session-a", 10_000L, 1000L));
@@ -150,8 +148,7 @@ class CoopMidCombatParkTest {
         pump.advance(0f);
 
         List<Long> answered = pongSeqs(service);
-        assertEquals(CoopNetPump.PARKED_REPLAY_MAX_PER_FRAME + 1, answered.size());
-        assertEquals(10_000L, answered.get(answered.size() - 1),
+        assertEquals(List.of(10_000L), answered,
                 "held behind the replay, the partner would time it as link latency");
     }
 
@@ -163,7 +160,7 @@ class CoopMidCombatParkTest {
         // Every read of the clock is a millisecond later than the one before.
         pump.parkedReplayNanoClock = () -> nanos.getAndAdd(1_000_000L);
         for (int i = 1; i <= 100; i++) {
-            service.inbound.add(CoopMessages.ping("session-a", i, 1000L));
+            service.inbound.add(mark(i));
         }
         pump.drainJointOrdersMidCombat();
 
@@ -171,7 +168,7 @@ class CoopMidCombatParkTest {
 
         // Start stamp at 0 ms; the clock is next read once the minimum is done (1 ms), then once per
         // entry: 2 ms, 3 ms, 4 ms. The 4 ms read meets the 4 ms budget and ends the frame.
-        assertEquals(CoopNetPump.PARKED_REPLAY_MIN_PER_FRAME + 3, pongSeqs(service).size());
+        assertEquals(CoopNetPump.PARKED_REPLAY_MIN_PER_FRAME + 3, pump.parkedReplayedForTest());
     }
 
     @Test
@@ -179,13 +176,13 @@ class CoopMidCombatParkTest {
         RecordingNetService service = new RecordingNetService(CoopConnectionRole.HOST);
         CoopNetPump pump = activeHostPump(service);
         for (int i = 1; i <= 10; i++) {
-            service.inbound.add(CoopMessages.ping("session-a", i, 1000L));
+            service.inbound.add(mark(i));
         }
         pump.drainJointOrdersMidCombat();
 
         pump.advance(0f);
 
-        assertEquals(10, pongSeqs(service).size());
+        assertEquals(10, pump.parkedReplayedForTest());
         assertTrue(pump.deferredInboundForTest().isEmpty());
     }
 
@@ -198,6 +195,10 @@ class CoopMidCombatParkTest {
     private static CoopMessages.Message time(long seq, long campaignDay) {
         return CoopMessages.timeSnapshot("session-a", seq, false, false, 1000L * campaignDay,
                 campaignDay, 1000L, "");
+    }
+
+    private static CoopMessages.Message mark(long seq) {
+        return CoopMessages.mark("session-a", seq, 1000L, "m-" + seq, 1f, "loc", seq, "x");
     }
 
     private static List<Long> seqs(List<CoopMessages.Message> messages) {

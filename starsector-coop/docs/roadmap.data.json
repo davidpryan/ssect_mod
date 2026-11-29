@@ -10,42 +10,42 @@
       "key": "built",
       "icon": "✓",
       "label": "Built",
-      "note": "The Archon track targets RC9; #111 storage is compiled and unit-tested, with live checks still owed."
+      "note": "RC9 Archon features are built; in-game acceptance remains tracked in #52."
     },
     {
       "key": "partial",
       "icon": "◐",
       "label": "In progress",
-      "note": "P26 is merged into main with M4/M5 visual acceptance still open."
+      "note": "Combat reconnect is implemented; current-build live acceptance remains open in #130."
     },
     {
       "key": "next",
       "icon": "▶",
       "label": "Next up",
-      "note": "Complete the separate full runner (#59), then run the owed live checks with william."
+      "note": "Run the owed Simulator and combat reconnect checks on matching current builds."
     },
     {
       "key": "queued",
       "icon": "◆",
       "label": "Queued for V1",
-      "note": "V1 is complete; remaining feature phases are tracked as post-V1 work."
+      "note": "Open follow-ups and owner decisions are tracked in GitHub issues."
     },
     {
       "key": "postv1",
       "icon": "◌",
       "label": "Post-V1",
-      "note": "P26 awaits visual checks, P22/P25/P27 remain queued, and P33 has native follow-ups."
+      "note": "Remaining features and native visual checks stay open until evidence is recorded."
     }
   ],
-  "hereHead": "You are here: RC9 Archon track; abandoned-station storage live checks owed.",
-  "here": "<b>The Archon track targets Starsector 0.98.5a-RC9.</b> Issue #111 resolves entity-attached storage markets and retains once-only guest transactions. It is compiled and unit-tested against the RC9 jars; current-build game checks AS1–AS7 are still owed under #129/#52. P26 native visual checks remain open.",
+  "hereHead": "You are here: RC9 Archon build; current-build live checks remain.",
+  "here": "<b>Archon targets Starsector 0.98.5a-RC9.</b> Shared campaign features are built, with live acceptance tracked in #52. Simulator keepalive and combat reconnect are implemented in the #99/#119 branch; checks SIM1–SIM4 and CR-B1–CR-B2 remain unrun in #130. Mac unit-suite failures are tracked in #128.",
   "attention": [
     {
       "sev": "scope",
-      "sevLabel": "Issue #111",
-      "head": "Live-check abandoned-station storage",
-      "state": "RC9 compile and regression tests; no current-game reproduction",
-      "body": "Run AS1–AS7 in issue #129 under #52. Pass: Corvus, Yma and Mairaath storage agrees after either player deposits or withdraws, each guest action applies once across resume, and old guest-only stock is recovered safely from a disposable save copy before connecting."
+      "sevLabel": "Combat reconnect",
+      "head": "Verify Simulator keepalive and mid-battle resume",
+      "state": "compiled and regression-tested; not run in game",
+      "body": "Run SIM1–SIM4 and CR-B1–CR-B2 in #130. Pass: either Simulator stays connected, a twenty-second link outage resumes the same session during combat, and queued campaign actions apply once after combat. The handoff is archon-coop/RECONNECT_HANDOFF.md; existing Mac suite failures are #128."
     },
     {
       "sev": "scope",

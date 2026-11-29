@@ -326,6 +326,12 @@ public final class CoopBattleBridge {
     }
 
     private Runnable midCombatInboundDrain;
+    private Runnable simulatorNetworkPump;
+
+    /** Link maintenance only: a refit Simulator never enters the campaign battle lifecycle. */
+    public void setSimulatorNetworkPump(Runnable pump) {
+        this.simulatorNetworkPump = pump;
+    }
 
     /**
      * Join any battle, on the fighting machine: reads the other player's requests to fly a ship of
@@ -405,11 +411,26 @@ public final class CoopBattleBridge {
      * captures/sends {@code BATTLE_STATUS} on the throttle. Never throws.
      */
     public void onCombatFrame(CombatEngineAPI engine, long nowMillis) {
-        if (engine == null || !isSessionActive() || !service.isConnected()) {
+        if (engine == null || !isSessionActive()) {
             return;
         }
         try {
+            if (isCampaignSimulator(engine)) {
+                if (simulatorNetworkPump != null) {
+                    simulatorNetworkPump.run();
+                }
+                return;
+            }
             if (!isCampaignBattle(engine)) {
+                return;
+            }
+            // This must run even with no socket: it detects the drop, accepts/dials a replacement,
+            // and handles the resume exchange while the campaign frame is stopped.
+            Runnable drain = midCombatInboundDrain;
+            if (drain != null) {
+                drain.run();
+            }
+            if (!isSessionActive() || !service.isConnected()) {
                 return;
             }
             if (!localBattleActive) {
@@ -433,10 +454,6 @@ public final class CoopBattleBridge {
                 engageDialogBecameBattle |= fromHandoff;
             }
             sawCombatFrame = true;
-            Runnable drain = midCombatInboundDrain;
-            if (drain != null) {
-                drain.run();
-            }
             JoinHost join = joinHost;
             if (join != null) {
                 try {
@@ -471,6 +488,12 @@ public final class CoopBattleBridge {
         } catch (RuntimeException | LinkageError ex) {
             return false;
         }
+    }
+
+    private static boolean isCampaignSimulator(CombatEngineAPI engine) {
+        // RC9 makes isInCampaign() and isInCampaignSim() mutually exclusive. isSimulation() also
+        // includes mission/title simulations, so only the campaign-specific flag belongs here.
+        return engine.isInCampaignSim();
     }
 
     // ---- campaign-thread entry point -------------------------------------------------------------

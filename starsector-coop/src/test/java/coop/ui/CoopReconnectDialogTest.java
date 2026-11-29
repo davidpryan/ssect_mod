@@ -28,6 +28,16 @@ class CoopReconnectDialogTest {
     private static final long GRACE = 60_000L;
 
     @Test
+    void theKnownActivityAppearsInBothTheDialogAndBridgeTitle() {
+        CoopReconnectGuestDialog plugin = new CoopReconnectGuestDialog("Host", () -> 60,
+                () -> { }, () -> { }, () -> "Host was last reported in a battle.");
+        RecordingDialog dialog = new RecordingDialog();
+        plugin.init(dialog.proxy());
+        assertTrue(dialog.text.paragraphs.get(0).contains("last reported in a battle"));
+        assertTrue(plugin.bridgeTitle().contains("last reported in a battle"));
+    }
+
+    @Test
     void theHostDialogWaitOptionExtendsTheHoldAndRefreshesTheCountdown() {
         AtomicLong now = new AtomicLong(1_000L);
         CoopReconnectCoordinator reconnect = new CoopReconnectCoordinator(GRACE, new NoOpListener());

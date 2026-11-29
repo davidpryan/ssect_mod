@@ -1,6 +1,7 @@
 package coop.ui;
 
 import java.util.function.IntSupplier;
+import java.util.function.Supplier;
 
 /**
  * The host's face of the Phase 20.2 grace window: the guest's link died, the world is held, and here
@@ -24,7 +25,12 @@ public final class CoopReconnectHostDialog extends CoopReconnectDialogPlugin {
      */
     public CoopReconnectHostDialog(String guestName, IntSupplier remainingSeconds,
                                    Runnable onWaitMore, Runnable onEndSession) {
-        super(remainingSeconds, onWaitMore, onEndSession);
+        this(guestName, remainingSeconds, onWaitMore, onEndSession, () -> "");
+    }
+
+    public CoopReconnectHostDialog(String guestName, IntSupplier remainingSeconds,
+                                   Runnable onWaitMore, Runnable onEndSession, Supplier<String> contextText) {
+        super(remainingSeconds, onWaitMore, onEndSession, contextText);
         this.guestName = guestName == null || guestName.trim().isEmpty() ? "The guest" : guestName.trim();
     }
 

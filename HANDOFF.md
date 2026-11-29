@@ -60,6 +60,14 @@ Other open work by area:
 - **Docs behind `main`:** #88.
 - **A decision for william:** #113 (may the partner join a refit Simulator battle?).
 
+## In flight and ready for handoff
+
+The #99/#119 reconnect implementation is on `codex/issue-99-119-combat-reconnect`, based on
+`main` at `93d6599`. Its PR and issue comments are the handoff record; see
+`archon-coop/RECONNECT_HANDOFF.md` on that branch. The owner requested a handoff to Claude Code on
+a new machine. In-game checks remain unrun in #130. Other chats own automation/build warnings and
+abandoned-station storage; check live issue labels before taking anything.
+
 ## Work ownership after the snapshot
 
 The initial snapshot had no work in flight; check current issue labels and comments before claiming.
@@ -82,7 +90,7 @@ Where the most recent work stopped:
 | --- | --- | --- |
 | #59 expanded test run | The game side merged in PR #118 (full verb list, test-campaign mark and seeding, auto-deploy in the test battle). The new runner (`coopbot full`, `coop-mac.sh fulltest`) is **not written**; the plan is on #59 | `main` |
 | #105 build identity warnings | Remaining warning built on `codex/issue-105-build-warnings`: `check` shares the runner comparison, connect feed names both mismatched builds. Reports were already ignored; regression checked. Live checks BLD1-BLD4 remain on #77. Full-suite Mac baseline failures recorded in #128 | PR branch from `main` |
-| #99 a Simulator battle drops the partner's link | Cause found by reading `main`, fix designed in the issue's comment, **nothing built**. The guide works around it by closing the guest's game first | `main` |
+| #99 / #119 Simulator keepalive and combat reconnect | Implemented, compiled and regression-tested; full RC9 suite has the same three pre-existing Mac failures tracked in #128. No installation or game run. Guide edits belong to william's other chat. Live checks: #130 | `codex/issue-99-119-combat-reconnect` |
 | #107 crash recovery | Code read and the cases table filled in on #107; gaps are its sub-issues #110, #112, #114, #115, #116, #119, #120, live checks #117; **nothing built** | `main` |
 | #111 guest storage at the abandoned station is lost | Entity-only lookup confirmed by RC9 source/bytecode inspection; fix and regression tests on the branch. No current-game reproduction or live pass; AS1–AS7 in #129. Host remains canonical; recover known guest-only items from backed-up saves before connecting | `codex/111-abandoned-station-storage` |
 

@@ -371,6 +371,37 @@ class CoopBattleBridgeTest {
         assertFalse(fixture.pause.eitherInCombat());
     }
 
+    @Test
+    void campaignSimulatorPumpsTheLinkEvenWhileDisconnectedWithoutAnnouncingABattle() {
+        Fixture fixture = Fixture.host();
+        int[] frames = {0};
+        fixture.bridge.setSimulatorNetworkPump(() -> frames[0]++);
+        fixture.service.connected = false;
+        CombatEngineAPI simulator = (CombatEngineAPI) Proxy.newProxyInstance(
+                CombatEngineAPI.class.getClassLoader(), new Class<?>[]{CombatEngineAPI.class},
+                (proxy, method, args) -> switch (method.getName()) {
+                    case "isInCampaignSim", "isSimulation" -> true;
+                    case "isInCampaign" -> false;
+                    default -> throw new UnsupportedOperationException(method.getName());
+                });
+        fixture.bridge.onCombatFrame(simulator, 1000L);
+        fixture.bridge.onCombatFrame(simulator, 31_000L);
+        assertEquals(2, frames[0], "RC9's campaign Simulator has isInCampaign=false");
+        assertTrue(fixture.service.sent.isEmpty());
+        assertFalse(fixture.pause.eitherInCombat());
+    }
+
+    @Test
+    void aRealBattleStillPumpsTheLinkWhenThereIsNoConnectedSocket() {
+        Fixture fixture = Fixture.host();
+        int[] frames = {0};
+        fixture.bridge.setMidCombatInboundDrain(() -> frames[0]++);
+        fixture.service.connected = false;
+        fixture.bridge.onCombatFrame(fixture.engine(List.of()), 1000L);
+        assertEquals(1, frames[0]);
+        assertTrue(fixture.service.sent.isEmpty());
+    }
+
     // ---- stale status ------------------------------------------------------------------------------
 
     @Test

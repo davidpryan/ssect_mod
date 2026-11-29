@@ -25,6 +25,7 @@ public final class CoopStallNotice {
 
     /** Reason string for the stall a save causes; the only producer today. */
     public static final String REASON_LOCAL_SAVE = "local save";
+    public static final String REASON_SIMULATOR = "simulator battle";
 
     /**
      * What the sender tells the peer to expect. Advisory only — the receiver stamps its own fixed
