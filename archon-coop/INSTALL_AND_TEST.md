@@ -142,6 +142,7 @@ with a Mac host needs no build: it installs the Mac's pack (`WINDOWS_QUICKSTART.
 | NX2 | Both pick the same Nexerelin faction start (for example Hegemony) | The guest's feed says its own commission was ended; one commission entry, on the host; one salary a month | Two salaries, or a commission entry on the guest |
 | NX3 | Guest talks to a faction official, then opens Nexerelin's alliance, fleet request or colony autonomy options | No commission options on the guest; the Nexerelin options are greyed with `Co-op: only the host can do this` | The guest can sign, or an option works on one screen only |
 | NX4 | Guest wins its first battle of the campaign | Shared story points rise once for Nexerelin's "first battle" milestone | They rise twice |
+| NX5 | Guest hires an agent, opens its intel entry and orders a new action at an NPC market | Sabotage, destabilize, destroy commodities, instigate rebellion and infiltrate cell are greyed with `Co-op: this agent action would change only your game`; travel and raise relations work | A market action can be ordered on the guest |
 
 If something fails, send back `starsector-core/starsector.log` from both machines. Search it for
 `shared treasury`, `shared XP`, `shared story points`, `free respec`, `gift`, `FLEET_REFIT`,
@@ -165,7 +166,8 @@ The joint-command probe answers nine engine questions in one battle. Turn it on 
 - With Nexerelin, use the same new-game settings on both computers. Nexerelin remembers each
   computer's last choices, so check them (random sector or Corvus, number of systems, factions,
   starting faction, hard mode, quest skips) before the first session. The host holds the commission,
-  diplomacy, alliances, fleet requests and colony deals; the guest's agents act on its own game only.
+  diplomacy, alliances, fleet requests and colony deals; the guest's agents keep travel, relations
+  and procurement.
 - Cooperative Combat's shared-screen limits still apply: one camera on the fighting player,
   forward-only aiming and AI-aimed shields.
 

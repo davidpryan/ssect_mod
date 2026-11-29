@@ -264,7 +264,7 @@ two players install themselves; nothing here links against it.
 | Nexerelin's world sims | host only | the guest removes them: `CoopNexGuestScripts.REMOVED`, plus any subclass of a spawner, matched by the same name rule as vanilla (`KNOWN_SPAWNERS` or the `FleetManager` / `RouteManager` / `BountyManager` ending): `Nex_PirateBaseManager` goes as `PirateBaseManager`, `MiningFleetManagerV2` as `DisposableFleetManager` |
 | A mirror in the local battle | the other engine | `CoopMirrorBattleGuard` makes it leave, unless it is the dialog target or its owner invited it |
 | Faction commission | host | the guest never signs: a guest-only `rules.csv` row (`coopGuestNoCommissionOpts`) removes the two options, leaving Nexerelin's own commission rows in charge on the host. A Nexerelin faction start still grants the guest one during sector setup, so `CoopGuestCommissionGuard` ends it within 2 s (listener, script and intel gone, no reputation undo) and puts `$fcm_faction` back to the host's value |
-| Actions only Nexerelin's host-side sims can carry out | host | `CoopNexHostOnlyOptions` disables 17 options on the guest, with a tooltip line: fleet requests, player task groups, alliances, market transfers and buy/cede colony, autonomy, stabilization packages, donating an administrator |
+| Actions only Nexerelin's host-side sims can carry out | host | `CoopNexHostOnlyOptions` disables 17 options on the guest, with a tooltip line: fleet requests, player task groups, alliances, market transfers and buy/cede colony, autonomy, stabilization packages, donating an administrator. In Nexerelin's agent orders dialog it also disables the five agent actions that act on a market the host owns (destabilize, sabotage, destroy stocks, incite rebellion, infiltrate a cell); travel, relations, procurement, finding a pirate base and recruiting stay |
 | Nexerelin new-game settings | each computer's own (Nexerelin remembers the last ones used) | `CoopNexSetupRecord`, captured at `onNewGameAfterProcGen` into `coop.nexSetup`, rides `SEED_LOCK_REQUEST` as the optional `nexSetup` field. A fingerprint reject names the differing settings; matching sectors with different hard mode, stipend, respawns or quest skips get a warning, not a reject |
 
 - **Polling.** `CoopMarketOwnershipSync` rides the skeleton poll (5 s) and reads exactly the markets
@@ -305,8 +305,8 @@ Known gaps, by design for this pass:
   start; anything it does to ownership is refused and undone by the host.
 - A host that plays the campaign without the guest moves markets the guest's save does not have, and
   the next reconnect is refused, exactly as it would be for a decivilization.
-- The guest's own agents (covert ops) act on the guest's engine only; relation changes are forwarded,
-  sabotage, destabilization, stock theft and rebellion incitement are not. Open decision.
+- The guest's own agents keep only the actions that work for one player (see the table); forwarding
+  the others to the host is an open decision.
 - Nexerelin's vengeance fleets and war weariness hear only the host's own battles
   (`CampaignEventListener.reportBattleFinished` is not replayed for the partner's).
 - A conquest mission the guest accepts for a faction other than the commission's cannot complete:
@@ -1007,4 +1007,5 @@ jars; not yet run in a game. Nexerelin 0.12.3 on both computers, `coop.nexerelin
 | NX5 | Guest docks at an NPC market and opens Nexerelin's diplomacy and fleet request options (and an own colony's autonomy and transfer options) | those options are greyed with the `Co-op: only the host can do this` tooltip; the host's same screens are unchanged |
 | NX6 | Guest wins a battle against a fleet that loses a ship (its first battle of the campaign) | the guest's milestone intel shows "first battle" and the shared story points rise once; the host's milestone list does not gain it from the guest's battle |
 | NX7 | Host plays with Nexerelin hard mode, guest without, same sector otherwise | connects; the guest's feed `your Nexerelin new-game settings differ from the host's (hard mode host true, here false)` |
+| NX8 | Guest hires an agent at a bar, opens the agent's intel entry and orders a new action at an NPC market | Sabotage, Destabilize, Destroy commodities, Instigate rebellion and Infiltrate cell are greyed with `Co-op: this agent action would change only your game`; Travel and Raise relations can be ordered; the host's agent dialog is unchanged |
 

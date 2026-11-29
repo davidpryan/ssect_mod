@@ -441,7 +441,8 @@ Owns: every wire type, since the enum lives here.
   Nexerelin sims the guest removes; `CoopNpcFleetSuppressor` calls `CoopNexCompat.removeGuestSims`.
   `CoopMirrorBattleGuard`, ticked by `CoopNetPump.tickNexCompat`, puts pulled-in mirrors back out of
   the local battle; beside it `CoopNexHostOnlyOptions` greys out, on the guest, the Nexerelin dialog
-  options only the host's sims can carry out. `CoopNexBridge` is the one `MethodHandles` call into
+  options only the host's sims can carry out, plus the agent actions (matched by Nexerelin's
+  `CovertActionDef` objects) that act on a market the host owns. `CoopNexBridge` is the one `MethodHandles` call into
   Nexerelin (`SectorManager.transferMarket`). `CoopNexSetupRecord` reads Nexerelin's new-game settings
   (also through `MethodHandles`) at `onNewGameAfterProcGen` into `coop.nexSetup`; the host sends it as
   the optional `nexSetup` field of `SEED_LOCK_REQUEST`, and the guest names the differing settings in

@@ -109,8 +109,10 @@ and is now corrected.
 - **Not copied:** alliances, NPC agent actions, and industries an NPC builds after founding a colony.
 - **Hidden markets are not copied:** Nexerelin's faction respawn bases and the player outpost. They
   are not in the fingerprint, so they don't break reconnects, but the guest doesn't have them.
-- **The guest's own agents** (covert ops) act on the guest only, and the host's relation copy
-  overwrites their effect. Run agent missions from the host (open decision, section 8).
+- **The guest's own agents** (covert ops) keep only the actions that work for one player: travel,
+  raising or lowering relations (forwarded to the host), procuring ships and equipment, finding a
+  pirate base and recruiting. The five that act on a market the host owns are greyed on the guest
+  (section 8).
 - **Play the campaign only together.** A host that plays alone moves markets the guest's save lacks,
   and the next reconnect is refused.
 - **Nexerelin settings must match.** The handshake checks the version, not `exerelin_config.json` or
@@ -169,6 +171,7 @@ are on the branch after #42; compiled and unit-tested against the RC9 game jars,
 | 4 | **Different new-game settings.** Nexerelin remembers each computer's last new-game settings, so two players' first co-op game usually starts from different ones (random sector, system count, factions, start faction). The reconnect is refused with two fingerprint hashes | `CoopNexSetupRecord` records the settings at new game; the host sends them on `SEED_LOCK_REQUEST`; a fingerprint reject now names the settings that differ. Hard mode, stipend, respawns and quest skips (which no fingerprint sees) are warned about on connect |
 | 5 | **Easy mode.** Co-op forces Normal on the vanilla start path. Nexerelin's new-game screens replace that path, and its easy-mode box sets the difficulty directly | The new-game dialog pins Normal every frame and after every option |
 | 6 | **Milestone story points twice.** `MilestoneTracker` is an intel that listens to battles. The host's copy heard the guest's battle through the partner-battle credit, and the guest's own copy awarded the same milestone, with story points shared | The tracker is excluded from the partner-battle credit |
+| 7 | **Guest agent actions on the host's markets.** Destabilize, sabotage, destroy commodities, instigate rebellion and infiltrate cell change the stability, industries, stock or Pather cell of an NPC market that only the host's game owns. On the guest they cost shared credits and changed only the guest's copy | `CoopNexHostOnlyOptions` also greys those five in Nexerelin's agent orders dialog, with "Co-op: this agent action would change only your game...". Travel, relations, procurement, finding a pirate base and recruiting stay open |
 
 ### System by system
 
@@ -181,7 +184,7 @@ are on the branch after #42; compiled and unit-tested against the RC9 game jars,
 | Market transfer, buy or cede colony, autonomy | Host only (guest options greyed) | works for the host |
 | Rebellions | Host only; a rebellion a guest capture starts runs until the next session | as before |
 | Starting options | Each computer runs its own new game from its own remembered settings | now named on a mismatch (fix 4); difficulty forced (fix 5); a faction start's commission ends on the guest (fix 2); an own-faction start must be picked on both, or the homeworld differs |
-| Agents (covert ops) | Guest can hire agents; relation results are forwarded to the host; sabotage, destabilization, stock theft and incite-rebellion change only the guest's game | **open decision**, see below |
+| Agents (covert ops) | Guest can hire agents; relation results are forwarded to the host; destabilize, sabotage, destroy commodities, instigate rebellion and infiltrate cell would change only the guest's game, so they are greyed on the guest (fix 7) | works for travel, relations, procurement, pirate bases and recruiting; the five market actions are host only (open decision, see below) |
 | Prisoners | Per player; ransoms and sales go to the shared wallet once | works |
 | Insurance | Per player, for their own losses | works |
 | Mining | Per player; Nexerelin's mining fleets are removed on the guest | works |
@@ -198,11 +201,12 @@ are on the branch after #42; compiled and unit-tested against the RC9 game jars,
 
 ### Open decision
 
-**Guest agents.** Today the guest can run Nexerelin agent actions; relation changes reach the host,
-but sabotage, destabilization, stock theft and incite-rebellion change only the guest's game. Either
-grey out agent actions on the guest like the options above (small, fits the "host runs Nexerelin"
-model), or forward them to the host so the host's game carries them out (parity, about a week). A
-third, cheaper middle: keep agents for the guest but only the relation actions, greying the others.
+**Guest agents.** Relation changes from a guest's agent reach the host, but destabilize, sabotage,
+destroy commodities, instigate rebellion and infiltrate cell would change only the guest's game.
+Built for now (the recommended option, easy to undo): the guest keeps agents and the actions that
+work for one player, and those five are greyed in the agent orders dialog with a co-op tooltip. The
+other choices are to grey every agent action on the guest, or to forward the five to the host so
+the host's game carries them out (parity, about a week).
 
 ### Check first in a live game
 
@@ -216,4 +220,6 @@ third, cheaper middle: keep agents for the guest but only the relation actions, 
    requirements check.
 5. Let a Nexerelin invasion take a market, save, quit and reconnect (check 22 above).
 6. Guest wins its first battle: shared story points rise once.
+7. On the guest, order a new action for a hired agent at an NPC market: sabotage and the other
+   market actions are greyed; travel and raise relations still work.
 
