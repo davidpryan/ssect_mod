@@ -80,7 +80,7 @@ class CoopNexForwardRowsTest {
             String choice = conditions.get(conditions.size() - 1);
             String action = null;
             for (String line : lines(row.get(3))) {
-                if (line.startsWith("CoopNexAction ")) {
+                if (line.startsWith("CoopNexAction ") && !line.startsWith("CoopNexAction nex ")) {
                     action = line.substring("CoopNexAction ".length());
                 }
             }
@@ -109,7 +109,7 @@ class CoopNexForwardRowsTest {
         Set<String> sent = new LinkedHashSet<>();
         for (List<String> row : forwardRows()) {
             for (String line : lines(row.get(3))) {
-                if (line.startsWith("CoopNexAction ")) {
+                if (line.startsWith("CoopNexAction ") && !line.startsWith("CoopNexAction nex ")) {
                     sent.add(line.substring("CoopNexAction ".length()));
                 }
             }
@@ -129,12 +129,31 @@ class CoopNexForwardRowsTest {
         for (List<String> row : forwardRows()) {
             firstLine.put(row.get(0), lines(row.get(3)).get(0));
         }
-        assertEquals("Nex_StabilizePackage proceed", firstLine.get("coopNexStabilize"));
-        assertEquals("Nex_GrantAutonomy suspend", firstLine.get("coopNexSuspendAutonomy"));
+        assertEquals("CoopNexAction nex Nex_StabilizePackage proceed", firstLine.get("coopNexStabilize"));
+        assertEquals("CoopNexAction nex Nex_GrantAutonomy suspend", firstLine.get("coopNexSuspendAutonomy"));
         // These two read the option before Nexerelin's command changes what it points at.
         assertEquals("CoopNexAction admin.donate", firstLine.get("coopNexDonateAdmin"));
         assertEquals("CoopNexAction autonomy.suspend", firstLine.get("coopNexSuspendAutonomyRemote"));
         assertTrue(CoopNexActions.RUN_ON_BOTH.contains(CoopNexActions.ADMIN_DONATE));
+    }
+
+    @Test
+    void noRowRunsABareNexerelinCommand() throws IOException {
+        // The game resolves every command in rules.csv at launch; a bare Nex_ command crashes it
+        // without Nexerelin ("Command [Nex_GrantAutonomy] not found in packages").
+        for (List<String> row : CoopRulesFileTest.rows()) {
+            if (row.size() < 4 || row.get(0).startsWith("#")) {
+                continue;
+            }
+            for (String line : lines(row.get(3))) {
+                assertFalse(line.startsWith("Nex_"), row.get(0) + ": " + line);
+            }
+        }
+    }
+
+    @Test
+    void withoutNexerelinTheNexCommandIsNotFound() {
+        assertNull(com.fs.starfarer.api.impl.campaign.rulecmd.CoopNexAction.newNexCommand("Nex_GrantAutonomy"));
     }
 
     @Test
