@@ -108,6 +108,37 @@ class CoopDesyncDialogTest {
     }
 
     @Test
+    void aFingerprintRejectBetweenTwoSavesOfOneCampaignSaysLoadTheMatchingSaveNeverStartOver() {
+        long day = coop.save.CoopSavePairing.DAY_MILLIS;
+        CoopDesyncReason reason = CoopDesyncReason.classify(CoopSeedSync.fingerprintMismatch(HOST_FP, GUEST_FP)
+                        + "\n" + coop.save.CoopSavePairing.reasonLine(
+                                new coop.save.CoopSavePairing.Stamp("host-b", 20 * day, 20 * day),
+                                new coop.save.CoopSavePairing.Stamp("host-a", 10 * day, 10 * day)),
+                CoopDesyncReason.Source.SEED_LOCK);
+        assertTrue(reason.savesFromDifferentPoints());
+
+        RecordingDialog guest = show(dialogFor(reason));
+        String body = String.join("\n", guest.text.paragraphs);
+        assertTrue(body.contains("are from different points in this campaign"), body);
+        assertTrue(body.contains("Your save is the older one"), body);
+        assertFalse(body.contains("fresh invite"), "a campaign in progress is never told to start over: " + body);
+        assertFalse(body.contains("New Game"), body);
+
+        RecordingDialog host = show(CoopDesyncDialog.forReason(reason, CoopConnectionRole.HOST, () -> { }, null));
+        String hostBody = String.join("\n", host.text.paragraphs);
+        assertTrue(hostBody.contains("save is the older one: it pairs with your save from"), hostBody);
+    }
+
+    @Test
+    void aFingerprintRejectWithoutPairTagsKeepsTheSectorAdvice() {
+        CoopDesyncReason reason = CoopDesyncReason.classify(CoopSeedSync.fingerprintMismatch(HOST_FP, GUEST_FP),
+                CoopDesyncReason.Source.SEED_LOCK);
+        assertFalse(reason.savesFromDifferentPoints());
+        String body = String.join("\n", show(dialogFor(reason)).text.paragraphs);
+        assertTrue(body.contains("sector are not the same"), body);
+    }
+
+    @Test
     void theCampaignIdDialogNamesTheAdoptOverrideRatherThanTheSeed() {
         CoopDesyncDialog.saveIndexReader = () -> List.of(row("camp-7f3a", "Ayo", 12));
         RecordingDialog panel = show(dialogFor(campaignIdReason()));
