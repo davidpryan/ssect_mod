@@ -125,7 +125,8 @@ public final class CoopTestHarness {
             CoopOptionsRegistry.SHARED_MAP_KNOWLEDGE, CoopOptionsRegistry.SHARED_TOPOGRAPHY,
             CoopOptionsRegistry.SHARED_FACTION_IDENTITY, CoopOptionsRegistry.SHARED_FLEET_DOCTRINE,
             CoopOptionsRegistry.SHARED_CONTACTS, CoopOptionsRegistry.JOINT_COMMAND,
-            CoopOptionsRegistry.LISTEN_IN, CoopOptionsRegistry.PARTNER_INVENTORY};
+            CoopOptionsRegistry.LISTEN_IN, CoopOptionsRegistry.PARTNER_INVENTORY,
+            CoopOptionsRegistry.GUEST_SUPPORT_FLEETS};
 
     /** Largest single wallet, XP or story point write, so a typo cannot wreck a save. */
     static final long MAX_WALLET_DELTA = 100_000_000L;
@@ -201,6 +202,30 @@ public final class CoopTestHarness {
         out.put("mine", knowledgeStateJson(knowledge.localState()));
         coop.campaign.CoopSharedKnowledge.State partner = knowledge.lastReceived();
         out.put("partner", partner == null ? JSONObject.NULL : knowledgeStateJson(partner));
+        return out;
+    }
+
+    /**
+     * Archon track {@code coop.guestSupportFleets}: what this side sent and launched, and every support
+     * fleet intel on this game as the host's set encodes it ({@code entries}) or, on the guest, its
+     * stand-ins ({@code standIns}, each with whether its mirror was found).
+     */
+    static JSONObject supportFleetsJson(CoopNetPump pump) throws JSONException {
+        JSONObject out = new JSONObject();
+        coop.campaign.CoopCampaignReplicator replicator = pump == null ? null : pump.campaignReplicatorForBridge();
+        coop.campaign.CoopSupportFleets core = replicator == null ? null : replicator.supportFleetsForBridge();
+        if (core == null) {
+            return out;
+        }
+        out.put("sentRequests", core.sentRequests());
+        out.put("sentOrders", core.sentOrders());
+        out.put("launched", core.launched());
+        out.put("pendingOrders", coop.campaign.CoopSupportFleets.pendingOrders());
+        org.json.JSONArray rows = new org.json.JSONArray();
+        for (String row : coop.campaign.CoopSupportFleetsBridge.rows()) {
+            rows.put(row);
+        }
+        out.put("rows", rows);
         return out;
     }
 
@@ -306,6 +331,8 @@ public final class CoopTestHarness {
         out.put("knowledge", knowledgeJson(pump));
         // Archon track: the look-only cargo view of the partner (coop.partnerInventory).
         out.put("inventory", inventoryJson(pump, System.currentTimeMillis()));
+        // Archon track: support fleets for both players (coop.guestSupportFleets).
+        out.put("supportFleets", supportFleetsJson(pump));
 
         JSONObject seeded = new JSONObject();
         Map<String, Object> persistent = sector.getPersistentData();

@@ -118,8 +118,10 @@ The full list is in `docs/player/LIMITATIONS.md`. The ones worth knowing before 
   creators are not. A guest exploring alone does not trigger new Host encounters. Sensor ghosts
   are local and the guest's cosmetic subset does not mirror the host's ghosts.
 - **The Galatia Academy chain is the host's.** The host receives its rewards and the guest's entry
-  points are removed. The Sindrian Diktat storyline and support fleet interactions remain unverified
-  in co-op.
+  points are removed. The Sindrian Diktat storyline remains unverified in co-op.
+- **Support fleets for both players** (Archon mode): either of you can call a resupply fleet or a
+  task force; the guest's call runs once on the host's game, and the fleet follows, holds or
+  resupplies whoever talks to it. It does not yet fight in the guest's own battles.
 - **A mission runs on the game of whoever took it,** and the guest's game posts no person or system
   bounties of its own. On the Archon track, **Shared contacts** gives both of you every contact either
   develops, **Shared missions and bounties** shows each of you the other's missions and the host's

@@ -14,6 +14,7 @@ import com.fs.starfarer.api.campaign.listeners.ColonyDecivListener;
 import com.fs.starfarer.api.campaign.listeners.ListenerManagerAPI;
 import com.fs.starfarer.api.campaign.rules.MemoryAPI;
 import com.fs.starfarer.api.impl.campaign.GateEntityPlugin;
+import com.fs.starfarer.api.impl.campaign.ids.Tags;
 import coop.net.CoopConnectionRole;
 import coop.net.CoopMessages;
 import coop.net.CoopNetService;
@@ -742,6 +743,94 @@ class CoopSkeletonMutationReplicatorTest {
         assertTrue(sector.memory.getBoolean(GateEntityPlugin.PLAYER_CAN_USE_GATES));
     }
 
+    // ---- Salvage sites: guardians beaten, hypershunt and cryosleeper online ---------------------
+
+    @Test
+    void hostReportsASiteBeatenBeforeTheSessionAndEachLaterStepOnce() {
+        FakeSector sector = new FakeSector();
+        FakeEntity tap = sector.addSite("coronal_tap_1");
+        sector.addSite("derelict_untouched");
+        tap.memory.set(CoopSkeletonMutationWatcher.SITE_DEFEATED_FLAG, true);
+        Global.setSector(sector.proxy());
+
+        RecordingNetService service = new RecordingNetService(CoopConnectionRole.HOST);
+        MutableClock clock = new MutableClock(1_000_000L);
+        CoopCampaignReplicator replicator = new CoopCampaignReplicator(service, activeHostSession(), clock);
+
+        replicator.tickWorldDeltas();
+        clock.advance(CoopCampaignReplicator.SKELETON_POLL_INTERVAL_MILLIS);
+        replicator.tickWorldDeltas();
+        tap.memory.set(CoopSkeletonMutationWatcher.SITE_USABLE_FLAG, true);
+        clock.advance(CoopCampaignReplicator.SKELETON_POLL_INTERVAL_MILLIS);
+        replicator.tickWorldDeltas();
+
+        assertEquals(List.of(CoopSkeletonMutationWatcher.encodeSiteState(true, false),
+                        CoopSkeletonMutationWatcher.encodeSiteState(true, true)),
+                payloadsOfKind(service.sent, "SITE_STATE"), "the untouched site says nothing");
+    }
+
+    @Test
+    void guestReportsItsOwnGuardianWinUpward() {
+        FakeSector sector = new FakeSector();
+        FakeEntity cryo = sector.addSite("cryosleeper_1");
+        Global.setSector(sector.proxy());
+        RecordingNetService service = new RecordingNetService(CoopConnectionRole.GUEST);
+        MutableClock clock = new MutableClock(1_000_000L);
+        CoopCampaignReplicator replicator = new CoopCampaignReplicator(service, activeGuestSession(), clock);
+        replicator.tickWorldDeltas();
+
+        cryo.memory.set(CoopSkeletonMutationWatcher.SITE_DEFEATED_FLAG, true);
+        clock.advance(CoopCampaignReplicator.SKELETON_POLL_INTERVAL_MILLIS);
+        replicator.tickWorldDeltas();
+
+        assertEquals(List.of(CoopSkeletonMutationWatcher.encodeSiteState(true, false)),
+                payloadsOfKind(service.sent, "SITE_STATE"));
+    }
+
+    @Test
+    void aPartnersWinTakesTheGuardiansOffThisCopyAndAnEchoWritesNothing() {
+        FakeSector sector = new FakeSector();
+        FakeEntity tap = sector.addSite("coronal_tap_1");
+        tap.memory.set("$hasDefenders", true);
+        tap.memory.set("$defenderFleet", "a fleet");
+        Global.setSector(sector.proxy());
+        RecordingNetService service = new RecordingNetService(CoopConnectionRole.GUEST);
+        CoopCampaignReplicator replicator = new CoopCampaignReplicator(
+                service, activeGuestSession(), new MutableClock(1_000_000L));
+
+        replicator.handle(siteMessage("coronal_tap_1", true, true));
+
+        assertTrue(tap.memory.getBoolean(CoopSkeletonMutationWatcher.SITE_DEFEATED_FLAG));
+        assertTrue(tap.memory.getBoolean(CoopSkeletonMutationWatcher.SITE_USABLE_FLAG),
+                "the colony bonus reads this");
+        assertFalse(tap.memory.values.containsKey("$hasDefenders"));
+        assertFalse(tap.memory.values.containsKey("$defenderFleet"));
+        assertEquals(List.of(com.fs.starfarer.api.impl.campaign.rulecmd.salvage.FleetAdvanceScript.class),
+                tap.removedScripts, "the script that keeps a damaged guardian fleet alive goes too");
+
+        int writes = tap.memory.writes;
+        replicator.worldLedger().clear();
+        replicator.handle(siteMessage("coronal_tap_1", true, false));
+        assertEquals(writes, tap.memory.writes, "a behind peer never talks this copy back down");
+        assertTrue(tap.memory.getBoolean(CoopSkeletonMutationWatcher.SITE_USABLE_FLAG));
+    }
+
+    @Test
+    void aSiteStateForSomethingThatIsNotASalvageSiteIsIgnored() {
+        FakeSector sector = new FakeSector();
+        FakeEntity gate = sector.addGate("gate-1");
+        Global.setSector(sector.proxy());
+        RecordingNetService service = new RecordingNetService(CoopConnectionRole.GUEST);
+        CoopCampaignReplicator replicator = new CoopCampaignReplicator(
+                service, activeGuestSession(), new MutableClock(1_000_000L));
+
+        assertDoesNotThrow(() -> replicator.handle(siteMessage("gate-1", true, true)));
+        assertDoesNotThrow(() -> replicator.handle(siteMessage("no-such-site", true, true)));
+
+        assertFalse(gate.memory.getBoolean(CoopSkeletonMutationWatcher.SITE_DEFEATED_FLAG));
+        assertTrue(service.sent.isEmpty());
+    }
+
     @Test
     void guestToleratesDecivForAnUnknownMarket() {
         FakeSector sector = new FakeSector();
@@ -770,10 +859,17 @@ class CoopSkeletonMutationReplicatorTest {
      * corrects that. It rides the same tick as every capture in this file and is one extra
      * {@code WORLD_DELTA} in front of them, so the counts here strip it rather than absorbing it
      * into numbers that no longer say what they mean.
+     *
+     * <p>The same tick sends the support fleet set once, empty or not (a {@code COLONY_MGMT} with
+     * the {@code sfleet} field), so a guest drops a stand-in for a fleet that is gone. It is left
+     * out here as well.
      */
     private static List<CoopMessages.Message> skeletonSends(List<CoopMessages.Message> sent) {
         List<CoopMessages.Message> filtered = new ArrayList<>();
         for (CoopMessages.Message message : sent) {
+            if (isSupportFleetSet(message)) {
+                continue;
+            }
             if (!CoopWorldDelta.Kind.COMMISSION.name()
                     .equals(CoopMessages.requiredPayloadString(message, "kind"))) {
                 filtered.add(message);
@@ -786,9 +882,17 @@ class CoopSkeletonMutationReplicatorTest {
         return payloadsOfKind(sent, "OBJECTIVE_OWNERSHIP");
     }
 
+    private static boolean isSupportFleetSet(CoopMessages.Message message) {
+        return message.type() == CoopMessages.Type.COLONY_MGMT
+                && CoopMessages.optionalPayloadString(message, CoopMessages.SUPPORT_FLEET_FIELD, null) != null;
+    }
+
     private static List<String> payloadsOfKind(List<CoopMessages.Message> sent, String kind) {
         List<String> payloads = new ArrayList<>();
         for (CoopMessages.Message message : sent) {
+            if (isSupportFleetSet(message)) {
+                continue;
+            }
             if (kind.equals(CoopMessages.requiredPayloadString(message, "kind"))) {
                 payloads.add(CoopMessages.requiredPayloadString(message, "newStateJson"));
             }
@@ -814,6 +918,11 @@ class CoopSkeletonMutationReplicatorTest {
                                                     boolean gatesActive, boolean canUseGates) {
         return CoopMessages.worldDelta("session-a", 1L, 0L, entityId, "GATE_ACTIVATED", false,
                 CoopSkeletonMutationWatcher.encodeGateState(scanned, gatesActive, canUseGates, false), "host");
+    }
+
+    private static CoopMessages.Message siteMessage(String entityId, boolean defeated, boolean usable) {
+        return CoopMessages.worldDelta("session-a", 1L, 0L, entityId, "SITE_STATE", false,
+                CoopSkeletonMutationWatcher.encodeSiteState(defeated, usable), "host");
     }
 
     // ---- Engine fakes --------------------------------------------------------------------------
@@ -935,6 +1044,8 @@ class CoopSkeletonMutationReplicatorTest {
     private static final class FakeEntity {
         private final String id;
         private final FakeMemory memory = new FakeMemory();
+        private final java.util.Set<String> tags = new java.util.HashSet<>();
+        private final List<Class<?>> removedScripts = new ArrayList<>();
         private String factionId;
         private int setFactionCalls;
 
@@ -957,6 +1068,11 @@ class CoopSkeletonMutationReplicatorTest {
                             yield null;
                         }
                         case "getMemoryWithoutUpdate", "getMemory" -> memoryProxy;
+                        case "hasTag" -> tags.contains((String) args[0]);
+                        case "removeScriptsOfClass" -> {
+                            removedScripts.add((Class<?>) args[0]);
+                            yield null;
+                        }
                         case "toString" -> "Entity[" + id + "]";
                         case "hashCode" -> System.identityHashCode(proxy);
                         case "equals" -> proxy == args[0];
@@ -969,6 +1085,7 @@ class CoopSkeletonMutationReplicatorTest {
     private static final class FakeSector {
         private final Map<String, FakeEntity> objectives = new LinkedHashMap<>();
         private final Map<String, FakeEntity> gates = new LinkedHashMap<>();
+        private final Map<String, FakeEntity> sites = new LinkedHashMap<>();
         private final Map<String, FakePlanet> planets = new LinkedHashMap<>();
         private final FakeMemory memory = new FakeMemory();
         private final List<Object> listeners = new ArrayList<>();
@@ -984,6 +1101,13 @@ class CoopSkeletonMutationReplicatorTest {
         FakeEntity addGate(String id) {
             FakeEntity entity = new FakeEntity(id, null);
             gates.put(id, entity);
+            return entity;
+        }
+
+        FakeEntity addSite(String id) {
+            FakeEntity entity = new FakeEntity(id, null);
+            entity.tags.add(Tags.SALVAGEABLE);
+            sites.put(id, entity);
             return entity;
         }
 
@@ -1021,6 +1145,7 @@ class CoopSkeletonMutationReplicatorTest {
             Map<String, FakeEntity> source = switch (tag) {
                 case "objective" -> objectives;
                 case "gate" -> gates;
+                case "salvageable" -> sites;
                 default -> Map.of();
             };
             List<SectorEntityToken> tokens = new ArrayList<>();
@@ -1038,6 +1163,9 @@ class CoopSkeletonMutationReplicatorTest {
             FakeEntity entity = objectives.get(id);
             if (entity == null) {
                 entity = gates.get(id);
+            }
+            if (entity == null) {
+                entity = sites.get(id);
             }
             return entity == null ? null : entity.proxy();
         }

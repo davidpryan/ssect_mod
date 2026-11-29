@@ -1,6 +1,6 @@
 # Codebase Map
 
-Orientation map for the Starsector co-op mod. Last checked against the tree on 2026-11-29 (0.2.2 RC9 port plus the Archon-track branch, through `archon/shared-bounties`, Follow Partner smoothing, the usability pass, Teleport to Partner, remote pilot, the battle view, the battle stream, the view-lag pass, the background-run fix, the test bridge's token, allow-list and drive verbs, the test run's notices, moveaway, one-time unpause and in-game screenshots, its motion bursts, its campaign checks' dock and trade verbs, two players at one station with Join partner at station, and shared knowledge over `KNOWLEDGE_SET`, and its campaign checks' dock and trade verbs, and the save pairing check plus the periodic state check, and the shared faction: blueprints, saved designs, custom production and administrators, and shared missions with the `missions` and `missionseed` verbs, and Listen in on the partner's conversations, and the state check over shared knowledge, the faction share and shared missions, and the guest's read-only colony crisis meter, and the Nexerelin two-player pass: the guest's commission, every Nexerelin action from either player (carried out on the host's game over `COLONY_MGMT` field `nex`, with the `CoopNexAction` rules command) and the Nexerelin new-game record, and the weak-spot pass: the `SeededFleetManager` presence fork, either player's fast-forward key in tap or hold, and the host's NPC war entries and Luddic Path cells, their incidents included, on the guest, and the shared `settings.json` rules in the handshake).
+Orientation map for the Starsector co-op mod. Last checked against the tree on 2026-11-29 (0.2.2 RC9 port plus the Archon-track branch, through `archon/shared-bounties`, Follow Partner smoothing, the usability pass, Teleport to Partner, remote pilot, the battle view, the battle stream, the view-lag pass, the background-run fix, the test bridge's token, allow-list and drive verbs, the test run's notices, moveaway, one-time unpause and in-game screenshots, its motion bursts, its campaign checks' dock and trade verbs, two players at one station with Join partner at station, and shared knowledge over `KNOWLEDGE_SET`, and its campaign checks' dock and trade verbs, and the save pairing check plus the periodic state check, and the shared faction: blueprints, saved designs, custom production and administrators, and shared missions with the `missions` and `missionseed` verbs, and Listen in on the partner's conversations, and the state check over shared knowledge, the faction share and shared missions, and the guest's read-only colony crisis meter, and the Nexerelin two-player pass: the guest's commission, every Nexerelin action from either player (carried out on the host's game over `COLONY_MGMT` field `nex`, with the `CoopNexAction` rules command) and the Nexerelin new-game record, and the weak-spot pass: the `SeededFleetManager` presence fork, either player's fast-forward key in tap or hold, and the host's NPC war entries and Luddic Path cells, their incidents included, on the guest, and the shared `settings.json` rules in the handshake, and the guest-gaps pass: salvage sites' beaten guardians and repairs on `SITE_STATE`, and NPC fleet conversations on the guest through `CoopFleetTalk`, and the other-co-op-mods follow-ups: hidden bases under the host's name and orbit through `CoopBasePlace`, and support fleets for both players over `COLONY_MGMT` field `sfleet`).
 
 P26 remains PARTIAL. M1/M2, shared wrecks and M3 are accepted within their recorded scope. M4/M5 have bounded MCP execution, lifecycle and travel evidence; native visual acceptance remains open. Guest-proximity encounter triggering remains unbuilt. Decisions and deferred gates live in [the plan](COOP_MP_IMPLEMENTATION_PLAN_V1.md#phase-26-hyperspace-ambient-world-replication-post-v1--slipstreams--abyssal-encounters); dated M3, M4 and M4/M5 acceptance reports retain the run history.
 
@@ -173,7 +173,7 @@ toggle too).
 
 Owns: every wire type, since the enum lives here.
 
-### `coop.fleet` (36 classes) - player and NPC fleet replication
+### `coop.fleet` (39 classes) - player and NPC fleet replication
 
 - `CoopFleetSnapshot` / `CoopFleetRoster` / `CoopFleetSnapshotFactory` / `CoopRosterCache` - the
   Phase 20 M4 split: volatile tick on UDP, immutable roster on TCP, recombined at the receiver.
@@ -189,6 +189,9 @@ Owns: every wire type, since the enum lives here.
 - `CoopNpcFleetReplicator` (host) / `CoopNpcFleetSuppressor` (guest) / `CoopNpcMirror` /
   `CoopFleetMirrorRegistry` / `CoopNpcFleetSetSnapshot` / `CoopNpcFleetSnapshot` - the whole NPC
   population, host-authoritative.
+- `CoopFleetTalk` - the host fleet flags a guest's mirror needs for vanilla's fleet conversations
+  (ship in distress, distress-call responder, scavenger), sent on `EXPEDITION_WARNING`'s optional
+  `fleetTalk` field; the guest's own outcome goes back as `WORLD_DELTA(FLEET_TALK)`.
 - `CoopNpcFleetMotion` / `CoopMotionInterpolator` / `CoopMotionTimeline` /
   `CoopNpcFleetMotionSmoother` - Phase 29 interpolation: sample buffer, render cursor, staircase
   removal.
@@ -202,7 +205,7 @@ Owns: every wire type, since the enum lives here.
   `CoopMotionSpeedProbe`. Owns `FLEET_SNAPSHOT`, `FLEET_ROSTER`,
   `FLEET_ROSTER_REQUEST`, `NPC_FLEET_SET`, `NPC_FLEET_MOTION`, `RESPAWN_PLAYER`.
 
-### `coop.campaign` (81 classes) - shared world state
+### `coop.campaign` (93 classes) - shared world state
 
 - `CoopCampaignReplicator` - the hub; the pump calls its `tickWorldDeltas`, `tickOrbitSync`,
   `tickPlayerRepSync`, `tickBarAcceptance`, `tickBarPool`, `tickColony*`, `tickFactionShare`,
@@ -235,8 +238,16 @@ Owns: every wire type, since the enum lives here.
 - `CoopMissionBoardSync` / `CoopMissionClaim` / `CoopBarSync` / `CoopBarPoolCapture` /
   `CoopBarPoolInjector` / `CoopBarAcceptanceWatcher` / `CoopBarGenerationSuppressor` - shared
   mission and bar pools with first-come claims.
-- `CoopBaseAuthority` / `CoopBaseRecord` / `CoopSkeletonMutationWatcher` - dynamic pirate and
-  Luddic-Path bases, campaign objectives, gates.
+- `CoopBaseAuthority` / `CoopBaseRecord` / `CoopBasePlace` / `CoopSkeletonMutationWatcher` - dynamic
+  pirate and Luddic-Path bases (the record carries the host's name and orbit, which the guest's copy
+  takes after each reconcile), campaign objectives, gates, and salvage sites' beaten guardians and
+  repairs (`WORLD_DELTA(SITE_STATE)`).
+- `CoopSupportFleets` (+ `CoopSupportFleetEntry`, `CoopSupportFleetRecord`, `CoopSupportFleetHostLive`,
+  `CoopSupportFleetGuestLive`, `CoopSupportFleetFields`, `CoopSupportFleetsBridge`) /
+  `CoopPartnerSupportFleetIntel` / `CoopRemoteSupportFleetIntel` - Archon track, host policy
+  `coop.guestSupportFleets`: the guest's support fleet requests and orders run once on the host
+  (`COLONY_MGMT` field `sfleet`, ticked from `tickWorldDeltas`); the host's intel follows whoever
+  ordered it; the guest keeps a `SupportFleetIntel` stand-in per fleet whose fleet is its mirror.
 - `CoopHostilities` / `CoopHostilitiesIntel` - the host's NPC wars as "Hostilities" entries on the
   guest (`EXPEDITION_WARNING`'s optional `hostilities` field, reconciled as a set; vanilla's
   `FactionHostilityIntel` cannot be built there, its constructor sets the relation).
@@ -922,6 +933,7 @@ Most important first.
 | Market or storage sync | `coop/campaign/CoopMarketSync.java`; `coop/campaign/CoopMarketSyncGate.java`; `coop/campaign/CoopStorageUnlockSync.java`; `coop/campaign/CoopMarketIds.java` + `CoopMemberIds.java`; `coop/campaign/CoopShipDetail.java` + `CoopPersonDetail.java` |
 | The guest's own quests, bounties and faction moves | `coop/compat/quests/CoopGuestQuestFleets.java`; `coop/compat/quests/CoopGuestQuestFleetSync.java`; `coop/campaign/CoopGuestRelationWatcher.java`; `coop/fleet/CoopNpcFleetSuppressor.java` (`shouldRemove`); `docs/ARCHON_TRACK.md` "Guest parity design" |
 | The partner's cargo and ships view | `coop/campaign/CoopPartnerInventory.java` (codec, cadence, what the screens read); `coop/campaign/CoopPartnerInventoryLive.java` (reading the hold, the look-only cargo); `coop/ui/CoopPartnerIntel.java` (`renderInventory`); `coop/campaign/CoopExchangeAbility.java` (the two View options); `coop/net/CoopNetPump.java` (`tickPartnerInventory`, `tickRefitBroadcast`); `docs/ARCHON_TRACK.md` "Partner cargo and ships view" |
+| Support fleets for both players | `coop/campaign/CoopSupportFleets.java` (wire, once, orders, catch-up rule); `coop/campaign/CoopSupportFleetHostLive.java` + `CoopPartnerSupportFleetIntel.java` (host); `coop/campaign/CoopSupportFleetGuestLive.java` + `CoopRemoteSupportFleetIntel.java` (guest); `docs/starsector-runtime-limitations.md` "Support fleets"; `docs/ARCHON_TRACK.md` "Hidden bases and support fleets" |
 | Shared abilities, map, topography, faction look, doctrine or contacts | `coop/campaign/CoopSharedKnowledge.java` (codec, merge rules, cadence); `coop/campaign/CoopSharedKnowledgeLive.java` (the game calls); `coop/net/CoopNetPump.java` (`tickSharedKnowledge`, `receiveSharedKnowledge`); `docs/ARCHON_TRACK.md` "Shared knowledge design" |
 | Shared missions and bounties | `coop/missions/CoopSharedMissions.java` (send, show, hand back a duplicate, the guest's story-fight shield); `coop/missions/CoopMissionCapture.java` + `CoopTextTooltip.java` (what is read); `coop/missions/CoopPartnerBattleCredit.java` (the guest's battle on the host's missions); `coop/missions/CoopMissionRules.java`; `coop/net/CoopNetPump.java` (`creditPartnerBounties`, `assertMirrorEngagementShields`); `docs/ARCHON_TRACK.md` "Shared missions design"; `archon-coop/research/SHARED_MISSIONS.md` (coverage) |
 | The host's bounties on the guest | `coop/campaign/CoopBountyAuthority.java` (capture, kill credit); `coop/campaign/CoopBountySync.java` (kill rule, reconcile, guest styling); `coop/campaign/CoopPersonBountyIntel.java`; `coop/net/CoopNetPump.java` (`handleBattleResult`, the pre-reconcile hook); `coop/combat/CoopBattleResultReconciler.java` (`survivorCaptainsFirst`); `docs/ARCHON_TRACK.md` "Shared host bounties design" |

@@ -78,10 +78,16 @@ public final class JointViewCheck {
         return json;
     }
 
-    /** From the combat half: its findings join the report. */
-    static void combatDone(List<JointViewContent.Finding> all) {
-        combatReport = toJson("combat", all);
-        log("combat", all);
+    /** From the combat half: its findings join the report, with where the battle was. */
+    static void combatDone(List<JointViewContent.Finding> all, String where) {
+        JSONObject json = toJson("combat", all);
+        try {
+            json.put("where", where == null ? "" : where);
+        } catch (Exception ex) {
+            // JSONException only on a null key
+        }
+        combatReport = json;
+        log(where == null || where.isEmpty() ? "combat" : "combat, " + where, all);
         write();
     }
 

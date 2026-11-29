@@ -63,6 +63,10 @@ still owed, and it has not yet been played Mac to Windows over the internet.
 | Remnant system patrols come out for a guest flying alone, and stay while either player is near | `SeededFleetManager` presence fork in `coop-forks.jar` | always in a session |
 | The host's NPC wars on the guest's intel screen: the same "Hostilities" entry when two NPC factions go to war, and "Hostilities Ended" at peace | `coop.campaign.CoopHostilities` + `CoopHostilitiesIntel`, an optional `hostilities` field on `EXPEDITION_WARNING` | always in a session |
 | Luddic Path cells on the guest's game: the host's cells on every market, the guest's colonies included, with the same stability cost and intel entry, and their sabotage and attacks copied from the host's | `coop.colony.CoopPatherCells` + `CoopMirroredCellsIntel`, an optional `cells` field on `EXPEDITION_WARNING` | always in a session |
+| Hidden pirate and Pather bases in one place under one name: the guest's copy takes the host's name, orbit body, radius, period and angle (issue #49) | `coop.campaign.CoopBasePlace` on `CoopBaseRecord`, moved by `CoopBaseAuthority.placeAll` after each guest reconcile | always in a session |
+| Support fleets for both players: a guest's resupply fleet or task force is carried out once on the host's game; every support fleet shows on both intel screens; it follows whoever last told it to, resupplies whoever talks to it, and takes follow, hold, extend and go-home orders from either player (issue #50) | `coop.campaign.CoopSupportFleets` (+ `Entry`, `Record`, `HostLive`, `GuestLive`), `CoopPartnerSupportFleetIntel` (host), `CoopRemoteSupportFleetIntel` (guest), `COLONY_MGMT` field `sfleet`, host policy `coop.guestSupportFleets` | on (Archon mode) |
+| Guardians beaten and landmarks repaired count on both games: a salvage site's beaten guardians, the repaired hypershunt and the opened cryosleeper (and the colony bonuses they give), so nobody fights the same guardians or pays the repair twice | skeleton poll in `CoopCampaignReplicator`, `WORLD_DELTA` kind `SITE_STATE` | always in a session |
+| NPC fleets talk to the guest as they do to the host: ships in distress, distress-call responders (the guest's own call included) and scavengers; helping a ship or taking a responder's help ends it on the host too | `coop.fleet.CoopFleetTalk`, an optional `fleetTalk` field on `EXPEDITION_WARNING`, guest outcomes as `WORLD_DELTA` kind `FLEET_TALK` | always in a session |
 
 Everything already shared stays as shipped: planets, colonies and raids, station storage (also how
 ships move between fleets), reputation, markets, the clock and fast-forward, and the Phase 33
@@ -647,6 +651,65 @@ line, and each log lists the values on its `Coop shared rules:` line. Per-player
 size, battle size, dev mode) are not compared. Console and dev-mode edits made on the guest are
 documented, not forwarded. Unit-tested (`CoopContentFingerprintTest`); check WS13.
 
+## Hidden bases and support fleets (issues #49, #50)
+
+Two follow-ups from the other co-op mods pass.
+
+**Hidden bases** (`CoopBasePlace`). The pirate and Pather base constructors pick a spot over
+`Misc.random`, name the station and give it an orbit with spin; run again on the guest they rolled
+another spot and another name. The host's base record now carries the placement: the orbit focus id
+(planets and stars are seed-generated, so the guest has the same ids), radius, period, the angle at a
+game-clock stamp, the absolute position as a fallback, and the name. The set hash sees only what is
+fixed for the base's life (name, focus, radius, period), so a moving angle never rebroadcasts the
+set. After each five-second reconcile the guest advances the stamped angle by vanilla's own
+`360 * days / period` and moves its copy when anything differs (angle within 2 degrees): entity and
+market renamed, orbit set with the base's own spin. A focus the guest does not have puts the base at
+the host's position orbiting the star, once. Older 5-field records still decode. Not copied: the
+station commander.
+
+**Support fleets** (`CoopSupportFleets`). The guest's dialog runs as usual, so the guest picks the
+fleet and pays on its own game. Its vanilla `SupportFleetIntel` then never became a fleet (no route
+managers, and the suppressor). Now:
+
+| Step | Where | What |
+| --- | --- | --- |
+| Request | guest | `CoopSupportFleetGuestLive.takeNewRequests` reads each exact-class `SupportFleetIntel` (route and destination through `MethodHandles`), ends it with its route, and sends `req` with id `g<route seed>`, type, size, the wait leg's jump point, the system, the source colony and the instant flag |
+| Launch | host | `SupportFleetSpawner.addSupportFleetRoute` with the same arguments, then a `CoopPartnerSupportFleetIntel`; once per id, remembered in `coop.supportFleets.handled` across a save; no charge. A failure comes back as a feed line (the guest's credits are not returned) |
+| Set | host to guest | every second, when changed: one entry per support fleet, the guest's and the host's (id, owner, type, size, phase, fleet id, whole days of ETA, wait and operation, places, who it follows, and the fleet memory its conversations read). Days round up, so the set changes once a game day |
+| Copy | guest | one `CoopRemoteSupportFleetIntel` per entry, a `SupportFleetIntel` whose `getFleet()` is the guest's mirror, so `MiscCMD`'s commands find it; the entry's memory is copied onto the mirror every second |
+| Orders | guest to host | follow, hold and extend from the mirror's conversation are queued by the stand-in; resupply and go-home mark the mirror as returning, which the guest takes back off the mirror and sends as `return` |
+| Following | host | the fleet follows whoever gave the last follow: the guest's order points it at the guest's mirror (a host fleet is first taken over, `adopt`), the host's own conversation at the host. Vanilla's catch-up rule runs against the one it follows; with the guest gone it holds where it is |
+
+Not covered: a task force fighting in the guest's own battles (issue #51; no friendly host fleet can
+join a guest battle today, patrols included). The vanilla count of support fleets the dialog allows
+reads the host's whole set on the host and the guest's stand-ins on the guest.
+
+Compiled against the RC9 game jars and unit-tested (`CoopBasePlaceTest`, `CoopBaseAuthorityTest`,
+`CoopSupportFleetsTest`, the message-policy and options tests). Not yet run in a game: checks HB1 to
+HB4 and SF1 to SF11 below.
+
+## Salvage sites and fleet conversations on the guest
+
+A sweep for features that worked on the host but not on the guest (2026-11-29) found two gaps
+outside the hidden bases and support fleets.
+
+- Salvage sites (`SITE_STATE`): each game kept its own `$defenderFleetDefeated` and `$usable`, so
+  the partner met the same guardians again and took their loot again, could pay the hypershunt's
+  repair a second time, and the hypershunt and cryosleeper colony bonuses worked on one game only.
+  Both games poll their salvage sites on the five-second skeleton poll and report a site that is
+  beaten or brought online, the first poll included; the other game sets the same flags and drops
+  the guardians, exactly as vanilla does after a win.
+- Fleet conversations (`fleetTalk`, `FLEET_TALK`): a mirror carries none of the host fleet's
+  memory, so the guest got a plain greeting from a ship in distress, a responder to a distress call
+  (its own included) and a scavenger. The host sends the flagged fleets with its world news; the
+  guest's mirrors get the flags, and the guest's own outcome (fuel sold or given, crew taken, help
+  accepted) goes back so the host's real fleet stops asking, scuttles what vanilla scuttles, or goes
+  home. Trade stays with the player who made it.
+
+Compiled against the RC9 game jars; unit-tested (`CoopSkeletonMutationWatcherTest`,
+`CoopSkeletonMutationReplicatorTest`, `CoopWorldDeltaTest`, `CoopFleetTalkTest`,
+`CoopCampaignReplicatorFleetTalkTest`). Not yet run in a game: checks GS1 to GS7 below.
+
 ## Joint battle flow
 
 1. Partner turns on `coop_ally` (Fight Alongside) and `coop_follow` (Follow Partner). Either
@@ -1177,6 +1240,40 @@ this one. Compiled and unit-tested against the RC9 game jars; not yet run in a g
 | OC4 | The guest joins the host's battle and flies a ship from the battle view; turn off the guest's Wi-Fi | within about 6 s the host's battle pauses once and shows `<name> lost connection while flying a ship. Battle paused.`; the guest's ship sits still after the host unpauses |
 | OC5 | Same, then turn the Wi-Fi back on within the reconnect wait | the host sees `<name> is back in contact.` and the guest can fly again |
 | OC6 | The guest flies a ship, then closes the battle view (or switches to another window) for 20 s | no pause and no "lost connection" line on the host; the guest's ship sits still while they are away |
+
+Hidden bases and support fleets (2026-11-29, issues #49 and #50). Compiled and unit-tested against
+the RC9 game jars; not yet run in a game. All but SF11 run on one Mac with two copies of the game.
+
+| # | Check | Pass looks like |
+| --- | --- | --- |
+| HB1 | Connect to a host save with a pirate or Luddic Path base (Intel, Bases), or let time pass until one appears; both open that system's map | the base sits at the same spot, next to the same planet, under the same name on both maps; guest log `Coop moved 1 mirrored base(s) to the host's name and orbit` |
+| HB2 | Let time pass for 30 days with both maps on that system | the two stations stay together as they orbit; no further `moved` line for it in the guest's log |
+| HB3 | Both dock at the base | the same station name in both dock dialogs and market screens; trading still shared as before |
+| HB4 | Save the pair, quit both, load and reconnect | the base is in the same place under the same name again within about 5 s |
+| SF1 | Host has a colony with a military base or high command. The guest calls a resupply fleet the usual way and pays | the guest's credits drop once (with the shared wallet, once on both); within a few seconds both intel screens show the fleet (the guest's says `You requested it from <colony>.`); host feed `Your partner called a resupply fleet from <colony>.`; host log `Coop launched the guest's support fleet id=g...` |
+| SF2 | Let time pass until it arrives in the guest's system | on the guest's map the fleet waits near the guest; guest intel `Waiting at <system> for N days. Talk to it to give it orders.` |
+| SF3 | Guest talks to it: follow | it follows the guest's fleet on both maps; guest intel `Following you.`; host log `Coop carried out the guest's support fleet order follow for g...` |
+| SF4 | Guest flies to another system through hyperspace | it keeps up, or reappears beside the guest after about two days out of sight; host log `caught up with the guest` |
+| SF5 | Guest talks to it: take the resupply | the guest's cargo gains the game's resupply amounts once; the fleet heads home on both maps; host log `order return` |
+| SF6 | Guest calls a task force; once it follows the guest, the host talks to it: follow; then the guest: follow | first it follows the host (guest intel `Following your partner.`), then the guest again |
+| SF7 | Guest talks to the task force: hold position, then extend operations | it holds on both maps; the operational days on both intel screens go up by 60 |
+| SF8 | The host calls its own task force; when it arrives, the guest talks to its mirror: follow | the guest's intel shows it as `Your partner requested it`; it now follows the guest; host log `Coop took over the host's support fleet` |
+| SF9 | With a support fleet following the guest, save the pair, quit both, load and reconnect | one intel entry for it on each side, and it follows the guest again |
+| SF10 | Turn `Support fleets for both players` off on Coop Options; the guest calls a fleet | as before: nothing spawns and nothing reaches the host |
+| SF11 (two computers) | Guest calls a fleet and turns its Wi-Fi off at once for 20 s, then back on | after the reconnect exactly one fleet is launched on the host (one `Coop launched` line) |
+
+Salvage sites and fleet conversations (2026-11-29). Compiled and unit-tested against the RC9 game
+jars; not yet run in a game.
+
+| # | Check | Pass looks like |
+| --- | --- | --- |
+| GS1 | Host fights a guarded salvage site (a research or mining station whose dialog warns of automated defenses), wins, and leaves without salvaging; the guest opens the same site | the guest's dialog goes straight to salvage with no guardians; the guest's log has `Coop applied SITE_STATE` |
+| GS2 | Guest beats the guardians at a Coronal Hypershunt; the host opens it | the host's dialog has no guardians and offers the repair |
+| GS3 | One player pays the hypershunt repair; the other opens it | the other's dialog says the structure is fully functional and offers no repair; a colony of either player within 10 light years can build the hypershunt tap |
+| GS4 | One player beats the cryosleeper's guardian and opens it; a colony within 10 light years of it | the colony's growth shows the cryorevival bonus on both games |
+| GS5 | Host near a ship in distress (hailed with "Thank the stars you showed up"); the guest flies to it and opens comms, then sells it fuel | the guest gets the same distress talk; after the sale the host's log has `Coop FLEET_TALK undistress` and the host's copy of the ship no longer asks for fuel and heads home |
+| GS6 | Guest low on fuel uses Distress Call; when the responders reach the guest's system, the guest flies to them and accepts their help | "You're being hailed" and the help offer, as for the host; the host's log then has `Coop FLEET_TALK unrespond` and the responders go home on both games |
+| GS7 | Guest opens comms with a scavenger fleet | the guest is offered to sell salvage and, if its topography bar is not full, to buy hyperspace topography data |
 
 Test runner fixes after the first Mac run, and the game side of the expanded run (2026-11-29, issues
 #59, #104, #105, #106). Compiled and unit-tested against the RC9 game jars; not yet run in a game.

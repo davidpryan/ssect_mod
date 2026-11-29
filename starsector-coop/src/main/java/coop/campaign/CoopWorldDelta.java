@@ -201,7 +201,36 @@ public record CoopWorldDelta(String entityId, Kind kind, boolean consumed,
          * <p>{@link #latestWins() Latest-wins}: the payload's event id is unique per founding, so a
          * planet colonized, lost to decivilization and colonized again is applied both times.
          */
-        MARKET_CREATED;
+        MARKET_CREATED,
+        /**
+         * A salvage site's lasting state: its guardians were beaten ({@code $defenderFleetDefeated})
+         * or it was brought online ({@code $usable}, the repaired hypershunt and the cryosleeper).
+         * {@code entityId} is the site's gen-time engine id (or coop id), and the payload is a
+         * {@link CoopSkeletonMutationWatcher#encodeSiteState site-state} pair. Polled by both roles
+         * in the skeleton poll, because either player fights the guardians and pays for the repair.
+         *
+         * <p>Without it each engine kept its own copy: the partner met the same guardians again (and
+         * took their loot again), could pay the hypershunt's repair a second time, and the colony
+         * bonuses that read {@code $usable} worked on one game only.
+         *
+         * <p>{@link #latestWins() Latest-wins}: the pair rises in two steps (beaten, then repaired),
+         * and the apply is a set-only union, so the two polls converge.
+         */
+        SITE_STATE,
+        /**
+         * Guest&rarr;host: the guest's own conversation with its copy of a host NPC fleet ended
+         * something vanilla tracks on the fleet itself, and the host's real fleet has to follow. Today
+         * that is a ship in distress helped or sent off ({@code undistress}), crew taken off it
+         * ({@code crew|taken|enough}), and a distress-call responder that has given its help
+         * ({@code unrespond}). {@code entityId} is the host fleet's id, which is the mirror's
+         * {@code $coopNpcFleetId}. See {@code coop.fleet.CoopFleetTalk}.
+         *
+         * <p>Only the guest produces it: the host's own conversations act on the real fleet directly.
+         * The host's rebroadcast is a no-op on the guest, whose mirror follows the host's flags.
+         *
+         * <p>{@link #latestWins() Latest-wins}, so each distinct outcome for a fleet applies once.
+         */
+        FLEET_TALK;
 
         /**
          * Whether the {@link Ledger} should dedup this kind by <em>payload</em> rather than by the
@@ -211,7 +240,8 @@ public record CoopWorldDelta(String entityId, Kind kind, boolean consumed,
         public boolean latestWins() {
             return this == OBJECTIVE_OWNERSHIP || this == GATE_ACTIVATED || this == SURVEY
                     || this == DECIV || this == COMMISSION || this == ENCOUNTER_STATE
-                    || this == MARKET_OWNER || this == MARKET_SIZE || this == MARKET_CREATED;
+                    || this == MARKET_OWNER || this == MARKET_SIZE || this == MARKET_CREATED
+                    || this == SITE_STATE || this == FLEET_TALK;
         }
 
         /**

@@ -2,8 +2,9 @@
 
 Researched 2026-11-29. Each row is a problem players or authors of another co-op or multiplayer mod
 reported, checked against this mod's code on the 0.98.5a-RC9 port. "Fixed" rows are in the pull
-request from the `claude/project-thread-nmtd3b` branch, compiled and unit-tested against the RC9
-jars but not yet run in a game (live checks OC1 to OC6 in `starsector-coop/docs/ARCHON_TRACK.md`).
+requests from the `claude/project-thread-nmtd3b` branch (PR #47, then the follow-up for issues #49
+and #50), compiled and unit-tested against the RC9 jars but not yet run in a game (live checks OC1
+to OC6, HB1 to HB4 and SF1 to SF11 in `starsector-coop/docs/ARCHON_TRACK.md`).
 
 Already handled elsewhere and not repeated here: NPC sensors, pursuit and spawns around the guest,
 guest journal and monthly messages, alt-tab desyncs, the 2x speed key, colony quirks (PR #45), and
@@ -35,13 +36,14 @@ results and cached copies only. Discord is not searchable.
 | A battle is declared over after 30 s with no status, though the link is fine | openmans 0.2.25 | A fighting game that is minimized or sitting in a menu stops sending `BATTLE_STATUS`. After 30 s the waiting side dropped the battle: shared pause released, link-death exemption gone, a spurious "connection lost", and the fleets in it came back early | The 30 s limit now applies only once the link itself is down; while it is up the wait is 10 minutes. A status or end that arrives after an expiry restores the battle and its fleet ids (`CoopBattleBridge`) |
 | Fast-forward settings stay changed after leaving a session | openmans `LIMITATIONS.md`; ours documented it | Loading another save mid-session left vanilla's toggle mode on and the speed multiplier forced to 2 (a raised `campaignSpeedupMult` was lost) until the game restarted | The lock remembers the player's own multiplier and puts both back when the session ends, including when the old session is torn down by a load (`CoopFastForwardLock`, `CoopModPlugin.tearDownPreviousPump`) |
 | The partner's connection drops while they fly a ship in the other's battle, with no notice | Wingman (pauses the battle on a drop), openmans 0.2.32 | The fighting player saw nothing: the partner's ship just stopped answering | After 6 s with nothing at all from a partner who was flying, the battle pauses once and says so; a "back in contact" line follows. Watching-only partners get a line, no pause; stepping away on purpose never triggers it (`JointPilotDropWatch`) |
+| Hidden pirate and Pather bases have a different name and orbit on each game | openmans | The guest's copy rolled its own name and orbit in the same system | Issue #49, follow-up PR: the base record carries the host's name and orbit (`CoopBasePlace`) and the guest's copy is moved onto it after each reconcile; the moving angle is kept out of the set hash |
+| RC9 support fleets (requested from a colony) do not work for the guest | Our own code, found while checking spawn suppression | The guest's request made a route that never became a fleet | Issue #50, same PR: the request runs once on the host's game, the fleet follows whoever ordered it, and the guest's copy of every support fleet takes the game's own conversations (`CoopSupportFleets`). Task forces in the guest's own battles: issue #51 |
 
 ## Applies to us, not fixed in this pass (follow-ups)
 
 | Problem | Seen in | Here | Why not now |
 | --- | --- | --- | --- |
-| Hidden pirate and Pather bases have a different name and orbit on each game | openmans | Documented accepted divergence in `CoopBaseAuthority`: the guest's copy rolls its own name and orbit in the same system | Needs the base record and its set hash to carry name and orbit; gameplay (system, faction, strength) already matches |
-| RC9 support fleets (requested from a colony) do not work for the guest | Our own code, found while checking spawn suppression | `CoopNpcFleetSuppressor` removes route managers on the guest and sweeps non-mirror fleets, so a guest's support request spawns nothing lasting | Needs a forward-to-host design like the Nexerelin actions |
+| Friendly host fleets (patrols, task forces) cannot join a battle the guest fights | Found while fixing support fleets | NPC mirrors on the guest are held out of every fight | Issue #51: needs losses carried back to the host's real fleets |
 | Sindrian Diktat storyline in co-op | Unverified in every co-op mod | Unknown | Needs a live run |
 
 ## Does not apply to us

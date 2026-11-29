@@ -77,6 +77,20 @@
     },
     {
       "sev": "scope",
+      "sevLabel": "Archon track",
+      "head": "Live-check salvage sites and fleet talks on the guest",
+      "state": "built and unit-tested; never run in a game",
+      "body": "Beat a site's guardians or repair the hypershunt on one game, then open it on the other. Pass: no guardians and no second repair. Have the guest talk to a ship in distress, a distress-call responder and a scavenger. Pass: the same offers as the host gets, and the host's ship stops asking. Steps: <code>ARCHON_TRACK.md</code> checks GS1 to GS7."
+    },
+    {
+      "sev": "scope",
+      "sevLabel": "Archon track",
+      "head": "Live-check hidden bases and guest support fleets",
+      "state": "built and unit-tested; never run in a game",
+      "body": "Open a pirate or Pather base's system on both games. Pass: same spot, same name. The guest calls a resupply fleet and a task force. Pass: one fleet on the host, shown on both intel screens, that follows, resupplies and takes orders from either player. Steps: <code>ARCHON_TRACK.md</code> checks HB1 to HB4 and SF1 to SF11."
+    },
+    {
+      "sev": "scope",
       "sevLabel": "before public listing",
       "head": "Publication follow-ups: forum-thread metadata and the COOP TEST start",
       "state": "post-sign-off reminders; Phase 23 is complete",

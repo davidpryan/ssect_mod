@@ -378,7 +378,7 @@ The host's commission faction is mirrored to the guest as the `$fcm_faction` mem
 
 - A market whose only shared submarket is a locked locker opens on the 5 s timeout rather than on the reply: the guest's sync gate arms on the dock and the host finds nothing to snapshot. Same for a hidden base the guest has paired but the host has since lost. Looks like a slow dock.
 - Capturing storage calls `getCargo()`, which creates the submarket's cargo object when it does not exist, so on the host an unlocked market the host never used gets an empty locker object. Invisible in play.
-- Hidden-base (pirate, Luddic Path) markets have engine-minted ids, so they are paired through a `hostMarketId <-> localMarketId` table (`CoopMarketIds`, written only by `CoopBaseAuthority`, identity for every other market); once paired, stock and transactions are shared, and guest traffic for a base not yet paired is held until it is. The base's name and orbit still differ per engine because each engine mints those itself, and a base carries only `open_market` and `black_market`, so the storage code never runs there.
+- Hidden-base (pirate, Luddic Path) markets have engine-minted ids, so they are paired through a `hostMarketId <-> localMarketId` table (`CoopMarketIds`, written only by `CoopBaseAuthority`, identity for every other market); once paired, stock and transactions are shared, and guest traffic for a base not yet paired is held until it is. Each engine still mints the base's name and orbit itself (`BaseThemeGenerator.getLocations` over `Misc.random`, `generateName`, `convertOrbitWithSpin`); the guest's copy is then moved onto the host's (`CoopBasePlace`, carried on the base record), with the orbit's angle advanced by vanilla's own `360 * days / period` from the host's game-clock stamp. A base carries only `open_market` and `black_market`, so the storage code never runs there.
 - The host resolves every market id before sending its unlock baseline, so a destroyed base or abandoned colony is pruned from what the peer receives. The `coop.storageUnlocked:<marketId>` key stays in sector persistent data on purpose: a market rebuilt at the same id keeps its unlock instead of charging 5000 credits again.
 
 ### Credits
@@ -422,6 +422,16 @@ The "Scan the Gate" option is gated by rules.csv on `$global.canScanGates` (`gat
 
 **Either player entering a system reveals its planets on both maps.** `CoreScript.markSystemAsEntered` bumps every planet in a newly entered system from NONE to SEEN, and the poll replicates SEEN like any other level (the system-map display reads the minimum system survey level, and filtering SEEN out would leave the two maps visibly different). One player's travels light up planet markers on the partner's map. Belongs in the "what's different in co-op" player doc.
 
+### Salvage site guardians and repairs
+
+A site's beaten guardians (`$defenderFleetDefeated`) and its brought-online state (`$usable`: the repaired hypershunt, the opened cryosleeper) replicate on the both-sides skeleton poll as `WORLD_DELTA(SITE_STATE)`, set-only on apply. The poll walks every `salvageable`-tagged entity and puts only the non-default ones in its map. Residues:
+
+- A fight lost or fled is not shared. Vanilla keeps the damaged guardian fleet on the site (`FleetAdvanceScript`) on the engine that fought, so the partner meets the full guardians until one of the two wins.
+- Two players opening the same guarded site in the same few seconds each get a fight and its loot; the poll runs every 5 s.
+- `$beingRepaired` (the 5-day "undergoing automated self-repair" text) shows on the repairing player's game only; the partner's dialog says "fully functional" at once. The flavor counter `$global.defeatedHypershuntCount` is per engine too.
+- A partner's win that lands while this player has the same site's dialog open sets the flag only; the defender fleet goes on the next open, when vanilla's own roll reads the flag.
+- A salvage site placed at runtime by a mission has an engine id minted per client, so its state reports under an id the partner cannot resolve and is dropped there.
+
 ### An orphan mirror cargo pod can outlive the pod it copies
 
 Mirror pods are created with `setNeverExpire(true)` so the creating client is the only owner of the decay timer. When the original expires while nobody is in that location, nothing generates the `WORLD_DELTA(CONSUME)` that would remove the mirror, so the partner keeps a pod that no longer exists on the authoritative side and can still loot it. The alternative, each client running its own timer, deleted live pods out from under the player who dropped them.
@@ -447,6 +457,14 @@ When a player fleet comes near an NPC fleet the engine inflates it: `DefaultFlee
 ### Customs pursuit of the guest reads below vanilla
 
 Vanilla's inspection pursuit of a dark fleet is hardcoded player-only, so `CoopNpcThreatWatcher` drives the patrol at the guest's mirror with a re-issued `INTERCEPT` assignment (`CUSTOMS_PURSUIT_ASSIGNMENT_DAYS`) on a 250 ms scan instead of the engine's per-tactical-interval `setMoveDestination` steering: coarser turn-in, no speed matching, no sensor bursts or hail posturing. All four scenarios pass (chase-from-detection, outrun and give up, transponder-on stand-down, catch-and-hail; verified 2026-08-19). Improving it means either shorter assignment slices at the vanilla tactical interval or a fork of `TacticalModule`'s inspection clauses.
+
+### Ships in distress, distress responders and scavengers talk to the guest
+
+A mirror carries none of the host fleet's memory, so vanilla's conversations keyed on a fleet flag fell back to a plain greeting on the guest. `CoopFleetTalk` copies four flags host to guest on `EXPEDITION_WARNING`'s `fleetTalk` field: `$distress` and `$distressTurnHostile` (with `$ne_eventRef` bound to the guest's own `NearbyEventsEvent`, whose `callEvent` reads only the dialog target and the local player), `$distressResponse`, and `$isScavenger`. A flag is written only when the host's value changes, so one the guest's dialog took off stays off. The guest's `undistress` (fuel sold or given, all the crew taken) and `unrespond` go back as `WORLD_DELTA(FLEET_TALK)`, and the host runs the same vanilla steps on its real fleet. Residues:
+
+- Trade stays with the player who made it. The guest's fuel price for a ship in distress is worked out from the mirror, which has no `$sourceMarket`, so it can differ from the host's offer for the same ship; `$boughtHTData` sits on each engine's copy of a scavenger, so each player can buy its topography data once.
+- A responder to the guest's own distress call flies to the guest's system and waits at its inner jump point, but vanilla's "approaching your fleet" intercept reads `getPlayerFleet()`, so it never comes to meet the guest; the guest flies to it.
+- `$ignorePlayerCommRequests` and the support fleet keys are not copied: the first is set by one player's own dialog, and the support fleet sync owns the second.
 
 ### Synthesizing a patrol dialog against a mirror fleet
 
@@ -549,6 +567,13 @@ facts those rules depend on, read from the RC9 jars:
 - A row's commands are looked up by simple name in `com.fs.starfarer.api.impl.campaign.rulecmd`, where vanilla's and Nexerelin's live, so co-op's `CoopNexAction` sits in that package. A row that names a Nexerelin command or condition would fail to load without Nexerelin; co-op's rows name only its own.
 - Co-op calls Nexerelin by name through `MethodHandles` (`CoopNexCalls`), so a member Nexerelin renames fails when called, not when compiled. The host answers the guest "the host's game could not do that" and logs the call. Checked by hand against Nexerelin 0.12.3; `BlockadeWrapperIntel`'s constructor has no published source and is taken from `Nex_FleetRequest`'s own call.
 - The host carries an action out with no dialog open: Nexerelin's helpers take a null dialog, and `AllianceManager`'s interaction target is reset after each call.
+
+## Support fleets (0.98.5a)
+
+- `SupportFleetIntel` follows `Global.getSector().getPlayerFleet()`, which on the host is always the host: every 0.1 to 0.3 days its `advance` re-points a following fleet at that fleet, and after two days out of its sight it moves the fleet next to it. A fleet that follows the guest is `CoopPartnerSupportFleetIntel`, which holds vanilla's counter at zero and runs the same rule against the guest's mirror. Read from the RC9 bytecode; no published source.
+- `IntelManagerAPI.getIntel(Class)` returns subclasses too (the repository files each object under its class, every superclass and every interface), so `SupportFleetIntel.getFleetIntel` and `getNumSupportFleets` find co-op's subclasses. It returns the manager's live list: copy it before ending or adding intel while walking it.
+- The travel leg goes to the destination system's distress jump point (`Misc.getDistressJumpPoint`), whatever entity the player picked in that system; an instant request starts the travel leg 4 days from its end. The host rebuilds the guest's request from that jump point's id.
+- `MiscCMD`'s resupply and go-home commands call `Misc.giveStandardReturnToSourceAssignments` on the conversation's fleet, which on the guest is a mirror: that gives the mirror a despawn assignment and the going-home flag. The guest takes both back off the mirror and sends the order to the host instead.
 
 ## Engine call costs (measured 2026-08-20)
 

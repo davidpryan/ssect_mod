@@ -249,6 +249,8 @@ public final class CoopCampaignReplicator
     // planet list per location, every few seconds.
     static final long SKELETON_POLL_INTERVAL_MILLIS = 5000L;
     private final CoopSkeletonMutationWatcher skeletonWatcher = new CoopSkeletonMutationWatcher();
+    /** NPC fleet conversation flags: host capture, guest mirror writes, guest outcomes. */
+    private final coop.fleet.CoopFleetTalk fleetTalk = new coop.fleet.CoopFleetTalk();
     /**
      * Archon track ({@code coop.nexerelinCompat}): market owners, sizes and new NPC colonies, polled
      * on the skeleton cadence and carried on {@code WORLD_DELTA(MARKET_*)}. Off with the policy.
@@ -425,6 +427,11 @@ public final class CoopCampaignReplicator
     private final coop.compat.nex.CoopNexActions nexActions = coop.compat.nex.CoopNexActions.live(
             CoopCampaignReplicator::treasuryShared, id -> marketIds.toWire(id), id -> marketIds.toLocal(id),
             this::sendNexAction);
+    // Archon track (coop.guestSupportFleets): both players can call support fleets. The guest's
+    // request and orders ride COLONY_MGMT under their own "sfleet" field (CoopMessages.supportFleet) to
+    // the host, whose game runs every support fleet; the host's set comes back the same way.
+    private final CoopSupportFleets supportFleets = new CoopSupportFleets(new CoopSupportFleetHostLive(),
+            new CoopSupportFleetGuestLive(), this::sendSupportFleet);
     /** Splits an engine-aborted construction's refund, which both engines pay. */
     private final CoopConstructionRefunds constructionRefunds =
             new CoopConstructionRefunds(new CoopFactionShareLive.Refunds());
@@ -472,6 +479,12 @@ public final class CoopCampaignReplicator
             new CoopPatherCells.HostCapture();
     private List<CoopHostilities.Hostility> desiredHostilities = List.of();
     private List<CoopPatherCells.Cell> desiredCells = List.of();
+    // The host's NPC fleets that have something to say (coop.fleet.CoopFleetTalk), on the same
+    // message. Host: the last good read. Guest: the last set received.
+    private Map<String, String> hostFleetTalk = Map.of();
+    private java.util.function.Supplier<Map<String, String>> fleetTalkSource =
+            () -> coop.fleet.CoopFleetTalk.captureHost(Global.getSector());
+    private Map<String, String> desiredFleetTalk = Map.of();
     private boolean hostilitiesShownThisSession;
     private java.util.function.Function<IntelManagerAPI, CoopHostilities.World> hostilitiesWorld =
             CoopHostilities.SectorWorld::new;
@@ -628,6 +641,7 @@ public final class CoopCampaignReplicator
         // manager. The hold does nothing on the host, or with coop.sharedProduction off.
         factionShare.start();
         nexActions.rearm();
+        supportFleets.rearm();
         designEngine.clearCache();
         lastFactionSharePollMillis = 0L;
         constructionRefunds.reset();
@@ -718,6 +732,7 @@ public final class CoopCampaignReplicator
         productionHoldRegistered = false;
         factionShare.reset();
         nexActions.clear();
+        supportFleets.clear();
         designEngine.clearCache();
         lastFactionSharePollMillis = 0L;
         constructionRefunds.reset();
@@ -742,6 +757,8 @@ public final class CoopCampaignReplicator
         desiredCells = List.of();
         hostHostilities = List.of();
         hostCells = List.of();
+        hostFleetTalk = Map.of();
+        desiredFleetTalk = Map.of();
         hostilitiesShownThisSession = false;
         // The shared bounties are coop-owned intel too, and a solo load must not show them.
         clearMirroredBounties(sector);
@@ -788,6 +805,7 @@ public final class CoopCampaignReplicator
         barPoolInjector.reset();
         barAcceptanceWatcher.reset();
         skeletonWatcher.clear();
+        fleetTalk.reset();
         npcMarketSync.clear();
         repTable.clear();
         factionRelations.clear();
@@ -4797,6 +4815,18 @@ public final class CoopCampaignReplicator
     }
 
     private void handleColonyMgmt(CoopMessages.Message message) {
+        // Archon track: a support fleet record rides this type under its own field, like the
+        // Nexerelin record below; it is not a colony edit, so it is routed first.
+        String supportFleet = CoopMessages.optionalPayloadString(message, CoopMessages.SUPPORT_FLEET_FIELD, null);
+        if (supportFleet != null) {
+            replayGuard.begin();
+            try {
+                supportFleets.receive(supportFleet, supportFleetsOn(), isHost());
+            } finally {
+                replayGuard.end();
+            }
+            return;
+        }
         // Archon track: a Nexerelin action record rides this type under its own field, as the
         // shared-faction report does below; neither is a colony edit, so both are routed first.
         String nex = CoopMessages.optionalPayloadString(message, CoopMessages.NEX_ACTION_FIELD, null);
@@ -5006,18 +5036,21 @@ public final class CoopCampaignReplicator
         refreshWorldNews();
         String hash = CoopExpeditionWarning.setHash(warnings) + "|" + CoopCrisisMeter.hashOf(crisisBlob)
                 + "|" + CoopHostilities.setHash(hostHostilities)
-                + "|" + CoopPatherCells.setHash(hostCells);
+                + "|" + CoopPatherCells.setHash(hostCells)
+                + "|" + coop.fleet.CoopFleetTalk.setHash(hostFleetTalk);
         if (hash.equals(lastWarningSetHash)) {
             return;
         }
         lastWarningSetHash = hash;
         send(CoopMessages.expeditionWarning(session.sessionId(), service.nextSeq(), nowMillis,
                 CoopExpeditionWarning.encodeSet(warnings), crisisBlob,
-                CoopHostilities.encodeSet(hostHostilities), CoopPatherCells.encodeSet(hostCells)));
+                CoopHostilities.encodeSet(hostHostilities), CoopPatherCells.encodeSet(hostCells),
+                coop.fleet.CoopFleetTalk.encodeSet(hostFleetTalk)));
         CoopLog.info(CoopCampaignReplicator.class,
                 "Coop sent EXPEDITION_WARNING warnings=" + warnings.size()
                         + " crisisMeter=" + (crisisBlob.isEmpty() ? "none" : "yes")
-                        + " wars=" + hostHostilities.size() + " patherCells=" + hostCells.size());
+                        + " wars=" + hostHostilities.size() + " patherCells=" + hostCells.size()
+                        + " talkingFleets=" + hostFleetTalk.size());
     }
 
     /** Host: this poll's NPC wars and Pather cells; a read that fails keeps the last one. */
@@ -5030,6 +5063,21 @@ public final class CoopCampaignReplicator
         if (cells != null) {
             hostCells = List.copyOf(cells);
         }
+        Map<String, String> talk = fleetTalkSource.get();
+        if (talk != null) {
+            hostFleetTalk = Map.copyOf(talk);
+        }
+    }
+
+    /** Test seam: where the host reads its talking NPC fleets. */
+    public void setFleetTalkSource(java.util.function.Supplier<Map<String, String>> source) {
+        this.fleetTalkSource = source == null
+                ? () -> coop.fleet.CoopFleetTalk.captureHost(Global.getSector()) : source;
+    }
+
+    /** Diagnostic seam: the host fleets the guest's mirrors follow, id to flag codes. */
+    public Map<String, String> desiredFleetTalk() {
+        return desiredFleetTalk;
     }
 
     /** Test seams: where the host reads its NPC wars and Pather cells. */
@@ -5158,6 +5206,23 @@ public final class CoopCampaignReplicator
         } catch (RuntimeException | LinkageError ex) {
             CoopLog.warn(CoopCampaignReplicator.class, "Failed to copy the host's Pather cells", ex);
         }
+        try {
+            SectorAPI sector = Global.getSector();
+            int steps = fleetTalk.reconcileGuest(desiredFleetTalk, coop.fleet.CoopFleetTalk.guestMirrors(sector),
+                    coop.fleet.CoopFleetTalk.localDistressEvent(sector),
+                    (fleetId, outcome) -> {
+                        if (emitWorldDelta(CoopWorldDelta.Kind.FLEET_TALK, fleetId, outcome)) {
+                            CoopLog.info(CoopCampaignReplicator.class, "Coop reported FLEET_TALK "
+                                    + outcome + " fleet=" + fleetId);
+                        }
+                    });
+            if (steps > 0) {
+                CoopLog.info(CoopCampaignReplicator.class, "Coop copied the host's fleet talk flags: "
+                        + steps + " change(s), " + desiredFleetTalk.size() + " fleet(s)");
+            }
+        } catch (RuntimeException | LinkageError ex) {
+            CoopLog.warn(CoopCampaignReplicator.class, "Failed to copy the host's fleet talk flags", ex);
+        }
     }
 
     /**
@@ -5183,6 +5248,12 @@ public final class CoopCampaignReplicator
                     CoopMessages.optionalPayloadString(message, "cells", ""));
         } catch (IllegalArgumentException ex) {
             CoopLog.warn(CoopCampaignReplicator.class, "Dropped a malformed set of the host's Pather cells", ex);
+        }
+        try {
+            desiredFleetTalk = coop.fleet.CoopFleetTalk.decodeSet(
+                    CoopMessages.optionalPayloadString(message, "fleetTalk", ""));
+        } catch (IllegalArgumentException ex) {
+            CoopLog.warn(CoopCampaignReplicator.class, "Dropped a malformed set of the host's talking fleets", ex);
         }
         desiredWarningsReceived = true;
         // Reconcile on the very next tick rather than waiting out the low-rate interval.
@@ -5638,6 +5709,18 @@ public final class CoopCampaignReplicator
                 applyRuinsExploredToEngine(delta);
                 return;
             }
+            case SITE_STATE -> {
+                applySiteStateToEngine(delta);
+                return;
+            }
+            case FLEET_TALK -> {
+                // Guest->host only: the guest's echo of its own report changes nothing here, because
+                // its mirror follows the host's flags on the next world-news set.
+                if (isHost()) {
+                    fleetTalk.applyOnHost(Global.getSector(), delta.entityId(), delta.newStateJson());
+                }
+                return;
+            }
             case STORAGE_UNLOCK -> {
                 // Phase 32 addition A: the entity id is a market id, so it needs the same
                 // translation the MARKET_* messages get. An unmapped hidden base falls through as
@@ -6081,6 +6164,7 @@ public final class CoopCampaignReplicator
             Map<String, String> gateStates = new LinkedHashMap<>();
             Map<String, String> surveyLevels = new LinkedHashMap<>();
             Map<String, String> ruinsExplored = new LinkedHashMap<>();
+            Map<String, String> siteStates = new LinkedHashMap<>();
             for (LocationAPI location : sector.getAllLocations()) {
                 if (location == null) {
                     continue;
@@ -6088,6 +6172,7 @@ public final class CoopCampaignReplicator
                 collectObjectiveOwners(location, objectiveOwners);
                 collectSurveyState(location, surveyLevels, ruinsExplored);
                 collectGateStates(location, gatesActive, canUseGates, canScanGates, gateStates);
+                collectSiteStates(location, siteStates);
             }
             for (CoopSkeletonMutationWatcher.Flip flip
                     : skeletonWatcher.diffObjectiveOwners(objectiveOwners)) {
@@ -6104,6 +6189,10 @@ public final class CoopCampaignReplicator
             for (CoopSkeletonMutationWatcher.Flip flip
                     : skeletonWatcher.diffGateStates(gateStates)) {
                 emitSkeletonDelta(CoopWorldDelta.Kind.GATE_ACTIVATED, flip);
+            }
+            for (CoopSkeletonMutationWatcher.Flip flip
+                    : skeletonWatcher.diffSiteStates(siteStates)) {
+                emitSkeletonDelta(CoopWorldDelta.Kind.SITE_STATE, flip);
             }
             if (CoopNexCompat.enabled()) {
                 npcMarketSync.poll(isHost());
@@ -6155,6 +6244,101 @@ public final class CoopCampaignReplicator
             }
             out.put(CoopEntityIds.keyOf(gate), CoopSkeletonMutationWatcher.encodeGateState(
                     GateEntityPlugin.isScanned(gate), gatesActive, canUseGates, canScanGates));
+        }
+    }
+
+    /**
+     * Salvage sites whose guardians were beaten or which were brought online (the repaired
+     * hypershunt, the opened cryosleeper). Only the non-default ones go in the map: the watcher takes
+     * a site it has not seen as default, so the sector's thousand-odd untouched sites cost one memory
+     * read each and no map entry.
+     *
+     * <p>Keyed like the objectives: the coop id for a coop-spawned site, else the gen-time (or abyssal
+     * encounter) id. Wrecks are left out: they carry no guardians or repairs, and the wreck sync owns
+     * their identity.
+     */
+    private void collectSiteStates(LocationAPI location, Map<String, String> out) {
+        List<SectorEntityToken> sites = location.getEntitiesWithTag(Tags.SALVAGEABLE);
+        if (sites == null) {
+            return;
+        }
+        for (SectorEntityToken site : sites) {
+            if (site == null || site.getId() == null || site instanceof CampaignFleetAPI) {
+                continue;
+            }
+            MemoryAPI memory = site.getMemoryWithoutUpdate();
+            if (memory == null || memory.contains(coop.ambient.CoopWreckBridge.WRECK_ID_KEY)) {
+                continue;
+            }
+            boolean defeated = memory.getBoolean(CoopSkeletonMutationWatcher.SITE_DEFEATED_FLAG);
+            boolean usable = memory.getBoolean(CoopSkeletonMutationWatcher.SITE_USABLE_FLAG);
+            if (defeated || usable) {
+                out.put(coopIdOrEngineId(site),
+                        CoopSkeletonMutationWatcher.encodeSiteState(defeated, usable));
+            }
+        }
+    }
+
+    /**
+     * Copies a partner's beaten guardians and repairs onto this engine's copy of the site. The
+     * guardian half is the same three writes vanilla makes on an outright win
+     * ({@code SalvageDefenderInteraction.java:110-113}): drop the defenders, mark them beaten, and
+     * stop the script that keeps a damaged guardian fleet alive between visits. While this player is
+     * in a dialog with the very site, only the flag is written; vanilla's next roll
+     * ({@code SalvageGenFromSeed.java:403-497}) reads it and finds no guardians, and pulling the
+     * defender fleet out from under an open dialog could break it.
+     *
+     * <p>The target must be a salvage site that keys to the same id here, the same symmetric check
+     * {@link #findConsumeTarget} makes, so a runtime-minted id that names something else on this
+     * engine is never touched.
+     */
+    private void applySiteStateToEngine(CoopWorldDelta delta) {
+        SectorAPI sector = Global.getSector();
+        if (sector == null) {
+            return;
+        }
+        SectorEntityToken site = findEntityForDelta(sector, delta.entityId());
+        if (site == null || site instanceof CampaignFleetAPI || !site.hasTag(Tags.SALVAGEABLE)
+                || !delta.entityId().equals(coopIdOrEngineId(site))) {
+            CoopLog.info(CoopCampaignReplicator.class, "Coop SITE_STATE ignored: no salvage site "
+                    + delta.entityId() + " on this engine");
+            return;
+        }
+        MemoryAPI memory = site.getMemoryWithoutUpdate();
+        if (memory == null) {
+            return;
+        }
+        CoopSkeletonMutationWatcher.SiteApply apply = CoopSkeletonMutationWatcher.decideSite(
+                CoopSkeletonMutationWatcher.decodeSiteState(delta.newStateJson()),
+                memory.getBoolean(CoopSkeletonMutationWatcher.SITE_DEFEATED_FLAG),
+                memory.getBoolean(CoopSkeletonMutationWatcher.SITE_USABLE_FLAG));
+        if (apply.isNoOp()) {
+            return;
+        }
+        if (apply.setDefeated()) {
+            if (!inDialogWith(site)) {
+                memory.unset("$hasDefenders");
+                memory.unset("$defenderFleet");
+                site.removeScriptsOfClass(
+                        com.fs.starfarer.api.impl.campaign.rulecmd.salvage.FleetAdvanceScript.class);
+            }
+            memory.set(CoopSkeletonMutationWatcher.SITE_DEFEATED_FLAG, true);
+        }
+        if (apply.setUsable()) {
+            memory.set(CoopSkeletonMutationWatcher.SITE_USABLE_FLAG, true);
+        }
+        CoopLog.info(CoopCampaignReplicator.class, "Coop applied SITE_STATE entity="
+                + delta.entityId() + " " + apply);
+    }
+
+    /** Whether this player's open interaction dialog, if any, is with {@code entity}. */
+    private static boolean inDialogWith(SectorEntityToken entity) {
+        try {
+            com.fs.starfarer.api.campaign.CampaignUIAPI ui = Global.getSector().getCampaignUI();
+            InteractionDialogAPI dialog = ui == null ? null : ui.getCurrentInteractionDialog();
+            return dialog != null && dialog.getInteractionTarget() == entity;
+        } catch (RuntimeException | LinkageError ex) {
+            return true;
         }
     }
 
@@ -6281,6 +6465,7 @@ public final class CoopCampaignReplicator
         storageUnlockSync.reset();
         commissionSync.reset();
         nexActions.rearm();
+        supportFleets.rearm();
         if (CoopNexCompat.enabled() && isActive()) {
             npcMarketSync.rearm(isHost());
         }
@@ -6405,6 +6590,33 @@ public final class CoopCampaignReplicator
         send(CoopMessages.nexAction(session.sessionId(), service.nextSeq(), now(), record));
     }
 
+    /**
+     * Archon track ({@code coop.guestSupportFleets}): the guest forwards its support fleet requests and
+     * orders; the host sends its set of support fleets when it changes. Beside the commission for the
+     * same reason as the Nexerelin actions: a request can be made with the fleet in hyperspace.
+     */
+    private void sendSupportFleet(String record) {
+        send(CoopMessages.supportFleet(session.sessionId(), service.nextSeq(), now(), record));
+    }
+
+    private static boolean supportFleetsOn() {
+        return coop.config.CoopArchonMode.on(coop.config.CoopOptionsPolicy.active(),
+                coop.config.CoopOptionsRegistry.GUEST_SUPPORT_FLEETS);
+    }
+
+    private void tickSupportFleets() {
+        try {
+            supportFleets.tick(supportFleetsOn(), isHost(), now());
+        } catch (RuntimeException | LinkageError ex) {
+            CoopLog.warn(CoopCampaignReplicator.class, "Coop support fleets tick failed", ex);
+        }
+    }
+
+    /** The support fleet core, for the test bridge. */
+    public CoopSupportFleets supportFleetsForBridge() {
+        return supportFleets;
+    }
+
     private void tickNexActions() {
         if (!CoopNexCompat.enabled()) {
             return;
@@ -6447,6 +6659,7 @@ public final class CoopCampaignReplicator
         tickStorageUnlock();
         tickCommission();
         tickNexActions();
+        tickSupportFleets();
         long nowMillis = now();
         if (!shouldScanSalvage(lastSalvageScanMillis, nowMillis)) {
             return;

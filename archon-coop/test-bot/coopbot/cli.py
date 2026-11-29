@@ -220,7 +220,8 @@ def collect_into(directory, host, guest, host_log=None, guest_log=None):
             copied += 1
         if copy.common and os.path.isdir(copy.common):
             for path in sorted(os.listdir(copy.common)):
-                if path.startswith(("coop_selftest_", "coop_options")):
+                # The recordings, the options, and the battle view check's report (coop_viewcheck).
+                if path.startswith(("coop_selftest_", "coop_options", "coop_viewcheck")):
                     shutil.copy2(os.path.join(copy.common, path), os.path.join(target, path))
                     copied += 1
     return copied
