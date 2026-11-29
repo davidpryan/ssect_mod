@@ -72,8 +72,8 @@ selected weapon group toward it (each weapon at its own turn rate, inside its ar
 fork locking it forward. Fire shoots at your mouse, an omni shield faces your mouse instead of the
 nearest enemy, and a ring with a cross marks where you aim. With no input for 0.7 seconds the ship
 goes back to forward-locked weapons, so a dropped link lets go of it, and in a normal game the ship
-then waits for you. Test runs only (starsector-coop's test bridge on, which writes
-`coop.remotePilot.testAiWhenAway`): after 3 seconds with no input the ship's own AI flies it, with
+then waits for you. Test runs only (starsector-coop's test bridge on and the partner's game on the same computer,
+which writes `coop.remotePilot.testAiWhenAway`): after 3 seconds with no input the ship's own AI flies it, with
 the weapon groups back on their default autofire, and the next input hands it straight back (log
 lines `(test run) ... the AI flies <ship> until they are back` and `is back; they fly <ship> again`),
 so a test battle keeps moving while the runner has the other window in front. A seat nobody flew
@@ -104,7 +104,7 @@ The contract is engine and ship custom data only. Neither mod depends on the oth
 | `coop.pilotResult.p2`, `.p3` (engine custom data, `String`) | this mod | `"<seq>\|OK\|<shipId>"` or `"<seq>\|REFUSED\|<reason>"` |
 | `coop.pilotedShip.p2`, `.p3` (engine custom data, `String`) | this mod, every frame | the id of the ship that player flies; absent when none. Join any battle's list and the partner's battle view both read it |
 | `coop.remotePilot.p2`, `coop.remotePilot.p3` (engine custom data, `Map`) | starsector-coop, each frame while the partner flies from their own game | `actions` (`Set<String>` of action names held now), `aim` (`float[2]` world point, absent when not aiming), `atMillis` (`Long` wall clock it arrived), `seq` (`Long`); older than 700 ms counts as nothing held |
-| `coop.remotePilot.testAiWhenAway` (engine custom data, `Boolean.TRUE`) | starsector-coop, each frame of a joint battle, only while its test bridge is on | the AI may fly a remotely flown ship whose pilot sent nothing for 3 s; never written in a normal game |
+| `coop.remotePilot.testAiWhenAway` (engine custom data, `Boolean.TRUE`) | starsector-coop, each frame of a joint battle, only while its test bridge is on and the partner is on the same computer | the AI may fly a remotely flown ship whose pilot sent nothing for 3 s; never written in a normal game |
 | `coop.remotePilot.seenAt.p2`, `.p3` (engine custom data, `Long`) | this mod, in a test run, while that seat has live remote input | when it last had some; 3 s past it the AI flies the ship. starsector-coop never reads it |
 
 Changed files: `util/PartnerShips.java` (new), `util/MacKeys.java` (new), `util/RemotePilot.java` (new),
