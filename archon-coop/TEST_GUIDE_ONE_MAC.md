@@ -20,28 +20,28 @@ Every command runs in Terminal from `~/ssect_mod`. Quit both games before `setup
 | 2 | Hand checks in one sitting (blocks A to G) | 2 hours, can be split |
 | 3 | Checks that come up while you play | as you play |
 | 4 | Nexerelin campaign | 1 hour, then as you play |
-| 5 | Hidden bases and support fleets | coming soon |
+| 5 | Hidden bases and support fleets | checks in issue #100 |
 
 ## Part 0. Update and install
 
 The one-time setup from `MAC_QUICKSTART.md` section 0 must be done (Xcode tools, Java 17, the clone,
 LazyLib and LunaLib in the game's `mods` folder). Two games need a lot of memory, so close other apps.
 
+Quit both games, then update, build and install in one go:
+
 ```sh
 cd ~/ssect_mod
 git checkout main
 git pull
-```
-
-If `~/Applications/Starsector-Guest.app` does not exist yet, run `./archon-coop/mac/coop-mac.sh setup`
-(build, install and make the guest copy). If it exists, run `./archon-coop/mac/coop-mac.sh install`
-instead (rebuild, and update the guest copy too). Then roll one fresh sector seed for both copies
-and compare the two copies:
-
-```sh
-./archon-coop/mac/coop-mac.sh seed new
+./archon-coop/mac/coop-mac.sh setup
 ./archon-coop/mac/coop-mac.sh doctor
 ```
+
+`setup` builds the mod, installs it in both copies (it makes the guest copy the first time) and
+rolls one fresh sector seed for the pair. It takes a few minutes and ends with `Done.`
+
+**After every `git pull`, run `setup` again** (or `install`, which keeps the seed). A pull alone
+updates the runner but not the mod inside the two games, so the games would test an old build.
 
 **Pass:** `doctor` prints no `FAIL` line, `./archon-coop/mac/coop-mac.sh check` prints
 `Plays as: host`, and `./archon-coop/mac/coop-mac.sh check ~/Applications/Starsector-Guest.app`
@@ -82,10 +82,12 @@ touched. `TEST_RUN.md` explains each step.
 5. When the Terminal says `>>> YOUR TURN`, do what it says. There are two turns: deploy your ships on
    the host's deployment screen and press **Done**, then in the guest's battle view hold **W** for
    about 10 seconds before flying as you like. Everything else runs by itself.
-6. When the Terminal prints `Done: N pass, N fail`, stay in the session. In the **host** window open
-   a ship's refit screen, press **Simulator** and start any battle. After about 20 seconds a battle
-   message starting `Coop view check (Simulator)` says the check is done. Leave the Simulator.
-7. Quit both games, then collect everything and turn the test tools off:
+6. When the Terminal prints `Done: N pass, N fail`, quit the **guest's** game: a Simulator battle
+   while your partner is connected drops their link for now (issue #99). In the **host** window,
+   close the message that your partner left, press **Start anyway** in the lobby and confirm. Then
+   open a ship's refit screen, press **Simulator** and start any battle. After about 20 seconds a
+   battle message starting `Coop view check (Simulator)` says the check is done. Leave the Simulator.
+7. Quit the host's game, then collect everything and turn the test tools off:
    ```sh
    ./archon-coop/mac/coop-mac.sh logs
    ./archon-coop/mac/coop-mac.sh testoff
@@ -304,14 +306,16 @@ NX13 needs a dropped link, so it is in guide 2.
 
 ## Part 5. Hidden bases and support fleets
 
-Placeholder. A fix for the guest's hidden bases (their name and orbit coming from the host) and for
-RC9 support fleets on the guest is being built in the thread "Fix guest hidden bases and support
-fleets". Its checks go here once its pull request is open. Until then, skip this part.
+The fix is on `main` since pull request #102 ("Hidden bases in one place; support fleets work for the
+guest"). After a new `setup`, run the checks written out in issue #100: HB1 to HB4 (hidden bases)
+and SF1 to SF10 (support fleets). Each one says what to do and what passing looks like. The support
+fleet checks need a host colony with a military base or high command, and the Coop Options rule
+**Support fleets for both players** on (the default). SF11 needs two computers: guide 2, Part 7.
 
 ## What to send back
 
-- Part 1: the runner's zip and the logs zip (project chat), and `coop_viewcheck.json.data` (the
-  "Check every weapon works in battle view" thread).
+- Part 1: the runner's zip and the logs zip, in the project chat. The logs zip holds the view
+  check's report.
 - Parts 2 to 5: the IDs that failed. After a failure, run `./archon-coop/mac/coop-mac.sh logs` and
   send the zip with the ID.
 
