@@ -36,6 +36,22 @@ comment on the existing one instead.
 | `nexerelin` | Anything that only matters with Nexerelin installed |
 | `networking` | The link, the streams and reconnects |
 | `documentation` | Docs only |
+| `for another agent` | Free to pick up; written to be picked up cold |
+| `claimed: <who>` | Someone is on it (`claimed: claude`, `claimed: codex`, ...); the last comment says the state and the branch |
+
+## Claiming and handing off
+
+The two claim labels are for end-of-week handoffs between agents, not a routine step. Every open
+issue carries one of them.
+
+- To take an issue: swap `for another agent` for your own `claimed: <who>` label and comment
+  "Taking this" with your branch name.
+- **When your usage is close to its limit, stop building.** Push your branch even if it is half
+  done. On each issue you hold, comment with what is done, what is left as a checklist, the branch
+  and PR, and how to run the tests. Open issues for anything that exists only in your chat. Then
+  swap your claim label back to `for another agent`.
+- `HANDOFF.md` is the map for whoever picks the work up; fix its "In flight" table in your PR when
+  it is wrong.
 
 ## Live checks
 
@@ -58,5 +74,7 @@ When a PR adds new in-game behaviour, add its checks to the ARCHON_TRACK table a
   forwarded to the host and run once there; do not grey it out or add host approval.
 - The mod is for real two-person play: the AI never flies a player's ship outside test runs, and a
   test tool sits behind its own `-D` flag and is listed by `CoopTestTools`.
+- After every `git pull` on a test Mac, run `archon-coop/mac/coop-mac.sh install` for each game copy
+  before testing. Never tick an in-game check from a run on an old build.
 - `starsector-coop/CLAUDE.md` has the mod's own rules: canonical docs, engine traps, the roadmap and
   the codebase map.

@@ -32,6 +32,8 @@ upstream and Archon commit.
 - For the design and the live checks still owed: `starsector-coop/docs/ARCHON_TRACK.md`.
 - For the joint-command design: `starsector-coop/docs/JOINT_COMMAND.md` and `archon-coop/joint-command/`.
 - To contribute: `CONTRIBUTING.md` (an issue first, then a PR that says `Closes #N`; owed in-game checks are under issue #52).
+- Picking this up as a new agent or person: `HANDOFF.md` (current state, open work, build and test, the rules). Codex and other agents also read `AGENTS.md`.
+- Moving the work to ChatGPT, Codex or another Claude session: `archon-coop/MOVE_TO_ANOTHER_AGENT.md`.
 
 ## Building
 
