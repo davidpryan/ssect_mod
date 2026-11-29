@@ -31,6 +31,7 @@ upstream and Archon commit.
 - To install and test: `archon-coop/INSTALL_AND_TEST.md`.
 - For the design and the live checks still owed: `starsector-coop/docs/ARCHON_TRACK.md`.
 - For the joint-command design: `starsector-coop/docs/JOINT_COMMAND.md` and `archon-coop/joint-command/`.
+- To contribute: `CONTRIBUTING.md` (an issue first, then a PR that says `Closes #N`; owed in-game checks are under issue #52).
 
 ## Building
 
