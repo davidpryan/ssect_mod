@@ -3452,6 +3452,16 @@ Implement Phase 30 from COOP_MP_IMPLEMENTATION_PLAN_V1.md exactly as specced: th
 
 ## Phase 32: Shared Submarkets + Storage (V1 since 2026-09-05)
 
+**#111 lookup correction (2026-11-29).** RC9's abandoned-station helper attaches the market only to
+the entity, so an economy lookup misses Corvus, Yma and Mairaath storage. `CoopMarketLookup` now
+resolves economy first, then exact market ids on entities throughout the sector, for market sync
+and unlocks. Existing reliable transactions and the host's sender/sequence dedup remain unchanged.
+Host stock stays canonical; old guest-local stock is not summed automatically, since no baseline
+distinguishes shared items from missed deposits/withdrawals. Recovery from backed-up guest saves is
+documented in `docs/player/LIMITATIONS.md` and `docs/ARCHON_TRACK.md`. RC9 compile/unit verification
+only; AS1–AS7 under #129/#52 remain owed, including current-build reproduction/diagnosis and the
+recovery procedure. The old run at `5973f6d` is not current-build evidence.
+
 > **Why this phase exists (user, 2026-09-05):** "I'd like shared colony storage to be a reliable way to park and exchange ships (as long as we don't have direct p2p trade)." Only the open submarket is host-synced today. Storage, the black market and the military submarket are per engine, and until the 2026-09-05 fix pass a guest storage move was even applied to the host's open market. Research pass the same day (two read-only workers over `api_src` and the replicator): all three are the same submarket-cargo shape the open-market path already captures, replaces and delta-applies, ships included.
 
 > **Built 2026-09-05, the same day it was specced** (six feature commits `c5e3060`..`2fdbf24` plus four red-team fix commits, merged at `6ba4bca`; Additions A and B both in scope). Five deviations from the design below, each recorded in the step that owns it: `MARKET_OPEN` carries `submarketId="*"` for "every shared submarket", so one dock produces one request and up to four snapshots; the storage apply **reconciles per hull** rather than replacing the locker, because a replacement rebuilt every parked ship on every open; hull ids on the wire are origin-namespaced (`c_<playerId>_<memberId>`) so two engines' `genUID` counters cannot collide; guest market traffic for a hidden base the guest has not paired yet is **held** rather than dropped; and the guest's two commission dialog rows are gated in `rules.csv` the way the Galatia chain is, because a mirrored `$fcm_faction` makes vanilla offer to resign the host's commission.

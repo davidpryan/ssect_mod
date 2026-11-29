@@ -52,7 +52,7 @@ public final class CoopStorageUnlockSync {
          */
         MarketAPI dialogMarket();
 
-        /** The market with this id in the local economy, or null when this engine has none. */
+        /** The local economy or entity-attached market with this id, or null when absent. */
         MarketAPI findMarket(String marketId);
 
         /** Whether the local {@code StoragePlugin} reads paid for this market. */
@@ -270,11 +270,7 @@ public final class CoopStorageUnlockSync {
 
             @Override
             public MarketAPI findMarket(String marketId) {
-                SectorAPI sector = Global.getSector();
-                if (sector == null || sector.getEconomy() == null || marketId == null) {
-                    return null;
-                }
-                return sector.getEconomy().getMarket(marketId);
+                return CoopMarketLookup.find(Global.getSector(), marketId);
             }
 
             @Override
