@@ -10,11 +10,35 @@ checkout the runner runs from, and only counts commits that changed the mod's ow
 import os
 import re
 import subprocess
+import zipfile
 
 # The checkout: archon-coop/test-bot/coopbot/ is three folders down.
 REPO = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", "..", ".."))
 # The folders whose code ends up in the installed mods.
 MOD_DIRS = ("starsector-coop", "cooperative-combat")
+
+
+def installed(mod):
+    """Read the installed mod's stamp, without loading classes or extracting the jar."""
+    try:
+        with zipfile.ZipFile(os.path.join(mod, "jars", "coop.jar")) as jar:
+            manifest = jar.read("META-INF/MANIFEST.MF").decode("utf-8", "replace")
+        # Manifest continuation lines belong to the preceding attribute.
+        manifest = manifest.replace("\r\n", "\n").replace("\n ", "")
+        fields = dict(line.split(": ", 1) for line in manifest.splitlines() if ": " in line)
+        return fields.get("Coop-Git-Commit", "").strip() or None
+    except (OSError, KeyError, zipfile.BadZipFile):
+        return None
+
+
+def check_installed(mod, copy="game", repo=REPO):
+    build = installed(mod)
+    lines = [f"Co-op build:  {copy}: {build or 'unknown (no readable jar stamp)'}"]
+    why = stale(build, repo=repo) if build else "the installed mod's build could not be read"
+    if why:
+        lines.append(f"WARNING: {copy}: {why}. Run ./archon-coop/mac/coop-mac.sh install "
+                     "and restart both games before testing; make a new pack for a Windows partner.")
+    return "\n".join(lines)
 
 
 def commit_of(build):

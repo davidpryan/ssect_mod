@@ -10,7 +10,7 @@
       "key": "built",
       "icon": "✓",
       "label": "Built",
-      "note": "The 0.2.1 preview targets Starsector 0.98.5a-RC5, and 0.1.5 remains stable."
+      "note": "RC9 Archon features and test-bridge game support are built; in-game acceptance remains open."
     },
     {
       "key": "partial",
@@ -22,7 +22,7 @@
       "key": "next",
       "icon": "▶",
       "label": "Next up",
-      "note": "Run the paired native P26 storm and ghost/trail visual checks."
+      "note": "Complete the separate full runner (#59), then run the owed live checks with william."
     },
     {
       "key": "queued",
@@ -37,9 +37,16 @@
       "note": "P26 awaits visual checks, P22/P25/P27 remain queued, and P33 has native follow-ups."
     }
   ],
-  "hereHead": "You are here: RC5 preview ready; P26 visual checks remain.",
-  "here": "<b>0.2.1 targets Starsector 0.98.5a-RC5.</b> The port ran fresh and migrated campaigns on two clients. The stable release is still 0.1.5. Next are paired M4 storm and M5 ghost and trail visual checks. Guest-proximity encounter generation remains open.",
+  "hereHead": "You are here: build-warning PR ready; full runner handed off.",
+  "here": "<b>Starsector 0.98.5a-RC9 is the target.</b> Build warnings are ready for review in PR #131. The separate full runner (#59) is still unwritten and is handed to a new Claude Code session; its game support merged in PR #118. Live checks under #52 remain open. Current Mac test-suite failures are recorded on #128.",
   "attention": [
+    {
+      "sev": "scope",
+      "sevLabel": "Agent handoff",
+      "head": "Continue the separate full runner",
+      "state": "#59 free; PR #131 ready for william",
+      "body": "Read the Claude Code handoff linked from #59. Claim #59 before coding, preserve the current drive runner, and leave #99/#119 to their owning chat. Build identity live checks BLD1-BLD4 remain on #77."
+    },
     {
       "sev": "scope",
       "sevLabel": "P26 remaining milestones",

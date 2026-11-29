@@ -153,6 +153,7 @@ show() {
   say "App:          $APP"
   say "Game jars:    $CORE"
   say "Mods folder:  $MODS"
+  bash "$BOT" buildcheck --installed "$(mod_dir coop)" --copy "$APP"
   say "Launch file:  ${LAUNCH:-NOT FOUND}"
   if ! launch_head_ok; then
     say "Launch file:  BROKEN: its first line does not start with #!, so macOS will not open the game"
