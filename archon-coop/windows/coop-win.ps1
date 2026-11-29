@@ -758,7 +758,7 @@ function Get-Report {
         if ($bp) {
             $tok = 'NO token'; if (Get-Flag 'debug.bridge.token') { $tok = 'token set' }
             $verbs = Get-Flag 'debug.bridge.verbs'; if (-not $verbs) { $verbs = 'all' }
-            $r.Add("Test bridge:  on, 127.0.0.1:$bp ($tok, verbs=$verbs)")
+            $r.Add("Test bridge:  on, 127.0.0.1:$bp ($tok, verbs=$verbs); for test runs only, before real play: coop-win.bat bridge off")
         } else {
             $r.Add('Test bridge:  off')
         }
@@ -1032,6 +1032,11 @@ function Invoke-Setup([string[]]$words) {
 }
 
 function Start-Game {
+    # The bridge flag stays on the launch line until "bridge off": say so before a real game starts.
+    if (Get-Flag 'debug.bridge') {
+        Say 'Test bridge is ON on this PC. It is for test runs only. Playing with your partner for real?'
+        Say 'Quit Starsector and run: coop-win.bat bridge off'
+    }
     if ($Script:Opt['launch']) {
         Start-Process -FilePath $Script:Launch -WorkingDirectory (Split-Path -Parent $Script:Launch)
     } else {

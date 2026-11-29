@@ -143,9 +143,14 @@ public final class JointRemotePilot {
         return JoinBattleWire.PILOTED_SHIP_PREFIX + player;
     }
 
-    /** The {@value #KEY_TEST_AI_WHEN_AWAY} value to publish: TRUE in a test run, else null (removed). */
-    public static Boolean testAiWhenAway(boolean testBridgeInstalled) {
-        return testBridgeInstalled ? Boolean.TRUE : null;
+    /**
+     * The {@value #KEY_TEST_AI_WHEN_AWAY} value to publish: TRUE in a test run, else null (removed).
+     * A test run is the test bridge on <em>and</em> the partner's game on this same computer
+     * ({@code CoopTestTools.sameComputer}); a bridge flag left on the launch line for a real game
+     * with a partner on another computer never lets the AI take that partner's ship.
+     */
+    public static Boolean testAiWhenAway(boolean testBridgeInstalled, boolean partnerOnThisComputer) {
+        return testBridgeInstalled && partnerOnThisComputer ? Boolean.TRUE : null;
     }
 
     /** The custom-data key for one Cooperative Combat player. */

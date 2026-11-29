@@ -43,7 +43,13 @@ carries on by itself as soon as the game shows it was done.
   game hands the picture to the runner over the bridge; the runner saves it in the report.
 - Moving the guest fleet apart is the guest game moving its own fleet on its own map (the `moveaway`
   verb), exactly as a click on the map would.
-- `coop-mac.sh bridge both off` removes all three flags again.
+- `coop-mac.sh bridge both off` removes all three flags again, and `coop-mac.sh testoff` takes every
+  test flag off both copies (the bridge, the self-test, `-Dcoop.viewcheck` and the `-Dcoop.debug.*`
+  switches). Do one of them before you play with your partner for real: until then `coop-mac.sh launch`
+  warns, and a co-op session says `Test tools are on in this game` in orange in the message feed.
+- The self-test script (`coop-mac.sh selftest APP script`) is the one test tool that changes a campaign
+  by itself. It runs only when the partner's game is on this same computer; with a partner on another
+  computer it records `script-refused` and changes nothing.
 
 ## The "never connects" bug, fixed in this build
 
