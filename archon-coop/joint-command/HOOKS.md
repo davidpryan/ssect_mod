@@ -111,7 +111,8 @@ is free. It also comes down by itself when the battle ends.
 
 The fighter's snapshot streams whenever joint command is on. There is no separate switch.
 
-The 30 s expiry (`maybeExpireRemoteBattle`) is covered on the fighter's side. If the engine stops
+The battle silence expiry (`maybeExpireRemoteBattle`: 30 s once the link is down, 10 minutes while it
+is up) is covered on the fighter's side. If the engine stops
 calling `advance` while combat is paused, `CoopBattleStatusCombatPlugin` and
 `JointCommandCombatPlugin` keep `BATTLE_STATUS`, remote orders and the map stream going from
 `renderInUICoords` (`coop.combat.CoopStalledAdvance`). The first time that happens, each logs it once.

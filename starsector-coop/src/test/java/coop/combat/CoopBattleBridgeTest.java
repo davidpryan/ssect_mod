@@ -1234,7 +1234,8 @@ class CoopBattleBridgeTest {
         // The partner's link died mid-combat, so BATTLE_END never comes. Pre-fix the flag stood for
         // the life of the process: it is exemption (a) of the link-death rule AND the host's combat
         // pause intent, so the host stayed paused in a phantom battle and could never declare the
-        // link dead.
+        // link dead. A dead link is a closed socket (see the connected case below).
+        fixture.service.connected = false;
         fixture.bridge.tickCampaign(null, true, CoopBattleBridge.REMOTE_BATTLE_SILENCE_TIMEOUT_MILLIS);
 
         assertFalse(fixture.bridge.isRemoteBattleActive());
@@ -1258,5 +1259,102 @@ class CoopBattleBridgeTest {
         }
 
         assertTrue(fixture.bridge.isRemoteBattleActive());
+    }
+
+    @Test
+    void theSilenceLimitIsTenMinutesWhileTheLinkIsUpAndThirtySecondsOnceItIsNot() {
+        assertEquals(10L * 60_000L, CoopBattleBridge.remoteBattleSilenceLimit(true));
+        assertEquals(30_000L, CoopBattleBridge.remoteBattleSilenceLimit(false));
+    }
+
+    @Test
+    void aQuietPartnerOverALiveLinkIsStillFighting() {
+        // Another co-op mod on the same base dropped the partner's battle after 30 s of no status
+        // when the fighting player minimised the game or sat in a menu; the spectator then got a
+        // "connection lost" hold and the battle's fleets ended early. The socket is still up here.
+        Fixture fixture = Fixture.host();
+        fixture.bridge.handle(CoopMessages.battleBegin("session-a", 1L, 0L, "battle-1",
+                "guest-player", "Corvus", "a pirate armada", "fleet-a", CoopMessages.BattleKind.PLAYER));
+
+        fixture.bridge.tickCampaign(null, true, CoopBattleBridge.REMOTE_BATTLE_SILENCE_TIMEOUT_MILLIS * 4L);
+        assertTrue(fixture.bridge.isRemoteBattleActive(), "two minutes away over a live link is not a dead peer");
+        assertTrue(fixture.pause.eitherInCombat(), "the world stays paused for the fight");
+
+        fixture.bridge.tickCampaign(null, true, CoopBattleBridge.REMOTE_BATTLE_SILENCE_CONNECTED_TIMEOUT_MILLIS);
+        assertFalse(fixture.bridge.isRemoteBattleActive(), "the long limit still ends a battle nobody reports");
+        assertFalse(fixture.pause.eitherInCombat());
+    }
+
+    @Test
+    void theLinkDroppingWhileThePartnerIsQuietEndsTheWaitAtThirtySeconds() {
+        Fixture fixture = Fixture.host();
+        fixture.bridge.handle(CoopMessages.battleBegin("session-a", 1L, 0L, "battle-1",
+                "guest-player", "Corvus", "a pirate armada", "", CoopMessages.BattleKind.PLAYER));
+        fixture.bridge.tickCampaign(null, true, CoopBattleBridge.REMOTE_BATTLE_SILENCE_TIMEOUT_MILLIS);
+        assertTrue(fixture.bridge.isRemoteBattleActive());
+
+        fixture.service.connected = false;
+        fixture.bridge.tickCampaign(null, true, CoopBattleBridge.REMOTE_BATTLE_SILENCE_TIMEOUT_MILLIS + 1L);
+        assertFalse(fixture.bridge.isRemoteBattleActive());
+    }
+
+    @Test
+    void aBattleTheSilenceRuleGaveUpOnGetsItsFleetsBackWhenItTalksAgain() {
+        Fixture fixture = Fixture.guest();
+        List<List<String>> concluded = new ArrayList<>();
+        fixture.bridge.setBattleFleetSink(new CoopBattleBridge.BattleFleetListener() {
+            @Override
+            public void onLocalBattleBegun(List<String> coopFleetIds) {
+            }
+
+            @Override
+            public void onBattleConcluded(List<String> coopFleetIds, boolean localBattle) {
+                concluded.add(List.copyOf(coopFleetIds));
+            }
+        });
+        fixture.bridge.handle(CoopMessages.battleBegin("session-a", 1L, 0L, "battle-1",
+                "host-player", "Corvus", "a pirate armada", "fleet-a,fleet-b", CoopMessages.BattleKind.PLAYER));
+        fixture.service.connected = false;
+        fixture.bridge.tickCampaign(null, true, CoopBattleBridge.REMOTE_BATTLE_SILENCE_TIMEOUT_MILLIS);
+        assertFalse(fixture.bridge.isRemoteBattleActive());
+        assertEquals(List.of(List.of("fleet-a", "fleet-b")), concluded);
+
+        // The partner was only away: the same battle reports again, then ends. Pre-fix the real end
+        // carried no fleets, so the just-fought fleets got no fresh cooldown or mirror freeze.
+        fixture.service.connected = true;
+        fixture.bridge.handle(CoopMessages.battleStatus("session-a", 2L, 0L, "battle-1", 5L, 60_000L, ""));
+        assertTrue(fixture.bridge.isRemoteBattleActive());
+        assertEquals("a pirate armada", fixture.bridge.remoteBattleEnemy());
+        fixture.bridge.handle(CoopMessages.battleEnd("session-a", 3L, 0L, "battle-1", "host-player", "WIN"));
+
+        assertFalse(fixture.bridge.isRemoteBattleActive());
+        assertEquals(List.of(List.of("fleet-a", "fleet-b"), List.of("fleet-a", "fleet-b")), concluded);
+    }
+
+    @Test
+    void anEndForAnExpiredBattleStillCarriesItsFleets() {
+        Fixture fixture = Fixture.host();
+        List<List<String>> concluded = new ArrayList<>();
+        fixture.bridge.setBattleFleetSink(new CoopBattleBridge.BattleFleetListener() {
+            @Override
+            public void onLocalBattleBegun(List<String> coopFleetIds) {
+            }
+
+            @Override
+            public void onBattleConcluded(List<String> coopFleetIds, boolean localBattle) {
+                concluded.add(List.copyOf(coopFleetIds));
+            }
+        });
+        fixture.bridge.handle(CoopMessages.battleBegin("session-a", 1L, 0L, "battle-1",
+                "guest-player", "Corvus", "a pirate armada", "fleet-a", CoopMessages.BattleKind.PLAYER));
+        fixture.service.connected = false;
+        fixture.bridge.tickCampaign(null, true, CoopBattleBridge.REMOTE_BATTLE_SILENCE_TIMEOUT_MILLIS);
+
+        fixture.bridge.handle(CoopMessages.battleEnd("session-a", 2L, 0L, "battle-1", "guest-player", "WIN"));
+        assertEquals(List.of(List.of("fleet-a"), List.of("fleet-a")), concluded);
+
+        // A different battle's end never borrows them.
+        fixture.bridge.handle(CoopMessages.battleEnd("session-a", 3L, 0L, "battle-2", "guest-player", "WIN"));
+        assertEquals(List.of(), concluded.get(2));
     }
 }

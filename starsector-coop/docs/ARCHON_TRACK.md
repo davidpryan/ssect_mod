@@ -691,6 +691,15 @@ Pausing needed no change. The host holds both clocks while either side's battle 
 guest follows the host's clock, which stopped in the dialog that started the battle; the prompt is an
 interaction dialog, so it pauses its own machine too. `CoopBattleBridgeTest` covers both directions.
 
+If the joiner's connection drops while they fly a ship, the fighting machine notices: nothing at
+all (not even the 3 s ping) has arrived for 6 s, read from the link clock the mid-combat drain keeps
+current (`JointPilotDropWatch`, fed by `JointHooks.partnerSilenceMillis`). It pauses the battle once
+and says "<name> lost connection while flying a ship. Battle paused. Their ship sits idle until they
+are back."; the fighting player unpauses when ready, and "<name> is back in contact." follows when
+traffic returns. A joiner who only watched gets "Lost contact with <name>." and no pause, and one who
+stepped away on purpose still pings, so it never fires for that. Test runs (the AI flies a quiet
+partner's ship) say it without pausing.
+
 The prompt ranks `JOIN_BATTLE` in `CoopDialogArbiter`, below every other coop dialog and above the
 tactical map, which comes up once the prompt is closed. The joiner is player 2 on the fighting
 machine, so a local player 2 there and a remote joiner cannot both fly. A pick from the prompt is
@@ -1156,3 +1165,15 @@ jars; not yet run in a game.
 | WS11 | Let time pass with active cells on a colony until the host's feed shows `Luddic Path Cells - Incident` (or `Incident Averted`) | within about 5 s the guest's feed shows the same line; a sabotage shows the same industry disrupted for the same days on both colony screens, a successful attack the same stability on both; guest log `Coop reconciled the host's Pather cells` |
 | WS12 | Guest intercepts and destroys the Pather smuggler fleet heading to that colony before it gets back to its base | no incident on either game (the host's cells call it off), and nothing to copy |
 | WS13 | On one computer only, change `xpGainMult` in the test copy's `starsector-core/data/config/settings.json` (back it up first), then launch both and connect | refused with `COOP-MODS` and a `content rules` line; both logs have a `Coop shared rules:` line that differs only at `xpGainMult`; put the file back and the connect goes through |
+
+Other co-op mods pass (2026-11-29): known problems other Starsector co-op mods hit, checked against
+this one. Compiled and unit-tested against the RC9 game jars; not yet run in a game.
+
+| # | Check | Pass looks like |
+| --- | --- | --- |
+| OC1 | Guest starts a battle, then minimizes their game (or opens the Esc menu) for two minutes and comes back to finish it | the host's map stays paused for the whole battle and shows no "connection lost"; the host's log has no `Coop no BATTLE_STATUS for` line; the battle's end and losses come through as usual |
+| OC2 | Guest starts a battle; quit the guest's game outright (Cmd+Q) | about 30 s later the host's log shows `Coop no BATTLE_STATUS for ... (link down)` and the host's map is free again; reconnecting works as before |
+| OC3 | Guest raises `campaignSpeedupMult` to 4 in its `settings.json`; connect (fast-forward runs at 2x on both); then load a different save from the guest's main menu and play solo | fast-forward is 4x again, and Shift is a hold again with the toggle setting unticked |
+| OC4 | The guest joins the host's battle and flies a ship from the battle view; turn off the guest's Wi-Fi | within about 6 s the host's battle pauses once and shows `<name> lost connection while flying a ship. Battle paused.`; the guest's ship sits still after the host unpauses |
+| OC5 | Same, then turn the Wi-Fi back on within the reconnect wait | the host sees `<name> is back in contact.` and the guest can fly again |
+| OC6 | The guest flies a ship, then closes the battle view (or switches to another window) for 20 s | no pause and no "lost connection" line on the host; the guest's ship sits still while they are away |

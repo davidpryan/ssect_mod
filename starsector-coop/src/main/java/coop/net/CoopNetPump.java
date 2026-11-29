@@ -4001,6 +4001,21 @@ public class CoopNetPump implements EveryFrameScript {
      * exits without reaching it leaves the mapping to expire on its own: the lease
      * ({@link CoopPortMapper#LEASE_SECONDS}) is an hour, and both UPnP and NAT-PMP drop it then.
      */
+    /**
+     * Loading another save in the middle of a session: give the player back their own fast-forward
+     * input mode and campaign speed, which this pump's session had forced. Called by
+     * {@code CoopModPlugin.tearDownPreviousPump}, because the frame that would have restored them
+     * (the session-ended branch of this pump's tick) never runs again once another game is loaded.
+     * A no-op when this pump never enforced anything.
+     */
+    public void restoreFastForwardDefaults() {
+        try {
+            fastForwardLock.restoreDefaultsIfEnforcing();
+        } catch (RuntimeException | LinkageError ex) {
+            CoopLog.warn(CoopNetPump.class, "Coop could not restore the fast-forward settings", ex);
+        }
+    }
+
     public void shutdownPortMapper() {
         CoopPortMapper mapper = portMapper;
         portMapper = null;
@@ -9720,6 +9735,8 @@ public class CoopNetPump implements EveryFrameScript {
             coop.joint.JointHooks.setPartnerName(this::remoteDisplayName);
             coop.joint.JointHooks.setPartnerSameComputer(
                     () -> coop.debug.CoopTestTools.sameComputer(service.activePeerAddress()));
+            // A partner flying a ship in our battle whose traffic stops: pause once and say so.
+            coop.joint.JointHooks.setPartnerSilence(this::partnerSilenceMillisForJoint);
             coop.joint.JointHooks.setOutboundSink(out -> {
                 if (!isGameplaySessionActive()) {
                     return;
@@ -9937,6 +9954,23 @@ public class CoopNetPump implements EveryFrameScript {
             }
         } catch (RuntimeException | LinkageError ex) {
             CoopLog.warn(CoopNetPump.class, "Coop joint: mid-combat inbound drain failed", ex);
+        }
+    }
+
+    /**
+     * For {@link coop.joint.JointPilotDropWatch}: how long since any TCP message arrived from the
+     * partner, or -1 when that says nothing about the link: no session, or the mid-combat drain has
+     * stopped reading because its park is full (messages are waiting, just unread). A closed socket
+     * reads nothing, so its silence keeps growing from the last message like any other drop.
+     */
+    long partnerSilenceMillisForJoint() {
+        try {
+            if (!isGameplaySessionActive() || deferredInbound.size() >= MID_COMBAT_PARK_LIMIT) {
+                return -1L;
+            }
+            return linkQuality.tcpSilenceMillis(clockMillis.getAsLong());
+        } catch (RuntimeException | LinkageError ex) {
+            return -1L;
         }
     }
 

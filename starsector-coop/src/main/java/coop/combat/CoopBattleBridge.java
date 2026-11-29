@@ -136,6 +136,19 @@ public final class CoopBattleBridge {
      * dead, for as long as the process ran.
      */
     static final long REMOTE_BATTLE_SILENCE_TIMEOUT_MILLIS = 30_000L;
+    /**
+     * The same silence while the link to the partner is still connected. A fighting game that goes
+     * quiet over a live socket has not died: its window is minimised (a minimised game draws no
+     * frames, so its combat plugin sends nothing), or the battle sits behind a long pause. Another
+     * co-op mod built on the same base hit exactly this (an alt-tab or a menu on the fighting side
+     * dropped the battle after 30 s and released the shared pause mid-fight) and moved its limit to
+     * ten minutes while the socket is up. Dropping the battle here released the link-death exemption,
+     * so the spectator got a "connection lost" hold for a player who was only away, and it ended the
+     * battle's fleets early: their engage cooldowns (host) and mirror freezes (guest) ran out while
+     * the fight was still on. A dead peer closes the socket (its OS does, or the link-death rule does
+     * once this lets go), and then the 30 s limit above applies.
+     */
+    static final long REMOTE_BATTLE_SILENCE_CONNECTED_TIMEOUT_MILLIS = 10L * 60_000L;
     /** Kill-feed depth carried in every snapshot (it is stateless — the newest snapshot must stand alone). */
     static final int KILL_FEED_DEPTH = 12;
     /**
@@ -205,6 +218,14 @@ public final class CoopBattleBridge {
     private String remoteBattleEnemy = "";
     /** Host {@code coopFleetId}s the partner reported fighting, from its {@code BATTLE_BEGIN}. */
     private final List<String> remoteBattleNpcFleetIds = new ArrayList<>();
+    /**
+     * The battle the silence rule last gave up on, kept so a status or end that turns up for it
+     * afterwards (the partner was away, not gone) puts its fleets back instead of ending the fight
+     * with an empty list. Cleared by the next {@code BATTLE_BEGIN} and by the session end.
+     */
+    private String expiredRemoteBattleId = "";
+    private String expiredRemoteBattleEnemy = "";
+    private final List<String> expiredRemoteBattleNpcFleetIds = new ArrayList<>();
     private CoopBattleStatus remoteStatus;
     /** The newest status body as it arrived, join lines included ({@code coop.joint.JoinBattleWire}). */
     private String remoteStatusBody = "";
@@ -500,7 +521,8 @@ public final class CoopBattleBridge {
             return;
         }
         long silence = nowMillis - remoteBattleSignalAtMillis;
-        if (silence < REMOTE_BATTLE_SILENCE_TIMEOUT_MILLIS) {
+        boolean linkUp = linkConnected();
+        if (silence < remoteBattleSilenceLimit(linkUp)) {
             return;
         }
         String battleId = remoteBattleId;
@@ -512,12 +534,59 @@ public final class CoopBattleBridge {
         remoteStatusDigest = "";
         remoteBattleId = "";
         List<String> concluded = List.copyOf(remoteBattleNpcFleetIds);
+        expiredRemoteBattleId = battleId == null ? "" : battleId;
+        expiredRemoteBattleEnemy = remoteBattleEnemy;
+        expiredRemoteBattleNpcFleetIds.clear();
+        expiredRemoteBattleNpcFleetIds.addAll(concluded);
         remoteBattleNpcFleetIds.clear();
         notifyBattleConcluded(concluded, false);
         CoopLog.warn(CoopBattleBridge.class, "Coop no BATTLE_STATUS for " + silence
-                + " ms on battleId=" + battleId + "; treating the partner's battle as over."
+                + " ms on battleId=" + battleId + " (link " + (linkUp ? "still up" : "down")
+                + "); treating the partner's battle as over."
                 + " The link-death exemption and the shared combat pause are released;"
                 + " the host's authoritative state reconciles the fight itself.");
+    }
+
+    /**
+     * How long a remote battle may stay silent before this side stops waiting for it: ten minutes
+     * while the link is connected, 30 seconds once it is not. Pure, so the rule is tested directly.
+     */
+    static long remoteBattleSilenceLimit(boolean linkConnected) {
+        return linkConnected ? REMOTE_BATTLE_SILENCE_CONNECTED_TIMEOUT_MILLIS
+                : REMOTE_BATTLE_SILENCE_TIMEOUT_MILLIS;
+    }
+
+    /** Whether the transport still holds a connection to the partner; a failing read says no. */
+    private boolean linkConnected() {
+        try {
+            return service.isConnected();
+        } catch (RuntimeException | LinkageError ex) {
+            return false;
+        }
+    }
+
+    /**
+     * A status or end for the battle the silence rule gave up on: the partner was away, not gone.
+     * Puts the battle's fleets and enemy back so its real end restarts their cooldowns and freezes.
+     */
+    private boolean restoreExpiredRemoteBattle(String battleId) {
+        if (battleId == null || battleId.isEmpty() || !battleId.equals(expiredRemoteBattleId)) {
+            return false;
+        }
+        remoteBattleNpcFleetIds.clear();
+        remoteBattleNpcFleetIds.addAll(expiredRemoteBattleNpcFleetIds);
+        remoteBattleEnemy = expiredRemoteBattleEnemy;
+        clearExpiredRemoteBattle();
+        CoopLog.info(CoopBattleBridge.class, "Coop partner's battle battleId=" + battleId
+                + " is talking again after the silence limit; its fleets are restored: "
+                + joinIds(remoteBattleNpcFleetIds));
+        return true;
+    }
+
+    private void clearExpiredRemoteBattle() {
+        expiredRemoteBattleId = "";
+        expiredRemoteBattleEnemy = "";
+        expiredRemoteBattleNpcFleetIds.clear();
     }
 
     /** True while this client is piloting a coop battle (used by the threat watcher's gate). */
@@ -597,6 +666,7 @@ public final class CoopBattleBridge {
         remoteBattleSignalAtMillis = clock.getAsLong();
         remoteBattleId = battleId;
         remoteBattleEnemy = enemy == null ? "" : enemy;
+        clearExpiredRemoteBattle();
         remoteBattleNpcFleetIds.clear();
         remoteBattleNpcFleetIds.addAll(
                 splitIds(payload.requiredString("npcFleetIds")));
@@ -621,8 +691,11 @@ public final class CoopBattleBridge {
                 payload.requiredLong("elapsedMillis"), body);
         remoteStatusBody = body;
         if (!remoteBattleActive) {
-            // Defensive: status without a begin (should be impossible over TCP) still counts as a
-            // battle in progress, so the shared combat pause is asserted.
+            // A status without a live battle: either the silence rule gave up on this battle while
+            // the partner was away (its fleets come back with it), or, defensively, a status with no
+            // begin at all. Either way it is a battle in progress, so the shared combat pause is
+            // asserted.
+            restoreExpiredRemoteBattle(battleId);
             remoteBattleActive = true;
             remoteBattleId = battleId;
         }
@@ -668,6 +741,10 @@ public final class CoopBattleBridge {
         String outcome = payload.requiredString("outcome");
         // The survivor line rides on the last status that arrived — no new message fields.
         queueBanner(battleEndBanner(partnerName(), outcome, survivorSummary(remoteStatus)));
+        if (!remoteBattleActive) {
+            // The end of a battle the silence rule had given up on: its fleets still need the end.
+            restoreExpiredRemoteBattle(battleId);
+        }
         remoteBattleActive = false;
         lastCombatEndedAtMillis = clock.getAsLong();
         remoteBattleSignalAtMillis = 0L;
@@ -1407,6 +1484,7 @@ public final class CoopBattleBridge {
         killFeed.clear();
         localBattleNpcFleetIds.clear();
         remoteBattleNpcFleetIds.clear();
+        clearExpiredRemoteBattle();
         if (pendingResult != null) {
             CoopLog.warn(CoopBattleBridge.class, discardedResultMessage(
                     pendingResult.battleId(), localEnemySummary));

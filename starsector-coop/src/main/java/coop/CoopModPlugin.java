@@ -727,6 +727,9 @@ public class CoopModPlugin extends BaseModPlugin {
             // 0.1.1: the outgoing pump's watchdog thread. Its work is done - onGameLoad has already
             // sent the leave - and a per-game-load thread leak is not a thing to ship.
             previous.shutdownSessionLeaveWatchdog();
+            // The outgoing session forced toggle fast-forward and the shared speed; nothing else
+            // gives them back once another game is loaded (another co-op mod lists the same leak).
+            previous.restoreFastForwardDefaults();
         }
         // Red-team B6: the intel page's feed handle is installed by every pump and was never taken
         // down, so the page kept rendering the previous game's session - role, partner name, RTT and

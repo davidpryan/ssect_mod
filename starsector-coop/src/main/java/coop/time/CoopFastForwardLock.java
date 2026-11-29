@@ -92,6 +92,12 @@ public final class CoopFastForwardLock {
     private boolean enforcing;
     private boolean originalToggleKnown;
     private boolean originalToggle;
+    /**
+     * The player's own {@code campaignSpeedupMult}, read before the session forced it, so the end of
+     * the session gives back a raised value from {@code settings.json} instead of the engine's 2.
+     */
+    private boolean originalMultKnown;
+    private float originalMult;
 
     public CoopFastForwardLock() {
         this(CoopFastForwardLock::resolveEngineHandles, new SettingsMult(),
@@ -117,6 +123,7 @@ public final class CoopFastForwardLock {
      */
     public void enforceSessionState() {
         enforcing = true;
+        rememberOriginalMult();
         if (!ensureResolved()) {
             setMult(FALLBACK_MULT);
             return;
@@ -147,12 +154,19 @@ public final class CoopFastForwardLock {
     }
 
     /**
-     * Puts the local client back to vanilla: the player's original toggle-mode preference and the
-     * engine-default multiplier. Safe to call when nothing was ever enforced.
+     * Puts the local client back to the player's own settings: the original toggle-mode preference
+     * and the multiplier read before the session forced it (the engine default when it was never
+     * read). Safe to call when nothing was ever enforced.
+     *
+     * <p>Also called when another save is loaded in the middle of a session
+     * ({@code CoopModPlugin.tearDownPreviousPump}). The engine gives a mod no quit-to-menu hook, so
+     * before that the forced toggle outlived the session it belonged to, and the next session's lock
+     * read it back as the player's own preference and "restored" toggle mode for good.
      */
     public void restoreDefaults() {
         enforcing = false;
-        setMult(SESSION_MULT);
+        setMult(originalMultKnown ? originalMult : SESSION_MULT);
+        originalMultKnown = false;
         if (handles == null || !originalToggleKnown) {
             originalToggleKnown = false;
             return;
@@ -230,6 +244,22 @@ public final class CoopFastForwardLock {
             }
         }
         return handles != null;
+    }
+
+    private void rememberOriginalMult() {
+        if (originalMultKnown) {
+            return;
+        }
+        try {
+            float value = mult.read();
+            // A value no game would run at is not worth giving back; the engine default is.
+            if (Float.isFinite(value) && value > 0f) {
+                originalMult = value;
+                originalMultKnown = true;
+            }
+        } catch (Throwable ex) {
+            // Unknown: the restore falls back to the engine default, as before.
+        }
     }
 
     /** Reads the current value back first so we only write on a real difference (see plan 7b). */
