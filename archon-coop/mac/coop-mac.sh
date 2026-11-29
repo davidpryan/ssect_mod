@@ -17,6 +17,12 @@
 #   coop-mac.sh password APP PW [NAME] the session password (the same on both computers) and your name
 #   coop-mac.sh testoff                before playing for real: every test flag off (bridge, self-test, ...)
 #
+# Record a real session for debugging afterwards (nothing is checked or driven; see
+# archon-coop/PLAY_AND_RECORD_TWO_MACS.md):
+#   coop-mac.sh record host on         this Mac's copy logs more and takes a screenshot now and then
+#   coop-mac.sh logs                   after playing: the logs, state timeline and screenshots in one zip
+#   coop-mac.sh record host off        back to normal logging
+#
 # The semi-automated test (the runner drives both games through the mod's in-game test bridge):
 #   coop-mac.sh bridge both on         give both copies the test bridge (loopback only, random token);
 #                                      "basic" instead of "on" leaves out the campaign checks' verbs
@@ -43,6 +49,10 @@
 #                                      small wallet, gift, standing and trade changes (verbs=test,campaign);
 #                                      basic allows the runner's verbs only (verbs=test). Off removes all
 #                                      three flags
+#   coop-mac.sh record [host|guest|both|APP] on|off   record mode for real play (-Dcoop.record=1;
+#                                      default host): debug logging, the state timeline and an in-game
+#                                      screenshot every 60 s on the map and 20 s in battle, into
+#                                      saves/common. Checks and changes nothing; testoff leaves it on
 #   coop-mac.sh testoff [host|guest|both|APP]   take every test-only flag off (default: both copies):
 #                                      the bridge, the self-test, -Dcoop.viewcheck, -Dcoop.joint.probe and
 #                                      the -Dcoop.debug.* switches. The role, seed and stream stay. A copy
@@ -168,6 +178,7 @@ show() {
     say "Plays as:     $(plays_as)"
     say "Sector seed:  $(flag_value newGameSeed || echo 'none (no role)')"
     say "Self-test:    $(flag_value selftest || echo off)"
+    say "Record mode:  $(flag_value record >/dev/null && echo 'on (coop-mac.sh logs collects it)' || echo off)"
     if flag_value debug.bridge >/dev/null; then
       say "Test bridge:  on, 127.0.0.1:$(flag_value debug.bridge) ($(flag_value debug.bridge.token >/dev/null && echo 'token set' || echo 'NO token'), verbs=$(flag_value debug.bridge.verbs || echo all))"
     else
@@ -388,6 +399,46 @@ viewcheck_cmd() {
     say "Start the game, load a save, open a ship's refit screen and start a Simulator battle. About"
     say "20 seconds in, a battle message says the check is done. The report is saves/common/coop_viewcheck.json.data"
     say "inside the app. coop-mac.sh testoff (or viewcheck ... off) takes the flag off again."
+  fi
+}
+
+# Sets -Dcoop.record=1 on this copy's launch line (on) or removes it (off). Same edit as set_viewcheck.
+set_record() {
+  local mode="$1"
+  case "$mode" in on|off) ;; *) die "record must be on or off" ;; esac
+  [ -n "$LAUNCH" ] || die "could not find the file that starts the game"
+  [ -f "$LAUNCH.coop-backup" ] || cp "$LAUNCH" "$LAUNCH.coop-backup"
+  local flag=""; [ "$mode" = off ] || flag="-Dcoop.record=1"
+  python3 - "$LAUNCH" "$flag" "$HEAL_HEAD_PY" <<'PY5'
+import re, sys
+path, flag, heal = sys.argv[1], sys.argv[2], sys.argv[3]
+exec(heal)
+s = open(path, encoding='utf-8', errors='surrogateescape').read()
+s = heal_head(s)
+s = re.sub(r'(?<![^\s])-Dcoop\.record=\S*[ \t]*', '', s)
+if flag:
+    s, n = re.subn(r'(\s)(-classpath|-cp)(\s)', lambda m: m.group(1) + flag + ' ' + m.group(2) + m.group(3), s, count=1)
+    if n != 1:
+        sys.exit('STOP: no -classpath or -cp found in ' + path)
+open(path, 'w', encoding='utf-8', errors='surrogateescape').write(s)
+PY5
+  launch_head_ok || die "the first line of $LAUNCH still does not start with #!. Copy $LAUNCH.coop-backup over it, then run install and role again"
+  say "Record mode:  $mode for $APP"
+}
+
+record_cmd() {
+  local which="${1:-host}" mode="${2:-}"
+  case "$which" in on|off) mode="$which"; which=host ;; esac
+  case "$which" in
+    host)  resolve_app "$HOST_APP"; set_record "$mode" ;;
+    guest) need_guest_copy; resolve_app "$GUEST_APP"; set_record "$mode" ;;
+    both)  resolve_app "$HOST_APP"; set_record "$mode"
+           if [ -d "$GUEST_APP" ]; then resolve_app "$GUEST_APP"; set_record "$mode"; fi ;;
+    *)     resolve_app "$which"; set_record "$mode" ;;
+  esac
+  if [ "$mode" = on ]; then
+    say "Restart the game for it to take effect. Play as usual; nothing is checked or driven."
+    say "Afterwards: coop-mac.sh logs (zips the logs, the state timeline and the screenshots)."
   fi
 }
 
@@ -904,6 +955,7 @@ case "$cmd" in
   seed)    seed_cmd "${1:-}" ;;
   selftest) resolve_app "${1:-}"; set_selftest "${2:-}"; show ;;
   viewcheck) viewcheck_cmd "${1:-}" "${2:-}" ;;
+  record)  record_cmd "${1:-}" "${2:-}" ;;
   stream)  resolve_app "${1:-}"; shift || true; set_stream "${1:-}" "${@:2}"; show ;;
   bridge)  bridge_cmd "${1:-}" "${2:-}" "${3:-}" ;;
   testoff) testoff_cmd "${1:-}" ;;

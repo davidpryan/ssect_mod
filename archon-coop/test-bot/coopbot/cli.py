@@ -12,6 +12,7 @@
 """
 
 import argparse
+import base64
 import json
 import os
 import shutil
@@ -208,6 +209,28 @@ def cmd_runs(args):
     return 0
 
 
+def _save_record_shot(source, target):
+    """Record mode's screenshot (base64 JPEG text, coop_rec_<run>_<n>.jpg.b64.data) as a .jpg in
+    target/record-shots. False when the file is not one or does not decode."""
+    name = os.path.basename(source)
+    if not name.endswith(".jpg.b64.data"):
+        return False
+    try:
+        with open(source, "r", encoding="ascii", errors="ignore") as handle:
+            data = base64.b64decode("".join(handle.read().split()), validate=False)
+    except (OSError, ValueError):
+        return False
+    if not data.startswith(b"\xff\xd8"):
+        return False
+    folder = os.path.join(target, "record-shots")
+    os.makedirs(folder, exist_ok=True)
+    out = os.path.join(folder, name[:-len(".b64.data")])
+    with open(out, "wb") as handle:
+        handle.write(data)
+    shutil.copystat(source, out)
+    return True
+
+
 def collect_into(directory, host, guest, host_log=None, guest_log=None):
     """Copies both copies' logs and recordings into directory/host and directory/guest. Returns the count."""
     copied = 0
@@ -218,11 +241,19 @@ def collect_into(directory, host, guest, host_log=None, guest_log=None):
         if copy.log and os.path.isfile(copy.log):
             shutil.copy2(copy.log, os.path.join(target, "starsector.log"))
             copied += 1
+            # Older rolled logs (starsector.log.1, ...): record mode's debug logging fills one fast.
+            folder, base = os.path.split(copy.log)
+            for rolled in sorted(os.listdir(folder)):
+                if rolled.startswith(base + ".") and rolled[len(base) + 1:].isdigit():
+                    shutil.copy2(os.path.join(folder, rolled), os.path.join(target, "starsector.log." + rolled[len(base) + 1:]))
+                    copied += 1
         if copy.common and os.path.isdir(copy.common):
             for path in sorted(os.listdir(copy.common)):
                 # The recordings, the options, and the battle view check's report (coop_viewcheck).
                 if path.startswith(("coop_selftest_", "coop_options", "coop_viewcheck")):
                     shutil.copy2(os.path.join(copy.common, path), os.path.join(target, path))
+                    copied += 1
+                elif path.startswith("coop_rec_") and _save_record_shot(os.path.join(copy.common, path), target):
                     copied += 1
     return copied
 
