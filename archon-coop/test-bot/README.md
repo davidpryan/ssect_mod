@@ -20,7 +20,7 @@ from this folder as `sh coopbot.sh <command>`.
 | `logs` | Problem lines (desyncs, refusals, coop exceptions) in both logs |
 | `runs` | Lists the recordings each copy has |
 | `collect` | Copies both copies' recordings and logs into one folder, to zip and send back |
-| `drive` | The semi-automated test run through both games' test bridges (`../TEST_RUN.md`). Says `YOUR TURN in the HOST/GUEST window` when only you can act, in the Terminal and in that game's window; both games screenshot their own window at every step; motion bursts record every frame for a few seconds while a fleet flies and in the battle view (`bursts/`, measured for jerkiness); the shared, trade and save steps (`coopbot/campaign.py`) move a little of each shared thing in one game and check the other follows: wallet, story points, experience, Partner Exchange supplies and a ship, a faction standing, bounties, a trade at a market in each game and a co-op save; the report folder is zipped at the end |
+| `drive` | The semi-automated test run through both games' test bridges (`../TEST_RUN.md`). Says `YOUR TURN in the HOST/GUEST window` when only you can act, in the Terminal and in that game's window; both games screenshot their own window at every step; motion bursts record every frame for a few seconds while a fleet flies and in the battle view (`bursts/`, measured for jerkiness); the shared, trade and save steps (`coopbot/campaign.py`) move a little of each shared thing in one game and check the other follows: wallet, story points, experience, Partner Exchange supplies and a ship, a faction standing, bounties, a weapon blueprint, a saved ship design, a custom production order (each undone again, and then both games' shared-faction digests compared), a trade at a market in each game and a co-op save; the report folder is zipped at the end |
 | `burst` | One motion burst now, in both games: every frame for 4 s plus 15 pictures a second, saved with its measurements and a playback page. Set up the motion first (fly, follow, battle view), then run it |
 | `bridge` | Sends one test verb to one game's bridge and prints the answer, for looking at a game by hand |
 
@@ -141,7 +141,7 @@ than passing.
 
 ## Tests
 
-`python3 -m unittest discover -s tests -t .` runs 120 tests: made-up healthy and broken sessions
+`python3 -m unittest discover -s tests -t .` runs 127 tests: made-up healthy and broken sessions
 (lost purchase, double XP, stuck rules, a guest that falls behind, no allies, stock fit, wrong market
 owner, lost supplies, failed step, early quit, story point counted twice), the checklist with scripted
 answers, the doctor on fake app bundles, the commands end to end, and cases from the first real Mac

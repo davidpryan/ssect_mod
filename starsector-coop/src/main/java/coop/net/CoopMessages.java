@@ -1335,6 +1335,22 @@ public final class CoopMessages {
     }
 
     /**
+     * Archon track: one report of the shared faction's own state (blueprints, saved designs, custom
+     * production, administrators; see {@code coop.colony.CoopFactionShare}). It rides
+     * {@code COLONY_MGMT} under its own {@code share} field rather than a new message type, so it is
+     * reliable, resent across a reconnect and held through the grace window like every colony
+     * edit, and it reaches no colony code: the replicator routes a {@code share} body before it
+     * reads {@code mgmt}.
+     */
+    public static Message factionShare(String sessionId, long seq, long sentAtMillis, String report) {
+        return new Message(Type.COLONY_MGMT, requireText(sessionId, "sessionId"), seq, sentAtMillis,
+                "{\"" + FACTION_SHARE_FIELD + "\":\"" + escapeJson(requireText(report, "report")) + "\"}");
+    }
+
+    /** The {@code COLONY_MGMT} payload field that carries a {@link #factionShare} report. */
+    public static final String FACTION_SHARE_FIELD = "share";
+
+    /**
      * Phase 24 milestone 3: the host's canonical colony net for a finished economy month (reliable
      * TCP, host&rarr;guest). <b>Carries no money.</b> Credits are per-player local state and are never
      * transferred: both engines run the same replicated colonies, each pays its own player the full

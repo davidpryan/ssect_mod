@@ -3835,6 +3835,9 @@ public class CoopNetPump implements EveryFrameScript {
         campaignReplicator.tickColonyLifecycle();
         t = profiler.split(SECTION_REPLICATOR_COLONY, t);
         campaignReplicator.tickColonyManagement();
+        // Archon track: blueprints, saved designs, custom production and administrators, on the
+        // colony-management cadence. Timed with that section rather than adding one the profiler pins.
+        campaignReplicator.tickFactionShare();
         t = profiler.split(SECTION_REPLICATOR_COLONY_MGMT, t);
         campaignReplicator.tickColonyIncome();
         // Archon track: inert unless coop.sharedTreasury is on. Timed with the income section, its

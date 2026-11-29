@@ -53,8 +53,13 @@ class CampaignStepsTest(unittest.TestCase):
     def test_every_shared_check_passes_and_leaves_the_campaign_as_it_found_it(self):
         world, run, text = self.run_steps(["shared"])
         self.assertEqual(drive.PASS, self.status(run, "shared"), text)
-        for name in ("wallet", "story points", "experience", "supplies gift", "ship gift", "standing", "bounties"):
+        for name in ("wallet", "story points", "experience", "supplies gift", "ship gift", "standing", "bounties",
+                     "blueprint", "saved design", "production order", "faction state in step"):
             self.assertEqual(campaign.PASS, self.check(run, name)["status"], f"{name}: {text}")
+        self.assertEqual({"host": {"hvd", "lightmortar"}, "guest": {"hvd", "lightmortar"}}, world.blueprints,
+                         "the check's blueprint is forgotten on both games again")
+        self.assertEqual({"host": [], "guest": []}, world.designs)
+        self.assertEqual({"host": {}, "guest": {}}, world.orders)
         self.assertEqual({"host": 64000, "guest": 64000}, world.wallet)
         self.assertEqual({"host": 3, "guest": 3}, world.story_points)
         self.assertEqual({"host": 100, "guest": 80}, world.supplies)
@@ -92,6 +97,45 @@ class CampaignStepsTest(unittest.TestCase):
         own_trade = 5 * (BUY_PRICE - SELL_PRICE)
         self.assertEqual({"host": 64000 - own_trade, "guest": 64000 - own_trade}, world.wallet,
                          "each game paid only for its own trade")
+
+    def test_the_shared_faction_crosses_both_ways(self):
+        _, run, text = self.run_steps(["shared"])
+        self.assertIn("the host knew it", self.check(run, "blueprint")["detail"])
+        self.assertIn("removing it on the guest reached the host", self.check(run, "saved design")["detail"])
+        self.assertIn("cancelling it on the host reached the guest", self.check(run, "production order")["detail"])
+        self.assertIn("blueprints, saved designs, production orders, administrators match",
+                      self.check(run, "faction state in step")["detail"], text)
+
+    def test_with_the_faction_rules_off_the_other_game_must_stay_put(self):
+        off = {k: False for k in ("coop.sharedBlueprints", "coop.sharedDesigns", "coop.sharedProduction",
+                                  "coop.sharedAdmins")}
+        world, run, text = self.run_steps(["shared"], rules=off)
+        for name in ("blueprint", "saved design", "production order"):
+            row = self.check(run, name)
+            self.assertEqual(campaign.PASS, row["status"], text)
+            self.assertIn("the rule is off", row["detail"])
+        self.assertEqual(campaign.SKIP, self.check(run, "faction state in step")["status"])
+        self.assertEqual({"host": [], "guest": []}, world.designs, "the host's design is removed again")
+        self.assertEqual({"host": {}, "guest": {}}, world.orders, "the guest's order is cancelled again")
+
+    def test_a_design_that_never_reaches_the_guest_fails(self):
+        world, run, _ = self.run_steps(["shared"], designs_not_shared=True)
+        row = self.check(run, "saved design")
+        self.assertEqual(campaign.FAIL, row["status"])
+        self.assertIn("the guest's refit designs still lack it", row["detail"])
+        self.assertEqual(drive.FAIL, self.status(run, "shared"))
+        self.assertEqual({"host": [], "guest": []}, world.designs, "cleaned up even after a failure")
+
+    def test_faction_state_that_never_agrees_fails_the_digest_check(self):
+        _, run, _ = self.run_steps(["shared"], digest_drift=True)
+        row = self.check(run, "faction state in step")
+        self.assertEqual(campaign.FAIL, row["status"])
+        self.assertIn("different administrators", row["detail"])
+
+    def test_a_build_without_the_faction_verbs_skips_that_part(self):
+        _, run, text = self.run_steps(["shared"], faction_verbs=False)
+        self.assertEqual(campaign.SKIP, self.check(run, "shared faction")["status"])
+        self.assertEqual(drive.PASS, self.status(run, "shared"), text)
 
     def test_a_ship_gift_that_loses_its_d_mods_is_a_failure(self):
         _, run, _ = self.run_steps(["shared"], fit_lost=True)
