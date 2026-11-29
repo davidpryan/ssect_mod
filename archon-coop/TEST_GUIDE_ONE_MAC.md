@@ -35,11 +35,12 @@ git pull
 
 If `~/Applications/Starsector-Guest.app` does not exist yet, run `./archon-coop/mac/coop-mac.sh setup`
 (build, install and make the guest copy). If it exists, run `./archon-coop/mac/coop-mac.sh install`
-instead (rebuild, and update the guest copy too). Then:
+instead (rebuild, and update the guest copy too). Then roll one fresh sector seed for both copies
+and compare the two copies:
 
 ```sh
-./archon-coop/mac/coop-mac.sh seed new    # one fresh sector seed for both copies
-./archon-coop/mac/coop-mac.sh doctor      # compares the two copies
+./archon-coop/mac/coop-mac.sh seed new
+./archon-coop/mac/coop-mac.sh doctor
 ```
 
 **Pass:** `doctor` prints no `FAIL` line, `./archon-coop/mac/coop-mac.sh check` prints

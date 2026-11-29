@@ -119,8 +119,9 @@ cd ~/ssect_mod
 git fetch origin
 git checkout archon/battle-view
 ./archon-coop/mac/coop-mac.sh install
-./archon-coop/mac/coop-mac.sh install ~/Applications/Starsector-Guest.app   # the second window, if you use one
 ```
+
+If you use a second window, also run `./archon-coop/mac/coop-mac.sh install ~/Applications/Starsector-Guest.app`.
 
 `install` builds both mods from the branch you have checked out and copies them into the game. Run
 it again after every `git pull`. To go back, `git checkout main` and run `install` again.

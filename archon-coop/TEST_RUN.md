@@ -70,12 +70,17 @@ In Terminal, with both games closed:
 cd ~/ssect_mod
 git checkout main
 git pull
-./archon-coop/mac/coop-mac.sh install           # builds and installs into both copies
-./archon-coop/mac/coop-mac.sh bridge both on    # test bridge on both copies (host 7801, guest 7802)
-./archon-coop/mac/coop-mac.sh check             # look for: Test bridge: on, 127.0.0.1:7801 (token set, verbs=test,campaign)
-./archon-coop/mac/coop-mac.sh launch both       # starts the host, then the guest
-./archon-coop/mac/coop-mac.sh drive             # the runner; leave this Terminal window open
+./archon-coop/mac/coop-mac.sh install
+./archon-coop/mac/coop-mac.sh bridge both on
+./archon-coop/mac/coop-mac.sh check
+./archon-coop/mac/coop-mac.sh launch both
+./archon-coop/mac/coop-mac.sh drive
 ```
+
+`install` builds and installs into both copies, and `bridge both on` puts the test bridge on both
+(host 7801, guest 7802). Look for `Test bridge: on, 127.0.0.1:7801 (token set, verbs=test,campaign)`
+in what `check` prints. `launch both` starts the host, then the guest, and `drive` is the runner:
+leave that Terminal window open.
 
 Then follow the runner:
 

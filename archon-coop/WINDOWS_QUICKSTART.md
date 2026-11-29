@@ -22,11 +22,14 @@ yet.** The last section lists what was checked and what to confirm on the first 
 cd ~/ssect_mod
 ./archon-coop/mac/coop-mac.sh install
 ./archon-coop/mac/coop-mac.sh role /Applications/Starsector.app host
-./archon-coop/mac/coop-mac.sh password /Applications/Starsector.app pick-one Host   # optional
-./archon-coop/mac/coop-mac.sh seed new   # before a new campaign: a fresh sector seed
-./archon-coop/mac/coop-mac.sh pack       # writes coop-pack-<build>-<time>.zip to the Desktop
-./archon-coop/mac/coop-mac.sh address    # the address your partner types
+./archon-coop/mac/coop-mac.sh seed new
+./archon-coop/mac/coop-mac.sh pack
+./archon-coop/mac/coop-mac.sh address
 ```
+
+`seed new` rolls a fresh sector seed (only before a new campaign), `pack` writes
+`coop-pack-<build>-<time>.zip` to the Desktop, and `address` prints the address your partner types.
+A password is optional: `./archon-coop/mac/coop-mac.sh password /Applications/Starsector.app pick-one Host`.
 
 The pack carries the Mac's sector seed, and the PC takes it, so a New Game on both makes the same
 sector. If you roll a new seed after sending the pack, `seed new` prints a line for the other

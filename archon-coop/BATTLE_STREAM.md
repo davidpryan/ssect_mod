@@ -44,10 +44,12 @@ On each Mac, from your `ssect_mod` checkout:
 
 ```sh
 cd ~/ssect_mod
-git fetch origin
-git checkout claude/project-thread-37xlvh     # the battle-stream branch
+git checkout main
+git pull
 ./archon-coop/mac/coop-mac.sh install
 ```
+
+The battle stream is part of `main`.
 
 `install` rebuilds both starsector-coop and the Cooperative Combat fork (both changed: the fork reads
 the partner's remote keys and aim), and refreshes the guest copy too if you made one. For a first
@@ -74,13 +76,13 @@ games, because either player can end up fighting.
 Optional: the fighting machine can change the picture with `coop-mac.sh stream`. It only matters on
 the machine that fights the battle, so set it on both copies if you want it.
 
-```sh
-./archon-coop/mac/coop-mac.sh stream /Applications/Starsector.app low      # 640 wide, 12 fps, about 4 to 6 Mbit/s
-./archon-coop/mac/coop-mac.sh stream /Applications/Starsector.app medium   # the default: 960 wide, 15 fps, 12 to 15 Mbit/s
-./archon-coop/mac/coop-mac.sh stream /Applications/Starsector.app high     # 1280 wide, 20 fps, 25 to 35 Mbit/s
-./archon-coop/mac/coop-mac.sh stream /Applications/Starsector.app off      # never send a picture from this machine
-./archon-coop/mac/coop-mac.sh stream /Applications/Starsector.app default  # remove every stream flag
-```
+| Command | What it does |
+| --- | --- |
+| `./archon-coop/mac/coop-mac.sh stream /Applications/Starsector.app low` | 640 wide, 12 fps, about 4 to 6 Mbit/s |
+| `./archon-coop/mac/coop-mac.sh stream /Applications/Starsector.app medium` | the default: 960 wide, 15 fps, 12 to 15 Mbit/s |
+| `./archon-coop/mac/coop-mac.sh stream /Applications/Starsector.app high` | 1280 wide, 20 fps, 25 to 35 Mbit/s |
+| `./archon-coop/mac/coop-mac.sh stream /Applications/Starsector.app off` | never send a picture from this machine |
+| `./archon-coop/mac/coop-mac.sh stream /Applications/Starsector.app default` | remove every stream flag |
 
 Add `thread` after the preset to JPEG-encode on a worker thread, or `pbo` to read the screen back
 without making the graphics card wait. Both are off by default, because neither has been tried in a
