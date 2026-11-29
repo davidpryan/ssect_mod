@@ -75,6 +75,12 @@ public final class CoopCreditTransfer implements coop.net.CoopOutboundDiscardLis
      */
     public static final String REASON_BOUNTY = "bounty";
 
+    /**
+     * Archon track, shared missions: what the host's mission, system bounty or commission paid for the
+     * partner's battle, sent on when the wallets are separate ({@code "mission:<battleId>"}).
+     */
+    public static final String REASON_MISSION = "mission";
+
     /** Ceiling on the pending amount, matching the codec's. */
     public static final int MAX_AMOUNT = coop.net.CoopMessages.MAX_CREDITS_GRANT;
 
@@ -234,6 +240,17 @@ public final class CoopCreditTransfer implements coop.net.CoopOutboundDiscardLis
                 + ": " + format(Math.min(amount, MAX_AMOUNT)) + " credits went on to them.");
     }
 
+    /**
+     * Archon track, shared missions: the host's missions paid for the partner's battle with separate
+     * wallets, so the money goes on to the player who fought ({@code mission:<battleId>}).
+     */
+    public Result forwardMissionPayout(int amount, String reason) {
+        String why = reason == null || !reason.startsWith(REASON_MISSION) ? REASON_MISSION : reason;
+        int sent = Math.min(amount, MAX_AMOUNT);
+        return sendGrant(sent, why, "Your partner's battle paid out on your missions: " + format(sent)
+                + " credits went on to them.");
+    }
+
     /** {@link #send}'s body, for any reason. {@code sentLine} null means the gift wording. */
     private Result sendGrant(int amount, String reason, String sentLine) {
         if (amount <= 0 || amount > MAX_AMOUNT) {
@@ -366,6 +383,7 @@ public final class CoopCreditTransfer implements coop.net.CoopOutboundDiscardLis
         return switch (prefix) {
             case REASON_GIFT -> partnerLabel() + " sent you " + format(amount) + " credits.";
             case REASON_BOUNTY -> "Bounty payout: " + format(amount) + " credits.";
+            case REASON_MISSION -> "Mission payout for your battle: " + format(amount) + " credits.";
             default -> "Received " + format(amount) + " credits.";
         };
     }

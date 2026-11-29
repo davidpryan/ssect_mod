@@ -38,26 +38,27 @@ public final class CoopBridgeAccess {
     /**
      * What the semi-automated test needs and nothing else. Reads, the lobby and dialog presses a
      * player would make, the host-side test battle and its cleanup, the partner teleport (as the
-     * ability), pause and a save. Left out on purpose: memory writes, cargo and ship grants, wallet,
+     * ability), pause, a save and the shared-missions read. Left out on purpose: memory writes, cargo and ship grants, wallet,
      * XP and story point edits, net faults, entity spawners and every other QA lever.
      */
     public static final Set<String> TEST_VERBS = Collections.unmodifiableSet(new TreeSet<>(Set.of(
             "hello", "connect", "status", "screen", "harness", "archon", "ships", "feed",
             "lobby", "dialog", "press", "battle", "combatscript", "cleanup", "combat",
             "ability", "pause", "save", "mark", "notice", "moveaway", "screenshot", "screenshotget", "burst",
-            "burstget")));
+            "burstget", "missions")));
 
     /**
      * The shared-campaign checks ({@code coopbot drive}, steps shared and trade): a bounded wallet,
      * XP or story point change, a Partner Exchange gift, a host standing nudge, a scripted trade at
      * the market this game is docked at, a blueprint, saved design or production order for the shared
-     * faction ({@link CoopTestFactionShare}), and the reads that check them. The runner undoes each
+     * faction ({@link CoopTestFactionShare}), a vanilla system bounty posted and ended for the
+     * shared-missions check, and the reads that check them. The runner undoes each
      * change it makes (XP aside, which vanilla cannot take back). Still left out: memory writes,
      * cargo and ship grants from nowhere, net faults, spawners and every other QA lever.
      */
     public static final Set<String> CAMPAIGN_VERBS = Collections.unmodifiableSet(new TreeSet<>(Set.of(
             "wallet", "xp", "storypoints", "gift", "rep", "intel", "cargo", "market", "dock", "trade",
-            "factionshare", "blueprint", "savedesign", "production")));
+            "factionshare", "blueprint", "savedesign", "production", "missionseed")));
 
     /** Verbs a game answers while a battle is on screen; the campaign is not running then. */
     public static final Set<String> COMBAT_VERBS = Collections.unmodifiableSet(new TreeSet<>(Set.of(

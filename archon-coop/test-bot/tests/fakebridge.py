@@ -22,7 +22,7 @@ COMBAT_VERBS = {"hello", "combat", "combatscript", "harness", "connect", "notice
 NEW_VERBS = {"notice", "moveaway", "screenshot", "screenshotget", "burst", "burstget"}
 # coop.debug.CoopBridgeAccess.CAMPAIGN_VERBS: refused unless the launch line says verbs=test,campaign.
 CAMPAIGN_VERBS = {"wallet", "xp", "storypoints", "gift", "rep", "intel", "cargo", "market", "dock", "trade",
-                  "factionshare", "blueprint", "savedesign", "production"}
+                  "factionshare", "blueprint", "savedesign", "production", "missionseed"}
 # The shared-faction verbs (coop.debug.CoopTestFactionShare); a build from before them does not know them.
 FACTION_VERBS = {"factionshare", "blueprint", "savedesign", "production"}
 # Every weapon blueprint the fake games have; both start knowing the first two.
@@ -79,7 +79,8 @@ class World:
         self.campaign_verbs = campaign_verbs
         self.rules = {"coop.archonMode": True, "coop.sharedTreasury": True, "coop.sharedXp": True,
                       "coop.sharedStoryPoints": True, "coop.guestQuests": True, "coop.sharedBlueprints": True,
-                      "coop.sharedDesigns": True, "coop.sharedProduction": True, "coop.sharedAdmins": True}
+                      "coop.sharedDesigns": True, "coop.sharedProduction": True, "coop.sharedAdmins": True,
+                      "coop.sharedMissions": True}
         self.rules.update(rules or {})
         self.xp_not_shared = xp_not_shared
         self.fit_lost = fit_lost
@@ -480,6 +481,51 @@ class World:
             rows.append({"class": "PersonBountyIntel" if name == "host" else "CoopPersonBountyIntel",
                          "title": "Personal Bounty - Jane Doe"})
         return {"filter": args.get("filter", ""), "count": len(rows), "intel": rows}
+
+    # ---- shared missions (coop.debug.CoopTestMissions) -----------------------------------------------
+    # Bugs to plant after construction: a mission that never reaches the partner, or one that reaches it
+    # and never ends there.
+    mission_lost = False
+    mission_sticks = False
+
+    def _missions(self):
+        if not hasattr(self, "mission_seeded"):
+            self.mission_seeded = []                       # (owner, record)
+            self.mission_entries = {"host": [], "guest": []}
+        return self.mission_entries
+
+    def v_missionseed(self, name, args):
+        entries = self._missions()
+        other = "guest" if name == "host" else "host"
+        action = args.get("action", "add")
+        if action == "add":
+            record = {"id": f"com.fs.starfarer.api.impl.campaign.intel.SystemBountyIntel@{int(self.t * 1000)}",
+                      "class": "SystemBountyIntel", "kind": "BOUNTY", "stage": "ACTIVE",
+                      "title": "Jangala - System Bounty", "isEnding": False}
+            self.mission_seeded.append((name, record))
+            if self.rules.get("coop.sharedMissions") and not self.mission_lost:
+                self._later(4.0, lambda: entries[other].append(dict(record)))
+            return {"action": "add", "marketId": "jangala", "market": "Jangala", "baseBounty": 1500,
+                    "managed": True, "seeded": len(self.mission_seeded)}
+        if action == "end":
+            ended = [r for owner, r in self.mission_seeded if owner == name]
+            self.mission_seeded = [(o, r) for o, r in self.mission_seeded if o != name]
+
+            def end_there():
+                for row in entries[other]:
+                    if any(row["id"] == r["id"] for r in ended):
+                        row.update({"stage": "ENDED", "isEnding": True})
+            if not self.mission_sticks:
+                self._later(4.0, end_there)
+            return {"action": "end", "ended": len(ended)}
+        raise ValueError(f"action must be add or end, got {action}")
+
+    def v_missions(self, name, args):
+        entries = self._missions()
+        own = [r for owner, r in self.mission_seeded if owner == name]
+        return {"policy": bool(self.rules.get("coop.sharedMissions")), "own": own,
+                "partner": [dict(r) for r in entries[name]], "entries": [dict(r) for r in entries[name]],
+                "partnerReceived": True, "credited": 0}
 
     def v_dock(self, name, args):
         if not self.session:

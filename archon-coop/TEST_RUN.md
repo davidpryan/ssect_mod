@@ -6,8 +6,8 @@ Teleport to Partner, a test battle on the host (started by itself once you have 
 joining it (and opening the battle view, in a build that has one), the checks after the battle, and
 the log collection. Around the battle it checks what you share in the campaign: the shared wallet,
 story points and experience, Partner Exchange gifts of supplies and of a ship, a faction standing, the
-host's bounties on the guest's intel screen, a blueprint, a saved ship design and a custom production
-order for the shared faction, a trade at a market in each game, and a co-op save. Both games take screenshots of their own window at every step and every 5
+host's bounties and a host system bounty on the guest's intel screen, a blueprint, a saved ship design
+and a custom production order for the shared faction, a trade at a market in each game, and a co-op save. Both games take screenshots of their own window at every step and every 5
 seconds of the battle. For jerkiness, short **motion bursts** record every frame both games draw for 4
 seconds while one fleet flies (and while you fly in the battle view), with 15 pictures a second and the
 positions each game used. The report folder is zipped at the end.
@@ -94,7 +94,9 @@ Then follow the runner:
    spare ship without an officer from the guest to the host and back (its weapons, hullmods, D-mods
    and damage must come through unchanged), the host's standing with one faction up by 1 and back
    (the guest's must follow; standings travel every 30 seconds, so this one takes the longest), and
-   the host's person bounties on the guest's intel screen. Then the shared faction: the guest learns
+   the host's person bounties on the guest's intel screen, and a system bounty the host posts at a
+   nearby market, which must show on the guest's intel screen and leave it when the host ends it.
+   Then the shared faction: the guest learns
    one weapon blueprint (the host must know it too; both games forget it again afterwards), the host
    saves its flagship as a refit design (the guest must see it; the guest then removes it and the
    host's copy must go), the guest orders one weapon in custom production (the host's order book must

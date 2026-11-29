@@ -291,6 +291,12 @@ public final class CoopOptionsRegistry {
      */
     public static final String NEXERELIN_COMPAT = "coop.nexerelinCompat";
     /**
+     * Archon track: shared missions. Each game sends the missions, bounties and story steps its own
+     * player holds ({@code MISSION_SET}), the partner sees them on its intel screen, and the host
+     * credits its missions for the partner's battles against its fleets ({@code coop.missions}).
+     */
+    public static final String SHARED_MISSIONS = "coop.sharedMissions";
+    /**
      * Archon track: quests and bounties for the guest. The guest keeps the fleets its own missions
      * spawn instead of sweeping them, and the host shows them as mirrors
      * ({@code coop.compat.quests.CoopGuestQuestFleetSync}). The host also shares its vanilla person
@@ -553,6 +559,16 @@ public final class CoopOptionsRegistry {
                         + " Nexerelin's invasions, diplomacy and colony growth, and fleets pulled into"
                         + " a battle by Nexerelin's dialog are put back out. Guest captures of a market"
                         + " for the player's faction are kept. false leaves Nexerelin unsupported."
+                        + " In force only while Archon mode (coop.archonMode) is on."));
+        options.add(boolOption(SHARED_MISSIONS, Tier.POLICY, "true", "Archon track",
+                "immediately", ApplyBoundary.IMMEDIATE,
+                "true shares missions: each player's missions, bounties, commission and story steps"
+                        + " show on the other's intel screen and map, and end there when they end."
+                        + " The mission still runs on the game of the player who took it and pays once."
+                        + " A battle the guest fights against the host's fleets counts for the host's"
+                        + " missions, system bounties and commission, the way the host's own would."
+                        + " Two players who take the same job from the same contact keep one copy."
+                        + " false keeps each player's missions to themselves."
                         + " In force only while Archon mode (coop.archonMode) is on."));
         options.add(boolOption(GUEST_QUESTS, Tier.POLICY, "true", "Archon track",
                 "immediately", ApplyBoundary.IMMEDIATE,

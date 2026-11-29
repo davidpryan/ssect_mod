@@ -392,6 +392,12 @@ public final class CoopMessages {
          */
         BOUNTY_SET,
         /**
+         * Archon track, shared missions: one player's whole set of the missions, bounties and story
+         * steps its own game holds, either direction, set-reconciled like {@code BOUNTY_SET}
+         * ({@code coop.missions.CoopSharedMission}).
+         */
+        MISSION_SET,
+        /**
          * Archon track: a guest asks the host to jump its fleet beside the host's
          * ({@code coop.campaign.CoopTeleport}). The guest waits a few seconds for the answer.
          */
@@ -450,7 +456,8 @@ public final class CoopMessages {
      *   <li><b>Snapshots and periodic streams</b> ({@code TIME_SNAPSHOT}, {@code NPC_FLEET_SET},
      *   {@code ORBIT_SNAPSHOT}, {@code FLEET_*}, {@code BASE_SET}, {@code PLAYER_REP_SNAPSHOT},
      *   {@code MISSION_POOL_SNAPSHOT}, {@code LOBBY_STATUS}, {@code SESSION_STATS},
-     *   {@code COLONY_INCOME}, {@code EXPEDITION_WARNING}, {@code BOUNTY_SET}, {@code STATE_DATAGRAM}) — the producer
+     *   {@code COLONY_INCOME}, {@code EXPEDITION_WARNING}, {@code BOUNTY_SET}, {@code MISSION_SET},
+     *   {@code STATE_DATAGRAM}) — the producer
      *   sends another one, and the resume forces a full rebroadcast. Replaying a stale copy behind
      *   the fresh one would be strictly worse than losing it.</li>
      *   <li><b>{@code MARKET_OPEN} / {@code MARKET_SNAPSHOT}</b> — scoped to one open of one market.
@@ -524,8 +531,8 @@ public final class CoopMessages {
                  // Whole state, latest wins, and the options snapshot is the durable copy.
                  JOINT_DOCTRINE,
                  // Archon track: a whole set, resent by its producer on change and on every session
-                 // edge, like EXPEDITION_WARNING.
-                 BOUNTY_SET,
+                 // edge, like EXPEDITION_WARNING. MISSION_SET is the same shape, from either side.
+                 BOUNTY_SET, MISSION_SET,
                  // Archon track: a request and its answer with a local timeout, like MISSION_CLAIM_*.
                  // A request replayed after the guest gave up would move nobody, and a replayed
                  // answer is ignored by id, so a resend only costs the host a log line.
@@ -1397,6 +1404,17 @@ public final class CoopMessages {
     public static Message bountySet(String sessionId, long seq, long sentAtMillis, String encodedSet) {
         return new Message(Type.BOUNTY_SET, requireText(sessionId, "sessionId"), seq, sentAtMillis,
                 "{\"bounties\":\"" + escapeJson(encodedSet == null ? "" : encodedSet) + "\"}");
+    }
+
+    /**
+     * Archon track, shared missions: either direction, one player's whole set of the missions its
+     * own game holds as one {@link coop.missions.CoopSharedMission#encodeSet} blob under
+     * {@code missions}. Sent when the set hash changes and on every session edge; the empty set
+     * clears the partner's entries.
+     */
+    public static Message missionSet(String sessionId, long seq, long sentAtMillis, String encodedSet) {
+        return new Message(Type.MISSION_SET, requireText(sessionId, "sessionId"), seq, sentAtMillis,
+                "{\"missions\":\"" + escapeJson(encodedSet == null ? "" : encodedSet) + "\"}");
     }
 
     public static Message abilityActivate(String sessionId, long seq, long sentAtMillis,
