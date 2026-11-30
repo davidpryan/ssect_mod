@@ -999,6 +999,40 @@ class CoopBattleBridgeTest {
         assertEquals(List.of("npc-7"), results.get(1).destroyedFleetIds());
     }
 
+    @Test
+    void aPartnerBattleKnownOnlyFromItsStatusDoesNotInheritTheLastBattlesAllies() {
+        // The host holds whatever fleets remoteBattleAllyFleetIds names for the battle it reports.
+        // A battle first seen through BATTLE_STATUS (its BEGIN lost with a dropped link) must not
+        // hold the friendly fleets of the battle before it.
+        Fixture fixture = Fixture.host();
+        fixture.bridge.handle(CoopMessages.battleBegin("session-a", 1L, 0L, "b1", "guest-player", "Corvus",
+                "Pirates", "e1", CoopMessages.BattleKind.PLAYER, "a1"));
+        assertEquals(List.of("a1"), fixture.bridge.remoteBattleAllyFleetIds());
+        fixture.bridge.handle(CoopMessages.battleEnd("session-a", 2L, 0L, "b1", "guest-player", "WIN"));
+        assertEquals(List.of(), fixture.bridge.remoteBattleAllyFleetIds(), "no battle, no allies");
+
+        fixture.bridge.handle(CoopMessages.battleStatus("session-a", 3L, 0L, "b2", 1L, 0L, ""));
+
+        assertTrue(fixture.bridge.isRemoteBattleActive());
+        assertEquals("b2", fixture.bridge.remoteBattleId());
+        assertEquals(List.of(), fixture.bridge.remoteBattleAllyFleetIds(),
+                "battle b1's patrol is not held for battle b2");
+    }
+
+    @Test
+    void aBattleTheSilenceRuleGaveUpOnGetsItsAlliesBackWithItsStatus() {
+        Fixture fixture = Fixture.host();
+        fixture.bridge.handle(CoopMessages.battleBegin("session-a", 1L, 0L, "b1", "guest-player", "Corvus",
+                "Pirates", "e1", CoopMessages.BattleKind.PLAYER, "a1"));
+        fixture.bridge.tickCampaign(null, true,
+                CoopBattleBridge.REMOTE_BATTLE_SILENCE_CONNECTED_TIMEOUT_MILLIS + 1L);
+        assertFalse(fixture.bridge.isRemoteBattleActive());
+
+        fixture.bridge.handle(CoopMessages.battleStatus("session-a", 3L, 0L, "b1", 1L, 0L, ""));
+
+        assertEquals(List.of("a1"), fixture.bridge.remoteBattleAllyFleetIds());
+    }
+
     // ---- helpers -----------------------------------------------------------------------------------
 
     private static CoopMessages.Message engageGuest(String coopFleetId, String fleetName) {

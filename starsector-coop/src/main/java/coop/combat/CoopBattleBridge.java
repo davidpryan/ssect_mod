@@ -753,7 +753,11 @@ public final class CoopBattleBridge {
             // the partner was away (its fleets come back with it), or, defensively, a status with no
             // begin at all. Either way it is a battle in progress, so the shared combat pause is
             // asserted.
-            restoreExpiredRemoteBattle(battleId);
+            if (!restoreExpiredRemoteBattle(battleId)) {
+                // Not the battle the silence rule gave up on: nothing is known about its allies, and
+                // the last battle's must not be held for it.
+                remoteBattleAllyFleetIds = List.of();
+            }
             remoteBattleActive = true;
             remoteBattleId = battleId;
         }
@@ -817,6 +821,7 @@ public final class CoopBattleBridge {
         // gap while reconciliation is still in flight.
         List<String> concluded = List.copyOf(remoteBattleNpcFleetIds);
         remoteBattleNpcFleetIds.clear();
+        remoteBattleAllyFleetIds = List.of();
         notifyBattleConcluded(concluded, false);
         CoopLog.info(CoopBattleBridge.class, "Coop BATTLE_END received battleId=" + battleId
                 + " outcome=" + outcome + " npcFleetIds=" + joinIds(concluded));
@@ -1157,7 +1162,7 @@ public final class CoopBattleBridge {
 
     /** Issue #51: the partner's current battle's friendly host fleets ({@code BATTLE_BEGIN}), else empty. */
     public List<String> remoteBattleAllyFleetIds() {
-        return remoteBattleAllyFleetIds;
+        return remoteBattleActive ? remoteBattleAllyFleetIds : List.of();
     }
 
     static List<String> union(List<String> a, List<String> b) {
