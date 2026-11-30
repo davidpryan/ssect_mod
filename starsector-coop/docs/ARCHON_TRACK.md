@@ -1792,3 +1792,22 @@ true; F51-1 is the check that settles it.
 | F51-6 | Leave the option off and repeat F51-1 | no `may join` line; the patrol only watches, as before #51 |
 | F51-7 | A hostile host fleet engages the guest (ENGAGE_GUEST handoff) next to a friendly patrol | the patrol joins on the guest's side as in F51-1; a nearby fleet hostile to the player is never opened (no `may join` line for it); with Nexerelin, no `put mirror ... back out` line for the joined patrol |
 | F51-8 | Host saves during F51-3's hold, quits and reloads that save | the patrol moves again after at most one in-game day (`$coopHeldForPartnerBattle` expires) |
+
+The partner's own fleet as the other player sees it (fork audit S4, 2026-11-29). Compiled and
+unit-tested against the RC9 game jars; not yet run in a game. All PF checks are **not run**.
+
+| # | Check | Pass looks like |
+| --- | --- | --- |
+| PF1 | With `coop.partnerInventory` on, refit a ship's weapons; the partner quits their game, relaunches, loads and rejoins (resume or new session); within 10 s the partner opens Partner Exchange, View partner's ships (fork #4) | the refitted ship shows your weapons, not the stock variant; your log has `Coop FLEET_REFIT sent` within a few seconds of the rejoin, not a minute later |
+Update check and support link (fork issue #3). All LK checks are **not run**.
+
+| # | Check | Pass looks like |
+| --- | --- | --- |
+| LK1 | Refuse a session on purpose (for example a guest with a different seed), then press `Open support thread` on the dialog | the browser opens `https://github.com/whryan/ssect_mod/issues`; the dialog stays up |
+| LK2 | Windows: open the Coop Launcher while `whryan/ssect_mod` has no release | the install check reads `Update check: unavailable (no release published yet)`, never an upstream `Update available` |
+Which save to load on a Mac (fork issue #36, `coop-mac.sh saves`). All SV checks are **not run**.
+
+| # | Check | Pass looks like |
+| --- | --- | --- |
+| SV1 | On a Mac with two co-op campaigns played, run `./archon-coop/mac/coop-mac.sh saves` | the first entry is the newest save of the campaign played last; its character, level and game date match the top matching row in Load Game |
+| SV2 | Host and guest each run it, then load what it names | the session starts with no "saves are from different points" message |

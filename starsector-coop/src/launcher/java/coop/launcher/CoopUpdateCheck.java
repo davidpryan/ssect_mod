@@ -25,9 +25,17 @@ import org.json.JSONObject;
  */
 public final class CoopUpdateCheck {
 
-    /** The release the launcher is built from. */
+    /**
+     * The release the launcher is built from: the Archon repository, not the upstream mod. An
+     * upstream release is not this build (it has none of the Archon features and cannot connect to
+     * an Archon partner), so offering it as an "update" would be wrong. Until the Archon repository
+     * publishes a release this answers 404, which is the neutral "no release published yet" row.
+     */
     public static final String RELEASES_URL =
-            "https://api.github.com/repos/AyoKeito/starsector-coop/releases/latest";
+            "https://api.github.com/repos/whryan/ssect_mod/releases/latest";
+
+    /** The page a player opens when the answer carried no link of its own; never the API address. */
+    public static final String RELEASES_PAGE = "https://github.com/whryan/ssect_mod/releases";
 
     private static final int TIMEOUT_MILLIS = 5000;
 
@@ -131,7 +139,7 @@ public final class CoopUpdateCheck {
                     "Update available: " + outcome.version(),
                     CoopInstallCheck.Status.WARN,
                     "Both players must install the same release; open "
-                            + (outcome.url().isEmpty() ? RELEASES_URL : outcome.url()),
+                            + (outcome.url().isEmpty() ? RELEASES_PAGE : outcome.url()),
                     "");
             case UP_TO_DATE -> new CoopInstallCheck.Row(
                     "Up to date: " + outcome.version(),
