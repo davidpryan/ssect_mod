@@ -1834,3 +1834,12 @@ Which save to load on a Mac (fork issue #36, `coop-mac.sh saves`). All SV checks
 | --- | --- | --- |
 | SV1 | On a Mac with two co-op campaigns played, run `./archon-coop/mac/coop-mac.sh saves` | the first entry is the newest save of the campaign played last; its character, level and game date match the top matching row in Load Game |
 | SV2 | Host and guest each run it, then load what it names | the session starts with no "saves are from different points" message |
+
+State check over the commission and market conditions (fork issue #45). All SC checks below are
+**not run**.
+
+| # | Check | Pass looks like |
+| --- | --- | --- |
+| SC1 | The host holds a commission; play a few minutes with both connected | no `state check` repair or `left alone` line naming `cm` in the guest's log |
+| SC2 | On the guest, unset the mirrored commission (console: `$fcm_faction` off character memory), then let two minutes pass | guest log `repair requested for cm`; host log `Coop sending COMMISSION baseline faction=<id>`; the guest's military market opens again as for a commissioned player |
+| SC3 | Play ten minutes with both connected, then read both logs | either no `mc` line, or one `left alone, log only ... mc` line on the guest; if there is one, compare the two games' market screens for a condition or disrupted industry one game lacks and open an issue naming it |

@@ -379,12 +379,14 @@ Owns: every wire type, since the enum lives here.
 
   `CoopStateDigest` is the periodic state check: once a minute the host sends `STATE_DIGEST`, one
   16-hex hash per shared domain (`rel` faction pairs, `rep` player standings, `cr` wallet, `xp`,
-  `sp` story points, `mkt` the sector fingerprint, and log-only `kn` shared knowledge, `fs` the
-  faction share, `ms` shared missions); a domain a side cannot read settled is left out. Two misses
+  `sp` story points, `mkt` the sector fingerprint, `cm` the commission, and log-only `kn` shared
+  knowledge, `fs` the faction share, `ms` shared missions, `mc` every visible economy market's
+  conditions and disrupted industries); a domain a side cannot read settled is left out. Two misses
   in a row make the guest send `STATE_REPAIR`, and the host answers with that domain's whole state
-  (`FACTION_REL_SET`, or its periodic sync pulled forward; for `kn` and `ms` both sides resend their
-  full set); after three repairs that do not take, both players get one warning. The log-only
-  domains never warn: `kn` and `ms` stop repairing after three, `fs` is never repaired, and each is
+  (`FACTION_REL_SET`, or its periodic sync pulled forward, for `cm` the commission baseline; for `kn`
+  and `ms` both sides resend their full set); after three repairs that do not take, both players get
+  one warning. The log-only domains never warn: `kn` and `ms` stop repairing after three, `fs` and
+  `mc` are never repaired, and each is
   logged once as `left alone` until it matches. The host also sends `FACTION_REL_SET` at every session
   start and resume, since `FACTION_REL_DELTA` only carries changes.
 
