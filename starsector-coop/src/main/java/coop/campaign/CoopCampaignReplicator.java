@@ -2,6 +2,8 @@ package coop.campaign;
 
 import com.fs.starfarer.api.Global;
 import com.fs.starfarer.api.campaign.CargoAPI;
+import com.fs.starfarer.api.impl.campaign.terrain.DebrisFieldTerrainPlugin;
+import com.fs.starfarer.api.campaign.CampaignTerrainAPI;
 import com.fs.starfarer.api.campaign.CargoStackAPI;
 import com.fs.starfarer.api.campaign.CommDirectoryAPI;
 import com.fs.starfarer.api.campaign.CommDirectoryEntryAPI;
@@ -226,6 +228,12 @@ public final class CoopCampaignReplicator
      * pass and are player constructions worth replicating (see {@link #isReplicableConstruction}).
      */
     private final List<SectorEntityToken> constructionScratch = new ArrayList<>();
+    /**
+     * #17: the {@code $salvageSeed} last seen per debris field at the local player's location.
+     * Vanilla rerolls it on every salvage of the field and on nothing else, so a change is this
+     * player's salvage and never the field's own decay.
+     */
+    private final Map<String, String> debrisSeeds = new HashMap<>();
     /**
      * #16: the last {@link CoopPodState} encoding seen or applied per cargo pod (consume key), so the
      * salvage scan reports a pod whose contents or stabilization changed on this game.
@@ -901,6 +909,7 @@ public final class CoopCampaignReplicator
         salvageScanScratch.clear();
         salvageConsumedScratch.clear();
         constructionScratch.clear();
+        debrisSeeds.clear();
         podStates.clear();
         watchedLocationId = null;
         lastSalvageScanMillis = 0L;
@@ -6274,6 +6283,10 @@ public final class CoopCampaignReplicator
                 applyStationKillToEngine(delta);
                 return;
             }
+            case DEBRIS_STATE -> {
+                applyDebrisStateToEngine(delta);
+                return;
+            }
             case POD_STATE -> {
                 applyPodStateToEngine(delta);
                 return;
@@ -7343,6 +7356,7 @@ public final class CoopCampaignReplicator
                     }
                 }
             }
+            observeDebrisFields(location);
             // Entering a new location: re-seed the baseline silently (the old location's entities are
             // "gone" only because the player moved, not because they were salvaged).
             if (!Objects.equals(CoopLocations.keyOf(location), watchedLocationId)) {
@@ -7981,6 +7995,37 @@ public final class CoopCampaignReplicator
     }
 
     /**
+     * #17: report each debris field at the local player's location whose {@code $salvageSeed} changed
+     * since the last pass, with its density after the salvage. A field seen for the first time is
+     * only recorded. Vanilla's salvage ({@code SalvageEntity}, through the Scavenge ability) lowers
+     * the density and rerolls the seed together; the field's own decay changes only the density.
+     */
+    private void observeDebrisFields(LocationAPI location) {
+        List<SectorEntityToken> fields = location.getEntitiesWithTag(Tags.DEBRIS_FIELD);
+        if (fields == null) {
+            return;
+        }
+        for (SectorEntityToken field : fields) {
+            DebrisFieldTerrainPlugin plugin = debrisPlugin(field);
+            if (plugin == null || plugin.getParams() == null) {
+                continue;
+            }
+            MemoryAPI memory = field.getMemoryWithoutUpdate();
+            Object seed = memory == null ? null : memory.get(MemFlags.SALVAGE_SEED);
+            String key = coopIdOrEngineId(field);
+            String seedText = String.valueOf(seed);
+            String previous = debrisSeeds.put(key, seedText);
+            if (previous != null && !previous.equals(seedText)) {
+                String density = densityText(plugin.getParams().density);
+                if (emitWorldDelta(CoopWorldDelta.Kind.DEBRIS_STATE, key, density)) {
+                    CoopLog.info(CoopCampaignReplicator.class, "Coop reported DEBRIS_STATE entity="
+                            + key + " density=" + density);
+                }
+            }
+        }
+    }
+
+    /**
      * #16: report a cargo pod whose contents or stabilization changed on this game since this
      * watcher last saw it (or last applied the partner's state to it). A pod seen for the first time
      * is only recorded. While this player's dialog is open with the pod nothing is read, so a visit
@@ -8103,6 +8148,55 @@ public final class CoopCampaignReplicator
                 observePodState(entity, key);
             }
         }
+    }
+
+    private static DebrisFieldTerrainPlugin debrisPlugin(SectorEntityToken entity) {
+        return entity instanceof CampaignTerrainAPI terrain
+                && terrain.getPlugin() instanceof DebrisFieldTerrainPlugin plugin ? plugin : null;
+    }
+
+    /** Locale-independent, three decimals: the wire form of a debris field's density. */
+    static String densityText(float density) {
+        return String.format(java.util.Locale.ROOT, "%.3f", Math.max(0f, density));
+    }
+
+    /**
+     * #17: lower this game's copy of a salvaged debris field to the partner's density (min-wins, so
+     * a field is never refilled) and mark it scavenged. The field's salvage special goes too, as
+     * vanilla unsets it on every salvage so the same special is not found twice. The id has to name
+     * a debris field that keys the same here, so a runtime id meaning something else is ignored.
+     */
+    private void applyDebrisStateToEngine(CoopWorldDelta delta) {
+        SectorAPI sector = Global.getSector();
+        if (sector == null) {
+            return;
+        }
+        SectorEntityToken field = findEntityForDelta(sector, delta.entityId());
+        DebrisFieldTerrainPlugin plugin = debrisPlugin(field);
+        if (plugin == null || plugin.getParams() == null
+                || !delta.entityId().equals(coopIdOrEngineId(field))) {
+            CoopLog.info(CoopCampaignReplicator.class, "Coop DEBRIS_STATE ignored: no debris field "
+                    + delta.entityId() + " on this engine");
+            return;
+        }
+        float remote;
+        try {
+            remote = Float.parseFloat(delta.newStateJson().trim());
+        } catch (NumberFormatException ex) {
+            CoopLog.warn(CoopCampaignReplicator.class, "Coop DEBRIS_STATE with a bad density: "
+                    + delta.newStateJson());
+            return;
+        }
+        if (remote < plugin.getParams().density) {
+            plugin.getParams().density = Math.max(0f, remote);
+        }
+        plugin.setScavenged(true);
+        MemoryAPI memory = field.getMemoryWithoutUpdate();
+        if (memory != null) {
+            memory.unset(MemFlags.SALVAGE_SPECIAL_DATA);
+        }
+        CoopLog.info(CoopCampaignReplicator.class, "Coop applied DEBRIS_STATE entity="
+                + delta.entityId() + " density=" + densityText(plugin.getParams().density));
     }
 
     /** The coop id of a replicated cargo pod in hyperspace, or null for anything else. */
