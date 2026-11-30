@@ -269,7 +269,7 @@ Owns: every wire type, since the enum lives here.
 - `CoopWorldDelta` (+ `CoopWorldEntitySpawn`) - the single guest -> host channel for any guest
   interaction that mutates shared state.
 - `CoopMarketSync` / `CoopMarketSyncGate` / `CoopMarketIds` / `CoopShipDetail` / `CoopPersonDetail` /
-  `CoopMemberIds` / `CoopStorageUnlock` / `CoopStorageUnlockSync` / `CoopMarketLookup` - markets, submarkets, storage; lookup checks the economy then exact market ids on entities, so abandoned-station lockers resolve too (#111).
+  `CoopMemberIds` / `CoopStorageUnlock` / `CoopStorageUnlockSync` / `CoopMarketLookup` - markets, submarkets, storage; lookup checks the economy then exact market ids on entities, so abandoned-station lockers resolve too (#111). `CoopTradeImpact` replays a commodity trade's vanilla trade mod on the other game: a guest `MARKET_TXN` line on the host, and the host's own trade as a commodity-only `MARKET_TXN` line the guest applies for price only (fork #11).
 - `CoopMissionBoardSync` / `CoopMissionClaim` / `CoopBarSync` / `CoopBarPoolCapture` /
   `CoopBarPoolInjector` / `CoopBarAcceptanceWatcher` / `CoopBarGenerationSuppressor` - shared
   mission and bar pools with first-come claims.
