@@ -98,6 +98,37 @@ class CoopPartnerLogTest {
     }
 
     @Test
+    void aBattleEndSaysWhoItWasAgainstAndHowItWent() {
+        CoopPartnerStatus here = in("corvus", "Corvus", false);
+        List<CoopPartnerLog.Event> won = CoopPartnerLog.diff(here, here, BATTLE, "Pirate Raiders",
+                "won the battle", "corvus", true);
+        assertEquals(1, won.size());
+        assertEquals(CoopPartnerLog.Kind.BATTLE_ENDED, won.get(0).kind());
+        assertEquals("Won the battle with Pirate Raiders", won.get(0).line());
+        assertEquals("", won.get(0).feedLine(), "the bridge's banner already tells the feed");
+
+        assertEquals("Lost the battle with Pirate Raiders",
+                CoopPartnerLog.diff(here, here, BATTLE, "Pirate Raiders", "lost the battle", "corvus", true)
+                        .get(0).line());
+        assertEquals("Disengaged from Pirate Raiders",
+                CoopPartnerLog.diff(here, here, BATTLE, "Pirate Raiders", "disengaged", "corvus", true)
+                        .get(0).line());
+    }
+
+    @Test
+    void aBattleEndWithoutAnOutcomeOrEnemyFallsBack() {
+        assertEquals("Battle with Pirate Raiders over", CoopPartnerLog.battleEndedLine("Pirate Raiders", ""));
+        assertEquals("Battle over", CoopPartnerLog.battleEndedLine("", ""));
+        assertEquals("Battle over", CoopPartnerLog.battleEndedLine(null, null));
+        assertEquals("Won the battle", CoopPartnerLog.battleEndedLine("", "won the battle"));
+        assertEquals("Finished the battle with Pirate Raiders",
+                CoopPartnerLog.battleEndedLine(" Pirate Raiders ", "finished the battle"));
+        // The five-argument form is the old one: no enemy, no outcome.
+        CoopPartnerStatus here = in("corvus", "Corvus", false);
+        assertEquals("Battle over", CoopPartnerLog.diff(here, here, BATTLE, "corvus", true).get(0).line());
+    }
+
+    @Test
     void openingADialogIsAVisit() {
         CoopPartnerStatus here = in("corvus", "Corvus", false);
         List<CoopPartnerLog.Event> visit = CoopPartnerLog.diff(here,
@@ -106,6 +137,47 @@ class CoopPartnerLogTest {
         assertEquals("Visited Jangala", visit.get(0).line());
         assertTrue(CoopPartnerLog.diff(here, doing(here, CoopPartnerStatus.Activity.IN_DIALOG, "Jangala"),
                 CoopPartnerStatus.Activity.IN_DIALOG, "corvus", true).isEmpty());
+    }
+
+    @Test
+    void theSameLineTwiceInARowIsOneEntryWithACount() {
+        CoopPartnerLog log = new CoopPartnerLog();
+        log.add("c.1", "Jumped to Corvus");
+        log.add("c.2", "Visited Jangala");
+        log.add("c.3", "Visited Jangala");
+        log.add("c.4", "Visited Jangala");
+        List<CoopPartnerLog.Entry> entries = log.entries();
+        assertEquals(2, entries.size());
+        assertEquals("Visited Jangala (x3)", entries.get(0).line());
+        assertEquals("c.4", entries.get(0).date(), "the merged entry carries the newest date");
+        assertEquals(3, entries.get(0).count());
+        assertEquals("Jumped to Corvus", entries.get(1).line());
+    }
+
+    @Test
+    void aDifferentLineInBetweenStartsANewEntry() {
+        CoopPartnerLog log = new CoopPartnerLog();
+        log.add("c.1", "Visited Jangala");
+        log.add("c.2", "Visited Ancyra");
+        log.add("c.3", "Visited Jangala");
+        List<CoopPartnerLog.Entry> entries = log.entries();
+        assertEquals(3, entries.size(), "the order of events is never rewritten");
+        assertEquals("Visited Jangala", entries.get(0).line());
+        assertEquals("Visited Ancyra", entries.get(1).line());
+        assertEquals("Visited Jangala", entries.get(2).line());
+    }
+
+    @Test
+    void mergedRepeatsDoNotPushOlderEntriesOut() {
+        CoopPartnerLog log = new CoopPartnerLog();
+        log.add("c.0", "Won the battle with Pirate Raiders");
+        for (int i = 0; i < CoopPartnerLog.CAPACITY * 2; i++) {
+            log.add("c." + (i + 1), "Visited Jangala");
+        }
+        List<CoopPartnerLog.Entry> entries = log.entries();
+        assertEquals(2, entries.size());
+        assertEquals("Visited Jangala (x" + (CoopPartnerLog.CAPACITY * 2) + ")", entries.get(0).line());
+        assertEquals("Won the battle with Pirate Raiders", entries.get(1).line());
     }
 
     @Test
