@@ -94,6 +94,7 @@ class CoopSharedKnowledgePumpTest {
         @Override public void applyDoctrine(CoopSharedKnowledge.Doctrine doctrine) { }
         @Override public Map<String, CoopSharedKnowledge.Contact> developedContacts() { return Map.of(); }
         @Override public boolean addContact(CoopSharedKnowledge.Contact contact) { return false; }
+        @Override public void updateContact(String personId, List<String> addTags, float rel) { }
         @Override public String stored(String key) { return saved.get(key); }
         @Override public void store(String key, String value) { saved.put(key, value); }
         @Override public void notice(String line) { }
