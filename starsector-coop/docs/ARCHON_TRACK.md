@@ -1078,6 +1078,22 @@ campaign viewport's visible rectangle onto the UI's screen size), which check 68
 | 70 | Intel (E), Coop, **Coop Partner** | the entry reads `Partner: <name>`; selecting it shows the map at their fleet with an arrow from yours, the Where / Doing / Fleet lines and a dated Recent list (jumps, battles, visits) |
 | 71 | Partner jumps into your system, then out; then switch each of the four Partner rows off on Coop Options | feed lines `Coop: <name> arrived in <system>.` and `... left <system>.`; each switch removes its helper within half a second and nothing else changes |
 
+A shared dock that turns hostile (#80): the host asks again every frame whether each station a
+player is at is still shareable; when one turns hostile (a raid, an attack on the station), every
+player there but the one who started it is undocked with `<partner> started a fight at <market>; you
+were undocked.` The starter is the author of the last player-reputation change for the station's
+faction, so both players are treated alike; with nobody to name, the second player to dock is
+undocked with `<market> is no longer open to both of you; you were undocked.` One player alone keeps
+the dialog, as in vanilla. Built without the RC9 jars: type-checked against the public 0.98a API
+source, `CoopStationRecheckTest` and `CoopNetPumpTest` ran outside JUnit; not yet run in a game. Open
+question S1 settles: that the reputation hit lands before the fight starts (engage), not after it.
+
+| # | Check | Pass looks like |
+| --- | --- | --- |
+| S1 | Both docked at an NPC market (transponder on); the host engages the station's defences (or raids), accepting the hostility warning | the guest's dialog closes before the battle with `<host> started a fight at <market>; you were undocked.`; the host's dialog and fight go on; host log `is no longer shareable; undocking player <guest> (station_unshareable:fight)` |
+| S2 | Same with the roles swapped: the guest starts the fight | the host's dialog closes with `<guest> started a fight at <market>; ...`; the guest's goes on; host log `undocking the host (station_unshareable:fight)` |
+| S3 | Same as S1 with the guest in the station's Trade screen | the whole guest dialog closes, not only the shop; the guest cannot trade during the fight |
+
 Shared docks and free screens (2026-11-28): the waiting player's own screens, Join partner at
 station and the one-at-a-time shop. Compiled and unit-tested against the RC9 game jars; not yet run
 in a game. Open questions the checks settle: that the instant cross-location join leaves the fleet

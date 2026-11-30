@@ -179,6 +179,11 @@ public final class CoopCampaignReplicator
     private final ReplayGuard replayGuard = new ReplayGuard();
 
     private final Map<String, Float> repTable = new HashMap<>();
+    /**
+     * Host, issue #80: whether the guest (true) or the host (false) made the last player-reputation
+     * change for each faction, so a station that turns hostile can name who started the fight.
+     */
+    private final Map<String, Boolean> lastFactionRepByGuest = new HashMap<>();
     private final CoopFactionRelations factionRelations = new CoopFactionRelations();
     /** Archon track ({@code coop.guestFactionActions}): relation moves the guest's own game made. */
     private final CoopGuestRelationWatcher guestRelations = new CoopGuestRelationWatcher();
@@ -815,6 +820,7 @@ public final class CoopCampaignReplicator
         fleetTalk.reset();
         npcMarketSync.clear();
         repTable.clear();
+        lastFactionRepByGuest.clear();
         factionRelations.clear();
         guestRelations.reset();
         missionBoard.clear();
@@ -903,6 +909,7 @@ public final class CoopCampaignReplicator
             if (isHost()) {
                 float resulting = playerRelationshipTo(factionId);
                 repTable.put(CoopRepDelta.relationshipKey(CoopRepDelta.TargetType.FACTION, factionId), resulting);
+                lastFactionRepByGuest.put(factionId, false);
                 send(CoopMessages.repDelta(session.sessionId(), service.nextSeq(), now(),
                         CoopRepDelta.TargetType.FACTION.name(), factionId, delta, resulting));
                 CoopLog.info(CoopCampaignReplicator.class, "Coop REP_DELTA faction=" + factionId
@@ -1014,6 +1021,14 @@ public final class CoopCampaignReplicator
         }
     }
 
+    /**
+     * Host, issue #80: true when the guest made the last player-reputation change for the faction,
+     * false when the host did, null when neither has this session.
+     */
+    public Boolean lastFactionRepChangeByGuest(String factionId) {
+        return factionId == null ? null : lastFactionRepByGuest.get(factionId);
+    }
+
     private void handleGuestFactionRepDelta(String factionId, float delta) {
         FactionAPI player = playerFaction();
         if (player == null) {
@@ -1030,6 +1045,7 @@ public final class CoopCampaignReplicator
         } finally {
             replayGuard.end();
         }
+        lastFactionRepByGuest.put(factionId, true);
         repTable.put(CoopRepDelta.relationshipKey(CoopRepDelta.TargetType.FACTION, factionId), resulting);
         send(CoopMessages.repDelta(session.sessionId(), service.nextSeq(), now(),
                 CoopRepDelta.TargetType.FACTION.name(), factionId, delta, resulting));

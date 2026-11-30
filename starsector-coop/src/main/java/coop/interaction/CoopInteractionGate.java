@@ -1,6 +1,8 @@
 package coop.interaction;
 
+import java.util.ArrayList;
 import java.util.LinkedHashMap;
+import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 
@@ -165,6 +167,15 @@ public final class CoopInteractionGate {
 
     public synchronized boolean isBlockedFor(String localPlayerId) {
         return blockingClaimFor(localPlayerId) != null;
+    }
+
+    /** Every claim held now, by entity then player, in claim order (issue #80's recheck reads it). */
+    public synchronized List<CoopInteractionClaim> snapshot() {
+        List<CoopInteractionClaim> claims = new ArrayList<>();
+        for (Map<String, CoopInteractionClaim> holders : claimsByEntity.values()) {
+            claims.addAll(holders.values());
+        }
+        return claims;
     }
 
     /**
