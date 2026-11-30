@@ -35,6 +35,8 @@ public final class JoinBattleController {
     private String flownId = "";
     private String flownName = "";
     private String lostShipName = "";
+    /** Issue #6: the ship in {@link #lostShipName} retreated off the map rather than being lost. */
+    private boolean lostShipRetreated;
     /** The release request still on its way, -1 when none: until it lands the old ship is not tracked. */
     private long releaseSeq = -1L;
     private String loggedUnavailable = "";
@@ -129,10 +131,11 @@ public final class JoinBattleController {
             return false;
         }
         lostShipName = flownName;
+        lostShipRetreated = retreated(status, flownId);
         flownId = "";
         flownName = "";
         CoopLog.info(JoinBattleController.class, "Coop join: the ship this player flew (" + lostShipName
-                + ") is lost; offering the list again");
+                + ") " + (lostShipRetreated ? "retreated" : "is lost") + "; offering the list again");
         return true;
     }
 
@@ -140,6 +143,15 @@ public final class JoinBattleController {
         for (CoopBattleStatus.ShipRecord ship : status.ships()) {
             if (ship.shipId().equals(shipId)) {
                 return ship.state() == CoopBattleStatus.ShipState.ALIVE;
+            }
+        }
+        return false;
+    }
+
+    private static boolean retreated(CoopBattleStatus status, String shipId) {
+        for (CoopBattleStatus.ShipRecord ship : status.ships()) {
+            if (ship.shipId().equals(shipId)) {
+                return ship.state() == CoopBattleStatus.ShipState.RETREATED;
             }
         }
         return false;
@@ -229,6 +241,11 @@ public final class JoinBattleController {
         String name = lostShipName;
         lostShipName = "";
         return name;
+    }
+
+    /** Issue #6: whether the ship {@link #takeLostShipName} last named retreated rather than was lost. */
+    boolean lostShipRetreated() {
+        return lostShipRetreated;
     }
 
     /** Asks the fighting machine for this ship; returns the request number to wait for. */
