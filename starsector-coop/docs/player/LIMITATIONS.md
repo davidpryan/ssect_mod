@@ -97,6 +97,14 @@ connection is refused instead, with "Your save and the host's save are from diff
 campaign." and the save to load; it never tells you to start over. Saves from before this check carry
 no tag, so they are not judged.
 
+**A crash costs at most about ten minutes.** Every 10 minutes of play the host's game autosaves and
+the guest's game saves the matching copy (the co-op safety save). Any save restarts that count. It
+waits while a screen is open or either of you is in a battle, and a paused game whose date has not
+moved is not saved again. The host sets the interval, or turns it off with 0, as "Co-op safety save
+every" on the Coop Options page (`coop.safetySaveMinutes`). The game's own autosave (30 minutes by
+default) still runs as well; the guest can set it longer than the safety save, or off, so its own
+saves do not push the matching copies out of the three autosave slots.
+
 **A check once a minute.** While you play, the host's game sends a short fingerprint of what you
 share: relations between factions, your standings, the shared wallet, experience and story points,
 and planet owners and colony sizes. If the guest's game differs two checks in a row, the host sends

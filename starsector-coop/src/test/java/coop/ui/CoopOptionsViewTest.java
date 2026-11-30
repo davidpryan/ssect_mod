@@ -325,6 +325,18 @@ class CoopOptionsViewTest {
     }
 
     @Test
+    void theSafetySaveStepsInFiveMinutesDownToOffAndReadsInMinutes() {
+        String key = CoopOptionsRegistry.SAFETY_SAVE_MINUTES;
+        assertEquals("15", CoopOptionsView.nextValue(key, "10", 1));
+        assertEquals("0", CoopOptionsView.nextValue(key, "5", -1));
+        assertNull(CoopOptionsView.nextValue(key, "0", -1));
+        assertNull(CoopOptionsView.nextValue(key, "60", 1));
+        CoopOptionsRegistry.Option option = CoopOptionsRegistry.require(key);
+        assertEquals("10 min", CoopOptionsView.valueText(option, "10"));
+        assertEquals("off", CoopOptionsView.valueText(option, "0"));
+    }
+
+    @Test
     void aSingleValueEnumHasNothingToCycleTo() {
         assertNull(CoopOptionsView.nextValue(CoopOptionsRegistry.LOOT_SPLIT, "equal", 1));
     }

@@ -906,6 +906,16 @@ After a game crash (#112). All CR checks below are **not run**. Use disposable s
 | CR-C | Repeat CR-A, but the guest carries on | play continues; the guest's clock waits for the host's; nothing crashes |
 | CR-D | Force quit and restart the host within the 60 s window | the guest never sees `The link is down and the session was released.`; its dialog reads `The host's game restarted, so the old co-op session is gone.` |
 | CR-E | While each reconnect countdown is up, read its headline | host: `If their game crashed, they start it again and load their co-op save`; guest: `If the host's game crashed, keep this game running`; after a window expires, the dialog names each role's next step |
+Co-op safety save (#115). All CR-S checks below are **not run**. Use disposable save copies.
+
+| # | Check | Pass looks like |
+| --- | --- | --- |
+| CR-S0 | Read RC9's `starsector-core/data/config/settings.json` | `autosaveEnabledByDefault`, `autosaveDefaultIntervalMinutes`, `autosaveExtraIntervalMinutesIfNotChangedLocation`, `maxAutosaveSlots` still read true, 30, [2, 10], 3; if not, fix `starsector-runtime-limitations.md` and `player/LIMITATIONS.md` |
+| CR-S1 | Session of 12 minutes or more, `coop.safetySaveMinutes` at 10, both unpaused and flying, no manual save | host log `Coop safety save performed` about 10 minutes in, guest log `Coop coordinated autosave performed` straight after; both save folders have a new autosave; reconnect from the two logs `Coop save pairing MATCHED` |
+| CR-S2 | After CR-S1, play 3 more minutes, then force-quit the host's game | both load their newest autosave; the connect says MATCHED; at most about 3 minutes of play are gone on both |
+| CR-S3 | `coop.safetySaveMinutes` 0, the host's game autosave set to 5 minutes, play 6 minutes | no `Coop safety save` line; when the game autosaves, an outbound `SAVE_CHECKPOINT` in the host log and `Coop coordinated autosave performed` on the guest (the timed autosave runs the save hooks). Record the answer either way |
+| CR-S4 | Guest's game autosave set to 5 minutes, safety save at 10, play 25 minutes | record whether the guest wrote any autosave other than the coordinated ones (does a coordinated autosave restart the guest's own timer?) |
+| CR-S5 | Due while the host is docked; then due while the guest is in a battle; then due with the game paused and idle | no save until the dock closes; none until the battle ends; none while paused with the date still; `coop.safetySaveMinutes` 0 never saves |
 
 | # | Check | Pass looks like |
 | --- | --- | --- |

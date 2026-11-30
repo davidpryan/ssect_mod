@@ -765,6 +765,13 @@ two files stay temporally aligned. `autosave()` is silently a no-op while a dial
 guest parks the checkpoint and retries every frame up to a ten-minute backstop, reporting progress
 back over `SAVE_CHECKPOINT_RESULT`.
 
+**Safety save (#115).** `CoopSafetySave`: the host takes an ordinary autosave every
+`coop.safetySaveMinutes` (default 10, 0 is off) of real time since its last save of any kind, and the
+checkpoint chain above pairs it on the guest. It holds while a screen is open, while either player is
+in a battle, and while the campaign clock has not moved since the last save. Ticked from
+`CoopNetPump.tickSafetySave`, right after the guest's checkpoint tick; `CoopSaveCheckpoint`'s local-save
+listener restarts its timer.
+
 **Save pairing.** `CoopSavePairing`: each host save writes a fresh pair tag into the file
 (`beforeGameSave`; a second save of the same paused moment keeps the tag it has), `SAVE_CHECKPOINT`
 carries it, and the guest writes it into its own save on the frame its coordinated autosave runs.

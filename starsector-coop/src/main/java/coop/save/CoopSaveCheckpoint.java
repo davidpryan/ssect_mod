@@ -113,6 +113,8 @@ public final class CoopSaveCheckpoint {
     private static volatile CoopSaveCheckpoint active;
 
     private Sender sender;
+    /** Told of every completed local save, before any checkpoint logic; see {@link CoopSafetySave}. */
+    private Runnable localSaveListener;
     private ResultReporter resultReporter;
     private PairTags pairTags;
     /** Host: the pair tag the last sent checkpoint carried; a save with a new tag is never debounced. */
@@ -196,6 +198,15 @@ public final class CoopSaveCheckpoint {
         this.sender = sender;
     }
 
+    /**
+     * #115: run on every completed local save (not the session-end notice, which is no save), so the
+     * co-op safety save's timer restarts whatever saved. Null disables it. A listener that throws is
+     * logged and never stops the checkpoint.
+     */
+    public void setLocalSaveListener(Runnable localSaveListener) {
+        this.localSaveListener = localSaveListener;
+    }
+
     /** Guest side of 0.1.1: where the deferred/saved/abandoned reports go. Null disables them. */
     public void setResultReporter(ResultReporter resultReporter) {
         this.resultReporter = resultReporter;
@@ -212,6 +223,14 @@ public final class CoopSaveCheckpoint {
      * @return true when a checkpoint was sent.
      */
     public boolean onLocalGameSaved(String reason, long nowMillis) {
+        Runnable listener = localSaveListener;
+        if (listener != null && !REASON_SESSION_END.equals(reason)) {
+            try {
+                listener.run();
+            } catch (RuntimeException | LinkageError ex) {
+                CoopLog.warn(CoopSaveCheckpoint.class, "Coop local-save listener failed", ex);
+            }
+        }
         if (sender == null) {
             return false;
         }
