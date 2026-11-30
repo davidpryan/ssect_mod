@@ -465,6 +465,30 @@ guest's ordinary connect retry reconnects through the normal lobby handshake and
 games are on the same campaign, becomes a new session with a full resync. You lose the convenience,
 not the save.
 
+### If a game crashes
+
+A crash, a freeze you had to force quit, or a power cut looks like a dropped link to the other game,
+so the countdown above starts. What each of you does next:
+
+- **The guest's game crashed.** The host keeps its game running and waits. The guest starts the
+  game again and loads their newest co-op save; it connects by itself and the wait ends.
+- **The host's game crashed.** The guest keeps its game running. The host starts the game again
+  and loads its newest co-op save. The guest's game connects to it by itself, inside the countdown
+  or after it; if the countdown is still running, the guest sees `The host's game restarted, so the
+  old co-op session is gone.` and joins the new lobby.
+- **Which save the guest loads.** The host comes back at its last save, but the guest's game kept
+  running. If the guest's clock is a day or more ahead when the session starts, both screens show a
+  message: the guest's names its save from the host's date (character, level, date and folder). To
+  match exactly, the guest quits to the main menu and loads that save before the host unpauses. If
+  the guest carries on instead, the shared world, wallet and standings follow the host's save, the
+  guest's own fleet keeps what it has now, and the guest's clock runs slow until the host's catches
+  up.
+- **What may be lost.** Everything since the crashed game's last save: on the host that is the
+  shared world, the wallet and standings; on the guest, its own fleet and cargo. An action that was
+  on its way when the game died (a purchase, a credit transfer) may not have landed; the feed says
+  `action(s) never reached ...` when that happens, and undelivered credit transfers go back to the
+  sender.
+
 ---
 
 ## Troubleshooting

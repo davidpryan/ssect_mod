@@ -82,6 +82,18 @@ the same seed.
 If you ever ran test tools on your Mac, run `./archon-coop/mac/coop-mac.sh testoff` before playing
 for real.
 
+## If a game crashes
+
+- **The guest's game crashed:** the host leaves its game running and waits. The guest opens Starsector
+  again and loads its newest co-op save; it connects by itself.
+- **The host's game crashed:** the guest keeps its game running. The host opens Starsector again and
+  loads its newest co-op save; the guest connects to it by itself.
+- If the guest's game is a day or more ahead of the host's when the session starts, both games show
+  a message. The guest's names the save to load: quit to the main menu and load it before the host
+  unpauses. Carrying on also works, but the shared world, wallet and standings go back to the host's
+  save while the guest's own fleet keeps what it has now.
+- Anything since the crashed game's last save is lost on that side.
+
 ## If it does not connect
 
 | What you see | What to do |

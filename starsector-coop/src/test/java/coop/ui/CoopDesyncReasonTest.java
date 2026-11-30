@@ -311,6 +311,22 @@ class CoopDesyncReasonTest {
                 classifyResume(CoopReconnectCoordinator.REASON_PARTNER_LEFT).sessionCause());
     }
 
+    /** Issue #112: the host's game restarted inside the window, so it has no session to give back. */
+    @Test
+    void noSessionToResumeIsAHostRestartNotALinkDrop() {
+        CoopDesyncReason reason = classifyResume(CoopReconnectCoordinator.REASON_HOST_REJECTED + ": "
+                + CoopReconnectCoordinator.REJECT_NO_SESSION);
+        assertEquals(CoopDesyncReason.Kind.SESSION, reason.kind());
+        assertEquals(CoopDesyncReason.SessionCause.HOST_RESTARTED, reason.sessionCause());
+        assertFalse(reason.retryable(), "the old session is gone; retrying it cannot work");
+        assertEquals(CoopDesyncReason.SessionCause.HOST_RESTARTED,
+                classifyResume(CoopReconnectCoordinator.REJECT_NO_SESSION).sessionCause(),
+                "the host's own marker line carries the bare text");
+        assertEquals(CoopDesyncReason.SessionCause.OTHER,
+                classifyResume(CoopReconnectCoordinator.REASON_HOST_REJECTED).sessionCause(),
+                "a reject with no text is still the catch-all");
+    }
+
     @Test
     void aPartnerWhoLeftOnPurposeIsNotOfferedARetry() {
         assertFalse(classifyResume(CoopReconnectCoordinator.REASON_PARTNER_LEFT).retryable(),

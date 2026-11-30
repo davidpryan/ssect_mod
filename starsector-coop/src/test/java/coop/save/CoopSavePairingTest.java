@@ -211,6 +211,75 @@ class CoopSavePairingTest {
                 "Ana"), "a mismatch already has its notice");
     }
 
+    // ---- issue #112: the host restarted, the guest did not -----------------------------------------
+
+    @Test
+    void aMatchedPairWithTheGuestADayOrMoreAheadIsAHostRestart() {
+        // Both last saved together on day 10; the host crashed and loaded it, the guest played on to 14.
+        CoopSavePairing.Stamp host = stamp("a", 10, 10);
+        CoopSavePairing.Stamp guest = stamp("a", 10, 14);
+        assertTrue(CoopSavePairing.hostRestartedBehindGuest(CoopSavePairing.Verdict.MATCHED, host, guest));
+        assertTrue(CoopSavePairing.hostRestartedBehindGuest(CoopSavePairing.Verdict.UNKNOWN,
+                CoopSavePairing.Stamp.none(10 * DAY), CoopSavePairing.Stamp.none(11 * DAY)),
+                "tagless saves can only be judged by their clocks, and these say the same thing");
+    }
+
+    @Test
+    void aHostRestartNeedsTheGuestAheadByAtLeastNotableGap() {
+        CoopSavePairing.Stamp host = new CoopSavePairing.Stamp("a", DAY, DAY);
+        assertFalse(CoopSavePairing.hostRestartedBehindGuest(CoopSavePairing.Verdict.MATCHED, host,
+                new CoopSavePairing.Stamp("a", DAY, DAY + CoopSavePairing.NOTABLE_GAP_MILLIS - 1L)),
+                "under a day is the reconciler's slack");
+        assertTrue(CoopSavePairing.hostRestartedBehindGuest(CoopSavePairing.Verdict.MATCHED, host,
+                new CoopSavePairing.Stamp("a", DAY, DAY + CoopSavePairing.NOTABLE_GAP_MILLIS)));
+        assertFalse(CoopSavePairing.hostRestartedBehindGuest(CoopSavePairing.Verdict.MATCHED,
+                stamp("a", 10, 14), stamp("a", 10, 10)), "the host ahead is the ordinary clock line");
+        assertFalse(CoopSavePairing.hostRestartedBehindGuest(CoopSavePairing.Verdict.HOST_OLDER,
+                stamp("a", 10, 10), stamp("b", 14, 14)), "a mismatch already has its own notice");
+        assertFalse(CoopSavePairing.hostRestartedBehindGuest(null, stamp("a", 10, 10), stamp("a", 10, 14)));
+        assertFalse(CoopSavePairing.hostRestartedBehindGuest(CoopSavePairing.Verdict.MATCHED, null,
+                stamp("a", 10, 14)));
+    }
+
+    @Test
+    void theGuestIsToldTheHostRestartedAndWhichSaveToLoad() {
+        CoopSavePairing.Stamp host = stamp("a", 10, 10);
+        CoopSavePairing.Stamp guest = stamp("a", 10, 14);
+        String named = CoopSavePairing.hostRestartedNotice(CoopSavePairing.Verdict.MATCHED, host, guest, false,
+                "Ana", DATES, "\"Kaz Alba\", level 12, day 10 (folder saves\\paired)");
+        assertTrue(named.startsWith("Co-op: Ana's game restarted from its save from day 10"), named);
+        assertTrue(named.contains("this game is 4 days ahead"), named);
+        assertTrue(named.contains("quit to the main menu and load your save \"Kaz Alba\""), named);
+        assertTrue(named.contains("folder saves\\paired"), named);
+        assertTrue(named.contains("If you carry on instead, the shared world, wallet and standings follow the"
+                + " host's save, while your own fleet keeps the ships and goods it has now"), named);
+
+        String unnamed = CoopSavePairing.hostRestartedNotice(CoopSavePairing.Verdict.MATCHED, host, guest,
+                false, "", DATES, "");
+        assertTrue(unnamed.startsWith("Co-op: The host's game restarted"), unnamed);
+        assertTrue(unnamed.contains("load your co-op save from day 10"), unnamed);
+    }
+
+    @Test
+    void theHostIsToldToAskThePartnerToLoadTheirSaveBeforeUnpausing() {
+        String text = CoopSavePairing.hostRestartedNotice(CoopSavePairing.Verdict.MATCHED,
+                stamp("a", 10, 10), stamp("a", 10, 11), true, "Ana", DATES, "ignored on the host");
+        assertTrue(text.startsWith("Co-op: Ana's game is 1 day ahead of yours."), text);
+        assertTrue(text.contains("Before you unpause, ask them to quit to the main menu and load their co-op"
+                + " save from day 10"), text);
+        assertFalse(text.contains("ignored on the host"), text);
+        assertTrue(CoopSavePairing.hostRestartedNotice(CoopSavePairing.Verdict.MATCHED, stamp("a", 10, 10),
+                stamp("a", 10, 11), true, null, DATES, "").startsWith("Co-op: your partner's game"));
+    }
+
+    @Test
+    void noHostRestartMeansNoHostRestartNotice() {
+        assertEquals("", CoopSavePairing.hostRestartedNotice(CoopSavePairing.Verdict.MATCHED,
+                stamp("a", 10, 10), stamp("a", 10, 10), false, "Ana", DATES, ""));
+        assertEquals("", CoopSavePairing.hostRestartedNotice(CoopSavePairing.Verdict.GUEST_OLDER,
+                stamp("b", 20, 20), stamp("a", 10, 30), false, "Ana", DATES, ""));
+    }
+
     // ---- the guest's paired save -----------------------------------------------------------------
 
     private static CoopSaveIndexSchema.Row row(String campaignId, String dir, long gameDay, long savedAt) {

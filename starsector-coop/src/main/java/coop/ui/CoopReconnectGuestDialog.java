@@ -15,6 +15,11 @@ import java.util.function.Supplier;
  */
 public final class CoopReconnectGuestDialog extends CoopReconnectDialogPlugin {
 
+    /** Issue #112: what to expect when the host's game crashed rather than its link. */
+    static final String CRASH_SENTENCE = "If the host's game crashed, keep this game running: the host"
+            + " comes back at its last save, this game connects to it by itself, and a message then"
+            + " says which save to load if yours is ahead.";
+
     private final String hostName;
 
     /**
@@ -37,7 +42,8 @@ public final class CoopReconnectGuestDialog extends CoopReconnectDialogPlugin {
     @Override
     String headline() {
         return "Connection to " + hostName + " lost. Reconnecting - your campaign is held until the"
-                + " link comes back, and the session picks up exactly where it stopped.";
+                + " link comes back, and the session picks up exactly where it stopped. "
+                + CRASH_SENTENCE;
     }
 
     @Override

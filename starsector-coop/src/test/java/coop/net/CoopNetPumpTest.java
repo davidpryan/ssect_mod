@@ -1720,6 +1720,51 @@ class CoopNetPumpTest {
         assertTrue(notices.isEmpty());
     }
 
+    /** Issue #112, host side: a matched pair whose guest kept running while this host restarted. */
+    @Test
+    void aHostThatRestartedBehindItsGuestIsToldToHaveThemLoadTheirSave() {
+        java.util.concurrent.atomic.AtomicReference<String> stored = new java.util.concurrent.atomic.AtomicReference<>("camp");
+        RecordingNetService service = new RecordingNetService(CoopConnectionRole.HOST);
+        CoopSessionState session = hostSessionReadyForSeedLock("session-a");
+        CoopNetPump pump = pumpForHostSeedLock(service, session, stored);
+        List<String> notices = new ArrayList<>();
+        pump.setSavePairingForTest(() -> new coop.save.CoopSavePairing.Stamp("pair", 10 * DAY, 10 * DAY),
+                notices::add);
+        pump.advance(0f);
+        service.inbound.add(CoopMessages.seedLockAck("session-a", 9L, 14100L, "fingerprint-host",
+                new coop.save.CoopSavePairing.Stamp("pair", 10 * DAY, 14 * DAY)));
+        pump.advance(0f);
+
+        assertEquals(coop.save.CoopSavePairing.Verdict.MATCHED, pump.lastSavePairingVerdictForTest(),
+                "the tags still match; the clocks are the only sign");
+        assertEquals(1, notices.size());
+        assertTrue(notices.get(0).contains("game is 4 days ahead of yours"), notices.get(0));
+        assertTrue(notices.get(0).contains("Before you unpause"), notices.get(0));
+        assertEquals(123456789L, session.seedLong(), "a warning, never a block");
+    }
+
+    /** Issue #112, guest side: this game kept running while the host restarted from its last save. */
+    @Test
+    void aGuestAheadOfARestartedHostIsToldWhichSaveToLoad() {
+        java.util.concurrent.atomic.AtomicReference<String> stored = new java.util.concurrent.atomic.AtomicReference<>("campaign-1");
+        RecordingNetService service = new RecordingNetService(CoopConnectionRole.GUEST);
+        CoopSessionState session = guestSessionReadyForSeedLock();
+        service.inbound.add(CoopMessages.seedLockRequest("session-a", 4L, 13000L, 123456789L, "coop-seed",
+                "fingerprint-host", "campaign-1", false,
+                new coop.save.CoopSavePairing.Stamp("pair", 10 * DAY, 10 * DAY)));
+        CoopNetPump pump = pumpForGuestSeedLock(service, session, stored, false, true, "fingerprint-host", () -> "");
+        List<String> notices = new ArrayList<>();
+        pump.setSavePairingForTest(() -> new coop.save.CoopSavePairing.Stamp("pair", 10 * DAY, 13 * DAY),
+                notices::add);
+
+        pump.advance(0f);
+
+        assertEquals(coop.save.CoopSavePairing.Verdict.MATCHED, pump.lastSavePairingVerdictForTest());
+        assertEquals(1, notices.size());
+        assertTrue(notices.get(0).contains("game restarted from its save from"), notices.get(0));
+        assertTrue(notices.get(0).contains("this game is 3 days ahead"), notices.get(0));
+    }
+
     @Test
     void aGuestBuildWithoutPairTagsIsNotJudged() {
         java.util.concurrent.atomic.AtomicReference<String> stored = new java.util.concurrent.atomic.AtomicReference<>("camp");

@@ -897,6 +897,16 @@ both games must use the same current build. Use disposable save copies for recov
 | AS6 | Copies of an old pair with known guest-only supplies and a refitted stored ship; recover while disconnected before the patched connection, as described above | recovered cargo/ship stays in the guest fleet; host baseline does not sum duplicate stock; redeposit arrives once with the refit intact; untouched backup retains the original locker |
 | AS7 | On a fresh current host before docking, inspect the Corvus station's entity market and economy lookup | entity has `corvus_abandoned_station_market`, economy lookup is null; record both build identities and evidence; this confirms the code-inspection diagnosis in game |
 
+After a game crash (#112). All CR checks below are **not run**. Use disposable save copies.
+
+| # | Check | Pass looks like |
+| --- | --- | --- |
+| CR-A | Pair saves together, play two or more game days, force quit the host; restart it and load its newest co-op save | the guest joins the new lobby by itself; after Start both screens show the host-restart message (guest: `game restarted from its save from`, naming the save to load; host: `Before you unpause`) |
+| CR-B | The guest follows the CR-A message: quit to the main menu and load the named save | it connects by itself; no save message; wallets and dates match |
+| CR-C | Repeat CR-A, but the guest carries on | play continues; the guest's clock waits for the host's; nothing crashes |
+| CR-D | Force quit and restart the host within the 60 s window | the guest never sees `The link is down and the session was released.`; its dialog reads `The host's game restarted, so the old co-op session is gone.` |
+| CR-E | While each reconnect countdown is up, read its headline | host: `If their game crashed, they start it again and load their co-op save`; guest: `If the host's game crashed, keep this game running`; after a window expires, the dialog names each role's next step |
+
 | # | Check | Pass looks like |
 | --- | --- | --- |
 | 1 | Full `gradlew clean test build` on a machine with the game | green, including the two new test classes |

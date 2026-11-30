@@ -15,6 +15,10 @@ import java.util.function.Supplier;
  */
 public final class CoopReconnectHostDialog extends CoopReconnectDialogPlugin {
 
+    /** Issue #112: what a guest whose game crashed does, and what ends this wait. */
+    static final String CRASH_SENTENCE = "If their game crashed, they start it again and load their"
+            + " co-op save; the wait ends as soon as they connect.";
+
     private final String guestName;
 
     /**
@@ -37,7 +41,7 @@ public final class CoopReconnectHostDialog extends CoopReconnectDialogPlugin {
     @Override
     String headline() {
         return guestName + " disconnected. The game is held while they reconnect - nothing in the"
-                + " sector advances until they are back or you end the session.";
+                + " sector advances until they are back or you end the session. " + CRASH_SENTENCE;
     }
 
     @Override

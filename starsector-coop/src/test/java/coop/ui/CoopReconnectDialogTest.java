@@ -37,6 +37,27 @@ class CoopReconnectDialogTest {
         assertTrue(plugin.bridgeTitle().contains("last reported in a battle"));
     }
 
+    /** Issue #112: each wait headline says what happens if the other game crashed. */
+    @Test
+    void bothHeadlinesCarryTheCrashSentence() {
+        CoopReconnectHostDialog host = new CoopReconnectHostDialog("Ana", () -> 60, () -> { }, () -> { });
+        RecordingDialog hostPanel = new RecordingDialog();
+        host.init(hostPanel.proxy());
+        assertTrue(hostPanel.text.paragraphs.get(0).endsWith("If their game crashed, they start it again and"
+                + " load their co-op save; the wait ends as soon as they connect."),
+                hostPanel.text.paragraphs.get(0));
+
+        CoopReconnectGuestDialog guest = new CoopReconnectGuestDialog("Ana", () -> 60, () -> { }, () -> { },
+                () -> "Ana was last reported in a battle.");
+        RecordingDialog guestPanel = new RecordingDialog();
+        guest.init(guestPanel.proxy());
+        String headline = guestPanel.text.paragraphs.get(0);
+        assertTrue(headline.contains("If the host's game crashed, keep this game running: the host comes back"
+                + " at its last save"), headline);
+        assertTrue(headline.indexOf("crashed") < headline.indexOf("last reported in a battle"),
+                "the known activity stays last: " + headline);
+    }
+
     @Test
     void theHostDialogWaitOptionExtendsTheHoldAndRefreshesTheCountdown() {
         AtomicLong now = new AtomicLong(1_000L);
