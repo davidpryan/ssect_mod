@@ -1532,12 +1532,27 @@ public final class CoopMessages {
     public static Message expeditionWarning(String sessionId, long seq, long sentAtMillis,
                                             String encodedSet, String crisis, String hostilities,
                                             String cells, String fleetTalk) {
+        return expeditionWarning(sessionId, seq, sentAtMillis, encodedSet, crisis, hostilities, cells,
+                fleetTalk, "");
+    }
+
+    /**
+     * The same message with the random distress calls the host rolled around the guest under
+     * {@code distressCalls} ({@code coop.ambient.CoopDistressBridge#encode}), so the guest's game shows
+     * them as its own. The empty string is the empty set; a message without the field reads as the
+     * empty string.
+     */
+    public static Message expeditionWarning(String sessionId, long seq, long sentAtMillis,
+                                            String encodedSet, String crisis, String hostilities,
+                                            String cells, String fleetTalk, String distressCalls) {
         return new Message(Type.EXPEDITION_WARNING, requireText(sessionId, "sessionId"), seq, sentAtMillis,
                 "{\"warnings\":\"" + escapeJson(encodedSet == null ? "" : encodedSet)
                         + "\",\"crisis\":\"" + escapeJson(crisis == null ? "" : crisis)
                         + "\",\"hostilities\":\"" + escapeJson(hostilities == null ? "" : hostilities)
                         + "\",\"cells\":\"" + escapeJson(cells == null ? "" : cells)
-                        + "\",\"fleetTalk\":\"" + escapeJson(fleetTalk == null ? "" : fleetTalk) + "\"}");
+                        + "\",\"fleetTalk\":\"" + escapeJson(fleetTalk == null ? "" : fleetTalk)
+                        + "\",\"distressCalls\":\"" + escapeJson(distressCalls == null ? "" : distressCalls)
+                        + "\"}");
     }
 
     /**

@@ -140,7 +140,7 @@ public class NearbyEventsEvent extends BaseEventPlugin implements RouteFleetSpaw
 	}
 	
 	protected void maybeSpawnDerelictShip() {
-		// COOP FORK (0.98.5a-RC5): only the host rolls floating wrecks. Distress-call logic is unchanged.
+		// COOP FORK (0.98.5a-RC5): only the host rolls floating wrecks. Distress calls: see maybeSpawnDistressCall.
 		if (coop.ambient.CoopWreckBridge.isGuestMode()) return;
 		CampaignFleetAPI playerFleet = Global.getSector().getPlayerFleet();
 		coopTrySpawnDerelictNear(playerFleet);
@@ -228,9 +228,29 @@ public class NearbyEventsEvent extends BaseEventPlugin implements RouteFleetSpaw
 	}
 	
 	protected void maybeSpawnDistressCall() {
+		// COOP FORK (#93): only the host rolls distress calls. The guest has no route manager, so a call
+		// it rolled had no fleet behind it. The host rolls the native body around its player, then around
+		// the guest's mirror in hyperspace; the shared skip timers keep a system both players are near to
+		// one roll, and one call per system. A guest call is recorded for the guest, not added as host intel.
+		if (coop.ambient.CoopWreckBridge.isGuestMode()) return;
 		CampaignFleetAPI playerFleet = Global.getSector().getPlayerFleet();
-		if (!playerFleet.isInHyperspace()) return;
-		if (playerFleet.isInHyperspaceTransition()) return;
+		coopTrySpawnDistressCallNear(playerFleet, false);
+		SectorEntityToken presence = coop.presence.CoopPresenceRegistry.getForFork("NearbyEventsEvent");
+		if (presence instanceof CampaignFleetAPI && presence != playerFleet) {
+			coopTrySpawnDistressCallNear((CampaignFleetAPI) presence, true);
+		}
+	}
+
+	/**
+	 * COOP FORK (#93): the native roll/body with an explicit anchor. For the guest's anchor only the two
+	 * fleet-only kinds are picked (a ship in distress, a pirate ambush): their fleets reach the guest
+	 * through NPC replication and fleet talk, while the in-system derelict of the other two kinds is not
+	 * replicated to the guest. Returns the system the call comes from, or null when none was rolled.
+	 */
+	public StarSystemAPI coopTrySpawnDistressCallNear(CampaignFleetAPI playerFleet, boolean forGuest) {
+		if (coop.ambient.CoopWreckBridge.isGuestMode() || playerFleet == null) return null;
+		if (!playerFleet.isInHyperspace()) return null;
+		if (playerFleet.isInHyperspaceTransition()) return null;
 		
 		WeightedRandomPicker<StarSystemAPI> systems = new WeightedRandomPicker<StarSystemAPI>();
 		OUTER: for (StarSystemAPI system : Misc.getNearbyStarSystems(playerFleet, Global.getSettings().getFloat("distressCallEventRangeLY"))) {
@@ -268,11 +288,11 @@ public class NearbyEventsEvent extends BaseEventPlugin implements RouteFleetSpaw
 		
 		float p = systems.getItems().size() * DISTRESS_PROB_PER_SYSTEM;
 		if (p > DISTRESS_MAX_PROB) p = DISTRESS_MAX_PROB;
-		if ((float) Math.random() >= p && !TEST_MODE) return;
+		if ((float) Math.random() >= p && !TEST_MODE) return null;
 		
 		
 		StarSystemAPI system = systems.pick();
-		if (system == null) return;
+		if (system == null) return null;
 		
 		skipForDistressCalls.set(system.getId(), DISTRESS_REPEAT_TIMEOUT);
 		
@@ -280,12 +300,12 @@ public class NearbyEventsEvent extends BaseEventPlugin implements RouteFleetSpaw
 		WeightedRandomPicker<DistressEventType> picker = new WeightedRandomPicker<DistressEventType>();
 		picker.add(DistressEventType.NORMAL, 10f);
 		picker.add(DistressEventType.PIRATE_AMBUSH, 10f);
-		picker.add(DistressEventType.PIRATE_AMBUSH_TRAP, 10f);
-		picker.add(DistressEventType.DERELICT_SHIP, 10f);
+		if (!forGuest) picker.add(DistressEventType.PIRATE_AMBUSH_TRAP, 10f); // COOP FORK (#93)
+		if (!forGuest) picker.add(DistressEventType.DERELICT_SHIP, 10f); // COOP FORK (#93)
 
 		DistressEventType type = picker.pick();
 		//if (TEST_MODE) type = DistressEventType.PIRATE_AMBUSH;
-		if (TEST_MODE) type = DistressEventType.DERELICT_SHIP;
+		if (TEST_MODE && !forGuest) type = DistressEventType.DERELICT_SHIP; // COOP FORK (#93): && !forGuest
 		
 		if (type == DistressEventType.NORMAL) {
 			generateDistressCallNormal(system);
@@ -303,8 +323,14 @@ public class NearbyEventsEvent extends BaseEventPlugin implements RouteFleetSpaw
 //		message.getSection1().addPara("There's no additional information, but that's not surprising - a typical fleet doesn't carry the equipment to broadcast a full-fledged data stream into hyperspace.");
 //		FleetLog.addToLog(message, null);
 		
+		// COOP FORK (#93): the guest's call goes to the guest's intel, not the host's.
+		if (forGuest) {
+			coop.ambient.CoopDistressBridge.recordGuestCall(system.getId());
+			return system;
+		}
 		DistressCallIntel intel = new DistressCallIntel(system);
 		Global.getSector().getIntelManager().addIntel(intel);
+		return system;
 	}
 	
 	protected void generateDistressDerelictShip(StarSystemAPI system) {
