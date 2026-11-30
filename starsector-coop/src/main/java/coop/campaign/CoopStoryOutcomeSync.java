@@ -13,7 +13,10 @@ import java.util.Objects;
 
 import com.fs.starfarer.api.Global;
 import com.fs.starfarer.api.campaign.SectorAPI;
+import com.fs.starfarer.api.campaign.econ.MarketAPI;
 import com.fs.starfarer.api.campaign.rules.MemoryAPI;
+import com.fs.starfarer.api.characters.ImportantPeopleAPI;
+import com.fs.starfarer.api.characters.PersonAPI;
 
 import coop.campaign.CoopStoryOutcomes.Change;
 import coop.campaign.CoopStoryOutcomes.Family;
@@ -76,6 +79,16 @@ public final class CoopStoryOutcomeSync {
         void set(Scope scope, String key, Object value, float expireDays);
 
         void unset(Scope scope, String key);
+
+        /**
+         * Whether the memory a key lives in exists here: always for sector and character memory;
+         * for a market or person key (#43), whether this game has that market or person. A change
+         * for a holder this game lacks is refused, so it is neither recorded as written nor
+         * answered with "absent".
+         */
+        default boolean holds(Scope scope, String key) {
+            return true;
+        }
     }
 
     /** What became of a received change. */
@@ -208,7 +221,8 @@ public final class CoopStoryOutcomeSync {
      * {@link #answer(Change)}.
      */
     public Decision receive(Change change, boolean host) {
-        if (change == null || !CoopStoryOutcomes.allowed(change.scope(), change.key())) {
+        if (change == null || !CoopStoryOutcomes.allowed(change.scope(), change.key())
+                || !engine.holds(change.scope(), change.key())) {
             return Decision.REFUSED;
         }
         String current = readValue(change.scope(), change.key());
@@ -369,52 +383,129 @@ public final class CoopStoryOutcomeSync {
         return new Engine() {
             @Override
             public Collection<String> keys(Scope scope) {
+                if (scope.held()) {
+                    return heldKeys(scope);
+                }
                 MemoryAPI memory = memory(scope);
                 return memory == null ? List.of() : memory.getKeys();
             }
 
             @Override
             public Object get(Scope scope, String key) {
-                MemoryAPI memory = memory(scope);
-                return memory == null ? null : memory.get(key);
+                MemoryAPI memory = memory(scope, key);
+                return memory == null ? null : memory.get(local(scope, key));
             }
 
             @Override
             public float expire(Scope scope, String key) {
-                MemoryAPI memory = memory(scope);
-                return memory == null ? 0f : memory.getExpire(key);
+                MemoryAPI memory = memory(scope, key);
+                return memory == null ? 0f : memory.getExpire(local(scope, key));
             }
 
             @Override
             public void set(Scope scope, String key, Object value, float expireDays) {
-                MemoryAPI memory = memory(scope);
+                MemoryAPI memory = memory(scope, key);
                 if (memory == null) {
                     return;
                 }
                 if (expireDays > 0f) {
-                    memory.set(key, value, expireDays);
+                    memory.set(local(scope, key), value, expireDays);
                 } else {
-                    memory.set(key, value);
+                    memory.set(local(scope, key), value);
                 }
             }
 
             @Override
             public void unset(Scope scope, String key) {
-                MemoryAPI memory = memory(scope);
+                MemoryAPI memory = memory(scope, key);
                 if (memory != null) {
-                    memory.unset(key);
+                    memory.unset(local(scope, key));
                 }
+            }
+
+            @Override
+            public boolean holds(Scope scope, String key) {
+                return !scope.held() || memory(scope, key) != null;
             }
         };
     }
 
-    /** Sector memory or character memory, or null outside a campaign. */
+    /** The key inside its memory: the part after the holder id for a market or person key. */
+    private static String local(Scope scope, String key) {
+        return scope.held() ? CoopStoryOutcomes.memoryKey(key) : key;
+    }
+
+    /** The memory a key lives in: sector, character, or the named market's or person's (#43). */
+    static MemoryAPI memory(Scope scope, String key) {
+        if (!scope.held()) {
+            return memory(scope);
+        }
+        String holder = CoopStoryOutcomes.holderId(key);
+        SectorAPI sector = Global.getSector();
+        if (holder == null || sector == null) {
+            return null;
+        }
+        if (scope == Scope.MARKET) {
+            MarketAPI market = sector.getEconomy() == null ? null : sector.getEconomy().getMarket(holder);
+            return market == null ? null : market.getMemoryWithoutUpdate();
+        }
+        ImportantPeopleAPI people = sector.getImportantPeople();
+        PersonAPI person = people == null ? null : people.getPerson(holder);
+        return person == null ? null : person.getMemoryWithoutUpdate();
+    }
+
+    /**
+     * Every story-family key on the economy's markets or on important people, as
+     * {@code <holder id>:<$key>}. Filtered here, so a poll does not build a list of every key of
+     * every market.
+     */
+    static List<String> heldKeys(Scope scope) {
+        List<String> out = new ArrayList<>();
+        SectorAPI sector = Global.getSector();
+        if (sector == null) {
+            return out;
+        }
+        if (scope == Scope.MARKET) {
+            if (sector.getEconomy() == null) {
+                return out;
+            }
+            for (MarketAPI market : sector.getEconomy().getMarketsCopy()) {
+                if (market != null && market.getId() != null) {
+                    addHeld(out, market.getId(), market.getMemoryWithoutUpdate());
+                }
+            }
+        } else if (sector.getImportantPeople() != null) {
+            for (ImportantPeopleAPI.PersonDataAPI data : sector.getImportantPeople().getPeopleCopy()) {
+                PersonAPI person = data == null ? null : data.getPerson();
+                if (person != null && person.getId() != null) {
+                    addHeld(out, person.getId(), person.getMemoryWithoutUpdate());
+                }
+            }
+        }
+        return out;
+    }
+
+    private static void addHeld(List<String> out, String holder, MemoryAPI memory) {
+        if (memory == null || holder.contains("$")) {
+            return;
+        }
+        for (String key : memory.getKeys()) {
+            if (key != null && CoopStoryOutcomes.familyOf(Scope.GLOBAL, key) != null) {
+                out.add(CoopStoryOutcomes.heldKey(holder, key));
+            }
+        }
+    }
+
+    /** Sector memory or character memory, or null outside a campaign (or for a held scope). */
     static MemoryAPI memory(Scope scope) {
         SectorAPI sector = Global.getSector();
         if (sector == null) {
             return null;
         }
-        return scope == Scope.GLOBAL ? sector.getMemoryWithoutUpdate()
-                : sector.getPlayerMemoryWithoutUpdate();
+        return switch (scope) {
+            case GLOBAL -> sector.getMemoryWithoutUpdate();
+            case PLAYER -> sector.getPlayerMemoryWithoutUpdate();
+            case MARKET, PERSON -> null;
+        };
     }
 }

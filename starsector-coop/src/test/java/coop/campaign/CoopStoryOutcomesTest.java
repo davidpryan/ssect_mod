@@ -80,6 +80,35 @@ class CoopStoryOutcomesTest {
     }
 
     @Test
+    void marketAndPersonMemoryShareOnlyStoryFamilyKeys() {
+        assertTrue(CoopStoryOutcomes.allowed(Scope.MARKET, "chicomoztoc:$affk_bombardedColony"));
+        assertTrue(CoopStoryOutcomes.allowed(Scope.PERSON, "kanta:$gaATG_talkToKanta"));
+        assertEquals("affk", CoopStoryOutcomes.familyOf(Scope.MARKET, "chicomoztoc:$affk_completed").id());
+        // Never a running mission's own state, never a non-story key, never a malformed key.
+        assertFalse(CoopStoryOutcomes.allowed(Scope.MARKET, "chicomoztoc:$affk_ref"));
+        assertFalse(CoopStoryOutcomes.allowed(Scope.MARKET, "chicomoztoc:$affk_inProgress"));
+        assertFalse(CoopStoryOutcomes.allowed(Scope.MARKET, "chicomoztoc:$tradeDisrupted"));
+        assertFalse(CoopStoryOutcomes.allowed(Scope.MARKET, "$affk_completed"), "no holder");
+        assertFalse(CoopStoryOutcomes.allowed(Scope.MARKET, ":$affk_completed"), "empty holder");
+        assertFalse(CoopStoryOutcomes.allowed(Scope.PERSON, "kanta:$didKantasDenIntro"),
+                "a sector-only key in a person's memory is not that outcome");
+        assertNull(CoopStoryOutcomes.familyOf(Scope.PLAYER, "$affk_completed"));
+    }
+
+    @Test
+    void aHeldKeyRoundTripsThroughItsEntityIdWithAColonInItsHolder() {
+        String key = CoopStoryOutcomes.heldKey("market:odd_id", "$pk_completed");
+        assertEquals("market:odd_id", CoopStoryOutcomes.holderId(key));
+        assertEquals("$pk_completed", CoopStoryOutcomes.memoryKey(key));
+        CoopStoryOutcomes.Ref ref = CoopStoryOutcomes.parseEntityId(CoopStoryOutcomes.entityId(Scope.MARKET, key));
+        assertEquals(Scope.MARKET, ref.scope());
+        assertEquals(key, ref.key());
+        CoopStoryOutcomes.Change change = CoopStoryOutcomes.Change.decode(
+                CoopStoryOutcomes.entityId(Scope.PERSON, "baird:$gaKA_x"), "-|b:true|0");
+        assertEquals(Scope.PERSON, change.scope());
+    }
+
+    @Test
     void everyListedKeyIsAllowedAndNoKeyBelongsToTwoMissions() {
         for (String key : CoopStoryOutcomes.GLOBAL_KEYS) {
             assertTrue(CoopStoryOutcomes.allowed(Scope.GLOBAL, key), key);

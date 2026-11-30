@@ -1460,6 +1460,7 @@ public final class CoopAgentCommands {
         out.put("blockingScreenOpen", blockingScreenOpen);
         if (role == CoopConnectionRole.HOST && coordinator != null) {
             out.put("hostIntent", coordinator.hostPauseIntent());
+            out.put("hostScreenIntent", coordinator.hostScreenPauseIntent());
             out.put("guestIntent", coordinator.guestKeyPauseIntent() || coordinator.guestScreenPauseIntent());
             out.put("guestKeyIntent", coordinator.guestKeyPauseIntent());
             out.put("guestScreenIntent", coordinator.guestScreenPauseIntent());
