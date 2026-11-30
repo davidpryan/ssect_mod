@@ -1771,6 +1771,7 @@ in a game.
 | ST7 | Kanta's protection lost on either game | the partner loses it too (`-> -`) |
 | ST8 | Save and reload both games after ST2-ST4, then reconnect | the outcomes are still on both games; reconnecting sends a baseline with no new writes |
 | ST9 | Play The Usurpers (Sindrian Diktat) through in co-op with both players | note every scene where the two games disagree; the `$sdtu` keys reach the partner once the mission ends |
+| ST10 | (#43) The guest finishes A Favor for Kanta (or any story mission that sets `$market.<prefix>` or `$person.<prefix>` keys); then the host opens that market's and that person's dialog | host log `Coop applied STORY_FLAG market.<marketId>:$affk_...` (or `person.<id>:$...`) once the mission has ended on the guest, never while it runs; the host's dialog there treats it as done; no `STORY_FLAG` for a market the host lacks |
 | ST10 | Cut the link (stay inside the reconnect grace); the guest gains Kanta's protection at Kanta's Den; restore the link (#20) | after the resume the host log applies `player.$kantaProtection b:false -> b:true` (or `- -> b:true`); the guest still has the protection; no `STORY_FLAG` is logged as sent while the link was down |
 | ST11 | ST5, with the link cut and restored inside the grace after the guest finishes and before the host does (#62) | when the host's run ends its log has `Coop STORY_FLAG unparked` for the guest's keys, applied or answered once |
 Every Coop Options setting in the settings file (issue #147). The host's session-rule changes on the
