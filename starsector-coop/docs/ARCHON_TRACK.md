@@ -67,6 +67,7 @@ still owed, and it has not yet been played Mac to Windows over the internet.
 | Support fleets for both players: a guest's resupply fleet or task force is carried out once on the host's game; every support fleet shows on both intel screens; it follows whoever last told it to, resupplies whoever talks to it, and takes follow, hold, extend and go-home orders from either player (issue #50) | `coop.campaign.CoopSupportFleets` (+ `Entry`, `Record`, `HostLive`, `GuestLive`), `CoopPartnerSupportFleetIntel` (host), `CoopRemoteSupportFleetIntel` (guest), `COLONY_MGMT` field `sfleet`, host policy `coop.guestSupportFleets` | on (Archon mode) |
 | Guardians beaten and landmarks repaired count on both games: a salvage site's beaten guardians, the repaired hypershunt and the opened cryosleeper (and the colony bonuses they give), so nobody fights the same guardians or pays the repair twice | skeleton poll in `CoopCampaignReplicator`, `WORLD_DELTA` kind `SITE_STATE` | always in a session |
 | NPC fleets talk to the guest as they do to the host: ships in distress, distress-call responders (the guest's own call included) and scavengers; helping a ship or taking a responder's help ends it on the host too | `coop.fleet.CoopFleetTalk`, an optional `fleetTalk` field on `EXPEDITION_WARNING`, guest outcomes as `WORLD_DELTA` kind `FLEET_TALK` | always in a session |
+| Random distress calls for a guest flying alone: the host's game also rolls vanilla's distress call around the guest in hyperspace, with its own timers and one call per system; the guest gets the "Distress Call" entry and finds a ship in distress or a pirate ambush there (#93) | `NearbyEventsEvent` fork + `coop.ambient.CoopDistressBridge`, `coop.campaign.CoopGuestDistressCalls`, an optional `distressCalls` field on `EXPEDITION_WARNING` | always in a session |
 | Shared abandoned-station storage, including Corvus, Yma and Mairaath (#111) | `coop.campaign.CoopMarketLookup`, used by the market replicator and storage-unlock adapter | always in a session |
 
 Everything already shared stays as shipped: planets, colonies and raids, station storage (also how
@@ -1443,6 +1444,16 @@ jars; not yet run in a game.
 | ST2 | Guest alone defeats a hostile market's orbital station | the host's colony screen for that market shows the station industry disrupted for about the same days as the guest's; host log `Coop partner's station kill market:<id> -> DISRUPTED`; the station fleet is still there on both maps |
 | ST3 | Host alone destroys a Remnant nexus, then defeats another market's orbital station | the guest's map loses the nexus and the guest's colony screen shows that station disrupted; guest log `Coop partner's station kill ... -> DESPAWNED` / `DISRUPTED`, no report back from the guest |
 | ST4 | After ST2, let the disruption end and the guest defeats the same station again | a second `DISRUPTED` on the host; no `DISRUPTED` for a report that arrives while the station is still down (`ALREADY_DOWN`) |
+
+Random distress calls for the guest (#93, 2026-11-29). Compiled and unit-tested against the public 0.98a
+API source with shims only (no RC9 jars in that container); not yet run against the RC9 jars or in a game.
+
+| # | Check | Pass looks like |
+| --- | --- | --- |
+| DC1 | Host parks in a system; the guest flies alone through hyperspace past quiet, unclaimed systems (no markets) for a few months of game time ("let time pass") | the guest gets "Distress Call" entries at roughly a solo player's rate; each one has a host log line `[COOP-FORK] distress call rolled for the guest: <system>` and a guest log line `Coop showed the host's distress call from <system>`; the host's own intel gets none of them |
+| DC2 | The guest flies to a call's system | a ship in distress or pirates wait at its inner jump point on both games' maps; a ship in distress gives the guest the distress talk (as GS5) and, after the guest's fuel sale, the host's log has `Coop FLEET_TALK undistress`; the guest's entry turns "Investigated" on arrival |
+| DC3 | After DC1 delivered a call, save the pair, quit both, load and reconnect | the guest's intel shows that call once, not twice |
+| DC4 | Both players fly together in hyperspace for a few months | calls come at about the solo rate, not double; no system gives two calls within 90 days |
 
 Test runner fixes after the first Mac run, and the game side of the expanded run (2026-11-29, issues
 #59, #104, #105, #106). Compiled and unit-tested against the RC9 game jars; not yet run in a game.

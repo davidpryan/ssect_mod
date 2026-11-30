@@ -1855,10 +1855,20 @@ the wire as `Float.toString` and back exactly. Two real gaps, both fixed:
   `$distressResponse` and `$isScavenger` host to guest on `EXPEDITION_WARNING`'s `fleetTalk`
   field, the guest's `undistress`, `crew` and `unrespond` back as `WORLD_DELTA(FLEET_TALK)`).
   Left open as issues: the guest's own random distress calls (`NearbyEventsEvent` rolls around the
-  host only), stations the guest destroys, and a hidden base the guest destroys coming back.
+  host only; done in #93, below), stations the guest destroys, and a hidden base the guest destroys coming back.
   Already covered: derelicts and salvage, gates, comm relays, survey data, storms and the abyss,
   sensor ghosts, bounties and missions, mercenaries, administrators, abandoned station storage.
   Live checks GS1 to GS7.
+- The guest's own random distress calls (#93, 2026-11-29). The `NearbyEventsEvent` fork returns on
+  the guest (its calls had no fleet: no route manager) and the host rolls the native body around its
+  player and then around the guest's mirror in hyperspace, sharing the event's interval and per-system
+  skip timers, so a system both are near is considered once. Decided: always roll for the guest, not
+  only when it is far from the host as the wreck roll does, because the shared timers already keep the
+  overlap to one roll; and pick only the two fleet-only kinds for the guest (ship in distress, pirate
+  ambush), since in-system wrecks are not replicated. The call is recorded in host sector memory
+  (`coop.ambient.CoopDistressBridge`), carried on `EXPEDITION_WARNING`'s `distressCalls` field and
+  shown once as vanilla's `DistressCallIntel` by `coop.campaign.CoopGuestDistressCalls`; the
+  outcome already runs once on the host through `CoopFleetTalk`. Live checks DC1 to DC4.
 
 ## Phase 17: Fleet Wipe — Harden the Vanilla Respawn for Coop
 

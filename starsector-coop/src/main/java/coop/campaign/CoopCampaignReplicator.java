@@ -493,6 +493,14 @@ public final class CoopCampaignReplicator
     private java.util.function.Supplier<Map<String, String>> fleetTalkSource =
             () -> coop.fleet.CoopFleetTalk.captureHost(Global.getSector());
     private Map<String, String> desiredFleetTalk = Map.of();
+    // The random distress calls the host rolled around the guest (#93, coop.ambient.CoopDistressBridge),
+    // on the same message. Host: the last good read of the record. Guest: the last record received.
+    private String hostDistressCalls = "";
+    private java.util.function.Supplier<String> distressCallsSource =
+            coop.ambient.CoopDistressBridge::captureHost;
+    private String desiredDistressCalls = "";
+    private java.util.function.Function<SectorAPI, CoopGuestDistressCalls.World> distressCallsWorld =
+            CoopGuestDistressCalls.SectorWorld::new;
     private boolean hostilitiesShownThisSession;
     private java.util.function.Function<IntelManagerAPI, CoopHostilities.World> hostilitiesWorld =
             CoopHostilities.SectorWorld::new;
@@ -774,6 +782,8 @@ public final class CoopCampaignReplicator
         hostCells = List.of();
         hostFleetTalk = Map.of();
         desiredFleetTalk = Map.of();
+        hostDistressCalls = "";
+        desiredDistressCalls = "";
         hostilitiesShownThisSession = false;
         // The shared bounties are coop-owned intel too, and a solo load must not show them.
         clearMirroredBounties(sector);
@@ -5183,7 +5193,8 @@ public final class CoopCampaignReplicator
         String hash = CoopExpeditionWarning.setHash(warnings) + "|" + CoopCrisisMeter.hashOf(crisisBlob)
                 + "|" + CoopHostilities.setHash(hostHostilities)
                 + "|" + CoopPatherCells.setHash(hostCells)
-                + "|" + coop.fleet.CoopFleetTalk.setHash(hostFleetTalk);
+                + "|" + coop.fleet.CoopFleetTalk.setHash(hostFleetTalk)
+                + "|" + hostDistressCalls;
         if (hash.equals(lastWarningSetHash)) {
             return;
         }
@@ -5191,12 +5202,13 @@ public final class CoopCampaignReplicator
         send(CoopMessages.expeditionWarning(session.sessionId(), service.nextSeq(), nowMillis,
                 CoopExpeditionWarning.encodeSet(warnings), crisisBlob,
                 CoopHostilities.encodeSet(hostHostilities), CoopPatherCells.encodeSet(hostCells),
-                coop.fleet.CoopFleetTalk.encodeSet(hostFleetTalk)));
+                coop.fleet.CoopFleetTalk.encodeSet(hostFleetTalk), hostDistressCalls));
         CoopLog.info(CoopCampaignReplicator.class,
                 "Coop sent EXPEDITION_WARNING warnings=" + warnings.size()
                         + " crisisMeter=" + (crisisBlob.isEmpty() ? "none" : "yes")
                         + " wars=" + hostHostilities.size() + " patherCells=" + hostCells.size()
-                        + " talkingFleets=" + hostFleetTalk.size());
+                        + " talkingFleets=" + hostFleetTalk.size()
+                        + " guestDistressCalls=" + coop.ambient.CoopDistressBridge.decode(hostDistressCalls).size());
     }
 
     /** Host: this poll's NPC wars and Pather cells; a read that fails keeps the last one. */
@@ -5213,6 +5225,26 @@ public final class CoopCampaignReplicator
         if (talk != null) {
             hostFleetTalk = Map.copyOf(talk);
         }
+        try {
+            String calls = distressCallsSource.get();
+            if (calls != null) {
+                hostDistressCalls = calls;
+            }
+        } catch (RuntimeException | LinkageError ex) {
+            CoopLog.warn(CoopCampaignReplicator.class, "Failed to read the guest's distress calls", ex);
+        }
+    }
+
+    /** Test seams: where the host reads the guest's distress calls, and what the guest's reconcile writes to. */
+    public void setDistressCallSeams(java.util.function.Supplier<String> source,
+                                     java.util.function.Function<SectorAPI, CoopGuestDistressCalls.World> world) {
+        this.distressCallsSource = source == null ? coop.ambient.CoopDistressBridge::captureHost : source;
+        this.distressCallsWorld = world == null ? CoopGuestDistressCalls.SectorWorld::new : world;
+    }
+
+    /** Diagnostic seam: the distress-call record the guest's game follows. */
+    public String desiredDistressCalls() {
+        return desiredDistressCalls;
     }
 
     /**
@@ -5379,6 +5411,19 @@ public final class CoopCampaignReplicator
         } catch (RuntimeException | LinkageError ex) {
             CoopLog.warn(CoopCampaignReplicator.class, "Failed to copy the host's fleet talk flags", ex);
         }
+        try {
+            SectorAPI sector = Global.getSector();
+            CoopGuestDistressCalls.World world = sector == null ? null : distressCallsWorld.apply(sector);
+            if (world != null) {
+                int shown = CoopGuestDistressCalls.apply(world, desiredDistressCalls);
+                if (shown > 0) {
+                    CoopLog.info(CoopCampaignReplicator.class, "Coop showed " + shown
+                            + " distress call(s) the host rolled for this fleet");
+                }
+            }
+        } catch (RuntimeException | LinkageError ex) {
+            CoopLog.warn(CoopCampaignReplicator.class, "Failed to show the host's distress calls", ex);
+        }
     }
 
     /**
@@ -5411,6 +5456,7 @@ public final class CoopCampaignReplicator
         } catch (IllegalArgumentException ex) {
             CoopLog.warn(CoopCampaignReplicator.class, "Dropped a malformed set of the host's talking fleets", ex);
         }
+        desiredDistressCalls = CoopMessages.optionalPayloadString(message, "distressCalls", "");
         desiredWarningsReceived = true;
         // Reconcile on the very next tick rather than waiting out the low-rate interval.
         nextWarningReconcileAtMillis = 0L;
