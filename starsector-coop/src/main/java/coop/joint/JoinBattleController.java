@@ -40,6 +40,9 @@ public final class JoinBattleController {
     /** The release request still on its way, -1 when none: until it lands the old ship is not tracked. */
     private long releaseSeq = -1L;
     private String loggedUnavailable = "";
+    /** Issue #47: the reasons this player has been told in the feed already, so repeat battles stay quiet. */
+    private final java.util.Set<String> noticed = new java.util.HashSet<>();
+    private java.util.function.Consumer<String> notifier = text -> coop.ui.CoopFeed.post(text, null);
     private JoinBattleDialog current;
     /** Issue #116: false while the link to the fighting machine is down; the prompt stays shut. */
     private boolean linkLive = true;
@@ -89,6 +92,7 @@ public final class JoinBattleController {
                         : info == null ? "the fighting machine sent no join line"
                         : JoinBattleWire.ccRefusal(info.state(), fighterName())));
             }
+            maybeNotifyUnavailable(id);
             switch (action) {
                 case REQUEST -> {
                     current = new JoinBattleDialog(this, clock);
@@ -108,6 +112,43 @@ public final class JoinBattleController {
         } catch (RuntimeException | LinkageError ex) {
             CoopLog.warn(JoinBattleController.class, "Coop join tick failed", ex);
         }
+    }
+
+    /**
+     * Issue #47: the waiting player hears once, in the feed, why they cannot take a ship in the
+     * partner's battle. Only for a reason the fighting machine reported (not a missing line), never
+     * when this player turned the prompt off, and once per reason for the life of the game.
+     */
+    private void maybeNotifyUnavailable(String id) {
+        JoinBattleWire.Info info = view.info();
+        if (id.isEmpty() || !offer.unavailable() || info == null || !enabled()) {
+            return;
+        }
+        String text = unavailableNotice(info.state(), fighterName());
+        if (text.isEmpty() || !noticed.add(text)) {
+            return;
+        }
+        try {
+            notifier.accept(text);
+        } catch (RuntimeException | LinkageError ex) {
+            CoopLog.warn(JoinBattleController.class, "Coop join: could not post the no-join notice", ex);
+        }
+    }
+
+    /** "Coop: you can't fly a ship in Sam's battle: Sam's Cooperative Combat has no player 2 keys set." */
+    static String unavailableNotice(JoinBattleWire.CcState state, String fighterName) {
+        String why = JoinBattleWire.ccRefusal(state, fighterName);
+        if (why.isEmpty()) {
+            return "";
+        }
+        String fighter = fighterName == null || fighterName.isBlank() ? "your partner" : fighterName.trim();
+        String whose = fighter.equals("Your partner") || fighter.equals("your partner") ? "your partner's" : fighter + "'s";
+        return "Coop: you can't fly a ship in " + whose + " battle: " + why + ".";
+    }
+
+    /** For tests: where the no-join notice goes instead of the campaign feed. */
+    void setNotifier(java.util.function.Consumer<String> notifier) {
+        this.notifier = notifier == null ? text -> { } : notifier;
     }
 
     /** True when the ship this player flew is gone and they fly nothing now (consumed once). */

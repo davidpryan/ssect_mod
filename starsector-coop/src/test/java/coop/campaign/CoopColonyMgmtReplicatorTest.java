@@ -661,7 +661,9 @@ class CoopColonyMgmtReplicatorTest {
     private static List<CoopMessages.Message> of(RecordingNetService service, CoopMessages.Type type) {
         List<CoopMessages.Message> found = new ArrayList<>();
         for (CoopMessages.Message message : service.sent) {
-            if (message.type() == type) {
+            // Fork issue #14: a colony growth report rides COLONY_MGMT too but is not a colony edit.
+            if (message.type() == type && !message.payloadJson().contains(
+                    "\"" + CoopMessages.COLONY_GROWTH_FIELD + "\"")) {
                 found.add(message);
             }
         }
