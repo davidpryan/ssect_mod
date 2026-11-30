@@ -989,6 +989,24 @@ public class CoopNetService {
         }
     }
 
+    /**
+     * Session end for the outbound queues: drops everything still queued for the session that just
+     * ended except connection-scoped control. Grants are reported to the discard listener exactly as
+     * {@link #discardOutboundCreditsGrants()} does; the reliable one-shots among the rest are counted
+     * for the caller's loss line. See {@link CoopPeerLink#discardSessionOutbound}.
+     *
+     * @return how many of each reliable non-grant type were dropped unsent; empty when none were
+     */
+    public java.util.Map<CoopMessages.Type, Integer> discardOutboundSessionTraffic(String cause) {
+        synchronized (lifecycleLock) {
+            java.util.Map<CoopMessages.Type, Integer> counts = new java.util.LinkedHashMap<>();
+            for (CoopPeerLink peer : peers) {
+                mergeCounts(counts, peer.discardSessionOutbound(cause));
+            }
+            return counts;
+        }
+    }
+
     // ---- 0.1.1 reliable delivery ------------------------------------------------------------------
     //
     // The queue is not the whole story: a reliable one-shot written in full into a socket that then
