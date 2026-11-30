@@ -8,6 +8,7 @@ import com.fs.starfarer.api.campaign.CommDirectoryEntryAPI;
 import com.fs.starfarer.api.campaign.FactionAPI;
 import com.fs.starfarer.api.campaign.PlayerMarketTransaction;
 import com.fs.starfarer.api.campaign.CampaignClockAPI;
+import com.fs.starfarer.api.campaign.CampaignEventListener;
 import com.fs.starfarer.api.campaign.CampaignFleetAPI;
 import com.fs.starfarer.api.campaign.CustomCampaignEntityAPI;
 import com.fs.starfarer.api.campaign.FleetDataAPI;
@@ -185,6 +186,8 @@ public final class CoopCampaignReplicator
     private final CoopMissionBoardSync missionBoard = new CoopMissionBoardSync();
     private final CoopMarketSync marketSync = new CoopMarketSync();
     private final CoopWorldDelta.Ledger worldLedger = new CoopWorldDelta.Ledger();
+    /** #94: station fleets destroyed on one game, taken down on the other. */
+    private final CoopStationKills stationKills = new CoopStationKills();
 
     /**
      * Guest-side hire detection baseline: marketId -> (personId -> the kind it was listed as) as of
@@ -829,6 +832,7 @@ public final class CoopCampaignReplicator
             marketSyncGate.clear();
         }
         worldLedger.clear();
+        stationKills.reset();
         // Salvage-watcher baseline too: leaving it populated meant that on reconnect in the same
         // system, every entity consumed last session looked "newly missing" and was re-reported as a
         // fresh WORLD_DELTA(CONSUME). Clearing forces a silent re-seed on the next tick.
@@ -1685,6 +1689,58 @@ public final class CoopCampaignReplicator
         if (battleObserver != null) {
             battleObserver.onBattleOccurred(playerWon);
         }
+    }
+
+    /**
+     * #94: a station fleet despawned on this game. One destroyed in battle (by the local player, or
+     * on the host by anyone) is reported as {@code WORLD_DELTA(STATION_DESTROYED)} so the other game
+     * takes its own copy down. A despawn this class caused while applying a remote kill runs under
+     * the replay guard and is not reported back.
+     */
+    @Override
+    public void onFleetDespawned(CampaignFleetAPI fleet, CampaignEventListener.FleetDespawnReason reason,
+                                 Object param) {
+        if (!isActive() || replayGuard.isReplaying() || fleet == null) {
+            return;
+        }
+        try {
+            CoopStationKills.Kill kill = CoopStationKills.killFrom(
+                    CoopStationKills.factsOf(fleet, reason, param), isHost(), campaignTimestamp());
+            if (kill == null || !stationKills.admitLocal(kill, now())) {
+                return;
+            }
+            if (kill.target() == CoopStationKills.Target.MARKET) {
+                kill = new CoopStationKills.Kill(kill.target(), marketIds.toWire(kill.id()), kill.systemId(),
+                        kill.factionId(), kill.hullId(), kill.stamp());
+            }
+            stationKills.markApplied(kill);
+            CoopWorldDelta delta = kill.toDelta(session.localPlayerId());
+            if (worldLedger.apply(delta)) {
+                reportWorldDelta(delta);
+                CoopLog.info(CoopCampaignReplicator.class, "Coop station destroyed here, reported "
+                        + delta.entityId() + " in " + kill.systemId() + " hull=" + kill.hullId());
+            }
+        } catch (RuntimeException | LinkageError ex) {
+            CoopLog.warn(CoopCampaignReplicator.class, "Failed to report a destroyed station", ex);
+        }
+    }
+
+    /** #94: the partner destroyed its copy of a station; take this game's copy down once. */
+    private void applyStationKillToEngine(CoopWorldDelta delta) {
+        CoopStationKills.Kill kill = CoopStationKills.Kill.decode(delta.entityId(), delta.newStateJson());
+        if (kill == null) {
+            CoopLog.warn(CoopCampaignReplicator.class, "Coop STATION_DESTROYED dropped: unreadable "
+                    + delta.entityId() + " payload=" + delta.newStateJson());
+            return;
+        }
+        if (!stationKills.markApplied(kill)) {
+            return;
+        }
+        String localMarketId = kill.target() == CoopStationKills.Target.MARKET ? marketIds.toLocal(kill.id()) : null;
+        CoopStationKills.Applied result = CoopStationKills.applyOnEngine(Global.getSector(), kill, localMarketId,
+                isHost());
+        CoopLog.info(CoopCampaignReplicator.class, "Coop partner's station kill " + delta.entityId()
+                + " in " + kill.systemId() + " -> " + result);
     }
 
     @Override
@@ -5712,6 +5768,10 @@ public final class CoopCampaignReplicator
             }
             case SITE_STATE -> {
                 applySiteStateToEngine(delta);
+                return;
+            }
+            case STATION_DESTROYED -> {
+                applyStationKillToEngine(delta);
                 return;
             }
             case FLEET_TALK -> {

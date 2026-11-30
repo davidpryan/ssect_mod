@@ -242,6 +242,10 @@ Owns: every wire type, since the enum lives here.
   pirate and Luddic-Path bases (the record carries the host's name and orbit, which the guest's copy
   takes after each reconcile), campaign objectives, gates, and salvage sites' beaten guardians and
   repairs (`WORLD_DELTA(SITE_STATE)`).
+- `CoopStationKills` - #94: a station fleet destroyed in battle on one game (a market's orbital
+  station, keyed `market:<id>`; a station with no market such as a Remnant nexus, `fleet:<id>`) is
+  sent as `WORLD_DELTA(STATION_DESTROYED)` from `CoopCampaignEventListener.reportFleetDespawned`; the
+  other game disrupts its station industry through vanilla's listener or despawns its copy.
 - `CoopSupportFleets` (+ `CoopSupportFleetEntry`, `CoopSupportFleetRecord`, `CoopSupportFleetHostLive`,
   `CoopSupportFleetGuestLive`, `CoopSupportFleetFields`, `CoopSupportFleetsBridge`) /
   `CoopPartnerSupportFleetIntel` / `CoopRemoteSupportFleetIntel` - Archon track, host policy

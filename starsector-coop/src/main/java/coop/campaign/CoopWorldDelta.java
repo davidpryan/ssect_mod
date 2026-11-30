@@ -218,6 +218,25 @@ public record CoopWorldDelta(String entityId, Kind kind, boolean consumed,
          */
         SITE_STATE,
         /**
+         * Either way (#94): a player destroyed one of the world's own station fleets on its game,
+         * and the other game's copy has to go down too. Station fleets are never mirrored: each game
+         * keeps the station it generated, so the battle result names nothing the other side knows.
+         * {@code entityId} is a {@link CoopStationKills.Kill#entityId() station key}:
+         * {@code market:<host market id>} for a market's orbital station (the other game disrupts
+         * its station industry through vanilla's own listener) or {@code fleet:<fleet id>} for a
+         * station with no market, such as a Remnant nexus (the other game despawns it as destroyed
+         * in battle). The payload carries the system, faction and hull as a fallback match and the
+         * kill's game time, so two kills of one station months apart are two deltas.
+         *
+         * <p>Hidden pirate and Pather bases are not here: {@code CoopBaseAuthority} owns them (#95), and
+         * a hidden market is never keyed.
+         *
+         * <p>{@link #latestWins() Latest-wins} on the payload, so each kill applies once and the
+         * host's echo is a no-op. Not host-only: the guest reports its kills, the host its own and
+         * any its NPC fleets made.
+         */
+        STATION_DESTROYED,
+        /**
          * Guest&rarr;host: the guest's own conversation with its copy of a host NPC fleet ended
          * something vanilla tracks on the fleet itself, and the host's real fleet has to follow. Today
          * that is a ship in distress helped or sent off ({@code undistress}), crew taken off it
@@ -241,7 +260,7 @@ public record CoopWorldDelta(String entityId, Kind kind, boolean consumed,
             return this == OBJECTIVE_OWNERSHIP || this == GATE_ACTIVATED || this == SURVEY
                     || this == DECIV || this == COMMISSION || this == ENCOUNTER_STATE
                     || this == MARKET_OWNER || this == MARKET_SIZE || this == MARKET_CREATED
-                    || this == SITE_STATE || this == FLEET_TALK;
+                    || this == SITE_STATE || this == FLEET_TALK || this == STATION_DESTROYED;
         }
 
         /**

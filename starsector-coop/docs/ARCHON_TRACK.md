@@ -726,6 +726,35 @@ Compiled against the RC9 game jars; unit-tested (`CoopSkeletonMutationWatcherTes
 `CoopSkeletonMutationReplicatorTest`, `CoopWorldDeltaTest`, `CoopFleetTalkTest`,
 `CoopCampaignReplicatorFleetTalkTest`). Not yet run in a game: checks GS1 to GS7 below.
 
+## Station kills (#94)
+
+Station fleets are never mirrored: the NPC replicator skips `isStationMode()` fleets and the guest's
+suppressor keeps the stations its own game generated, so each player fights its own copy and a
+`BATTLE_RESULT`, which names fleets by mirror id, says nothing about a station. Now the game where a
+station dies in battle reports it as `WORLD_DELTA(STATION_DESTROYED)` (`coop.campaign.CoopStationKills`,
+read from vanilla's `reportFleetDespawned` with `DESTROYED_BY_BATTLE`), keyed as both games can resolve
+it:
+
+- `market:<market id>` for a market's orbital station. The other game runs its station industry's
+  own `reportFleetDespawnedToListener` (`OrbitalStation`: disrupted for half its build time, the
+  station rebuilt), never a despawn, and puts back the abort flag that step sets. A station already
+  disrupted there is left alone.
+- `fleet:<fleet id>` for a station with no market, such as a Remnant nexus. The other game despawns
+  its copy as destroyed in battle, which is what stops `RemnantStationFleetManager` spawning from it.
+  If the fleet ids differ between the games, the one station with the same system, faction and hull
+  is taken; two such stations match none.
+
+The guest reports kills its player made; the host reports every station destroyed on its game, its
+NPC fleets' kills included. On the host the kill runs with a `CoopPartnerKillBattle` (its player on
+the winning side), on the guest with no battle, so nothing pays twice. Each kill carries its game time:
+the ledger takes each kill once and drops the host's echo, and a station killed again months later is
+a new kill. Hidden pirate and Pather bases are not keyed here (their markets are hidden); #95 handles
+them through `CoopBaseAuthority`.
+
+Unit-tested on the public 0.98a API with shims (`CoopStationKillsTest`,
+`CoopCampaignReplicatorStationKillTest`, `CoopWorldDeltaTest`). Not yet compiled against the RC9 jars
+or run in a game: checks ST1 to ST4 below.
+
 ## Abandoned-station storage (#111)
 
 RC9 inspection on 2026-11-29 confirms the lookup gap in the code: vanilla's
@@ -1338,6 +1367,10 @@ jars; not yet run in a game.
 | GS5 | Host near a ship in distress (hailed with "Thank the stars you showed up"); the guest flies to it and opens comms, then sells it fuel | the guest gets the same distress talk; after the sale the host's log has `Coop FLEET_TALK undistress` and the host's copy of the ship no longer asks for fuel and heads home |
 | GS6 | Guest low on fuel uses Distress Call; when the responders reach the guest's system, the guest flies to them and accepts their help | "You're being hailed" and the help offer, as for the host; the host's log then has `Coop FLEET_TALK unrespond` and the responders go home on both games |
 | GS7 | Guest opens comms with a scavenger fleet | the guest is offered to sell salvage and, if its topography bar is not full, to buy hyperspace topography data |
+| ST1 | Guest alone (the host in another system) destroys a Remnant nexus | the host's map shows no nexus in that system and no new Remnant fleets spawn there after 30 days; guest log `Coop station destroyed here, reported fleet:...`, host log `Coop partner's station kill fleet:... -> DESPAWNED` (a `NOT_FOUND` there means the ids and the system/hull fallback both missed) |
+| ST2 | Guest alone defeats a hostile market's orbital station | the host's colony screen for that market shows the station industry disrupted for about the same days as the guest's; host log `Coop partner's station kill market:<id> -> DISRUPTED`; the station fleet is still there on both maps |
+| ST3 | Host alone destroys a Remnant nexus, then defeats another market's orbital station | the guest's map loses the nexus and the guest's colony screen shows that station disrupted; guest log `Coop partner's station kill ... -> DESPAWNED` / `DISRUPTED`, no report back from the guest |
+| ST4 | After ST2, let the disruption end and the guest defeats the same station again | a second `DISRUPTED` on the host; no `DISRUPTED` for a report that arrives while the station is still down (`ALREADY_DOWN`) |
 
 Test runner fixes after the first Mac run, and the game side of the expanded run (2026-11-29, issues
 #59, #104, #105, #106). Compiled and unit-tested against the RC9 game jars; not yet run in a game.
