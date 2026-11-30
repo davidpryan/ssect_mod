@@ -1837,6 +1837,7 @@ true; F51-1 is the check that settles it.
 | F51-7 | A hostile host fleet engages the guest (ENGAGE_GUEST handoff) next to a friendly patrol | the patrol joins on the guest's side as in F51-1; a nearby fleet hostile to the player is never opened (no `may join` line for it); with Nexerelin, no `put mirror ... back out` line for the joined patrol |
 | F51-8 | Host saves during F51-3's hold, quits and reloads that save | the patrol moves again after at most one in-game day (`$coopHeldForPartnerBattle` expires) |
 
+Host resume from a dead or replaced socket (fork #32). Compiled and unit-tested against the RC9
 Colony growth on both games (fork issue #14, `coop.colony.CoopColonyGrowth`, `COLONY_MGMT` field
 `growth`; always in a session). Compiled and unit-tested against the RC9 game jars; all CG checks are
 **not run**. Temporary growth bonuses on a player colony (vanilla's `AddPopGrowth`: the "lost miners /
@@ -1933,6 +1934,7 @@ game jars; **not run in a game**.
 
 | # | Check | Pass looks like |
 | --- | --- | --- |
+| RG1 | Mid-session, cut the guest's network so the host opens its reconnect window; restore it for a second, cut it again, then restore it for good | the host never logs `resumed after a link drop` while no guest is connected; any `ignoring SESSION_RESUME_REQUEST from connection` line is followed, once the guest is back, by one accepted resume and no `REJECT_NOT_WAITING` on the guest |
 | B4-50-1 | Guest, diagnostics on: let a pirate fleet engage the guest so the host inflates it while the guest's encounter dialog opens; destroy two of its ships and stay in the salvage screen for 20 s | guest log `Coop mirror roster rebuild held while the player's dialog is open`, then `Coop mirror frozen pending host battle reconciliation`; no `released from post-battle freeze` line until the host's `BATTLE_RESULT applied`; the two ships never reappear on the guest's map |
 | B4-50-2 | Same, but destroy the whole fleet | the fleet does not reappear on the guest's map after the dialog closes; the mirror is disposed when the host's next set leaves it out |
 

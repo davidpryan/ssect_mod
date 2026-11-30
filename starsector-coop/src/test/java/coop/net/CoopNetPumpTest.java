@@ -4868,6 +4868,70 @@ class CoopNetPumpTest {
     }
 
     /**
+     * The host half of net-fix-2. The guest's request and its socket's FIN are read in one poll, so
+     * the request is dispatched with no connection under it. Accepting it resumed the session for
+     * nobody: the hold came off, the window closed, and the guest's next socket was told "no
+     * reconnect grace window is open".
+     */
+    @Test
+    void aResumeRequestWhoseSocketIsAlreadyGoneLeavesTheWindowOpen() {
+        RecordingNetService service = new RecordingNetService(CoopConnectionRole.HOST);
+        CoopSessionState session = activeHostSession();
+        AtomicLong now = new AtomicLong(1000L);
+        CoopNetPump pump = hostInGraceWindow(service, session, now);
+
+        service.dropWhenDrained = true;
+        service.inbound.add(CoopMessages.sessionResumeRequest("session-a", 9L, now.get(),
+                "guest-player"));
+        pump.advance(0f);
+
+        assertFalse(service.connected, "the request was the socket's last frame");
+        assertTrue(pump.reconnectCoordinatorForTest().hostWaiting(),
+                "a request with no connection under it must not resume the session");
+        assertEquals(0, countOf(service, CoopMessages.Type.SESSION_RESUME_ACCEPT));
+        assertTrue(pump.pauseCoordinatorForBridge().reconnectHold());
+
+        // The guest's next socket asks again, and that one is accepted.
+        service.dropWhenDrained = false;
+        service.connected = true;
+        service.connectionGeneration = 1L;
+        pump.advance(0f);
+        service.inbound.add(CoopMessages.sessionResumeRequest("session-a", 10L, now.get(),
+                "guest-player"));
+        pump.advance(0f);
+
+        assertFalse(pump.reconnectCoordinatorForTest().active());
+        assertEquals(1, countOf(service, CoopMessages.Type.SESSION_RESUME_ACCEPT));
+    }
+
+    /**
+     * Same rule when the slot has already been handed to a replacement socket: the request names the
+     * connection that died, and accepting it would mark the replacement proven through
+     * setExpectedSessionToken without that socket having said anything.
+     */
+    @Test
+    void aResumeRequestFromAReplacedConnectionDoesNotProveItsReplacement() {
+        RecordingNetService service = new RecordingNetService(CoopConnectionRole.HOST);
+        CoopSessionState session = activeHostSession();
+        AtomicLong now = new AtomicLong(1000L);
+        CoopNetPump pump = hostInGraceWindow(service, session, now);
+        pump.advance(0f);
+        int tokensBefore = service.expectedTokens.size();
+
+        service.connectionGeneration = 2L;
+        service.inbound.add(CoopMessages.sessionResumeRequest("session-a", 9L, now.get(),
+                "guest-player"));
+        service.inboundGenerations.add(1L);
+        pump.advance(0f);
+
+        assertTrue(pump.reconnectCoordinatorForTest().hostWaiting());
+        assertEquals(0, countOf(service, CoopMessages.Type.SESSION_RESUME_ACCEPT));
+        assertTrue(service.expectedTokens.subList(tokensBefore, service.expectedTokens.size())
+                        .stream().allMatch(java.util.Objects::isNull),
+                "no session token, so nothing in the slot was proven: " + service.expectedTokens);
+    }
+
+    /**
      * Regression guard for the in-JVM path the relaunch rejoin sits next to: a guest whose process
      * survived still resumes the held session, and must not be handed a fresh lobby round instead.
      */
@@ -7289,6 +7353,9 @@ class CoopNetPumpTest {
         now.addAndGet(1_000L);
         service.inbound.add(CoopMessages.sessionResumeRequest("session-a", 30L, now.get(),
                 "guest-player"));
+        // Framed off the replacement socket, so the transport stamps it with that socket's
+        // generation (fork #32: the host only accepts a request from the live connection).
+        service.inboundGenerations.add(service.generation);
         pump.advance(0f);
 
         assertEquals(1, countOfType(service, CoopMessages.Type.SESSION_RESUME_ACCEPT),

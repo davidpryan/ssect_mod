@@ -4915,6 +4915,22 @@ public class CoopNetPump implements EveryFrameScript {
         if (service.role() != CoopConnectionRole.HOST) {
             return;
         }
+        // The host half of net-fix-2 (the guest's accept handler has had it since then). A request
+        // can reach this handler after the socket that carried it is gone: it was read in the same
+        // poll as that socket's FIN, or the slot has since been handed to a replacement. Accepting
+        // it resumed the session with nobody on the far end, or - through setExpectedSessionToken,
+        // which proves whatever socket is in the slot - proved a replacement that authenticated
+        // nothing and handed it the rebroadcast and the reliable replay. Ignored instead: the window
+        // keeps running, and the guest asks again on its next socket (resumeRequestDue rearms on
+        // every channel-down edge).
+        if (!service.isConnected()
+                || dispatchingConnectionGeneration != service.connectionGeneration()) {
+            CoopLog.info(CoopNetPump.class, "Coop ignoring SESSION_RESUME_REQUEST from connection "
+                    + dispatchingConnectionGeneration + ": the live connection is "
+                    + (service.isConnected() ? String.valueOf(service.connectionGeneration()) : "none")
+                    + "; the reconnect window keeps running");
+            return;
+        }
         // Red-team B1: with no session id there is nothing a resume could restore. The coordinator
         // may still be holding cached ids from a window that was torn down underneath it, and
         // matching a request against those alone would hand the session back to a peer while this
