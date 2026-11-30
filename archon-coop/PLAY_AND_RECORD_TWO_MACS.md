@@ -93,7 +93,8 @@ you saw: the screenshots and log lines are found by time.
 
 ## 5. After playing: send the recordings (both Macs)
 
-Quit the game, then:
+Mac A saves first (Esc, then save), which also saves Mac B's matching copy; then both quit the game
+(`PLAY_ON_TWO_MACS.md`, "Ending a session"). Then:
 
 ```sh
 ./archon-coop/mac/coop-mac.sh logs

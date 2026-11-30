@@ -109,6 +109,27 @@ class CoopCampaignReplicatorMarketGateTest {
     }
 
     @Test
+    void theStockStopsCountingAsPendingAtTheTimeoutThoughTheGateStaysArmed() {
+        // Fork issue #9: the comm directory's hire options wait on this. Reading "armed" instead kept
+        // them greyed for the whole dock after a timeout, while the trade screens had already opened.
+        FakeDialog dialog = new FakeDialog();
+        FakeMarket market = new FakeMarket("sindria", true);
+        Global.setSector(sector(market, dialog));
+        CoopCampaignReplicator replicator = guestReplicator();
+
+        replicator.onPlayerOpenedMarket(market.api(), false);
+        replicator.tickMarketSyncGate();
+        assertTrue(replicator.marketSyncPending());
+
+        clock.set(1000L + CoopMarketSyncGate.TIMEOUT_MILLIS);
+        replicator.tickMarketSyncGate();
+
+        assertEquals("sindria", replicator.marketSyncGate().pendingMarketId(),
+                "the gate stays armed so a late snapshot still resolves");
+        assertFalse(replicator.marketSyncPending(), "nothing may keep waiting once the shop opened");
+    }
+
+    @Test
     void aMarketWithNoOpenSubmarketIsNeverGated() {
         // Nothing to be wrong about, and the dialog has no trade options to disable anyway.
         FakeDialog dialog = new FakeDialog();
