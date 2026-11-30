@@ -636,10 +636,15 @@ class CoopOptionsStoreTest {
     @Test
     void aReadBeforeTheEngineExistsDoesNotPoisonTheProcessWideCache() {
         CoopOptionsStore.SettingsJsonSource source = CoopOptionsStore.SettingsJsonSource.INSTANCE;
+        // Fork #2: "no engine" is this test's precondition, so it sets it. About ten test classes
+        // install a stub Global.getSettings() in @BeforeEach and never clear it, and whichever of
+        // them ran earlier in the same JVM left an engine behind for this one.
+        com.fs.starfarer.api.SettingsAPI previous = com.fs.starfarer.api.Global.getSettings();
+        com.fs.starfarer.api.Global.setSettings(null);
         source.invalidate();
         try {
-            // Global.getSettings() is null in a unit test, which is exactly the situation of a class
-            // that asks a config question before the game has finished starting.
+            // Global.getSettings() is null here, which is exactly the situation of a class that
+            // asks a config question before the game has finished starting.
             assertNull(source.shipped());
             assertNull(source.common());
 
@@ -649,6 +654,7 @@ class CoopOptionsStoreTest {
                     "a read with no engine must leave the common layer unresolved");
         } finally {
             source.invalidate();
+            com.fs.starfarer.api.Global.setSettings(previous);
         }
     }
 
