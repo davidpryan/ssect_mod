@@ -6980,7 +6980,8 @@ public final class CoopCampaignReplicator
         stateTracker.reset();
         storageUnlockSync.reset();
         commissionSync.reset();
-        storyOutcomes.reset();
+        // #62: rearm, not reset: the partner's parked story values outlive a resume.
+        storyOutcomes.rearm();
         nexActions.rearm();
         supportFleets.rearm();
         colonyGrowth.rearm();
@@ -7061,6 +7062,11 @@ public final class CoopCampaignReplicator
      * and the host's answers go past the ledger, live changes through it.
      */
     private void tickStoryOutcomes() {
+        // #20: a reconnect grace keeps the replicator active; a poll now would report a change into
+        // a dead link and mark it sent. Not polling leaves it for the first poll after the resume.
+        if (!service.isConnected()) {
+            return;
+        }
         try {
             for (CoopStoryOutcomeSync.Send send : storyOutcomes.poll(now(), isHost())) {
                 CoopStoryOutcomes.Change change = send.change();
@@ -10382,8 +10388,8 @@ public final class CoopCampaignReplicator
 
         @Override
         public long credits() {
-            // Read directly rather than through LiveEngine.credits(), whose -1 for "no fleet" would
-            // be indistinguishable from a real debt of one credit.
+            // Read directly rather than through LiveEngine.credits(): this keeps the float's floor and
+            // this class's own NO_WALLET sentinel.
             try {
                 SectorAPI sector = Global.getSector();
                 com.fs.starfarer.api.campaign.CampaignFleetAPI fleet =

@@ -96,7 +96,7 @@ class CoopCreditTransferLiveEngineTest {
         WalletSector loaded = new WalletSector(200_000f);
         Global.setSector(loaded.proxy());
 
-        assertEquals(-1L, transfer.credits());
+        assertEquals(CoopCreditTransfer.NO_WALLET, transfer.credits());
         assertFalse(transfer.receive("unbound-gift", 25_000, "gift"));
         assertFalse(transfer.hasApplied("unbound-gift"));
         assertEquals(200_000f, loaded.credits.get());

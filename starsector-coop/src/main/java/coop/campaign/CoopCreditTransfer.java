@@ -107,7 +107,10 @@ public final class CoopCreditTransfer implements coop.net.CoopOutboundDiscardLis
 
     /** Everything that touches the campaign. */
     public interface Engine {
-        /** The local player's credits, or a negative value when there is no fleet to read. */
+        /**
+         * The local player's credits, or {@link CoopCreditTransfer#NO_WALLET} when there is no fleet
+         * to read. A negative balance is real: vanilla's month end leaves a wallet in debt.
+         */
         long credits();
 
         /**
@@ -512,12 +515,18 @@ public final class CoopCreditTransfer implements coop.net.CoopOutboundDiscardLis
         }
     }
 
-    /** The local player's credits, or a negative value when there is no wallet to read. */
+    /**
+     * {@link Engine#credits()} sentinel: no wallet to read this frame. Not {@code -1}: a wallet in
+     * debt reads negative, and the options page has to tell "in debt" from "unreadable".
+     */
+    public static final long NO_WALLET = Long.MIN_VALUE;
+
+    /** The local player's credits (negative in debt), or {@link #NO_WALLET} when unreadable. */
     public long credits() {
         try {
             return engine.credits();
         } catch (RuntimeException | LinkageError ex) {
-            return -1L;
+            return NO_WALLET;
         }
     }
 
@@ -623,7 +632,7 @@ public final class CoopCreditTransfer implements coop.net.CoopOutboundDiscardLis
         @Override
         public long credits() {
             MutableValue wallet = wallet();
-            return wallet == null ? -1L : (long) wallet.get();
+            return wallet == null ? NO_WALLET : (long) wallet.get();
         }
 
         @Override

@@ -252,6 +252,29 @@ class CoopOptionsPolicyTest {
     }
 
     @Test
+    void aClientThatSeededItsOwnCampaignTakesTheHostsFirstSnapshotWhateverItsVersion() {
+        // A pump runs as the policy authority while its role is NONE, so a save loaded solo seeds
+        // from its own coop.options.* (version 12 here). Joining as a guest later in the same load
+        // used to compare the host's v3 with that 12 and refuse it as stale, and the guest went on
+        // playing under its own save's rules - the shared wallet, the pause rules - not the host's.
+        persistent.put(CoopOptionsPolicy.PERSIST_PREFIX + PAUSE, "false");
+        persistent.put(CoopOptionsPolicy.PERSIST_VERSION_KEY, "12");
+        java.util.concurrent.atomic.AtomicBoolean authority = new java.util.concurrent.atomic.AtomicBoolean(true);
+        CoopOptionsPolicy policy = new CoopOptionsPolicy(authority::get, () -> persistent);
+        assertTrue(policy.ensureSeeded(storeWith(Map.of())));
+        assertEquals(12, policy.version());
+        authority.set(false);
+
+        CoopOptionsPolicy.SnapshotResult result = policy.applySnapshot(Map.of(PAUSE, "true"), 3, "");
+
+        assertTrue(result.accepted(), "the host's counter is not this save's counter");
+        assertEquals("true", policy.effective(PAUSE));
+        assertEquals(3, policy.version());
+        assertTrue(policy.applySnapshot(Map.of(PAUSE, "true"), 2, "").stale(),
+                "from here on an older host snapshot is refused as before");
+    }
+
+    @Test
     void aKeyMissingFromTheSnapshotGoesBackToItsDefault() {
         CoopOptionsPolicy policy = guest();
         policy.applySnapshot(Map.of(PAUSE, "false"), 2, PAUSE);

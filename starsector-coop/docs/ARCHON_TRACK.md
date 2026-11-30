@@ -577,7 +577,8 @@ for both, with one payout. Coverage by mission family, and what cannot be covere
   one) is locked: its scene plays on the victory screen of the game that fought, so on the guest the
   engagement shield stays up (`CoopNetPump.assertMirrorEngagementShields`) with a one-time feed line.
 - **One contract, one holder.** Both players see a shared contact's first offers. When both games
-  hold the same contact's same job at the same place, the later acceptance is handed back through
+  hold the same contact's same job at the same place (the giver matched by person id or, since
+  market people are minted per engine, by name), the later acceptance is handed back through
   vanilla's abandon stage (inside the no-penalty day); a tie goes to the host. Story missions never.
 - **The guest's own leftovers.** A guest save can hold `SystemBountyIntel` entries from before; with
   the policy on they are ended once per session, because nothing on the guest ages them.
@@ -1070,6 +1071,12 @@ describes.
 | IN8 | Copy `mods`, `mods/enabled_mods.json`, the launch file and `saves/common` before installing; then uninstall | all four match the copies again; no save changed; `coop-install-backup` is gone |
 | IN9 | Run the installer a second time and switch Host to Join | the same log grows; uninstall still returns to the state before the first run |
 
+Two combats in one encounter dialog (fork issue #22). **Not run.**
+
+| # | Check | Pass looks like |
+| --- | --- | --- |
+| PB1 | Guest attacks two host fleets together, wipes one out, then picks Pursue and fights the other before leaving the dialog | after the dialog closes the guest log has two `Coop BATTLE_RESULT sent` lines with different battle ids; the host log has two `BATTLE_RESULT applied` lines and despawns the fleet wiped out in the first fight; it does not come back on the guest's map |
+
 Guarded engine callbacks (#110). **Not run.** A co-op error in a listener, input listener, bare
 `advance()` or plugin load/save hook now costs one rate-limited `Coop <step> failed ... skipped it,
 the game carries on` warning (`coop.util.CoopGuard`) instead of the game. This check is a
@@ -1201,6 +1208,7 @@ ways (`missions`, `missionseed`).
 | M8 | The host's mission target in the guest's system, of a faction the guest is not hostile to | the guest's map shows it hostile; attacking costs the same standing the host's attack would |
 | M9 | The host is on a Galatia Academy or Askonia step whose fleet has a defeat trigger; the guest tries to engage it | refused, with the feed line about the partner's story; the host engages it and the guest joins with Fight Alongside; the scene plays on the host |
 | M10 | Both take the same job from the same contact, one after the other | the second gets the handed-back feed line, its copy turns over, the first keeps theirs; neither loses standing |
+| M10b | M10 with a contact both players developed on their own games (not through the shared contact) (#56) | the same hand-back line on the second; the host log has `Coop handed back a duplicate contract` with two different giver ids on the two games |
 | M11 | Nexerelin or MagicLib on both: the host takes one of their bounties; the guest kills the target | it pays once on the host, or (a failure to report) the host log shows the credit line with `paid=0` |
 | M12 | Shared missions turned off mid-session, then a save and reload of the guest | the partner's entries go within about 3 s; the reload loads cleanly with none left |
 
@@ -1269,6 +1277,7 @@ run** in a game.
 | --- | --- | --- |
 | PT1 | Same system, partner's fleet on screen: the partner turns on Sustained Burn, later Go Dark, then Emergency Burn (fork #8) | on your screen a `Sustained burn` / `Go dark` / `Emergency burn` label rises over their fleet as each switches on, with the ability's sound; their engine flares stretch while burning (orange trails for Emergency Burn) and dim with no trails while dark; each fades within about a second when switched off |
 | PT2 | Same, with the partner off screen or in another system | no label and no sound; when they come into view still burning, their engines already show it |
+| PT3 | The partner turns on Follow Partner, then Go Dark, then Sustained Burn; then they open a market (fork #72) | a `Following you` label rises over their fleet; your partner line reads `Partner <name> · <where> · following you · N ships`, then `following you, running dark`, then `following you, sustained burn, running dark`; Coop Partner's Doing line reads `Following you, on sustained burn and running dark.`; at the market the line reads `at <market>` instead; each part goes when switched off |
 
 A shared dock that turns hostile (#80): the host asks again every frame whether each station a
 player is at is still shareable; when one turns hostile (a raid, an attack on the station), every
@@ -1759,6 +1768,8 @@ in a game.
 | ST7 | Kanta's protection lost on either game | the partner loses it too (`-> -`) |
 | ST8 | Save and reload both games after ST2-ST4, then reconnect | the outcomes are still on both games; reconnecting sends a baseline with no new writes |
 | ST9 | Play The Usurpers (Sindrian Diktat) through in co-op with both players | note every scene where the two games disagree; the `$sdtu` keys reach the partner once the mission ends |
+| ST10 | Cut the link (stay inside the reconnect grace); the guest gains Kanta's protection at Kanta's Den; restore the link (#20) | after the resume the host log applies `player.$kantaProtection b:false -> b:true` (or `- -> b:true`); the guest still has the protection; no `STORY_FLAG` is logged as sent while the link was down |
+| ST11 | ST5, with the link cut and restored inside the grace after the guest finishes and before the host does (#62) | when the host's run ends its log has `Coop STORY_FLAG unparked` for the guest's keys, applied or answered once |
 Every Coop Options setting in the settings file (issue #147). The host's session-rule changes on the
 page are also written to `saves/common/coop_options.json.data` as the next new campaign's rules;
 `CoopOptionsConfigFileCoverageTest` holds every page row to a file key and a row in
@@ -1788,6 +1799,15 @@ advances under its own screen once the pump unpauses it: if it does not, the hos
 | PM7 | Host: Coop Options, Partner menus and the pause, turn on Personal screens; the guest opens the map; the host turns it off while the guest's map is open; the guest closes and reopens the map | the guest's first map pauses both; the flip leaves that pause in place (`pending`); closing it unpauses; the reopened map does not pause |
 | PM8 | Host turns the master switch off and confirms; the guest opens a derelict's dialog, then docks at a market | the derelict leaves the host running; the market pauses both; the guest's page shows the section read-only with `(host setting)` and the switches that are on read `on (master switch is off)` |
 | PM9 | Set `"coop.pause.quickActions":true` in `saves/common/coop_options.json.data`, start a new co-op campaign, jump through a jump point | the jump dialog pauses both; Coop Options shows Quick actions `on (this campaign)` |
+The guest waits while the host saves or fights a Simulator battle (fork issue #10). A host
+`STALL_NOTICE` holds the guest's clock paused until the host's next snapshot; it lets go after 60 s
+with nothing. Compiled and unit-tested against the RC9 jars; not run in a game.
+
+| # | Check | Pass looks like |
+| --- | --- | --- |
+| HS1 | Both flying; the host saves (Esc, Save) on a late-game sector | the guest's map stops while the host writes, HUD `paused by host saving`; guest log `Coop host stall over; the guest clock follows the host again`; afterwards both dates agree within a few hours and there is no `Coop clock guest ahead` WARN |
+| HS2 | The host opens refit, starts the Simulator, fights 60 seconds, leaves | the guest's map stops for the whole Simulator battle, HUD `paused by host's Simulator battle`; it runs again within a second of the host returning to refit |
+| HS3 | The guest saves, then runs the Simulator | the host's map keeps running both times; the guest's date catches up afterwards (a `Coop clock unpaused snap` WARN is fine) |
 Guest join jerk and lag spikes with record mode (issue #139). Record mode's heavy jobs are paced
 (`CoopRecordPacing`), the timeline files are smaller, the per-packet stream lines are off, a join's
 inbound burst is spread over frames (8 ms a frame past the first 64 messages), and record mode logs
@@ -1886,6 +1906,11 @@ Which save to load on a Mac (fork issue #36, `coop-mac.sh saves`). All SV checks
 | --- | --- | --- |
 | SV1 | On a Mac with two co-op campaigns played, run `./archon-coop/mac/coop-mac.sh saves` | the first entry is the newest save of the campaign played last; its character, level and game date match the top matching row in Load Game |
 | SV2 | Host and guest each run it, then load what it names | the session starts with no "saves are from different points" message |
+The credits block on Coop Options with a wallet in debt (fork issue #53). All WD checks are **not run**.
+
+| # | Check | Pass looks like |
+| --- | --- | --- |
+| WD1 | With separate wallets, end a month unable to pay upkeep so the wallet goes negative, then open Coop Options | the credits block shows the negative balance and "Your wallet is in debt; there are no credits to send.", Send is disabled; never "Your wallet could not be read" |
 
 Why there is no join prompt (fork issue davidpryan/ssect_mod#47). **Not run.** Compiled and
 unit-tested against the RC9 game jars.
@@ -1908,3 +1933,11 @@ game jars; **not run in a game**.
 | --- | --- | --- |
 | B4-50-1 | Guest, diagnostics on: let a pirate fleet engage the guest so the host inflates it while the guest's encounter dialog opens; destroy two of its ships and stay in the salvage screen for 20 s | guest log `Coop mirror roster rebuild held while the player's dialog is open`, then `Coop mirror frozen pending host battle reconciliation`; no `released from post-battle freeze` line until the host's `BATTLE_RESULT applied`; the two ships never reappear on the guest's map |
 | B4-50-2 | Same, but destroy the whole fleet | the fleet does not reappear on the guest's map after the dialog closes; the mirror is disposed when the host's next set leaves it out |
+
+Ally partner mirror after a battle with losses (fork #79). Compiled and unit-tested against the RC9
+game jars; **not run in a game**.
+
+| # | Check | Pass looks like |
+| --- | --- | --- |
+| B4-79-1 | Fight Alongside on; the partner's mirror joins your battle and loses one ship; close the post-battle dialog and watch the partner's fleet on your map | your log has `Coop ally mirror kept its post-battle ships` and then one `roster refreshed` line once the partner's new roster arrives; the lost ship never shows on the mirror again |
+| B4-79-2 | Same battle with no losses | no `kept its post-battle ships` line; the mirror rebuilds from the partner's next roster at once |
