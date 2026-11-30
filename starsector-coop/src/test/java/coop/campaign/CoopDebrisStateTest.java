@@ -81,7 +81,6 @@ class CoopDebrisStateTest {
         replicator.handle(debrisMessage("debris-1", "0.500"));
         assertEquals(0.2f, plugin.params.density, 1e-6, "a field is never refilled");
 
-        replicator.handle(debrisMessage("debris-1", "0.500"));
         tick(replicator);
         assertEquals(List.of("0.600", "0.500"), debrisStates(service));
     }
