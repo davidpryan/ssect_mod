@@ -89,7 +89,18 @@ public final class CoopStateDigest {
          * set the other side last received. Repaired by both sides sending their set again. Log
          * only until a live run shows it settles.
          */
-        MISSIONS("ms", "shared missions", Check.LOG_AND_REPAIR);
+        MISSIONS("ms", "shared missions", Check.LOG_AND_REPAIR),
+        /**
+         * Fork issue #45: the faction commission ({@code $fcm_faction}, or none). Repaired by the
+         * host sending its commission baseline again ({@code CoopCommissionSync.reset()}).
+         */
+        COMMISSION("cm", "the faction commission"),
+        /**
+         * Fork issue #45: every economy market's conditions and disrupted industries. Log only and
+         * never repaired: no one message carries that whole state, so a mismatch here names a
+         * channel that is missing, which is what the log line is for.
+         */
+        MARKET_CONDITIONS("mc", "market conditions and disruptions", Check.LOG_ONLY);
 
         private final String code;
         private final String label;
@@ -260,6 +271,43 @@ public final class CoopStateDigest {
             }
         }
         return hashLines(lines);
+    }
+
+    /** The {@link Domain#COMMISSION} value: the faction id, or {@code none}. */
+    public static String commissionValue(String factionId) {
+        return factionId == null || factionId.trim().isEmpty() ? "none" : factionId.trim();
+    }
+
+    /**
+     * The {@link Domain#MARKET_CONDITIONS} digest: per market, its condition ids and its disrupted
+     * industries, each sorted, so the order an engine happens to keep them in does not count.
+     *
+     * @param conditions market id to condition ids
+     * @param disrupted  market id to the ids of its disrupted industries (absent means none)
+     */
+    public static String hashMarketConditions(Map<String, ? extends Iterable<String>> conditions,
+                                              Map<String, ? extends Iterable<String>> disrupted) {
+        Map<String, String> lines = new TreeMap<>();
+        if (conditions != null) {
+            for (Map.Entry<String, ? extends Iterable<String>> entry : conditions.entrySet()) {
+                lines.put(entry.getKey(), sortedJoin(entry.getValue()) + "|"
+                        + sortedJoin(disrupted == null ? null : disrupted.get(entry.getKey())));
+            }
+        }
+        return hashLines(lines);
+    }
+
+    private static String sortedJoin(Iterable<String> values) {
+        List<String> sorted = new ArrayList<>();
+        if (values != null) {
+            for (String value : values) {
+                if (value != null) {
+                    sorted.add(value);
+                }
+            }
+        }
+        Collections.sort(sorted);
+        return String.join(",", sorted);
     }
 
     private static long fnv(long hash, String text) {

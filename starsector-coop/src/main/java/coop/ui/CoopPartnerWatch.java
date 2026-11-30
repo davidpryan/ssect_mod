@@ -222,7 +222,7 @@ public final class CoopPartnerWatch implements EveryFrameScript {
                 String date = dateString(sector);
                 for (CoopPartnerLog.Event event : events) {
                     LOG.add(date, event.line());
-                    if (toggles.notices() && !event.feedLine().isEmpty()) {
+                    if (toggles.notices() && !event.feedLine().isEmpty() && LOG.allowFeed(event.feedLine(), now)) {
                         CoopFeed.post(event.feedLine(), NOTICE_COLOR);
                     }
                 }

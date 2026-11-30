@@ -1460,6 +1460,63 @@ public final class CoopCampaignReplicator
         putDigest(out, CoopStateDigest.Domain.FACTION, factionShare::checkDigest);
         putDigest(out, CoopStateDigest.Domain.MISSIONS,
                 () -> sharedMissions.checkDigest(isHost(), sharedMissionsEnabled()));
+        putDigest(out, CoopStateDigest.Domain.COMMISSION, CoopCampaignReplicator::commissionDigest);
+        putDigest(out, CoopStateDigest.Domain.MARKET_CONDITIONS, CoopCampaignReplicator::marketConditionDigest);
+    }
+
+    /** Fork issue #45: the commission this game reads, or null when character memory is not there. */
+    private static String commissionDigest() {
+        MemoryAPI memory = CoopCommissionSync.characterMemory();
+        if (memory == null) {
+            return null;
+        }
+        return CoopStateDigest.commissionValue(memory.getString(CoopCommissionSync.MEMORY_KEY));
+    }
+
+    /**
+     * Fork issue #45: every visible economy market's conditions and disrupted industries. Hidden
+     * markets (pirate and Pather bases) are left out: a mirrored base's market id is minted on each
+     * engine, so it could never match.
+     */
+    private static String marketConditionDigest() {
+        SectorAPI sector = Global.getSector();
+        if (sector == null || sector.getEconomy() == null) {
+            return null;
+        }
+        List<MarketAPI> markets = sector.getEconomy().getMarketsCopy();
+        if (markets == null || markets.isEmpty()) {
+            return null;
+        }
+        Map<String, List<String>> conditions = new java.util.TreeMap<>();
+        Map<String, List<String>> disrupted = new java.util.TreeMap<>();
+        for (MarketAPI market : markets) {
+            if (market == null || market.getId() == null || market.isHidden()) {
+                continue;
+            }
+            List<String> ids = new ArrayList<>();
+            List<MarketConditionAPI> marketConditions = market.getConditions();
+            if (marketConditions != null) {
+                for (MarketConditionAPI condition : marketConditions) {
+                    if (condition != null && condition.getId() != null) {
+                        ids.add(condition.getId());
+                    }
+                }
+            }
+            conditions.put(market.getId(), ids);
+            List<com.fs.starfarer.api.campaign.econ.Industry> industries = market.getIndustries();
+            if (industries != null) {
+                List<String> down = new ArrayList<>();
+                for (com.fs.starfarer.api.campaign.econ.Industry industry : industries) {
+                    if (industry != null && industry.getId() != null && industry.isDisrupted()) {
+                        down.add(industry.getId());
+                    }
+                }
+                if (!down.isEmpty()) {
+                    disrupted.put(market.getId(), down);
+                }
+            }
+        }
+        return CoopStateDigest.hashMarketConditions(conditions, disrupted);
     }
 
     private static void putDigest(Map<CoopStateDigest.Domain, String> out, CoopStateDigest.Domain domain,
@@ -1599,7 +1656,8 @@ public final class CoopCampaignReplicator
                     }
                     case KNOWLEDGE -> knowledgeResend.run();
                     case MISSIONS -> sharedMissions.resend();
-                    // FACTION is never repaired (Domain.repairs() is false): a forced baseline would
+                    case COMMISSION -> commissionSync.reset(); // the next poll resends the baseline
+                    // FACTION and MARKET_CONDITIONS are never repaired (Domain.repairs() is false): a forced baseline would
                     // pick a winner between two edits of one order book or design without a word.
                     default -> {
                     }
@@ -2080,6 +2138,10 @@ public final class CoopCampaignReplicator
             }
             CoopLog.info(CoopCampaignReplicator.class, "Coop partner left the shop; asking for fresh"
                     + " stock market=" + market.getId());
+            // Fork #78: a new request gets a new window. An arming left from this dock (one that
+            // timed out with no snapshot) would make onOpenRequested a no-op, and the shop would open
+            // before the fresh stock lands. Repeat vanilla opens never get here (marketOpenRequestedFor).
+            marketSyncGate.onResolved(market.getId());
             requestGuestMarketSnapshot(market);
         } catch (RuntimeException | LinkageError ex) {
             CoopLog.warn(CoopCampaignReplicator.class, "Failed to refresh the market after the partner"

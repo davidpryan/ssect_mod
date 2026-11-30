@@ -228,7 +228,7 @@ one nested field, each `+name` elite or `-name`), `F|supplies a day|fuel a light
 the sender's own fleet logistics (fork #41; the summary then says how many days the supplies and how many
 light-years the fuel last, the crew the fleet needs and `Ships repairing.`), and the request lines `R` and `A` below. A line
 with an unknown tag is skipped; an `INV1` body (bare stack lines) is still read. The hold is read every 5 s; the picture goes out when it changed, every 30 s anyway and at
-once after a session start or resume. Counts are rounded to whole units first, so fuel burning off in
+once after a session start or resume, a request, a withdrawal, an answer, or a gift leaving or landing (fork #75). Counts are rounded to whole units first, so fuel burning off in
 hyperspace changes the picture only when a whole unit goes. At most 400 stacks go out.
 
 `CARGO_VIEW` is coalesced whole state, kept across the drop edge, not reliable (its producer resends
@@ -1269,6 +1269,7 @@ campaign viewport's visible rectangle onto the UI's screen size), which check 68
 | 71 | Partner jumps into your system, then out; then switch each of the four Partner rows off on Coop Options | feed lines `Coop: <name> arrived in <system>.` and `... left <system>.`; each switch removes its helper within half a second and nothing else changes |
 | PA1 | Partner fights an NPC fleet and wins, then fights another and retreats (fork #5) | the Coop Partner entry's Recent list reads `Won the battle with <enemy>`, then `Disengaged from <enemy>` (or `Lost the battle with <enemy>`), matching the feed banners `Coop: <name> won the battle ...`; no plain `Battle over` while the link stays up |
 | PA2 | Partner docks at one market, undocks, and docks there again twice more (fork #24) | the Coop Partner entry's Recent list shows one `Visited <market> (x3)` line dated at the last visit, and the older lines (jumps, battles) are still there |
+| PA3 | Partner jumps into your system, back out to hyperspace, and in again, all within a minute; then waits two minutes and leaves (fork #59) | the feed shows `Coop: <name> arrived in <system>.` and `... left <system>.` once each, not a second time for the bounce; the Coop Partner Recent list still has every move; after the two minutes the leave line shows again |
 
 The partner's fleet on your map (fork issues #8 and later): what the partner's own game shows on
 their fleet, shown on their mirror too. Compiled and unit-tested against the RC9 game jars; **not
@@ -1310,6 +1311,7 @@ able to fly with no stray mirror (73), that `showInteractionDialog` docks right 
 | 75 | Same the other way round: the guest trades, the host waits | the host's options grey and come back when the guest steps away; neither wallet nor stock moves twice |
 | 76 | Both docked; both open Trade on the same frame (count down together) | one gets the shop; the other is sent back to the dock dialog, not out of it, with `... is using the shop at <name>` |
 | 77 | Both docked, one in Trade; the other presses the refit or fleet hotkey | that screen closes back to the dock dialog with the same line; a second hotkey press goes to the intel tab instead |
+| 77b | Fork #78: block the host's link for about 6 s while the guest docks at a shared station (wait for `market sync gate timed out`), restore it, then the host opens Trade, buys something and leaves the shop | the guest's Trade, ships and refit options stay greyed with `Syncing market inventory...` until the new snapshot arrives, and the guest then sees the host's purchase gone from the shelves |
 | 78 | One player docked; the other, not docked, opens the map, cargo, fleet, refit and character screens, then clicks the campaign map | each screen opens and works; the click does not move the fleet; feed `<name> is docked at <market>. Time is paused, but your own screens still work, and Teleport to Partner docks you there too.` |
 | 79 | One player in colony management, or at a hidden pirate base; the other presses Teleport to Partner | refused with `Your partner is in a dialog or menu`; nothing moves; the button is ready at once |
 | 80 | `Two players at one station` off on Coop Options; one docks, the other presses Teleport to Partner | refused as before; the waiting player's screens still open |
@@ -1837,6 +1839,13 @@ true; F51-1 is the check that settles it.
 | F51-7 | A hostile host fleet engages the guest (ENGAGE_GUEST handoff) next to a friendly patrol | the patrol joins on the guest's side as in F51-1; a nearby fleet hostile to the player is never opened (no `may join` line for it); with Nexerelin, no `put mirror ... back out` line for the joined patrol |
 | F51-8 | Host saves during F51-3's hold, quits and reloads that save | the patrol moves again after at most one in-game day (`$coopHeldForPartnerBattle` expires) |
 
+Session end clears what the reconnect window held in the outbound queue (fork #61). Compiled and
+unit-tested against the RC9 game jars; **not run in a game**.
+
+| # | Check | Pass looks like |
+| --- | --- | --- |
+| SQ1 | Host: cut the guest's link, and while the host's reconnect dialog is up buy something in an open market; let the window expire | the host's loss line reads `... action(s) never reached <guest> before the session ended (MARKET_TXN×1...)`; when the guest joins again, its log shows no `ignoring pre-session campaign message type=MARKET_TXN` |
+Host resume from a dead or replaced socket (fork #32). Compiled and unit-tested against the RC9
 Colony growth on both games (fork issue #14, `coop.colony.CoopColonyGrowth`, `COLONY_MGMT` field
 `growth`; always in a session). Compiled and unit-tested against the RC9 game jars; all CG checks are
 **not run**. Temporary growth bonuses on a player colony (vanilla's `AddPopGrowth`: the "lost miners /
@@ -1887,6 +1896,7 @@ unit-tested against the RC9 game jars; not yet run in a game. All PF checks are 
 | --- | --- | --- |
 | PF1 | With `coop.partnerInventory` on, refit a ship's weapons; the partner quits their game, relaunches, loads and rejoins (resume or new session); within 10 s the partner opens Partner Exchange, View partner's ships (fork #4) | the refitted ship shows your weapons, not the stock variant; your log has `Coop FLEET_REFIT sent` within a few seconds of the rejoin, not a minute later |
 | PF2 | With `coop.partnerInventory` on, the host's fleet holds supplies and fuel; the guest opens Intel, Coop, Partner: `<host>` (fork #41) | the Cargo line reads `Fuel <n> of <max> (about <n> light-years), supplies <n> (about <n> days), crew <n> (<n> needed)`, and the days and light-years match what the host's own fleet tooltip (supplies a day, fuel a light-year) gives; after a battle with damaged ships it ends `Ships repairing.` until the host's ships are repaired |
+| PF3 | With `coop.partnerInventory` on, the guest picks 50 fuel in `View <host>'s cargo` and presses `Ask for these`; the host answers it in Partner Exchange; then the host sends the guest 100 supplies (fork #75) | the host's feed line about the request appears within about a second of the click, not up to 5 s later; the guest's answer line likewise; right after the gift the guest's Coop Partner entry shows the host's supplies 100 lower with `Updated just now` |
 
 Update check and support link (fork issue #3). All LK checks are **not run**.
 
@@ -1907,6 +1917,15 @@ Which save to load on a Mac (fork issue #36, `coop-mac.sh saves`). All SV checks
 | --- | --- | --- |
 | SV1 | On a Mac with two co-op campaigns played, run `./archon-coop/mac/coop-mac.sh saves` | the first entry is the newest save of the campaign played last; its character, level and game date match the top matching row in Load Game |
 | SV2 | Host and guest each run it, then load what it names | the session starts with no "saves are from different points" message |
+
+State check over the commission and market conditions (fork issue #45). All SC checks below are
+**not run**.
+
+| # | Check | Pass looks like |
+| --- | --- | --- |
+| SC1 | The host holds a commission; play a few minutes with both connected | no `state check` repair or `left alone` line naming `cm` in the guest's log |
+| SC2 | On the guest, unset the mirrored commission (console: `$fcm_faction` off character memory), then let two minutes pass | guest log `repair requested for cm`; host log `Coop sending COMMISSION baseline faction=<id>`; the guest's military market opens again as for a commissioned player |
+| SC3 | Play ten minutes with both connected, then read both logs | either no `mc` line, or one `left alone, log only ... mc` line on the guest; if there is one, compare the two games' market screens for a condition or disrupted industry one game lacks and open an issue naming it |
 The credits block on Coop Options with a wallet in debt (fork issue #53). All WD checks are **not run**.
 
 | # | Check | Pass looks like |
@@ -1932,6 +1951,7 @@ game jars; **not run in a game**.
 
 | # | Check | Pass looks like |
 | --- | --- | --- |
+| RG1 | Mid-session, cut the guest's network so the host opens its reconnect window; restore it for a second, cut it again, then restore it for good | the host never logs `resumed after a link drop` while no guest is connected; any `ignoring SESSION_RESUME_REQUEST from connection` line is followed, once the guest is back, by one accepted resume and no `REJECT_NOT_WAITING` on the guest |
 | B4-50-1 | Guest, diagnostics on: let a pirate fleet engage the guest so the host inflates it while the guest's encounter dialog opens; destroy two of its ships and stay in the salvage screen for 20 s | guest log `Coop mirror roster rebuild held while the player's dialog is open`, then `Coop mirror frozen pending host battle reconciliation`; no `released from post-battle freeze` line until the host's `BATTLE_RESULT applied`; the two ships never reappear on the guest's map |
 | B4-50-2 | Same, but destroy the whole fleet | the fleet does not reappear on the guest's map after the dialog closes; the mirror is disposed when the host's next set leaves it out |
 

@@ -364,6 +364,96 @@ class CoopPartnerInventoryTest {
         assertEquals("Fuel 0, supplies 0, crew 0, marines 0, cargo 0 used.", CoopPartnerInventory.summary(bare));
     }
 
+    // ---- prompt pictures after a request, an answer or a gift (fork #75) ---------------------------
+
+    /** An inventory that has just sent its first picture at {@code 1_000}. */
+    private static CoopPartnerInventory sentOnce(FakeEngine engine) {
+        CoopPartnerInventory inventory = new CoopPartnerInventory(engine);
+        assertNotNull(inventory.tick(1_000L, SESSION));
+        return inventory;
+    }
+
+    @Test
+    void anUnchangedHoldStillWaitsForThePoll() {
+        FakeEngine engine = typicalHold();
+        CoopPartnerInventory inventory = sentOnce(engine);
+        engine.set("supplies", 10f);
+        assertNull(inventory.tick(1_500L, SESSION), "a hold change alone waits for the 5 s poll, as before");
+        assertNotNull(inventory.tick(1_000L + CoopPartnerInventory.POLL_MILLIS, SESSION));
+    }
+
+    @Test
+    void aRequestGoesOutOnTheNextTick() {
+        CoopPartnerInventory inventory = sentOnce(typicalHold());
+        String id = inventory.requests().ask(new CoopGift.Stack("RESOURCES", "fuel", "", 50f), 1_100L);
+        assertNotNull(id);
+        String body = inventory.tick(1_200L, SESSION);
+        assertNotNull(body, "the request does not wait out the poll");
+        assertTrue(body.contains("\nR|"), body);
+        assertNull(inventory.tick(1_300L, SESSION), "nothing new: nothing sent");
+
+        assertTrue(inventory.requests().withdraw(id));
+        String withdrawn = inventory.tick(1_400L, SESSION);
+        assertNotNull(withdrawn, "a withdrawal goes out at once too");
+        assertFalse(withdrawn.contains("\nR|"));
+        assertFalse(inventory.requests().withdraw(id), "a second withdrawal changes nothing");
+        assertNull(inventory.tick(1_500L, SESSION));
+    }
+
+    @Test
+    void anAnswerGoesOutOnTheNextTick() {
+        CoopPartnerInventory asker = sentOnce(typicalHold());
+        CoopPartnerInventory owner = sentOnce(typicalHold());
+        String id = asker.requests().ask(new CoopGift.Stack("RESOURCES", "fuel", "", 50f), 1_100L);
+        owner.receive(asker.tick(1_200L, SESSION), 1_200L, SESSION);
+        assertEquals(1, owner.requests().incoming().size());
+
+        assertTrue(owner.requests().answer(id, CoopPartnerRequests.Outcome.DECLINED, 0f));
+        String answer = owner.tick(1_300L, SESSION);
+        assertNotNull(answer, "the answer does not wait out the poll");
+        assertTrue(answer.contains("\nA|"), answer);
+    }
+
+    @Test
+    void aGiftThatLeavesOrLandsReadsTheHoldOnTheNextTick() {
+        FakeEngine giverHold = typicalHold();
+        CoopPartnerInventory giverView = sentOnce(giverHold);
+        CoopPartnerInventory.install(giverView);
+        CoopGiftTest.Wire wire = new CoopGiftTest.Wire();
+        CoopGift giver = new CoopGift(new CoopGiftTest.Fleet(), wire);
+        assertTrue(giver.giveCargo(List.of(new CoopGift.Stack("RESOURCES", "supplies", "", 100f)),
+                () -> giverHold.set("supplies", 220f)));
+        String sent = giverView.tick(1_200L, SESSION);
+        assertNotNull(sent, "the giver's picture goes out without waiting out the poll");
+        assertEquals(220f, CoopPartnerInventory.Hold.decode(sent).commodity("supplies"));
+
+        FakeEngine receiverHold = typicalHold();
+        CoopPartnerInventory receiverView = sentOnce(receiverHold);
+        CoopPartnerInventory.install(receiverView);
+        CoopGift receiver = new CoopGift(new CoopGiftTest.Fleet() {
+            @Override
+            public boolean addCargo(List<CoopGift.Stack> stacks) {
+                receiverHold.set("supplies", 420f);
+                return true;
+            }
+        }, new CoopGiftTest.Wire());
+        assertTrue(receiver.receive(wire.sent.get(0)));
+        String landed = receiverView.tick(1_200L, SESSION);
+        assertNotNull(landed, "the receiver's picture goes out at once too");
+        assertEquals(420f, CoopPartnerInventory.Hold.decode(landed).commodity("supplies"));
+        assertNull(receiverView.tick(1_300L, SESSION), "the refresh is one read, not a stream");
+    }
+
+    @Test
+    void aRefreshWithNoChangeSendsNothing() {
+        CoopPartnerInventory inventory = sentOnce(typicalHold());
+        CoopPartnerInventory.install(inventory);
+        CoopPartnerInventory.refreshSoon();
+        assertNull(inventory.tick(1_200L, SESSION), "the hold is read, but an unchanged one is not sent");
+        CoopPartnerInventory.install(null);
+        CoopPartnerInventory.refreshSoon();
+    }
+
     // ---- the sender's logistics (fork #41) ----------------------------------------------------------
 
     private static CoopPartnerInventory.Hold withLogistics(CoopPartnerInventory.Logistics logistics) {

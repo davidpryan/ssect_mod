@@ -373,6 +373,39 @@ public final class CoopPeerLink {
      * correct because {@link #attach} resets the receiver's framer — the partial bytes on the dead
      * socket were never a frame to anyone.
      */
+    /**
+     * Empties the queue of everything that belonged to a session that is over, keeping only the
+     * connection-scoped control the next socket's own round needs. Grants go to the discard listener
+     * (the settlement decides refund or keep, as for every other grant loss); reliable one-shots are
+     * handed back so the caller can count them as lost; snapshots and streams just go, because the
+     * next session's producers reseed from scratch.
+     *
+     * <p>Without this the queue outlived the session it was written for. Anything the reconnect
+     * write gate held when the window expired - a {@code MARKET_TXN} the host made while the world
+     * was held, say - stayed queued, was never counted in the session-end loss line, and was then
+     * written onto the next socket before its lobby round, where the receiver acknowledged and
+     * dropped it as pre-session traffic.
+     *
+     * @return the reliable non-grant entries removed, in queue order
+     */
+    java.util.List<CoopMessages.Message> discardSessionOutbound(String cause) {
+        java.util.List<CoopMessages.Message> grants = new java.util.ArrayList<>(0);
+        java.util.List<CoopMessages.Message> reliable = new java.util.ArrayList<>(0);
+        outbound.removeIf(message -> {
+            if (CoopNetService.isConnectionScopedControl(message.type())) {
+                return false;
+            }
+            if (message.type() == CoopMessages.Type.CREDITS_GRANT) {
+                grants.add(message);
+            } else if (CoopMessages.isReliableOneShot(message.type())) {
+                reliable.add(message);
+            }
+            return true;
+        });
+        reportDiscarded(grants, cause);
+        return reliable;
+    }
+
     void detach() {
         this.channel = null;
         requeuePendingWriteForResend();
