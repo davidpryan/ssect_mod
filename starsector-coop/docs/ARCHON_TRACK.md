@@ -1597,3 +1597,20 @@ only, not observed in a game.
 | CR-M4 | Guest has Partner Exchange open (and, separately, its ship picker open); cut the link | the exchange closes (after the picker, if one was up) with "closed Partner Exchange (nothing more was sent)"; no ship or cargo leaves the fleet; reconnect dialog shows next |
 | CR-M5 | Guest watches the partner's battle map; cut the link for 20 s and restore it within the grace | map closes on the drop and is offered again after the resume |
 | CR-M6 | Guest picks a forwarded Nexerelin option while the host is away (grace window) | dialog says "the host's game is not connected right now..."; the action runs once on the host after the resume |
+Story quest outcomes (#81). Allowed sector- and character-memory keys travel both ways on
+`WORLD_DELTA(STORY_FLAG)`; the host takes a guest change only from the value it holds, and a story
+mission's keys go once it has ended. Inventory and choices: `archon-coop/research/STORY_OUTCOMES.md`.
+Unit-tested against the public 0.98a API with shims only; not compiled against the RC9 jars or run
+in a game.
+
+| # | Check | Pass looks like |
+| --- | --- | --- |
+| ST1 | Session start on a campaign where the host already finished a story mission (for example A New Hope) | within about 10 s the guest log has `Coop applied STORY_FLAG global.$anh_completed - -> b:true` (or `ALREADY` silently when the guest loaded the host's save); no burst of more than 40 `STORY_FLAG` deltas per 2 s |
+| ST2 | The guest gains Kanta's protection at Kanta's Den | host log `Coop applied STORY_FLAG player.$kantaProtection`; at Kanta's Den the host is greeted as protected |
+| ST3 | The host joins the Persean League | guest log applies `player.$isLeagueMember`; League dialog on the guest treats the faction as a member |
+| ST4 | The guest finishes a story mission the host never started (Luddic Pilgrim's Path) | nothing about `$lpp_` is sent while it runs; when it ends the host log applies `$lpp_completed` and the choice keys once; later rows on the host follow the guest's choices |
+| ST5 | Both players run the same story mission; one finishes first | the other's log has `Coop STORY_FLAG parked ... mission is running on this game`; no second reward; when the second run ends the parked keys are applied or answered once |
+| ST6 | A key both games hold with different values (load an older guest save, then connect) | host log `Coop kept the host's STORY_FLAG`; the guest ends with the host's value |
+| ST7 | Kanta's protection lost on either game | the partner loses it too (`-> -`) |
+| ST8 | Save and reload both games after ST2-ST4, then reconnect | the outcomes are still on both games; reconnecting sends a baseline with no new writes |
+| ST9 | Play The Usurpers (Sindrian Diktat) through in co-op with both players | note every scene where the two games disagree; the `$sdtu` keys reach the partner once the mission ends |
