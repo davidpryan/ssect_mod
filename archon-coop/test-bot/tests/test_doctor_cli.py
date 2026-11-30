@@ -84,11 +84,26 @@ class DoctorTest(unittest.TestCase):
         self.assertEqual(before, after)
 
     def test_install_layouts_are_recognised(self):
-        self.assertEqual("mac-script", gameinstall.inspect(fakes.mac_app(self.root)).layout)
-        self.assertEqual("mac-plist", gameinstall.inspect(fakes.plist_app(os.path.join(self.root, "p"))).layout)
-        self.assertEqual("linux", gameinstall.inspect(fakes.linux_install(self.root)).layout)
-        self.assertEqual("windows", gameinstall.inspect(fakes.windows_install(self.root)).layout)
+        # Each stand-in gets its own root: linux's `starsector` and windows' `Starsector` are one
+        # folder on a case-insensitive (macOS) volume.
+        installs = {
+            "mac-script": fakes.mac_app(os.path.join(self.root, "mac")),
+            "mac-plist": fakes.plist_app(os.path.join(self.root, "plist")),
+            "linux": fakes.linux_install(os.path.join(self.root, "linux")),
+            "windows": fakes.windows_install(os.path.join(self.root, "windows")),
+        }
+        self.assertEqual([], fakes.case_only_clashes(installs.values()))
+        for layout, path in installs.items():
+            self.assertEqual(layout, gameinstall.inspect(path).layout, path)
         self.assertIsNone(gameinstall.inspect(os.path.join(self.root, "nothing")))
+
+    def test_fixtures_refuse_folders_that_differ_only_by_case(self):
+        # Caught on every filesystem, so a Mac-only collision fails on Linux CI too.
+        fakes.linux_install(self.root)
+        with self.assertRaises(AssertionError):
+            fakes.windows_install(self.root)
+        self.assertEqual([("a/Starsector", "a/starsector")],
+                         fakes.case_only_clashes(["a/Starsector", "b/starsector", "a/starsector"]))
 
 
 class CliTest(unittest.TestCase):

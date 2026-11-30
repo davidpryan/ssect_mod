@@ -53,7 +53,7 @@ class CoopInstallRowLayoutTest {
     void buildHiddenWindow() throws Exception {
         assumeFalse(GraphicsEnvironment.isHeadless(), "Requires a desktop for native window layout");
         SwingUtilities.invokeAndWait(() -> {
-            CoopTheme.install();
+            CoopThemeFixture.installAsOnLaunch();
             app = new CoopLauncherApp();
             invoke("buildFrame");
             frame = field("frame", JFrame.class);

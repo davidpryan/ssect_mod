@@ -211,10 +211,13 @@ class CoopBridgeAccessTest {
         Map<String, CoopAgentCommands.Handler> handlers = new LinkedHashMap<>();
         handlers.put("combat", (args, context) -> new JSONObject().put("seen", true));
         handlers.put("status", (args, context) -> new JSONObject().put("seen", true));
+        // Socketless sessions and the dispatch seam: a full frame would first bind port 1 on
+        // loopback, which a sandboxed or non-root run refuses, and a frame whose bind fails
+        // dispatches nothing (zero replies on william's Mac, #128). Only the access rule is tested.
         CoopAgentBridge bridge = new CoopAgentBridge(1, new CoopAgentCommands(handlers), EMPTY);
         bridge.enqueueRequestForTesting("{\"id\":1,\"cmd\":\"combat\"}");
         bridge.enqueueRequestForTesting("{\"id\":2,\"cmd\":\"status\"}");
-        bridge.advanceFromCombatForTesting();
+        assertEquals(2, bridge.dispatchFromCombatForTesting());
         java.util.List<String> responses = bridge.drainResponsesForTesting();
         assertEquals(2, responses.size(), responses.toString());
         assertTrue(new JSONObject(responses.get(0)).getBoolean("ok"));
@@ -223,7 +226,7 @@ class CoopBridgeAccessTest {
         assertTrue(busy.getString("error").contains("busy"), busy.toString());
 
         bridge.enqueueRequestForTesting("{\"id\":3,\"cmd\":\"status\"}");
-        bridge.advanceForTesting();
+        assertEquals(1, bridge.dispatchBuffered());
         assertTrue(new JSONObject(bridge.drainResponsesForTesting().get(0)).getBoolean("ok"),
                 "outside the battle the same verb answers");
     }

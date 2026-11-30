@@ -31,6 +31,34 @@ def write(path, text, mode=None):
     return path
 
 
+def fixture_folder(root, name):
+    """The path of a new fixture folder `name` under `root`, refusing a case-only clash.
+
+    macOS volumes (william's RC9 checkout) are case-insensitive: `starsector` and `Starsector`
+    under one root are the same folder there, so two fixtures would silently merge and a test that
+    passes on Linux would fail on the Mac. This check runs on every filesystem, so a fixture that
+    would collide is caught on Linux too. Reusing the exact same name is allowed.
+    """
+    if os.path.isdir(root):
+        for existing in os.listdir(root):
+            if existing != name and existing.lower() == name.lower():
+                raise AssertionError(
+                    f"fixture folder {name!r} differs only by case from {existing!r} under {root}; "
+                    "they are one folder on a case-insensitive filesystem: give each fixture its own root")
+    return os.path.join(root, name)
+
+
+def case_only_clashes(paths):
+    """Pairs of paths in `paths` that differ only by letter case (one path on macOS)."""
+    seen, clashes = {}, []
+    for path in paths:
+        key = os.path.normcase(os.path.normpath(path)).lower()
+        other = seen.setdefault(key, path)
+        if other != path:
+            clashes.append((other, path))
+    return clashes
+
+
 def _jar(path, strings=()):
     os.makedirs(os.path.dirname(path), exist_ok=True)
     with zipfile.ZipFile(path, "w") as jar:
@@ -39,7 +67,7 @@ def _jar(path, strings=()):
 
 
 def mac_app(root, name="Starsector.app", script=MAC_SCRIPT, strings=("launchDirect",)):
-    app = os.path.join(root, name)
+    app = fixture_folder(root, name)
     contents = os.path.join(app, "Contents")
     os.makedirs(os.path.join(contents, "MacOS"), exist_ok=True)
     with open(os.path.join(contents, "Info.plist"), "wb") as handle:
@@ -55,7 +83,7 @@ def mac_app(root, name="Starsector.app", script=MAC_SCRIPT, strings=("launchDire
 
 
 def plist_app(root, name="Starsector.app"):
-    app = os.path.join(root, name)
+    app = fixture_folder(root, name)
     contents = os.path.join(app, "Contents")
     os.makedirs(os.path.join(contents, "MacOS"), exist_ok=True)
     with open(os.path.join(contents, "MacOS", "JavaAppLauncher"), "wb") as handle:
@@ -72,7 +100,7 @@ def plist_app(root, name="Starsector.app"):
 
 
 def linux_install(root):
-    folder = os.path.join(root, "starsector")
+    folder = fixture_folder(root, "starsector")
     write(os.path.join(folder, "starsector.sh"), """#!/bin/sh
 ./jre_linux/bin/java -server -Xms1536m -Xmx1536m -Djava.library.path=./native/linux \\
   -Dcom.fs.starfarer.settings.paths.saves=./saves -Dcom.fs.starfarer.settings.paths.mods=./mods \\
@@ -84,7 +112,7 @@ def linux_install(root):
 
 
 def windows_install(root):
-    folder = os.path.join(root, "Starsector")
+    folder = fixture_folder(root, "Starsector")
     os.makedirs(os.path.join(folder, "starsector-core"), exist_ok=True)
     write(os.path.join(folder, "vmparams"),
           "java.exe -XX:CompilerThreadPriority=1 -Xms1536m -Xmx1536m -Djava.library.path=native\\windows "
