@@ -44,6 +44,7 @@ import coop.interaction.CoopInteractionClaim;
 import coop.interaction.CoopInteractionGate;
 import coop.interaction.CoopRejectTracker;
 import coop.interaction.CoopSharedStation;
+import coop.interaction.CoopStationRecheck;
 import coop.save.CoopGuestSnapshot;
 import coop.save.CoopGuestSnapshotFactory;
 import coop.save.CoopGuestSnapshotStore;
@@ -862,6 +863,12 @@ public class CoopNetPump implements EveryFrameScript {
     private boolean bridgePauseIntent;
     /** Phase 18: the local claim the host rejected, until its dialog is actually closed. */
     private final CoopRejectTracker rejectTracker = new CoopRejectTracker();
+    /**
+     * Issue #80: the station the host undocked the local player from (it turned hostile while both
+     * players were there), keyed by station, until the dialog is really closed; and the reason given.
+     */
+    private final CoopRejectTracker stationUndock = new CoopRejectTracker();
+    private String stationUndockReason;
     /** Phase 20 M6: the guest's own unanswered-claim timer (the "waiting for the host" notice). */
     private final coop.interaction.CoopClaimWaitTracker claimWaitTracker =
             new coop.interaction.CoopClaimWaitTracker();
@@ -9414,6 +9421,13 @@ public class CoopNetPump implements EveryFrameScript {
                 && !matched) {
             return;
         }
+        if (CoopStationRecheck.isUndockReason(reason)) {
+            // Issue #80: the host undocked this player from a station that turned hostile. Not a lost
+            // race: the whole dialog closes (dock, shop or desk alike), with the host's reason.
+            claimWaitTracker.onAnswered(entityId);
+            undockLocalPlayer(entityId, reason);
+            return;
+        }
         claimWaitTracker.onAnswered(entityId);
         if (rejectTracker.onRejected(entityId)) {
             CoopLog.warn(CoopNetPump.class, "Coop interaction rejected entityId=" + entityId + " "
@@ -9457,6 +9471,7 @@ public class CoopNetPump implements EveryFrameScript {
             if (sector == null) {
                 return;
             }
+            recheckSharedStations(sector);
             detectLocalInteraction(sector);
             applyLocalBlocking(sector);
             syncSharedStationShop(sector);
@@ -9612,6 +9627,11 @@ public class CoopNetPump implements EveryFrameScript {
             currentShared = false;
         }
         localStationKey = currentStationKey;
+
+        // Issue #80: the host undocked this player from a station that turned hostile.
+        if (closeUndockedStationDialog(ui, dialog)) {
+            return;
+        }
 
         // Phase 18: a claim the host rejected takes the dialog away again, before any of the
         // claim/release bookkeeping below runs for it.
@@ -10181,6 +10201,127 @@ public class CoopNetPump implements EveryFrameScript {
         log("outbound", release);
     }
 
+    /**
+     * Issue #80, host, per frame: ask again whether every station a player is at is still shareable.
+     * When one turned hostile (a raid, an attack on the station), every player there but the one who
+     * started it is undocked: the host's own dialog closes here, the guest's claims there are let go
+     * and the guest is told to close its dialog. See {@link CoopStationRecheck}.
+     */
+    private void recheckSharedStations(SectorAPI sector) {
+        String localPlayerId = sessionState.localPlayerId();
+        if (service.role() != CoopConnectionRole.HOST || localPlayerId == null || localPlayerId.isEmpty()
+                || interactionGate.isEmpty()) {
+            return;
+        }
+        String guestId = sessionState.remotePlayerId();
+        List<CoopStationRecheck.Undock> undocks = CoopStationRecheck.plan(interactionGate,
+                key -> stillShareable(sector, key),
+                key -> stationFightStarter(sector, key, localPlayerId, guestId));
+        for (CoopStationRecheck.Undock undock : undocks) {
+            if (undock.playerId().equals(localPlayerId)) {
+                // Closed by closeUndockedStationDialog this frame; the claim goes the usual way then.
+                if (stationUndock.onRejected(undock.stationKey())) {
+                    stationUndockReason = undock.reason();
+                    CoopLog.info(CoopNetPump.class, "Coop shared station " + undock.stationKey()
+                            + " is no longer shareable; undocking the host (" + undock.reason() + ")");
+                }
+                continue;
+            }
+            for (CoopInteractionClaim claim : interactionGate.snapshot()) {
+                if (claim.playerId().equals(undock.playerId())
+                        && undock.stationKey().equals(CoopSharedStation.stationOf(claim))) {
+                    interactionGate.release(claim.entityId(), claim.playerId());
+                }
+            }
+            CoopMessages.Message reject = CoopMessages.interactionReject(sessionState.sessionId(),
+                    service.nextSeq(), clockMillis.getAsLong(), undock.stationKey(), undock.reason());
+            service.send(reject);
+            log("outbound", reject);
+            CoopLog.info(CoopNetPump.class, "Coop shared station " + undock.stationKey()
+                    + " is no longer shareable; undocking player " + undock.playerId() + " (" + undock.reason() + ")");
+        }
+    }
+
+    /**
+     * Issue #80, host: whether a held station is still shareable. Only a station that is found and
+     * fails the dock-time test counts as closed; one this frame cannot look up is left alone.
+     */
+    private static boolean stillShareable(SectorAPI sector, String stationKey) {
+        try {
+            SectorEntityToken station = coop.fleet.CoopEntityIds.byId(sector, stationKey);
+            return station == null || isShareableStation(station);
+        } catch (RuntimeException | LinkageError ex) {
+            return true;
+        }
+    }
+
+    /**
+     * Issue #80, host: who made a station's faction hostile, by the author of the last
+     * player-reputation change for it; null when nobody this session.
+     */
+    private String stationFightStarter(SectorAPI sector, String stationKey, String hostId, String guestId) {
+        try {
+            SectorEntityToken station = coop.fleet.CoopEntityIds.byId(sector, stationKey);
+            com.fs.starfarer.api.campaign.econ.MarketAPI market = station == null ? null : station.getMarket();
+            Boolean byGuest = market == null ? null : campaignReplicator.lastFactionRepChangeByGuest(market.getFactionId());
+            if (byGuest == null) {
+                return null;
+            }
+            return byGuest ? (guestId == null || guestId.isEmpty() ? null : guestId) : hostId;
+        } catch (RuntimeException | LinkageError ex) {
+            return null;
+        }
+    }
+
+    /**
+     * Issue #80, both roles: the host undocked this player from a station (the guest hears it as an
+     * {@code INTERACTION_REJECT}). Its own claims there are dropped from the gate; the dialog closes
+     * on the next interaction step.
+     */
+    private void undockLocalPlayer(String stationKey, String reason) {
+        String localPlayerId = sessionState.localPlayerId();
+        if (localPlayerId != null && !localPlayerId.isEmpty()) {
+            for (CoopInteractionClaim claim : interactionGate.snapshot()) {
+                if (claim.playerId().equals(localPlayerId) && stationKey.equals(CoopSharedStation.stationOf(claim))) {
+                    interactionGate.release(claim.entityId(), localPlayerId);
+                }
+            }
+        }
+        if (stationUndock.onRejected(stationKey)) {
+            stationUndockReason = reason;
+            CoopLog.info(CoopNetPump.class, "Coop undocked from shared station " + stationKey + " (" + reason + ")");
+        }
+    }
+
+    /**
+     * Issue #80: close the dialog of a station this player was undocked from, re-issued each frame
+     * until it is gone, with one line the first time. Whatever is open from that dialog (the shop,
+     * the comm directory) goes with it.
+     *
+     * @return true when a dismissal was issued this frame
+     */
+    private boolean closeUndockedStationDialog(CampaignUIAPI ui, InteractionDialogAPI dialog) {
+        SectorEntityToken target = dialog == null ? null : dialog.getInteractionTarget();
+        String targetKey = target == null ? null : coop.fleet.CoopEntityIds.keyOf(target);
+        CoopRejectTracker.Action action = stationUndock.onFrame(targetKey);
+        if (action == CoopRejectTracker.Action.NONE) {
+            if (stationUndock.rejectedEntityId() == null) {
+                stationUndockReason = null;
+            }
+            return false;
+        }
+        try {
+            if (action == CoopRejectTracker.Action.DISMISS_AND_NOTIFY && ui != null) {
+                ui.addMessage(CoopStationRecheck.undockLine(stationUndockReason, remoteDisplayName(),
+                        target.getName()));
+            }
+            dialog.dismiss();
+        } catch (RuntimeException | LinkageError ex) {
+            CoopLog.warn(CoopNetPump.class, "Failed to close the dialog of an undocked station " + targetKey, ex);
+        }
+        return true;
+    }
+
     /** Whether two players may share one station right now: the host's rule, read on both roles. */
     private static boolean shareStationsOn() {
         return coop.config.CoopArchonMode.on(CoopOptionsRegistry.SHARE_STATIONS);
@@ -10358,6 +10499,8 @@ public class CoopNetPump implements EveryFrameScript {
         // dialog the rejection referred to belongs to a session that no longer exists.
         boolean hadRejection = rejectTracker.clear();
         claimWaitTracker.clear();
+        stationUndock.clear();
+        stationUndockReason = null;
         boolean hadDelayedClaims = !delayedInteractionClaims.isEmpty();
         delayedInteractionClaims.clear();
         boolean hadLightPreclaim = lightPreclaimEntityId != null;

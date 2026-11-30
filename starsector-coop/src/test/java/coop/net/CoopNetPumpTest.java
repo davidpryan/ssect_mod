@@ -928,6 +928,33 @@ class CoopNetPumpTest {
         assertTrue(ui.messages.isEmpty(), "no message for an unrelated rejection: " + ui.messages);
     }
 
+    @Test
+    void aGuestUndockedFromAStationThatTurnedHostileLosesItsWholeDialogOnce() {
+        // Issue #80: the host started a fight at the station both were docked at, with the guest at
+        // its shop. The whole dialog closes (not just the shop), with one line saying why.
+        RecordingNetService service = new RecordingNetService(CoopConnectionRole.GUEST);
+        CoopSessionState session = activeGuestSession();
+        RecordingCampaignUi ui = new RecordingCampaignUi(RecordingEntity.station("jangala", "Jangala"));
+        ui.dismissClosesDialog = false;
+        ui.coreTab = com.fs.starfarer.api.campaign.CoreUITabId.CARGO;
+        Global.setSector(new RecordingSector(false, ui).proxy());
+        CoopNetPump pump = pumpWithTimeLock(service, session, () -> 1000L, new RecordingTimeLock(
+                new CoopTimeLock.TimeSnapshot(false, false, 222333444L, 17L, 1000L, "")));
+
+        pump.advance(0f);
+        service.inbound.add(CoopMessages.interactionReject("session-a", 9L, 1100L, "jangala",
+                coop.interaction.CoopStationRecheck.UNDOCK_REASON_PREFIX
+                        + coop.interaction.CoopStationRecheck.CAUSE_FIGHT));
+        pump.advance(0f);
+        pump.advance(0f);
+
+        assertEquals(2, ui.dismissCount, "the dismissal is re-asserted until the dialog is gone");
+        assertEquals(0, ui.closeCoreUiCount, "not the lost-shop-race bounce back to the dock");
+        assertEquals(1, ui.messages.stream()
+                .filter(m -> m.equals("Host started a fight at Jangala; you were undocked.")).count(),
+                ui.messages.toString());
+    }
+
     // ---- Bug hunt: claims across a session edge, and the host's own lost race -------------------
 
     /**
