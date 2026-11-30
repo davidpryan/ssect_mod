@@ -575,7 +575,8 @@ for both, with one payout. Coverage by mission family, and what cannot be covere
   one) is locked: its scene plays on the victory screen of the game that fought, so on the guest the
   engagement shield stays up (`CoopNetPump.assertMirrorEngagementShields`) with a one-time feed line.
 - **One contract, one holder.** Both players see a shared contact's first offers. When both games
-  hold the same contact's same job at the same place, the later acceptance is handed back through
+  hold the same contact's same job at the same place (the giver matched by person id or, since
+  market people are minted per engine, by name), the later acceptance is handed back through
   vanilla's abandon stage (inside the no-penalty day); a tie goes to the host. Story missions never.
 - **The guest's own leftovers.** A guest save can hold `SystemBountyIntel` entries from before; with
   the policy on they are ended once per session, because nothing on the guest ages them.
@@ -1192,6 +1193,7 @@ ways (`missions`, `missionseed`).
 | M8 | The host's mission target in the guest's system, of a faction the guest is not hostile to | the guest's map shows it hostile; attacking costs the same standing the host's attack would |
 | M9 | The host is on a Galatia Academy or Askonia step whose fleet has a defeat trigger; the guest tries to engage it | refused, with the feed line about the partner's story; the host engages it and the guest joins with Fight Alongside; the scene plays on the host |
 | M10 | Both take the same job from the same contact, one after the other | the second gets the handed-back feed line, its copy turns over, the first keeps theirs; neither loses standing |
+| M10b | M10 with a contact both players developed on their own games (not through the shared contact) (#56) | the same hand-back line on the second; the host log has `Coop handed back a duplicate contract` with two different giver ids on the two games |
 | M11 | Nexerelin or MagicLib on both: the host takes one of their bounties; the guest kills the target | it pays once on the host, or (a failure to report) the host log shows the credit line with `paid=0` |
 | M12 | Shared missions turned off mid-session, then a save and reload of the guest | the partner's entries go within about 3 s; the reload loads cleanly with none left |
 
