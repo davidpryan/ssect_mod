@@ -571,7 +571,7 @@ Owns: every wire type, since the enum lives here.
   `CoopPartnerPilotCombatPlugin` (Archon track: tags the partner's ships for the Cooperative Combat
   fork and deploys the partner's flagship; inert unless `CoOpCombat` is enabled or
   `coop.jointCommand` is on); `CoopJointCommand` (clears and restores the combat-ship ally flag on
-  partner ships for the experimental joint-command policy); `CoopPartnerOfficerXp` (the partner officers' vanilla XP share);
+  partner ships for the experimental joint-command policy); `CoopPartnerOfficerXp` (the partner officers' vanilla XP share) + `CoopOfficerXpNotice` (the owner's one feed line for it, #82);
   `CoopPartnerRecovery` + `CoopRecoveryPen` (the `coop.allyRecovery` offer for ships lost alongside the partner);
   `CoopBattleResult` + `CoopBattleResultReconciler`; `CoopNpcThreatWatcher` (vanilla pursuit AI ->
   guest local combat; its per-frame battle eject skips a partner mirror whose

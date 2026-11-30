@@ -1901,3 +1901,11 @@ game jars; **not run in a game**.
 | --- | --- | --- |
 | B4-50-1 | Guest, diagnostics on: let a pirate fleet engage the guest so the host inflates it while the guest's encounter dialog opens; destroy two of its ships and stay in the salvage screen for 20 s | guest log `Coop mirror roster rebuild held while the player's dialog is open`, then `Coop mirror frozen pending host battle reconciliation`; no `released from post-battle freeze` line until the host's `BATTLE_RESULT applied`; the two ships never reappear on the guest's map |
 | B4-50-2 | Same, but destroy the whole fleet | the fleet does not reappear on the guest's map after the dialog closes; the mirror is disposed when the host's next set leaves it out |
+
+Officer XP from the partner's battle (fork issue davidpryan/ssect_mod#82). **Not run.** Compiled and
+unit-tested against the RC9 game jars.
+
+| # | Check | Pass looks like |
+| --- | --- | --- |
+| OX1 | Guest turns `coop_ally` on with one officered ship; host fights and wins with the guest's fleet in it | after the host's salvage screen closes, the guest's feed shows one "Coop: <officer> (<ship>) gained N XP fighting alongside <host>." and the officer's XP bar on the guest moved by N |
+| OX2 | Same with three or more officered guest ships | one feed line "Coop: K of your officers gained N XP fighting alongside <host> (...)", not one line per officer |

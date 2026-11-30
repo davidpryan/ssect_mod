@@ -10456,6 +10456,8 @@ public final class CoopCampaignReplicator
     private long officerXpBefore = Long.MIN_VALUE;
     private long officerBonusBefore;
     private final java.util.Set<String> officerXpApplied = new java.util.LinkedHashSet<>();
+    /** Issue #82: the owner's one feed line for the officer XP that landed together. */
+    private final coop.combat.CoopOfficerXpNotice officerXpNotice = new coop.combat.CoopOfficerXpNotice();
 
     /**
      * Per-frame on the machine that fights. While a battle dialog is open, remembers its encounter
@@ -10467,6 +10469,11 @@ public final class CoopCampaignReplicator
      */
     public void tickPartnerOfficerXp(java.util.function.Function<String, String> ownerIdForEngineId) {
         try {
+            // Issue #82: the owner hears what their officers earned, once the grants stop coming.
+            long now = clock.getAsLong();
+            if (officerXpNotice.ready(now)) {
+                campaignMessage(officerXpNotice.take(CoopExchangeAbility.partnerName(), now));
+            }
             coop.config.CoopOptionsPolicy policy = coop.config.CoopOptionsPolicy.active();
             if (!coop.config.CoopArchonMode.on(policy, coop.config.CoopOptionsRegistry.SHARED_XP)
                     || !isActive()) {
@@ -10615,6 +10622,7 @@ public final class CoopCampaignReplicator
                 return;
             }
             officer.addXP(amount, null);
+            officerXpNotice.add(captain.getNameString(), member.getShipName(), amount, clock.getAsLong());
             CoopLog.info(CoopCampaignReplicator.class, "Coop partner officer XP: " + captain.getNameString()
                     + " on " + member.getShipName() + " gained " + amount + " XP in the partner's battle");
             return;
