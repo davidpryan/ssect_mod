@@ -1965,6 +1965,18 @@ game jars; **not run in a game**.
 | B4-50-1 | Guest, diagnostics on: let a pirate fleet engage the guest so the host inflates it while the guest's encounter dialog opens; destroy two of its ships and stay in the salvage screen for 20 s | guest log `Coop mirror roster rebuild held while the player's dialog is open`, then `Coop mirror frozen pending host battle reconciliation`; no `released from post-battle freeze` line until the host's `BATTLE_RESULT applied`; the two ships never reappear on the guest's map |
 | B4-50-2 | Same, but destroy the whole fleet | the fleet does not reappear on the guest's map after the dialog closes; the mirror is disposed when the host's next set leaves it out |
 
+Raid damage on player colonies on both games (fork issue #52, `coop.colony.CoopColonyDamage`,
+`COLONY_MGMT` field `damage`; always in a session). Compiled and unit-tested against the RC9 game
+jars; all CD checks are **not run**. NPC raids, punitive expeditions and crisis attacks run only on the
+host's game; the host now sends each player colony's recent unrest and disrupted industries when they
+change, and the guest's copy takes them.
+
+| # | Check | Pass looks like |
+| --- | --- | --- |
+| CD1 | Let a pirate raid (or a crisis raid) hit a shared colony, with the guest connected | within a few seconds the guest's colony screen shows the same disrupted industries (same days left, give or take one) and the same stability as the host's; the guest log has `Coop colony <id> damage set to the host's: unrest=N disrupted=[...]` |
+| CD2 | Let the disruption run out | both games show the industry working again on the same day; no further damage line on the guest |
+| CD3 | Cut the link during CD1's disruption and resume, or reconnect from a save | the guest's copy shows the host's disruption again after the resume |
+| CD4 | Month end after CD1 | the guest's month-end colony net matches the host's (the drift log line shows no difference from the raid) |
 Ally partner mirror after a battle with losses (fork #79). Compiled and unit-tested against the RC9
 game jars; **not run in a game**.
 
