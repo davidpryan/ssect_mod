@@ -130,6 +130,27 @@ class CoopPartnerLogTest {
     }
 
     @Test
+    void theDockItsShopAndItsHireDeskAreOneVisit() {
+        CoopPartnerStatus here = in("corvus", "Corvus", false);
+        List<CoopPartnerLog.Event> shop = CoopPartnerLog.diff(here,
+                doing(here, CoopPartnerStatus.Activity.SHOPPING, "Jangala"), NONE, "corvus", true);
+        assertEquals(1, shop.size(), "going straight to the shop is a visit");
+        assertEquals("Visited Jangala", shop.get(0).line());
+        assertTrue(CoopPartnerLog.diff(here, doing(here, CoopPartnerStatus.Activity.SHOPPING, "Jangala"),
+                CoopPartnerStatus.Activity.IN_DIALOG, "corvus", true).isEmpty(), "dock to shop is the same visit");
+        assertTrue(CoopPartnerLog.diff(here, doing(here, CoopPartnerStatus.Activity.IN_DIALOG, "Jangala"),
+                CoopPartnerStatus.Activity.HIRING, "corvus", true).isEmpty(), "hire desk back to dock too");
+    }
+
+    @Test
+    void colonyManagementIsNotAVisit() {
+        CoopPartnerStatus here = in("corvus", "Corvus", false);
+        assertTrue(CoopPartnerLog.diff(here,
+                doing(here, CoopPartnerStatus.Activity.MANAGING_COLONIES, "colony management"), NONE,
+                "corvus", true).isEmpty());
+    }
+
+    @Test
     void openingADialogIsAVisit() {
         CoopPartnerStatus here = in("corvus", "Corvus", false);
         List<CoopPartnerLog.Event> visit = CoopPartnerLog.diff(here,

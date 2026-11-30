@@ -3704,15 +3704,17 @@ public class CoopNetPump implements EveryFrameScript {
             return coop.ui.CoopPartnerSignals.none();
         }
         String interaction = "";
+        String interactionId = "";
         String localPlayerId = sessionState.localPlayerId();
         if (localPlayerId != null && !localPlayerId.isEmpty()) {
             CoopInteractionClaim claim = interactionGate.blockingClaimFor(localPlayerId);
             if (claim != null && claim.entityName() != null) {
                 interaction = claim.entityName();
+                interactionId = claim.entityId();
             }
         }
         return new coop.ui.CoopPartnerSignals(service.role(), true, sessionState.remoteName(),
-                interaction, hud.pauseHolder(), fleetMirror.travel());
+                interaction, hud.pauseHolder(), fleetMirror.travel(), interactionId);
     }
 
     /**
