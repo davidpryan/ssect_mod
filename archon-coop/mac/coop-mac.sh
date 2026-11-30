@@ -25,10 +25,14 @@
 #
 # The semi-automated test (the runner drives both games through the mod's in-game test bridge):
 #   coop-mac.sh bridge both on         give both copies the test bridge (loopback only, random token);
-#                                      "basic" instead of "on" leaves out the campaign checks' verbs
+#                                      "basic" instead of "on" leaves out the campaign checks' verbs;
+#                                      "full" adds the expanded run's verbs (fulltest)
 #   coop-mac.sh launch both            start both games, then load the campaign in each
 #   coop-mac.sh drive                  run the test; it says when it needs you and in which window
 #   coop-mac.sh burst                  record every frame both games draw for 4 s (fly or follow first)
+#   coop-mac.sh testsave               the expanded run: first copy each copy's newest save as a test copy
+#   coop-mac.sh bridge both full       give both copies the expanded run's verbs too, then load the copy
+#   coop-mac.sh fulltest               run the expanded test (seeding, rule-off, refit, auto-deploy)
 #   coop-mac.sh bridge both off        take the bridge off again when you are done testing
 #   coop-mac.sh testoff                or take every test flag off both copies at once
 #
@@ -43,12 +47,14 @@
 #                                      (-Dcoop.viewcheck=1; default host): load a save, start a Simulator
 #                                      battle, then send saves/common/coop_viewcheck.json.data. testoff
 #                                      takes it off too
-#   coop-mac.sh bridge  host|guest|both|APP on|basic|off [PORT]   the mod's in-game test bridge on this
+#   coop-mac.sh bridge  host|guest|both|APP on|basic|full|off [PORT]   the mod's in-game test bridge on this
 #                                      copy's launch line: 127.0.0.1 only, a fresh random token (host 7801,
 #                                      guest 7802). On allows the runner's verbs and the campaign checks'
 #                                      small wallet, gift, standing and trade changes (verbs=test,campaign);
-#                                      basic allows the runner's verbs only (verbs=test). Off removes all
-#                                      three flags
+#                                      basic allows the runner's verbs only (verbs=test); full adds the
+#                                      expanded run's test-campaign mark, seeding, host options and refit
+#                                      (verbs=test,campaign,full; the game seeds only a marked campaign
+#                                      with the partner on this Mac). Off removes all three flags
 #   coop-mac.sh record [host|guest|both|APP] on|off   record mode for real play (-Dcoop.record=1;
 #                                      default host): debug logging, the state timeline and an in-game
 #                                      screenshot every 60 s on the map and 20 s in battle, into
@@ -59,6 +65,11 @@
 #                                      keeps its test flags until this (or bridge/selftest off) runs, and
 #                                      the game says so in its message feed when a session starts
 #   coop-mac.sh drive   [OPTIONS]      run the semi-automated test (coopbot drive; --help lists options)
+#   coop-mac.sh fulltest [OPTIONS]     the expanded test run on a test campaign (coopbot full; --help
+#                                      lists options). Needs bridge both full
+#   coop-mac.sh testsave [host|guest|both|APP] [SAVE]   copy a save (default: each copy's newest) into
+#                                      a new save folder whose character is "<name> (test copy)", for the
+#                                      expanded run to mark and seed; the original is never changed
 #   coop-mac.sh burst   [OPTIONS]      one motion burst in both games now, to measure jerkiness
 #                                      (coopbot burst; --help lists options)
 #   coop-mac.sh stream  APP low|medium|high|off|default [thread] [pbo]   battle stream quality on this
@@ -511,7 +522,8 @@ PY2
 # trade changes, each one undone by the runner).
 set_bridge() {
   local mode="$1" port="${2:-7801}" flags="" token="" verbs="test,campaign"
-  case "$mode" in on|off) ;; basic) verbs="test" ;; *) die "bridge must be on, basic or off" ;; esac
+  case "$mode" in on|off) ;; basic) verbs="test" ;; full) verbs="test,campaign,full" ;;
+    *) die "bridge must be on, basic, full or off" ;; esac
   case "$port" in ""|*[!0-9]*) die "'$port' is not a port number" ;; esac
   [ "$port" -ge 1024 ] && [ "$port" -le 65535 ] || die "pick a port between 1024 and 65535"
   [ -n "$LAUNCH" ] || die "could not find the file that starts the game"
@@ -533,6 +545,7 @@ open(path, 'w', encoding='utf-8', errors='surrogateescape').write(s)
 PY3
   if [ "$mode" = on ]; then say "Test bridge:  on, 127.0.0.1:$port (fresh token, test and campaign-check verbs)"
   elif [ "$mode" = basic ]; then say "Test bridge:  on, 127.0.0.1:$port (fresh token, test verbs only)"
+  elif [ "$mode" = full ]; then say "Test bridge:  on, 127.0.0.1:$port (fresh token, test, campaign-check and full-run verbs)"
   else say "Test bridge:  off"; fi
 }
 
@@ -576,10 +589,59 @@ bridge_cmd() {
     both)  need_guest_copy
            resolve_app "$HOST_APP"; set_bridge "$mode" 7801
            resolve_app "$GUEST_APP"; set_bridge "$mode" 7802 ;;
-    "")    die "say which copy: coop-mac.sh bridge host|guest|both|APP on|basic|off" ;;
+    "")    die "say which copy: coop-mac.sh bridge host|guest|both|APP on|basic|full|off" ;;
     *)     resolve_app "$which"; set_bridge "$mode" "${port:-7801}" ;;
   esac
-  [ "$mode" = off ] || say "Restart the game(s) for it to take effect. Then: coop-mac.sh drive"
+  if [ "$mode" = full ]; then say "Restart the game(s) for it to take effect. Then: coop-mac.sh fulltest"
+  elif [ "$mode" != off ]; then say "Restart the game(s) for it to take effect. Then: coop-mac.sh drive"; fi
+}
+
+# Copies one save folder of this copy (the newest, or the one named) into a new save folder, with
+# " (test copy)" after the character name in its descriptor, so the expanded run marks and seeds a copy
+# and never the player's own save. Nothing in the original folder is changed.
+set_testsave() {
+  local saves; saves="$(dirname "$MODS")/saves"
+  [ -d "$saves" ] || die "no saves folder at $saves. Start the game and save once first"
+  python3 - "$saves" "${1:-}" <<'PY6'
+import os, re, shutil, sys, time
+saves, want = sys.argv[1], sys.argv[2]
+found = sorted(os.path.join(saves, d) for d in os.listdir(saves)
+               if d.startswith("save_") and os.path.isfile(os.path.join(saves, d, "descriptor.xml")))
+if want:
+    pick = os.path.join(saves, os.path.basename(want.rstrip("/")))
+    if pick not in found:
+        sys.exit("STOP: no save folder %s in %s (there: %s)" % (want, saves, ", ".join(os.path.basename(f) for f in found) or "none"))
+elif not found:
+    sys.exit("STOP: no save in %s. Save the campaign once first" % saves)
+else:
+    pick = max(found, key=lambda p: os.path.getmtime(os.path.join(p, "descriptor.xml")))
+name = os.path.basename(pick)
+if "-testcopy" in name:
+    print("Test save:    %s is a test copy already; load it in this game" % name)
+    sys.exit(0)
+base, number = re.match(r"(.*?)(?:_(\d+))?$", name).groups()
+target = os.path.join(saves, "%s-testcopy%s_%d" % (base, number or "", int(time.time())))
+if os.path.exists(target):
+    sys.exit("STOP: %s is there already; run testsave again in a second" % target)
+shutil.copytree(pick, target)
+descriptor = os.path.join(target, "descriptor.xml")
+s = open(descriptor, encoding="utf-8", errors="surrogateescape").read()
+s, n = re.subn(r"(<characterName>)(.*?)(</characterName>)", lambda m: m.group(1) + m.group(2) + " (test copy)" + m.group(3), s, count=1, flags=re.S)
+if n:
+    open(descriptor, "w", encoding="utf-8", errors="surrogateescape").write(s)
+print("Test save:    %s copied to %s%s" % (name, os.path.basename(target), "" if n else " (no character name found to label)"))
+PY6
+}
+
+testsave_cmd() {
+  case "${1:-both}" in
+    host)  resolve_app "$HOST_APP"; set_testsave "${2:-}" ;;
+    guest) need_guest_copy; resolve_app "$GUEST_APP"; set_testsave "${2:-}" ;;
+    both)  resolve_app "$HOST_APP"; set_testsave "${2:-}"
+           if [ -d "$GUEST_APP" ]; then resolve_app "$GUEST_APP"; set_testsave "${2:-}"; fi ;;
+    *)     resolve_app "$1"; set_testsave "${2:-}" ;;
+  esac
+  say "In each game load the save whose character ends in (test copy). Then: coop-mac.sh bridge both full and coop-mac.sh fulltest"
 }
 
 enable_mods() {
@@ -962,6 +1024,9 @@ case "$cmd" in
   testoff) testoff_cmd "${1:-}" ;;
   drive)   [ -f "$BOT" ] || die "the test bot is missing from this checkout ($BOT). Run git pull"
            sh "$BOT" drive --host "$HOST_APP" --guest "$GUEST_APP" "$@" ;;
+  fulltest) [ -f "$BOT" ] || die "the test bot is missing from this checkout ($BOT). Run git pull"
+           sh "$BOT" full --host "$HOST_APP" --guest "$GUEST_APP" "$@" ;;
+  testsave) testsave_cmd "${1:-}" "${2:-}" ;;
   burst)   [ -f "$BOT" ] || die "the test bot is missing from this checkout ($BOT). Run git pull"
            sh "$BOT" burst --host "$HOST_APP" --guest "$GUEST_APP" "$@" ;;
   doctor)  [ -f "$BOT" ] || die "the test bot is missing from this checkout ($BOT). Run git pull"

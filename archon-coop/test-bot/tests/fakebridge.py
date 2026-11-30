@@ -23,6 +23,10 @@ NEW_VERBS = {"notice", "moveaway", "screenshot", "screenshotget", "burst", "burs
 # coop.debug.CoopBridgeAccess.CAMPAIGN_VERBS: refused unless the launch line says verbs=test,campaign.
 CAMPAIGN_VERBS = {"wallet", "xp", "storypoints", "gift", "rep", "intel", "cargo", "market", "dock", "trade",
                   "factionshare", "blueprint", "savedesign", "production", "missionseed"}
+# coop.debug.CoopBridgeAccess.FULL_VERBS: refused unless the launch line's list includes full.
+FULL_VERBS = {"testcampaign", "seed", "option", "refit"}
+# Ship variants the fake games can build (coop.debug.CoopTestSeed checks each before it adds any).
+VARIANTS = {"wolf_Assault": ("wolf", "Wolf"), "lasher_CS": ("lasher", "Lasher"), "kite_Standard": ("kite", "Kite")}
 # The shared-faction verbs (coop.debug.CoopTestFactionShare); a build from before them does not know them.
 FACTION_VERBS = {"factionshare", "blueprint", "savedesign", "production"}
 # Every weapon blueprint the fake games have; both start knowing the first two.
@@ -46,7 +50,10 @@ class World:
                  fit_lost=False, rep_stuck=False, stock_not_synced=False, no_bounty=False, one_ship=False,
                  partner_ui=False, after_pages=("recovery", "loot"), own_lost=False, loot_sticks=False,
                  person_closes_after=None, faction_verbs=True, designs_not_shared=False, digest_drift=False,
-                 convo=True, loot_has_options=False, no_post_battle=False):
+                 convo=True, loot_has_options=False, no_post_battle=False, full_verbs=True, marked=False,
+                 partner_here=True, inventory=True, inventory_stale=False, knowledge=True, knowledge_drift=False,
+                 refit_not_shared=False, option_not_shared=False, auto_deploy="applied", battle_xp=0,
+                 battle_xp_not_shared=False, no_variants=()):
         self.lock = threading.RLock()
         self.t = 0.0
         self.host_idle = host_idle            # the host stops answering once the guest connects (the old bug)
@@ -109,6 +116,32 @@ class World:
         # A build from before the post-battle report: the dialog says nothing about the host's own losses.
         self.no_post_battle = no_post_battle
         self.encounter_presses = []
+        # The expanded run (coopbot full, coop.debug.CoopTestSeed and friends): False for a launch line without
+        # the full list; whether the campaign carries the test mark and the partner runs on this computer (the
+        # seed's gates); the partner inventory view (False: a build without it; "off": the rule off) and a view
+        # stuck on the hold it first saw; the shared knowledge (False: a build without it) and the guest missing
+        # one place; a refit the guest's copy never shows; a rule change that never reaches the guest; what the
+        # battle's auto-deploy says ("applied" deploys at once; anything else leaves the deployment screen up);
+        # experience the battle gives the host (and the guest with shared experience, unless planted otherwise);
+        # variants this build does not have.
+        self.full_verbs = full_verbs
+        self.marked = marked
+        self.seeded = ""
+        self.partner_here = partner_here
+        self.inventory = inventory
+        self.inventory_stale = inventory_stale
+        self.knowledge = knowledge
+        self.knowledge_drift = knowledge_drift
+        self.refit_not_shared = refit_not_shared
+        self.option_not_shared = option_not_shared
+        self.guest_rule_lag = {}               # rule -> the value the guest still sees
+        self.option_log = []                   # (key, value) the host was asked to set
+        self.auto_deploy = auto_deploy
+        self.auto_deploy_asked = False
+        self.battle_xp = battle_xp
+        self.battle_xp_not_shared = battle_xp_not_shared
+        self.no_variants = set(no_variants)
+        self.mirror_hidden = {}                # memberId -> hullmod the guest's copy does not show yet
         # The shared faction: False for a build without its verbs; a host design that never reaches the
         # guest; and administrators that never agree (a digest that stays apart).
         self.faction_verbs = faction_verbs
@@ -229,9 +262,15 @@ class World:
         return 0.0 if self.combat_at is None else self.t - self.combat_at
 
     def deployed(self):
+        if self.auto_deploy_asked and self.auto_deploy == "applied":
+            return self.combat_at is not None
         return self.combat_at is not None and self.combat_elapsed() >= self.deploy_after
 
     def _end_battle(self):
+        if self.battle_xp and self.combat_at is not None:
+            self.xp["host"] += self.battle_xp
+            if self.rules.get("coop.sharedXp") and not self.battle_xp_not_shared:
+                self._later(2.0, lambda: self.xp.__setitem__("guest", self.xp["guest"] + self.battle_xp))
         self.combat_at = None
         self.dialog = "after"
         self.after_page = 0
@@ -256,7 +295,8 @@ class World:
             if name == "host" and self.host_idle and self.guest_tcp() and not self.session:
                 return "hang"
             if ((self.old_build and cmd in NEW_VERBS) or (self.no_bursts and cmd in ("burst", "burstget"))
-                    or (not self.campaign_verbs and cmd in CAMPAIGN_VERBS)):
+                    or (not self.campaign_verbs and cmd in CAMPAIGN_VERBS)
+                    or (not self.full_verbs and cmd in FULL_VERBS)):
                 return {"ok": False, "error": f"SecurityException: verb '{cmd}' is not allowed here "
                                               "(coop.debug.bridge.verbs=test)"}
             combat = name == "host" and self.in_combat()
@@ -277,7 +317,16 @@ class World:
         return {"campaignLoaded": True, "role": name.upper(), "player": name.title(), "sessionActive": self.session,
                 "handshakeDone": self.guest_tcp(),
                 "keepsRunningInBackground": True, "state": "COMBAT" if self.in_combat() and name == "host" else "CAMPAIGN",
-                "driveVersion": 1}
+                "driveVersion": 1, "verbs": sorted(self._verbs())}
+
+    def _verbs(self):
+        verbs = set(COMBAT_VERBS) | {"status", "archon", "ships", "lobby", "dialog", "press", "battle", "cleanup",
+                                     "ability", "pause", "save", "moveaway", "missions", "convo"}
+        if self.campaign_verbs:
+            verbs |= CAMPAIGN_VERBS
+        if self.full_verbs:
+            verbs |= FULL_VERBS
+        return verbs
 
     def v_connect(self, name, args):
         if self.session or (self.old_stage and self.guest_tcp()):
@@ -319,7 +368,20 @@ class World:
 
     def v_archon(self, name, args):
         self._settle()
-        return {"inForce": dict(self.rules), "credits": self.wallet[name], "supplies": self.supplies[name],
+        rules = dict(self.rules, **(self.guest_rule_lag if name == "guest" else {}))
+        extra = {}
+        if self.inventory:
+            other = self._other(name)
+            seen = {"host": 100, "guest": 80}[other] if self.inventory_stale else self.supplies[other]
+            extra["inventory"] = {"ruleOn": self.inventory != "off", "viewOn": True, "sent": 3,
+                                  "partner": {"supplies": seen, "credits": self.wallet[other], "stacks": 2}
+                                  if self.session else None}
+        if self.knowledge:
+            discovered = 29 if self.knowledge_drift and name == "guest" else 30
+            extra["knowledge"] = {"mine": {"abilities": ["coop_ally", "coop_follow", "transponder"], "systems": 12,
+                                           "discovered": discovered}, "partner": None}
+        return {"inForce": rules, "policy": {k: str(v).lower() for k, v in self.rules.items()},
+                **extra, "credits": self.wallet[name], "supplies": self.supplies[name],
                 "stats": {"xp": self.xp[name], "storyPoints": self.story_points[name], "level": 10},
                 "relations": dict(self.relations[name]), "jointMode": "CO_ADMIRALS",
                 "abilities": {"coop_teleport": {"present": True, "usable": True}},
@@ -452,7 +514,101 @@ class World:
         return {"type": kind, "specId": spec, "count": book.get(key, 0)}
 
     def v_ships(self, name, args):
+        if args.get("fleet") == "partner":
+            if not self.session:
+                raise ValueError("no partner fleet mirror in this campaign")
+            rows = copy.deepcopy(self.ships[self._other(name)])
+            for row in rows:
+                hidden = self.mirror_hidden.get(row["memberId"])
+                if hidden and hidden in row["hullmods"]:
+                    row["hullmods"].remove(hidden)
+                row["memberId"] = "mirror-" + row["memberId"]
+            return {"fleet": "partner", "count": len(rows), "ships": rows}
         return {"fleet": "own", "count": len(self.ships[name]), "ships": copy.deepcopy(self.ships[name])}
+
+    # ---- the expanded run (coop.debug.CoopTestSeed, CoopTestHarness option and refit) -------------------
+    def _test_state(self):
+        return {"marked": self.marked, "mark": "marked by the full test run on c206.03.01" if self.marked else "",
+                "seeded": self.seeded, "sessionActive": self.session, "partnerOnThisComputer": self.partner_here}
+
+    def _gate(self, need_mark):
+        if not self.session:
+            raise ValueError("no live co-op session: the test run seeds only once both games are connected")
+        if not self.partner_here:
+            raise ValueError("the partner's game is on another computer: test seeding runs only with both games "
+                             "on this computer, so it never reaches real play")
+        if need_mark and not self.marked:
+            raise ValueError("this campaign is not marked as a test campaign: the runner marks it first "
+                             "(testcampaign mark=true), and only on a test save or a copy")
+
+    def v_testcampaign(self, name, args):
+        out = self._test_state()
+        if not args.get("mark"):
+            return out
+        if self.marked:
+            return dict(out, markedNow=False)
+        self._gate(False)
+        self.marked = True
+        return dict(self._test_state(), markedNow=True)
+
+    def v_seed(self, name, args):
+        self._gate(True)
+        credits = int(args.get("credits", 0))
+        units = dict(args.get("commodities") or {})
+        variants = list(args.get("ships") or [])
+        for v in variants:
+            if v not in VARIANTS or v in self.no_variants:
+                raise ValueError(f"no ship variant {v}")
+        if not (credits or units or variants):
+            raise ValueError("seed needs credits, commodities or ships")
+        before = self.wallet[name]
+        if credits:
+            self._share(self.wallet, name, credits, "coop.sharedTreasury")
+        cargo = {}
+        for item, n in units.items():
+            if item == "supplies":
+                self.supplies[name] += int(n)
+                cargo[item] = self.supplies[name]
+            else:
+                cargo[item] = int(n)
+        added = []
+        for v in variants:
+            self.next_member += 1
+            hull, title = VARIANTS[v]
+            ship = self._ship(f"s{self.next_member}", f"{title} {self.next_member}", hull)
+            ship["variantId"] = v
+            self.ships[name].append(ship)
+            added.append(copy.deepcopy(ship))
+        parts = [f"{credits} credits"] if credits else []
+        parts += [f"{n} {i}" for i, n in units.items()] + ([f"{len(added)} ships"] if added else [])
+        self.seeded = ", ".join(parts)
+        return {"creditsBefore": before, "creditsAfter": self.wallet[name], "cargo": cargo, "ships": added,
+                "seededTotal": self.seeded}
+
+    def v_option(self, name, args):
+        if name != "host":
+            raise ValueError("option is host-only; the guest's view of the policy is read-only")
+        key, value = args["key"], str(args["value"]).lower() == "true"
+        before = str(self.rules.get(key, False)).lower()
+        self.option_log.append((key, str(args["value"])))
+        if self.option_not_shared:
+            self.guest_rule_lag.setdefault(key, self.rules.get(key, False))
+        self.rules[key] = value
+        return {"key": key, "before": before, "effective": str(value).lower(), "changed": before != str(value).lower(),
+                "version": len(self.option_log), "inForce": value}
+
+    def v_refit(self, name, args):
+        hullmod = args["addHullmod"]
+        ship = next((s for s in self.ships[name] if s["memberId"] == args.get("memberId")), None)
+        if ship is None or ship["flagship"]:
+            raise ValueError("no such non-flagship ship")
+        had = hullmod in ship["hullmods"]
+        ship["hullmods"] = sorted(set(ship["hullmods"]) | {hullmod})
+        member = ship["memberId"]
+        self.mirror_hidden[member] = hullmod
+        if not self.refit_not_shared:
+            self._later(2.0, lambda: self.mirror_hidden.pop(member, None))
+        return {"alreadyHad": had, "ship": copy.deepcopy(ship)}
 
     def v_gift(self, name, args):
         if not self.session:
@@ -810,6 +966,7 @@ class World:
             raise ValueError("close the open dialog first")
         self.fight = float(args.get("killEnemiesAfter", 6))
         self.battle_args = dict(args)
+        self.auto_deploy_asked = bool(args.get("autoDeploy"))
         self.dialog = "encounter"
         return {"fleetId": "fleet-1", "dialogShown": True}
 
@@ -905,7 +1062,8 @@ class World:
         flying = self.flying()
         return {"inCombat": True, "elapsed": round(self.combat_elapsed()), "player": 2 if self.deployed() else 0,
                 "allies": 1, "enemies": 2, "deploymentDialog": not self.deployed(),
-                "player2ShipId": "ship-7" if flying else ""}
+                "player2ShipId": "ship-7" if flying else "",
+                "autoDeploy": self.auto_deploy if self.auto_deploy_asked else ""}
 
     def v_combatscript(self, name, args):
         return {"armed": self.in_combat(), "lastRun": "enemiesKilled=2 ended=true"}

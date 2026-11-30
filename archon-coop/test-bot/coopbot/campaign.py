@@ -71,6 +71,10 @@ SHIP_FIT = ("hullId", "hullmods", "dmods", "smods", "weapons", "wings")
 class CampaignSteps:
     """The shared, trade and save steps, and the per-check rows they leave in the report."""
 
+    # How much the supplies gift sends and the trades buy; the full run (coopbot/fullrun.py) moves more.
+    gift_supplies = GIFT_SUPPLIES
+    trade_units = TRADE_UNITS
+
     # ---- bookkeeping ------------------------------------------------------------------------------
 
     def _check(self, name, status, detail):
@@ -261,32 +265,32 @@ class CampaignSteps:
         return self._check(name, PASS, f"rule {'on' if shared else 'off'}; " + "; ".join(notes))
 
     def _supplies_gift(self):
-        """Partner Exchange: GIFT_SUPPLIES supplies from the guest to the host, then back."""
+        """Partner Exchange: gift_supplies supplies from the guest to the host, then back."""
         name = "supplies gift"
         read = lambda a: a.get("supplies")  # noqa: E731
         start = self._pair(read)
         if start is None:
             return self._check(name, WARN, "could not read both fleets' supplies")
-        if start["guest"] < GIFT_SUPPLIES + 5:
+        if start["guest"] < self.gift_supplies + 5:
             return self._check(name, SKIP, f"the guest has only {start['guest']} supplies to give")
         legs = []
         for giver, taker in ((self.guest, self.host), (self.host, self.guest)):
             now = self._pair(read) or start
-            data, why = giver.poll("gift", commodity="supplies", quantity=GIFT_SUPPLIES)
+            data, why = giver.poll("gift", commodity="supplies", quantity=self.gift_supplies)
             if data is None or not data.get("sent"):
                 return self._check(name, SKIP if _missing_verb(why) else FAIL,
-                                   f"the {giver.name}'s Partner Exchange did not send {GIFT_SUPPLIES} supplies: "
+                                   f"the {giver.name}'s Partner Exchange did not send {self.gift_supplies} supplies: "
                                    f"{why or 'it says it cannot send right now'}")
-            want = {giver.name: now[giver.name] - GIFT_SUPPLIES, taker.name: now[taker.name] + GIFT_SUPPLIES}
+            want = {giver.name: now[giver.name] - self.gift_supplies, taker.name: now[taker.name] + self.gift_supplies}
             # Fleets eat supplies while time runs, so a unit or two either way is the day passing.
             seen, took, _ = self._watch(lambda: self._pair(read), lambda v: _all_near(v, want, 2), SHARE_WAIT,
                                         f"the supplies to reach the {taker.name}")
             if seen is None or not _all_near(seen, want, 2):
                 return self._check(name, FAIL, f"the {taker.name} still has {_val(seen, taker.name)} supplies "
-                                               f"{SHARE_WAIT:.0f} s after the {giver.name} sent {GIFT_SUPPLIES} "
+                                               f"{SHARE_WAIT:.0f} s after the {giver.name} sent {self.gift_supplies} "
                                                f"(expected about {want[taker.name]})")
             legs.append(f"{giver.name} to {taker.name} in {took} s")
-        return self._check(name, PASS, f"{GIFT_SUPPLIES} supplies went " + " and back ".join(legs))
+        return self._check(name, PASS, f"{self.gift_supplies} supplies went " + " and back ".join(legs))
 
     def _ship_gift(self):
         """Partner Exchange: a spare ship from the guest to the host, then back; its fit must survive both."""
@@ -816,7 +820,7 @@ class CampaignSteps:
         return {i.get("itemId"): i.get("quantity") for i in data.get("items") or [] if i.get("kind") == "COMMODITY"}
 
     def _trade_at(self, bridge, docked, shared):
-        """Buy TRADE_UNITS at the docked market, then sell them back; the other wallet (and, for the
+        """Buy trade_units at the docked market, then sell them back; the other wallet (and, for the
         guest, the host's shop) must follow both."""
         name = f"{bridge.name} trade"
         other = self.host if bridge is self.guest else self.guest
@@ -825,30 +829,30 @@ class CampaignSteps:
         wallets = lambda: self._pair(lambda a: a.get("credits"))  # noqa: E731
         start = wallets()
         host_shop = self._stock(self.host, market) if bridge is self.guest else None
-        bought, why = self._trade_once(bridge, TRADE_UNITS)
+        bought, why = self._trade_once(bridge, self.trade_units)
         if bought is None:
             return self._check(name, SKIP if _missing_verb(why) else FAIL,
                                f"the {bridge.name} could not buy at {where}: {why}")
         item, price = bought.get("commodity"), int(bought.get("price") or 0)
         problems = []
-        if abs((bought.get("shopBefore") or 0) - TRADE_UNITS - (bought.get("shopAfter") or 0)) > 0.01:
+        if abs((bought.get("shopBefore") or 0) - self.trade_units - (bought.get("shopAfter") or 0)) > 0.01:
             problems.append(f"its own shop went {bought.get('shopBefore')} -> {bought.get('shopAfter')}")
         problems += self._follow(bridge, other, start, -price, shared, "the buy")
         host_seen = []
         if host_shop is not None and item in host_shop:
             host_seen.append(host_shop[item])
             got, _, _ = self._watch(lambda: self._stock(self.host, market),
-                                    lambda s: s.get(item) == host_shop[item] - TRADE_UNITS, SHARE_WAIT,
+                                    lambda s: s.get(item) == host_shop[item] - self.trade_units, SHARE_WAIT,
                                     f"the host's {item} at {where} to drop")
             host_seen.append((got or {}).get(item))
-            if (got or {}).get(item) != host_shop[item] - TRADE_UNITS:
+            if (got or {}).get(item) != host_shop[item] - self.trade_units:
                 problems.append(f"the host's shop still has {(got or {}).get(item)} {item} after the guest bought "
-                                f"{TRADE_UNITS} (expected {host_shop[item] - TRADE_UNITS})")
+                                f"{self.trade_units} (expected {host_shop[item] - self.trade_units})")
         mid = wallets() or start
-        sold, swhy = self._trade_once(bridge, -TRADE_UNITS, item)
+        sold, swhy = self._trade_once(bridge, -self.trade_units, item)
         if sold is None:
             return self._check(name, WARN if not problems else FAIL,
-                               "; ".join(problems + [f"bought {TRADE_UNITS} {item} for {price}, but could not sell "
+                               "; ".join(problems + [f"bought {self.trade_units} {item} for {price}, but could not sell "
                                                      f"them back: {swhy}"]))
         refund = int(sold.get("price") or 0)
         problems += self._follow(bridge, other, mid, refund, shared, "the sale")
@@ -860,7 +864,7 @@ class CampaignSteps:
             if (got or {}).get(item) != host_shop[item]:
                 problems.append(f"the host's shop has {(got or {}).get(item)} {item} after the guest sold them back "
                                 f"(expected {host_shop[item]})")
-        text = f"bought {TRADE_UNITS} {item} at {where} for {price} and sold them back for {refund}"
+        text = f"bought {self.trade_units} {item} at {where} for {price} and sold them back for {refund}"
         if host_seen:
             text += "; the host's shop went " + " -> ".join(str(v) for v in host_seen)
         text += (f"; the {other.name}'s wallet followed both" if shared

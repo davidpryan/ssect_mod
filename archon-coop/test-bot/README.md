@@ -21,6 +21,7 @@ from this folder as `sh coopbot.sh <command>`.
 | `runs` | Lists the recordings each copy has |
 | `collect` | Copies both copies' recordings and logs into one folder, to zip and send back |
 | `drive` | The semi-automated test run through both games' test bridges (`../TEST_RUN.md`). Says `YOUR TURN in the HOST/GUEST window` when only you can act, in the Terminal and in that game's window; both games screenshot their own window at every step; motion bursts record every frame for a few seconds while a fleet flies and in the battle view (`bursts/`, measured for jerkiness); the shared, trade and save steps (`coopbot/campaign.py`) move a little of each shared thing in one game and check the other follows: wallet, story points, experience, Partner Exchange supplies and a ship, a faction standing, bounties and missions, a weapon blueprint, a saved ship design, a custom production order (each undone again, and then both games' shared-faction digests compared), a trade at a market in each game (with the host listening in on the guest's market dialog) and a co-op save; the report folder is zipped at the end |
+| `full` | The expanded run on a test campaign (`../TEST_RUN_FULL.md`, `coop-mac.sh fulltest`): every `drive` step, plus marking the campaign as a test campaign after you say it is a test save or a copy (`coop-mac.sh testsave` makes one), seeding the host with credits, cargo and two ships, the partner inventory view, the shared knowledge, a rule switched off and on again (always put back), a refit on a seeded ship seen from the guest, a battle that opens with both fleets deployed, the guest's ship flown by the test-only AI, the battle's experience on both games, and larger gifts and trades. Needs `coop-mac.sh bridge both full` |
 | `burst` | One motion burst now, in both games: every frame for 4 s plus 15 pictures a second, saved with its measurements and a playback page. Set up the motion first (fly, follow, battle view), then run it |
 | `bridge` | Sends one test verb to one game's bridge and prints the answer, for looking at a game by hand |
 
@@ -163,6 +164,13 @@ the host's shop never sees, a market in another system (reached by a jump), a br
 list, a host save the guest's log never pairs, the partner line under the coop HUD before and
 after the teleport, and Listen in (a build without the `convo` verb, the rule off, a copy that never
 fills, a suggestion that never lands, a copy Stop listening leaves open).
+`tests/test_fullrun.py` runs `full` against the same fakes: a healthy test campaign with nobody deploying
+or flying, the test-campaign question (no Terminal, yes, no, no answer, marked before), a partner on another
+computer, a bridge without the full list and a game started before it was added, a missing ship variant,
+separate wallets, a partner inventory view that never updates, knowledge that stays apart, a rule change the
+guest never sees (and the rule put back after it, after `q`, and when it started off), a refit the guest's
+copy never shows, an auto-deploy that fails, `--fly person`, battle experience the guest never gets, and
+`coop-mac.sh testsave` on a stand-in app.
 `tests/test_burst.py` checks the jerk measurements on made-up frames: steady motion, one frame off its
 path, a slow frame at steady speed, a camera that follows, the frame after a picture, clamped frames
 and the timeline's cursor rate.
