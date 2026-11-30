@@ -6,6 +6,7 @@ import com.fs.starfarer.api.campaign.CargoAPI;
 import com.fs.starfarer.api.campaign.InteractionDialogAPI;
 import com.fs.starfarer.api.campaign.OptionPanelAPI;
 import com.fs.starfarer.api.campaign.SectorAPI;
+import com.fs.starfarer.api.campaign.SectorEntityToken;
 import com.fs.starfarer.api.campaign.TextPanelAPI;
 import com.fs.starfarer.api.campaign.econ.EconomyAPI;
 import com.fs.starfarer.api.campaign.econ.MarketAPI;
@@ -127,6 +128,30 @@ class CoopCampaignReplicatorMarketGateTest {
         assertEquals("sindria", replicator.marketSyncGate().pendingMarketId(),
                 "the gate stays armed so a late snapshot still resolves");
         assertFalse(replicator.marketSyncPending(), "nothing may keep waiting once the shop opened");
+    }
+
+    @Test
+    void aRefreshAfterATimedOutOpenHoldsTheShopUntilItsOwnSnapshot() {
+        // Fork issue #78: the partner left the shop of a station both are docked at, after this
+        // dock's first snapshot never came. The refresh must hold the shop again, or the fresh stock
+        // lands under a trade screen that is already open.
+        FakeMarket market = new FakeMarket("sindria", true);
+        FakeDialog dialog = new FakeDialog().at(market);
+        Global.setSector(sector(market, dialog));
+        CoopCampaignReplicator replicator = guestReplicator();
+
+        replicator.onPlayerOpenedMarket(market.api(), false);
+        replicator.tickMarketSyncGate();
+        clock.set(1000L + CoopMarketSyncGate.TIMEOUT_MILLIS);
+        replicator.tickMarketSyncGate();
+        assertTrue(dialog.options.enabled.get("marketOpenCoreUI"), "the timeout opened the shop");
+
+        clock.set(9000L);
+        replicator.refreshGuestMarketSnapshot();
+        replicator.tickMarketSyncGate();
+
+        assertTrue(replicator.marketSyncPending(), "the refresh is a new request with its own window");
+        assertFalse(dialog.options.enabled.get("marketOpenCoreUI"));
     }
 
     @Test
@@ -319,6 +344,29 @@ class CoopCampaignReplicatorMarketGateTest {
     private static final class FakeDialog {
         private final FakeOptionPanel options = new FakeOptionPanel();
         private final FakeTextPanel text = new FakeTextPanel();
+        /** The market the dialog's target belongs to; null for a dialog with no target. */
+        private FakeMarket at;
+
+        private FakeDialog at(FakeMarket market) {
+            this.at = market;
+            return this;
+        }
+
+        private SectorEntityToken target() {
+            if (at == null) {
+                return null;
+            }
+            MarketAPI market = at.api();
+            return (SectorEntityToken) Proxy.newProxyInstance(
+                    SectorEntityToken.class.getClassLoader(), new Class<?>[]{SectorEntityToken.class},
+                    (proxy, method, args) -> switch (method.getName()) {
+                        case "getMarket" -> market;
+                        case "toString" -> "FakeStation";
+                        case "hashCode" -> System.identityHashCode(proxy);
+                        case "equals" -> proxy == args[0];
+                        default -> null;
+                    });
+        }
 
         private InteractionDialogAPI api() {
             return (InteractionDialogAPI) Proxy.newProxyInstance(
@@ -327,6 +375,7 @@ class CoopCampaignReplicatorMarketGateTest {
                     (proxy, method, args) -> switch (method.getName()) {
                         case "getOptionPanel" -> options.api();
                         case "getTextPanel" -> text.api();
+                        case "getInteractionTarget" -> target();
                         case "toString" -> "FakeDialog";
                         case "hashCode" -> System.identityHashCode(proxy);
                         case "equals" -> proxy == args[0];
