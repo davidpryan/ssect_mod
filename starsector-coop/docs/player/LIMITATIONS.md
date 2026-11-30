@@ -6,8 +6,10 @@ solo play and the preview features that still need in-game checking.
 
 ## The short list
 
-- **One of you pilots every battle.** Your fleet can join your partner's fight as an AI ally, with
-  real losses, but two players piloting in one battle is not in this release.
+- **Whoever is engaged fights the battle, and the other can fly a ship in it.** With Cooperative
+  Combat enabled on the fighting game, the other player gets a prompt to fly one ship of that
+  battle from their own game, wherever their fleet is (Join any battle, below). With Fight Alongside
+  on, your fleet can also join your partner's fight as an AI ally, with real losses.
 - **Ambient world synchronization is a preview.** Host slipstreams, floating hyperspace wrecks,
   supported abyssal encounters, lights and storm phases now reach the guest. Matching visuals and
   the full range of native storm effects still need in-game checking.
@@ -19,8 +21,9 @@ solo play and the preview features that still need in-game checking.
   missions, bounties and story steps, and the guest's battles count for the host's; every reward is
   paid once. With **Guest's own quests and bounties**, the guest's quest and bounty fleets survive and
   the host sees them, and either kill pays the host's person bounties.
-- **No trade screen between the two of you.** Cargo goes by jettisoned pod, ships through shared
-  storage, credits through a row on the Coop Options page.
+- **Partner Exchange moves ships and cargo between you.** It is on the ability bar. With Archon
+  mode on you share one wallet, so there are no credits to send; with separate wallets, credits go
+  through a row on the Coop Options page.
 - **The host's save is the campaign.** The guest's save is co-op material and needs the mod and a
   host to be worth loading.
 - **Rejoin by loading the co-op save,** never by starting a New Game on the same seed.
@@ -32,38 +35,54 @@ solo play and the preview features that still need in-game checking.
 
 ## Battles
 
-**Whoever gets engaged pilots the fight** on their own PC, as normal. Your partner's campaign is
-paused for the duration.
+**Whoever gets engaged fights the battle** on their own game, as normal. Your partner's campaign is
+paused for the duration; their own screens still open while they wait.
 
-**Your fleet can join as an AI ally.** The toggle ability on your ability bar decides it: off, your
-fleet is a mirror on your partner's screen and nothing pulls it in; on, your partner's encounters
-pull it in the way a friendly patrol is pulled in, within the same 700 unit radius. The fleet AI
-runs your ships and deploys what it wants, your flagship included. Your partner does not get a vote,
-and neither do you once the fight starts.
+**Join any battle: fly a ship in your partner's fight.** When your partner starts a battle, your game
+offers to let you fly one ship of it, whether or not your fleet is there: one of your own ships when
+your fleet is in the battle, one of your partner's ships on the field, or a reserve deployed for you
+while there are deployment points left. Never the ship your partner flies or their flagship. You fly
+it as Cooperative Combat's player 2, from your own game: **Watch and fly** shows your partner's
+screen inside your game (beta), and **Fly it from here (battle view)** draws the battle with your own
+camera. Parsec, Steam Remote Play or one shared keyboard work too. If your ship is lost, the list
+comes back; **Stop flying** hands it back to the AI, and **Not this battle** puts the offer away until
+the next one. Your partner is not asked; their screen says which ship you now fly. This needs
+Cooperative Combat enabled on the game that is fighting: without it there is no offer, and that
+game's log says why. If your connection drops while you fly, your partner's battle pauses once and
+says so. Details are in `docs/ARCHON_TRACK.md`, "Join any battle".
+
+**Your fleet can join as an AI ally.** The **Fight Alongside** toggle on your ability bar decides it:
+off, your fleet is a mirror on your partner's screen and nothing pulls it in; on, your partner's
+encounters pull it in the way a friendly patrol is pulled in, within the same 700 unit radius. The
+fleet AI runs your ships and deploys what it wants, your flagship included, except a ship you fly
+yourself through Join any battle. Your ships fight with their real loadouts.
 
 **The ally joins only against a side your fleet is already hostile to.** This is vanilla's rule for
 allies, not a co-op restriction: a player-faction fleet under AI control wants no part of a fight
 against someone it is not hostile to. If your partner opens on a neutral independent trader, the
 fight is solo even with your fleet next to it and the toggle on.
 
-**Losses are real and one-way.** Ships destroyed in your partner's battle are removed from your
-fleet, and the hull and CR the fight left your survivors at are written onto your real ships. You
-get a line naming what you lost. Nobody can recover an allied wreck; vanilla offers no recovery
-dialog for one.
+**Orders for your ships.** With joint command on (`coop.joint.mode`, Co-admirals with Archon mode on),
+the player who joined can order their own ships during the fight: with the order modifier (Right
+Ctrl, or Right Option on a Mac) and their Cooperative Combat keys, or, when their fleet is in the
+battle, on their own copy of the tactical map, offered once per battle. The fighting player can order the
+partner's ships with the same modifier. `docs/JOINT_COMMAND.md` has the keys and what still needs
+checking in a game.
 
-**The pilot keeps the spoils.** XP, salvage, credits and ship recoveries all go to the player who
-fought, as vanilla does for a battle with allies. Kills your ships make count for your partner's
-officers, not yours.
+**Losses are real, and you are offered them back.** Ships destroyed in your partner's battle are
+removed from your fleet, and the hull and CR the fight left your survivors at are written onto your
+real ships. You get a line naming what you lost. With Archon mode on (`coop.allyRecovery`), you are
+then offered the lost ships back, as vanilla offers recovery after your own battle: one at a time,
+**Recover all** or **Leave them**, with vanilla's own check of which hulls can be recovered and its
+D-mods.
 
-**You cannot direct your ships while they fight.** No retreat, no orders, no tactical map. That is
-the next step in this line of work and it is not in this release.
+**The pilot keeps the spoils.** Salvage, loot and the recovery of enemy ships go to the player who
+fought, as vanilla does for a battle with allies. With Archon mode on, experience and credits are
+shared anyway, and your officers get the share of battle experience vanilla would have given them as
+the fighting player's own.
 
 **Your partner gets a banner**, one when a battle starts, one when it ends, and one more if their
-fleet was in it. There is no in-game view of the fight; people watch over a Discord screen share,
-where a full-screen panel on the watching client would be in the way anyway.
-
-**Both players piloting in one battle is not in this release.** It is the largest single item on the
-list of things that could come later.
+fleet was in it.
 
 ## Saves
 
@@ -183,12 +202,20 @@ explains a "my Shift became a toggle" surprise.
 
 ## While your partner is in a menu
 
-Time stops for both of you while either of you is in a dialog or a menu. A market is traded against
-the stock it had when it opened, so the world cannot move underneath it. The one waiting is not
-locked out of their own game, though: the intel screen, the map, cargo, the fleet, refit and the
-character screen all still open, so you can plan, sort cargo or read intel while you wait. Only
-clicks on the campaign map itself are held, so your fleet does not set off, and a feed line says what
-your partner is doing.
+**Your own screens do not stop your partner's game.** The intel screen, the map, cargo, the fleet,
+refit, the character screen, the codex, the game menu, small popups and a jump point's dialog stay
+on your game: your partner's world keeps running while you read them. (A save still stops the saving
+game while it writes, and a host save makes the guest's game save too.)
+
+**Dialogs, markets, the colony screen, battles and the pause key stop both games.** Time stops for
+both of you while either of you is docked at a market, talks to a planet, a derelict, a fleet or a
+station, manages a colony, fights, or presses pause. A market is traded against the stock it had
+when it opened, so the world cannot move underneath it. The one waiting is not locked out of their
+own game, though: their own screens still open, so they can plan, sort cargo or read intel. Only
+clicks on the campaign map itself are held, so their fleet does not set off, and a feed line says
+what their partner is doing. Under `Partner menus and the pause` on Coop Options the host can change
+which screens and dialogs pause both games; a market, a battle and the pause key always do.
+`docs/PAUSE_SITUATIONS.md` lists every case.
 
 **Two of you can be docked at one market.** While your partner is docked at a market that is not
 hostile to you, press Teleport to Partner: your fleet lands beside the station and docks there too.
@@ -203,7 +230,8 @@ saying so, and someone they hire is gone from your list too.
 
 What it does not cover: a hidden base, a market hostile to you and colony management still take one
 player at a time, and Teleport to Partner while your partner is in any other dialog or menu is still
-refused.
+refused. If a shared station turns hostile while you are both docked (one of you raids it or starts a
+fight there), the other is undocked with a line saying who started it.
 
 **You can listen in on your partner's conversation.** When your partner starts talking to someone
 (a bar visit, a contact, a mission, a market, a fleet), your feed says so; press **L** on the
@@ -322,14 +350,21 @@ the host pays nothing. Every support fleet shows in both intel screens, with who
 arrives, either of you can talk to it: tell it to follow (it follows whoever said so), to hold
 position, to stay longer, or take its supplies, which sends it home. The game's limit on how many
 support fleets you can have counts both players' fleets on the host's game and each player's own on
-the guest's. A task force cannot yet fight in a battle the guest fights; no friendly fleet can, a
-patrol included (issue #51). It joins the host's battles as in single player. With the rule off, a
-guest's call spawns nothing, as before.
+the guest's. A task force joins the host's battles as in single player. In a battle the guest fights,
+friendly host fleets nearby (a task force, a patrol) join only with the host's option `Friendly
+fleets join the guest's battles (experimental)` on Coop Options (`coop.friendlyFleetsJoinGuestBattles`),
+which is off by default until its in-game checks pass. With
+the rule off, a guest's call spawns nothing, as before.
 
 ## Trading with each other
 
-There is no trade screen between the two of you. Cargo moves the vanilla way: jettison it, and the pod
-appears on your partner's map for them to pick up.
+**Partner Exchange gives ships and sends cargo.** Use the Partner Exchange ability on your ability
+bar: **Give ships** (several at once, any but your flagship) or **Send cargo**. A ship arrives with
+its refit, D-mods and S-mods, hull, CR and name; its officer stays with you, and an AI core goes back
+into your cargo. The Send cargo picker shows both fleets' free space before you send. Ship gifts
+wait while your partner is in a battle. You can also ask for something: pick it in your partner's
+cargo screen (View partner's cargo), and they send it or say no. The old vanilla way still works
+too: jettison cargo, and the pod appears on your partner's map for them to pick up.
 
 **Storage is one locker, at every market that has one.** Whichever of you pays the 5000 credits opens
 that market's storage for both, and from then on what one of you parks the other can take out. A ship
@@ -361,8 +396,9 @@ guest can buy the commission-gated items at that faction's military submarket. T
 commission's own bounties are paid to the host. The guest cannot sign or resign a commission of its
 own; those dialog options are removed on the guest's game.
 
-**Credits move from the Coop Options page.** Open the intel screen, Coop Options, the Send credits
-block: type the amount into the field, press Send credits, confirm. The money leaves your account
+**With separate wallets, credits move from the Coop Options page.** With Archon mode's shared
+treasury on (the default) you have one wallet and the page shows it as `Credits (shared)`; there is
+nothing to send. With it off, open the intel screen, Coop Options, the Send credits block: type the amount into the field, press Send credits, confirm. The money leaves your account
 when you press it and lands once on the other side, including when it was sent during a dropped
 link, in which case it arrives with the rest of the queued traffic on the resume. If it can never be
 delivered, because the session ended first or the game is closing, it is put back in your account
@@ -547,11 +583,14 @@ that refuses timed leases keeps the port open until you next start the game.
 
 ## The launcher
 
-**Windows only in this release.** `Coop Launcher.cmd` is a Windows batch file that starts
-`jre\bin\javaw.exe`, a Windows executable at a Windows path. A Mac or Linux install starts the game
-from a shell script that carries the classpath inline, and none of that was tested here. Those
-players set connection values in `saves\common\coop_options.json.data` or use `-D` properties, and
-make the classpath and enabled-mod edits by hand. `INSTALL.md` section 9 covers the settings.
+**Windows only.** `Coop Launcher.cmd` is a Windows batch file that starts `jre\bin\javaw.exe`, a
+Windows executable at a Windows path. On a Mac there is no launcher: the prebuilt release installs
+with a double-click and asks host or join once (`archon-coop/mac/release/README.md`), and a build
+from source uses `archon-coop/mac/coop-mac.sh` (`archon-coop/PLAY_ON_TWO_MACS.md`). Neither gives the
+Mac the launcher's invite line or its line naming the save to load; the game itself says which save
+to load when the two saves do not pair. A Linux install sets connection values in
+`saves/common/coop_options.json.data` or with `-D` properties, and makes the classpath and
+enabled-mod edits by hand. `INSTALL.md` section 9 covers the settings.
 
 **It edits two install files, and only when you press Fix.** The two things that have to be right
 and are outside the mod's reach are the classpath entry in `vmparams` and the mod tick in

@@ -358,7 +358,15 @@ patch_launch() {
   esac
   case "$entry" in *" "*) die "the path to coop-forks.jar has a space in it ($entry), which the game's launch line cannot take. Move the game to a folder without spaces" ;; esac
   backup_once "$LAUNCH"
+  local was_exec=""
+  [ ! -x "$LAUNCH" ] || was_exec=yes
   js classpath "$LAUNCH" "$entry"
+  # The edit writes a new file in place of the old one (an atomic write), which gets plain 0644
+  # permissions; macOS cannot start an app whose executable script is not executable.
+  if [ -n "$was_exec" ] && [ ! -x "$LAUNCH" ]; then
+    chmod +x "$LAUNCH" || true
+    [ -x "$LAUNCH" ] || die "$LAUNCH is no longer executable, so macOS cannot start the game. Run the uninstaller to put it back"
+  fi
   launch_head_ok || die "the first line of $LAUNCH no longer starts with #!. Run the uninstaller to put it back"
 }
 

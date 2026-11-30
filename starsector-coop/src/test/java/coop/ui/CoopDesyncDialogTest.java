@@ -583,6 +583,12 @@ class CoopDesyncDialogTest {
                 "an empty option panel is the trapped-player bug");
     }
 
+    /** Fork issue #3: a bug report about this build goes to this build's tracker, not upstream's. */
+    @Test
+    void theSupportThreadIsThisBuildsIssueTracker() {
+        assertEquals("https://github.com/whryan/ssect_mod/issues", CoopDesyncDialog.SUPPORT_URL);
+    }
+
     @Test
     void aUrlOpenerThatThrowsNeverEscapes() {
         CoopDesyncDialog.urlOpener = url -> {
