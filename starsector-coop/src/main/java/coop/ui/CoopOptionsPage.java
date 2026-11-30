@@ -586,7 +586,9 @@ public class CoopOptionsPage extends BaseIntelPlugin {
                 CoopLog.warn(CoopOptionsPage.class, "No coop policy is installed; the shared doctrine was not changed");
                 return;
             }
-            policy.set(CoopOptionsRegistry.JOINT_DOCTRINE, next);
+            if (policy.set(CoopOptionsRegistry.JOINT_DOCTRINE, next)) {
+                rememberForNewCampaigns(policy, CoopOptionsRegistry.JOINT_DOCTRINE);
+            }
             return;
         }
         if (!guestCanSend()) {
@@ -954,7 +956,8 @@ public class CoopOptionsPage extends BaseIntelPlugin {
     /**
      * One press. A policy key goes through {@link CoopOptionsPolicy#set} - which writes the campaign's
      * persistent data and lets the pump broadcast the change - and everything else is written to the
-     * user's own {@code saves/common/coop_options.json.data}.
+     * user's own {@code saves/common/coop_options.json.data}. A changed policy key is written to that
+     * file too, as the default for new campaigns ({@link #rememberForNewCampaigns}, issue #147).
      */
     private void apply(Press press) {
         CoopOptionsRegistry.Option option = CoopOptionsRegistry.option(press.key());
@@ -974,10 +977,29 @@ public class CoopOptionsPage extends BaseIntelPlugin {
                         + " was not changed");
                 return;
             }
-            policy.set(press.key(), next);
+            if (policy.set(press.key(), next)) {
+                rememberForNewCampaigns(policy, press.key());
+            }
             return;
         }
         CoopOptionsStore.system().writeOverride(press.key(), next);
+    }
+
+    /**
+     * Issue #147: a host's change to a session rule also goes into
+     * {@code saves/common/coop_options.json.data}, as the value the next new campaign is seeded with.
+     * The campaign in progress already has it (the policy just stored it in the save); this is what
+     * makes the settings file a complete copy of the menus, so one file carries every setting to
+     * another machine. Only the host's own presses reach here: a change the guest sends is applied
+     * on the host by the policy and is not written into anyone's file.
+     */
+    static void rememberForNewCampaigns(CoopOptionsPolicy policy, String key) {
+        try {
+            CoopOptionsStore.system().writeNewCampaignDefault(key, policy.effective(key));
+        } catch (RuntimeException | LinkageError ex) {
+            CoopLog.warn(CoopOptionsPage.class, "Coop options: could not record " + key
+                    + " as the default for new campaigns", ex);
+        }
     }
 
     /** The confirmation text for Send: what leaves, to whom, and that there is no undo. */
@@ -1053,7 +1075,16 @@ public class CoopOptionsPage extends BaseIntelPlugin {
         CoopOptionsPolicy policy = CoopOptionsPolicy.active();
         if (policy != null) {
             // Refuses on a guest by itself, which is the same rule the page's rows are drawn under.
-            policy.resetToDefaults();
+            List<String> changed = policy.resetToDefaults();
+            if (!changed.isEmpty()) {
+                // Issue #147: the reset is a menu change too, so the session rules leave the
+                // settings file and the next new campaign starts from the shipped values as well.
+                Map<String, String> dropped = new LinkedHashMap<>();
+                for (CoopOptionsRegistry.Option option : CoopOptionsPolicy.policyOptions()) {
+                    dropped.put(option.key(), null);
+                }
+                CoopOptionsStore.system().writeNewCampaignDefaults(dropped);
+            }
         }
         // Client-tier only: see CoopOptionsView#resetKeys. One write for the whole sweep, so an
         // unwritable settings file produces one WARN instead of one per key.

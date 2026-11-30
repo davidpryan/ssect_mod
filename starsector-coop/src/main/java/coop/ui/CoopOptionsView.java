@@ -268,7 +268,8 @@ public record CoopOptionsView(List<Section> sections) {
         policyRows.removeAll(archonRows);
         sections.add(new Section(SECTION_POLICY, guest
                 ? "Set by the host. You see them here so you know the rules you are playing under."
-                : "These travel with this campaign's save, not with your install.",
+                : "These travel with this campaign's save. Your changes also go into your settings file"
+                        + " as the rules your next new campaign starts with.",
                 policyRows));
         sections.add(new Section(SECTION_ARCHON, guest
                 ? "Set by the host. Archon mode shares everything below; any rule switched off here is not shared."

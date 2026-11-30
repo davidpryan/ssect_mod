@@ -393,8 +393,11 @@ Three groups on it:
   session is running; during a session each row says `takes effect at next launch` instead.
 
 Changes in the last two groups are written to `saves\common\coop_options.json.data` for you, and
-the page creates that file if you do not have one. A session rule goes into the campaign's save
-instead, and your partner is told in their event feed: `Co-op: the host set <name> to <value>.`
+the page creates that file if you do not have one. A session rule goes into the campaign's save,
+and your partner is told in their event feed: `Co-op: the host set <name> to <value>.` The host's
+change to a session rule is also written to that same file, as the rule the host's next new campaign
+starts with, so the file holds every setting on the page (see "Copying your settings to another
+PC").
 
 Every setting row is a button rather than a text field, so the vocabulary is short: `Turn on` /
 `Turn off` for a yes-or-no setting, `Change to <value>` to walk an enum, `Less` / `More` in 15 second
@@ -577,6 +580,16 @@ keys are ignored. Without that, a `coop.hostPort` sitting in your settings file 
 properties, not both", and a machine set up to host could never be launched as a guest. Every other
 key keeps plain per-key precedence.
 
+### Copying your settings to another PC
+
+Every row on the Coop Options page is a `coop.*` key in your settings file, so copying
+`<Starsector>\saves\common\coop_options.json.data` to the same place on another PC carries all of
+them: connection, your preferences, and the session rules you last set as host. On the other PC the
+file is read when the game starts. Session rules in it seed the next new campaign hosted there; a
+campaign already in progress keeps the rules in its own save. A key the mod does not know, or a
+value it cannot use, is skipped with one warning in `starsector.log` and the default is used; the
+game never fails to start over it.
+
 ### Every setting
 
 The same names work as JSON keys in the settings file and as `-D` properties on the `vmparams` line,
@@ -603,7 +616,8 @@ use it.
 
 **Session rules.** The host owns these. A new campaign takes them from the host's install at its
 first frame and stores them in its own save from then on, so editing them here does nothing to a
-campaign already in progress; use the options page for that.
+campaign already in progress; use the options page for that. A change the host makes on the page is
+written back here as well, so the next new campaign starts with it.
 
 | Key | Default | Meaning |
 |---|---|---|
@@ -636,6 +650,15 @@ campaign already in progress; use the options page for that.
 | `coop.listenIn` | `true` (needs Archon mode) | Archon track. `true` lets you watch your partner's conversations. While one of you is talking to someone, at a market or planet, or meeting a fleet, the other gets a message-feed line and can press the listen-in key (`coop.listenKey`, `L`) on the map to open a read-only copy. The copy follows the text, the portrait and the options live, and flashes the option your partner picks. Only the player in the conversation chooses: clicking an option in the copy flashes it on your partner's screen as a suggestion. `Stop listening` or ESC closes the copy. Takes effect at once. |
 | `coop.partnerInventory` | `true` (needs Archon mode) | Archon track. `true` lets each of you look at the other's cargo and ships. The Coop Partner intel entry (Intel, Coop) lists your partner's fuel, supplies, crew, marines and cargo space, draws their cargo and ship icons, and says how long ago the cargo list came. Partner Exchange on the ability bar gains `View <partner>'s ships` (their fleet beside yours, with the game's ship tooltips) and `View <partner>'s cargo` (the game's cargo screen), plus their station storage and officers without a ship. Look only: these are copies, so nothing can be taken or changed from them; to move something, the owner sends it with Partner Exchange. Picking items in the partner's cargo screen asks for them: the partner gets a message and `Requests from <you>` in Partner Exchange, and chooses Send or Say no. Each game sends its cargo list when it changes (checked every five seconds) and every half minute, and its real ship loadouts even with Fight Alongside off. `false` sends neither. Takes effect within a few seconds. |
 | `coop.guestSupportFleets` | `true` (needs Archon mode) | Archon track. `true` lets both of you call support fleets (0.98.5a's resupply fleets and task forces, from a colony with a military base or high command). The guest's call is carried out once, on the host's game, and costs only what the guest's own dialog charged. Every support fleet shows on both intel screens. Talk to one to give it orders: follow (it follows whichever of you said so), hold position, extend its time, or take its supplies, which sends it home. A task force does not yet join battles the guest fights. `false` leaves the guest's calls as before: they spawn nothing. Takes effect within a few seconds. |
+| `coop.sharedTreasury` | `true` (needs Archon mode) | Archon track. `true` gives both players one wallet: every credit change on either side is mirrored to the other, and the first session with it on adds the two balances together. `false` keeps separate wallets and the Send credits block. |
+| `coop.sharedXp` | `true` (needs Archon mode) | Archon track. `true` mirrors every experience gain to the partner, so you level up together. The first session brings the player behind up to the one ahead. |
+| `coop.sharedStoryPoints` | `true` (needs Archon mode) | Archon track. `true` gives both players one story point pool. The first session keeps the higher of the two. |
+| `coop.freeRespec` | `true` (needs Archon mode) | Archon track. `true` gives back the story point the vanilla skill respec costs. |
+| `coop.allyRecovery` | `true` (needs Archon mode) | Archon track. `true` offers you the ships you lost fighting alongside your partner, to recover as after your own battle. |
+| `coop.joint.mode` | `CO_ADMIRALS` (needs Archon mode) | Archon track. How the partner commands their own ships in a battle the other player fights: `OWN_SHIPS`, `CO_ADMIRALS`, `FIGHTER_ADMIRAL`, `PARTNER_ADMIRAL` or `OFF`. Reads `OFF` while Archon mode is off. |
+| `coop.joint.cp` | `FREE` | Archon track. What a partner order costs: `FREE`, `VANILLA_POOLS` (the allied command-point pool) or `MOD_LEDGER` (a pool the mod keeps). |
+| `coop.jointCommand` | `false` | Archon track, experimental. `true` lets the player fighting a battle order the partner's ships from the tactical map. Read when each battle starts. |
+| `coop.joint.doctrine` | none | The shared doctrine block on the Coop Options page, in its stored text form. Either player sets it there; editing the text by hand is not recommended. Empty means none. |
 
 **Your preferences.** Local, never sent to your partner.
 
@@ -647,6 +670,11 @@ campaign already in progress; use the options page for that.
 | `coop.partnerColor` | unset | Colour of your partner's presence marker. No effect in this build. |
 | `coop.markKey` | `F10` | Which key writes a `COOP-MARK` line into both logs. An LWJGL key name (`F10`, `F12`, `HOME`); an unknown name is warned about in the log and falls back to `F10`. On a Mac, press fn with an F-key. Read once when the game loads. |
 | `coop.listenKey` | `L` | Which key opens the copy of your partner's conversation (`coop.listenIn`) and closes it. An LWJGL key name (`L`, `F9`, `HOME`); an unknown name is warned about in the log and falls back to `L`. The key is only taken while your partner is in a conversation and you are on the map with nothing of your own open, so it does its usual job the rest of the time. Read once when the game loads. |
+| `coop.followDistance` | `250` | How close Follow Partner keeps your fleet to your partner's, 100 to 2000 campaign units. |
+| `coop.partner.hudLine` | `true` | `true` draws a second HUD line under the link line: where your partner is, what they are doing and how many ships they have. |
+| `coop.partner.arrow` | `true` | `true` draws an arrow at the edge of the campaign view pointing at your partner when they are off screen. |
+| `coop.partner.intel` | `true` | `true` lists a **Coop Partner** entry under Intel, Coop, and marks your partner on the sector map. |
+| `coop.partner.notices` | `true` | `true` posts a feed line when your partner arrives in or leaves your star system. |
 
 **One-shot and diagnostic keys.** These never appear in the shipped defaults file, and a value for
 one of them in `data\config\coop_options.json` is skipped with a warning. Your own settings file is

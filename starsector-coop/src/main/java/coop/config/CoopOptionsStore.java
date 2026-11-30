@@ -49,7 +49,9 @@ import java.util.function.Function;
  * <p><b>Policy tier.</b> {@link CoopOptionsRegistry.Tier#POLICY} keys read through this stack are the
  * value a <em>new</em> campaign is seeded with, not the value in force: once a campaign exists,
  * {@link CoopOptionsPolicy} owns those keys out of the campaign's own save and syncs them to the
- * guest. {@link #writeOverride} refuses them for the same reason.
+ * guest. {@link #writeOverride} refuses them for the same reason; the options page writes a host's
+ * change to one through {@link #writeNewCampaignDefaults} instead (issue #147), which records it as
+ * the seed for the next new campaign without touching the one in progress.
  */
 public final class CoopOptionsStore {
 
@@ -496,6 +498,52 @@ public final class CoopOptionsStore {
             return false;
         }
         return rewriteCommon(accepted);
+    }
+
+    /**
+     * Issue #147: writes host-policy values into {@code saves/common/coop_options.json.data} as the
+     * defaults a <em>new</em> campaign is seeded with, in one file rewrite.
+     *
+     * <p>What the options page calls after the host changes a session rule, so every menu setting -
+     * session rules and Archon switches included - ends up in the one file a player copies between
+     * machines. It never changes a campaign that already exists: {@link CoopOptionsPolicy} owns a
+     * running campaign's values out of its save, and only reads this file when it seeds a campaign
+     * that has none (see {@link CoopOptionsPolicy#ensureSeeded}).
+     *
+     * <p>Same rules as {@link #writeOverrides} otherwise: a {@code null} value drops the key, unknown
+     * keys already in the file are carried through, a broken file is never rewritten, and a
+     * {@code -D}-only key is refused with a WARN. A key that is not a policy key is refused too, so
+     * a caller cannot use this to slip past the {@link #writeOverrides} checks.
+     *
+     * @param values policy key to new value; a {@code null} value drops that key from the file
+     * @return true when the file was written (or when there was nothing to write)
+     */
+    public boolean writeNewCampaignDefaults(Map<String, String> values) {
+        if (values == null || values.isEmpty()) {
+            return true;
+        }
+        Map<String, String> accepted = new LinkedHashMap<>();
+        for (Map.Entry<String, String> entry : values.entrySet()) {
+            String key = entry.getKey();
+            CoopOptionsRegistry.Option option = CoopOptionsRegistry.option(key);
+            if (option == null || option.dOnly() || option.tier() != CoopOptionsRegistry.Tier.POLICY) {
+                CoopLog.warn(CoopOptionsStore.class, "Coop options: " + key
+                        + " is not a host session rule; not written as a new-campaign default");
+                continue;
+            }
+            accepted.put(key, entry.getValue());
+        }
+        if (accepted.isEmpty()) {
+            return false;
+        }
+        return rewriteCommon(accepted);
+    }
+
+    /** {@link #writeNewCampaignDefaults(Map)} for one key. */
+    public boolean writeNewCampaignDefault(String key, String value) {
+        Map<String, String> single = new LinkedHashMap<>();
+        single.put(key, value);
+        return writeNewCampaignDefaults(single);
     }
 
     /**

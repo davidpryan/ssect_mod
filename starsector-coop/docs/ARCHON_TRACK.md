@@ -1686,3 +1686,14 @@ in a game.
 | ST7 | Kanta's protection lost on either game | the partner loses it too (`-> -`) |
 | ST8 | Save and reload both games after ST2-ST4, then reconnect | the outcomes are still on both games; reconnecting sends a baseline with no new writes |
 | ST9 | Play The Usurpers (Sindrian Diktat) through in co-op with both players | note every scene where the two games disagree; the `$sdtu` keys reach the partner once the mission ends |
+Every Coop Options setting in the settings file (issue #147). The host's session-rule changes on the
+page are also written to `saves/common/coop_options.json.data` as the next new campaign's rules;
+`CoopOptionsConfigFileCoverageTest` holds every page row to a file key and a row in
+`docs/player/INSTALL.md`. Compiled and unit-tested against the public API source with shims only.
+
+| # | Check | Pass looks like |
+| --- | --- | --- |
+| CFG1 | Quit, set `"coop.hudCorner": "BL"` and `"coop.partner.arrow": false` in `saves/common/coop_options.json.data`, start the game | Coop Options shows both values tagged `(your settings)`; the HUD sits bottom left |
+| CFG2 | On the page change `Follow distance` and, as host, turn `Shared experience` off | the file now has `coop.followDistance` and `"coop.sharedXp": "false"`; the running campaign's rule changed at once and the guest feed names it |
+| CFG3 | Copy that file to the other PC, start there and host a new campaign | the new campaign starts with `Shared experience` off; an existing campaign on that PC keeps its own rules |
+| CFG4 | Put `"coop.noSuchKey": 1` and `"coop.sharedXp": "maybe"` in the file, start the game | game starts; `starsector.log` has one WARN per problem; `Shared experience` reads its default |
