@@ -325,7 +325,8 @@ Owns: every wire type, since the enum lives here.
   beside colony income; the pump acknowledges those grants through
   `CoopCampaignReplicator.creditGrantSettled`, never the gift ledger alone). `CoopFollowPartnerAbility` / `CoopFollowSteering` / `CoopFollowPartner` (Archon track: the
   local `coop_follow` toggle; the pure `CoopFollowSteering` keeps the player fleet on station behind
-  the partner's mirror while it moves and inside the follow ring while it is stopped). `CoopRepDelta` / `CoopFactionRelations` / `CoopCommissionSync` / `CoopGuestCommissionGuard` (the guest ends a commission its own engine started, such as a Nexerelin faction start's) / `CoopCreditTransfer` /
+  the partner's mirror while it moves and inside the follow ring while it is stopped; the pure
+  `CoopFollowJump` follows the partner's jumps through the same jump point or gate with vanilla's jump). `CoopRepDelta` / `CoopFactionRelations` / `CoopCommissionSync` / `CoopGuestCommissionGuard` (the guest ends a commission its own engine started, such as a Nexerelin faction start's) / `CoopCreditTransfer` /
   `CoopAbilityArbiter` / `CoopAbilityEffectApplier` / `CoopOrbitSync` / `CoopCampaignEventListener` /
   `CoopStoryChainGate` / `CoopDelimited` / `CoopAllyToggleAbility` (Phase 33: the `coop_ally` row in
   `data/campaign/abilities.csv`, a toggle whose effect is nothing and whose state is everything). Owns `MARKET_OPEN`, `MARKET_SNAPSHOT`, `MARKET_TXN`,
