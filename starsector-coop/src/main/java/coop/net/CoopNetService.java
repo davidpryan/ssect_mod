@@ -1348,6 +1348,15 @@ public class CoopNetService {
         }
     }
 
+    /**
+     * Messages already read and framed but not yet taken by {@link #pollInboundEntry()}: what a
+     * campaign drain that stopped on its time budget (issue #139) left for the next frame. A fake
+     * transport overrides this with its own queue.
+     */
+    public int queuedInboundCount() {
+        return inbound.size();
+    }
+
     /** Queues a best-effort UDP datagram for every peer (high-frequency state). */
     public void sendDatagram(String payload) {
         if (payload == null) {

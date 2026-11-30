@@ -42,9 +42,13 @@ public final class CoopSelfTest implements EveryFrameScript {
     private final CoopAgentCommands.Context context;
 
     private float sinceSample = 0f;
-    private float sinceFlush = 0f;
+    // Issue #139: the first file write and the first market dump are staggered after load (they used
+    // to run on the first frame and then once a minute together); CoopRecordPacing keeps them apart.
+    private float sinceFlush = CoopSelfTestPlan.FLUSH_SECONDS
+            - CoopRecordPacing.firstDelayMillis(CoopRecordPacing.Job.TIMELINE) / 1000f;
     private float sinceShips = CoopSelfTestPlan.SHIPS_SECONDS;
-    private float sinceMarkets = CoopSelfTestPlan.MARKETS_SECONDS;
+    private float sinceMarkets = CoopSelfTestPlan.MARKETS_SECONDS
+            - CoopRecordPacing.firstDelayMillis(CoopRecordPacing.Job.MARKETS) / 1000f;
     private int chunk = 0;
     private JSONArray samples = new JSONArray();
     private JSONArray marks = new JSONArray();
@@ -116,7 +120,8 @@ public final class CoopSelfTest implements EveryFrameScript {
         }
         long now = System.currentTimeMillis();
         boolean starting = row != null && row.optLong("elapsed", -1L) == 0L;
-        if (starting || now - test.lastCombatFlushMillis >= CoopSelfTestPlan.FLUSH_SECONDS * 1000L) {
+        if (starting || now - test.lastCombatFlushMillis >= CoopSelfTestPlan.FLUSH_SECONDS * 1000L
+                && CoopRecordPacing.SHARED.claim(CoopRecordPacing.Job.TIMELINE, now)) {
             test.lastCombatFlushMillis = now;
             try {
                 test.drainBattleRows();
@@ -169,11 +174,15 @@ public final class CoopSelfTest implements EveryFrameScript {
                 }
             }
         }
-        if (sinceMarkets >= CoopSelfTestPlan.MARKETS_SECONDS) {
+        // A due write that the pacing holds back is asked for again next frame, not skipped.
+        long now = System.currentTimeMillis();
+        if (sinceMarkets >= CoopSelfTestPlan.MARKETS_SECONDS
+                && CoopRecordPacing.SHARED.claim(CoopRecordPacing.Job.MARKETS, now)) {
             sinceMarkets = 0f;
             writeMarkets();
-        }
-        if (sinceFlush >= CoopSelfTestPlan.FLUSH_SECONDS || samples.length() >= CoopSelfTestPlan.SAMPLES_PER_CHUNK) {
+        } else if ((sinceFlush >= CoopSelfTestPlan.FLUSH_SECONDS
+                || samples.length() >= CoopSelfTestPlan.samplesPerChunk(CoopRecordMode.on()))
+                && CoopRecordPacing.SHARED.claim(CoopRecordPacing.Job.TIMELINE, now)) {
             sinceFlush = 0f;
             flush("periodic");
         }
@@ -282,6 +291,7 @@ public final class CoopSelfTest implements EveryFrameScript {
     }
 
     private void writeMarkets() {
+        long startNanos = System.nanoTime();
         try {
             JSONObject markets = CoopAgentCommands.markets(new JSONObject(), context);
             markets.put("t", System.currentTimeMillis());
@@ -290,6 +300,10 @@ public final class CoopSelfTest implements EveryFrameScript {
             Object bases = CoopAgentCommands.status(new JSONObject(), context).opt("baseMarketIds");
             markets.put("baseMarketIds", bases == null ? JSONObject.NULL : bases);
             write(CoopSelfTestPlan.marketsFileName(runId), markets);
+            if (CoopRecordMode.on()) {
+                CoopLog.info(CoopSelfTest.class, "Coop record market dump in "
+                        + (System.nanoTime() - startNanos) / 1_000_000L + " ms");
+            }
         } catch (RuntimeException | JSONException ex) {
             // No campaign yet, or no markets verb data: the next minute tries again.
         }
@@ -427,6 +441,7 @@ public final class CoopSelfTest implements EveryFrameScript {
         if (!dirty) {
             return;
         }
+        long startNanos = System.nanoTime();
         try {
             JSONObject file = new JSONObject();
             file.put("format", 1);
@@ -441,8 +456,14 @@ public final class CoopSelfTest implements EveryFrameScript {
             write(CoopSelfTestPlan.fileName(runId, chunk), file);
             dirty = false;
             String text = file.toString();   // the game's org.json returns null when it cannot serialize
-            if (samples.length() >= CoopSelfTestPlan.SAMPLES_PER_CHUNK
-                    || text == null || text.length() >= CoopSelfTestPlan.CHUNK_CHARS) {
+            boolean record = CoopRecordMode.on();
+            if (record) {
+                CoopLog.info(CoopSelfTest.class, "Coop record timeline write (" + why + "): chunk " + chunk + ", "
+                        + (text == null ? "?" : String.valueOf(text.length() / 1024)) + " KB in "
+                        + (System.nanoTime() - startNanos) / 1_000_000L + " ms");
+            }
+            if (samples.length() >= CoopSelfTestPlan.samplesPerChunk(record)
+                    || text == null || text.length() >= CoopSelfTestPlan.chunkChars(record)) {
                 chunk++;
                 samples = new JSONArray();
                 marks = new JSONArray();

@@ -5391,8 +5391,13 @@ public class CoopNetPump implements EveryFrameScript {
     private void drainInbound() {
         int parkedReplayed = 0;
         long parkedReplayStart = 0L;
+        int liveDispatched = 0;
+        long liveDrainStart = 0L;
+        boolean liveBudgeted = isGameplaySessionActive() && !reconnect.active();
+        coop.debug.CoopRecordMode.noteSession(isGameplaySessionActive());
         DeferredInbound next;
         while (true) {
+            boolean countLive = false;
             DeferredInbound head = deferredInbound.peek();
             // A battle's park replays over as many frames as it takes, in order, instead of in one
             // long frame. The first live session showed 330 ms in one frame after an 80 s battle.
@@ -5410,13 +5415,34 @@ public class CoopNetPump implements EveryFrameScript {
                     break;
                 }
                 parkedReplayed++;
+            } else if (liveBudgeted && head == null) {
+                // Issue #139: live traffic gets a time budget too. A join's opening burst (the whole
+                // relation set, knowledge, missions, the NPC fleet set, wrecks, lights, bases) used to
+                // be applied in the one frame it arrived in. Past the minimum and the budget, the rest
+                // stays in the transport's inbound queue, in order, for the next frame.
+                if (liveDispatched == 0) {
+                    liveDrainStart = liveDrainNanoClock.getAsLong();
+                } else if (liveDispatched >= LIVE_DRAIN_MIN_PER_FRAME
+                        && liveDrainNanoClock.getAsLong() - liveDrainStart >= LIVE_DRAIN_BUDGET_NANOS) {
+                    // Bytes still in the socket wait for the next frame's read either way; only
+                    // framed messages left behind make this a spread drain.
+                    if (service.queuedInboundCount() > 0) {
+                        liveDrainSpreadFrames++;
+                    }
+                    break;
+                }
+                countLive = true;
             }
             next = nextInbound();
             if (next == null) {
                 break;
             }
+            if (countLive) {
+                liveDispatched++;
+            }
             dispatchOneInbound(next.message(), next.connectionGeneration());
         }
+        noteLiveDrainProgress(liveDispatched);
         noteParkedReplayProgress(parkedReplayed);
         // S4-I: the window can close inside the loop above by any route that is not a resume — the
         // host serving a relaunched partner's LOBBY_HELLO, a reject, an expiry. Whatever is still
@@ -9920,6 +9946,46 @@ public class CoopNetPump implements EveryFrameScript {
         }
     }
 
+    /**
+     * Live inbound the campaign drain dispatches every frame before the time budget is consulted:
+     * a busy ordinary frame (pings, the 5 Hz clock, a few deltas) is never split.
+     */
+    static final int LIVE_DRAIN_MIN_PER_FRAME = 64;
+    /** Wall time one frame may spend on live inbound past the minimum above (issue #139). */
+    static final long LIVE_DRAIN_BUDGET_NANOS = 8_000_000L;
+    java.util.function.LongSupplier liveDrainNanoClock = System::nanoTime;
+    private int liveDrainSpreadFrames;
+    private int liveDrainSpreadMessages;
+    private long liveDrainSpreadTotal;
+
+    /**
+     * Once a spread drain has caught up: one line, under the frame profiler or record mode, with how
+     * many frames and messages it took.
+     */
+    private void noteLiveDrainProgress(int dispatchedThisFrame) {
+        if (liveDrainSpreadFrames == 0) {
+            return;
+        }
+        liveDrainSpreadMessages += dispatchedThisFrame;
+        if (service.queuedInboundCount() > 0) {
+            return;
+        }
+        liveDrainSpreadTotal += liveDrainSpreadFrames;
+        if (CoopFrameProfiler.isEnabled() || coop.debug.CoopRecordMode.on()) {
+            CoopLog.info(CoopNetPump.class, "Coop spread a busy inbound drain over "
+                    + (liveDrainSpreadFrames + 1) + " frames (" + liveDrainSpreadMessages + " messages, "
+                    + LIVE_DRAIN_BUDGET_NANOS / 1_000_000L + " ms a frame past the first "
+                    + LIVE_DRAIN_MIN_PER_FRAME + ")");
+        }
+        liveDrainSpreadFrames = 0;
+        liveDrainSpreadMessages = 0;
+    }
+
+    /** Test read: frames a live drain stopped early on its time budget, summed over caught-up spreads. */
+    long liveDrainSpreadFramesForTest() {
+        return liveDrainSpreadTotal + liveDrainSpreadFrames;
+    }
+
     /** One line per battle once its park has been replayed, with what coalescing saved. */
     private void noteParkedReplayProgress(int replayedThisFrame) {
         parkedReplayedTotal += replayedThisFrame;
@@ -12017,7 +12083,11 @@ public class CoopNetPump implements EveryFrameScript {
         // once a session is established, so log it at DEBUG (suppressed by Starsector's default level).
         // Lobby/handshake/seed-lock/disconnect are low-frequency, one-shot, and stay at INFO.
         if (isHighFrequency(message.type())) {
-            CoopLog.debug(CoopNetPump.class, line);
+            // Issue #139: record mode raises the level to debug, and one line per stream packet in
+            // both directions is then a log write per message on the campaign thread.
+            if (coop.debug.CoopRecordMode.wireLinesAllowed()) {
+                CoopLog.debug(CoopNetPump.class, line);
+            }
         } else {
             CoopLog.info(CoopNetPump.class, line);
         }

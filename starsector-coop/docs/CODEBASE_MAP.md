@@ -125,6 +125,10 @@ service.beginFrame() -> CoopDebug.pollFrame / CoopWiretap.pollFrame -> streamClo
   -> maybeSendPing -> tickLinkSupervision -> service.flushOutbound -> tickTerminalStop
 ```
 
+`drainInbound` is time-budgeted in a live session: a battle's parked replay stops at 4 ms past 16
+entries, and live traffic at 8 ms past 64 messages (issue #139, a join's opening burst); the rest
+waits, in order, for the next frame. During a reconnect window the drain stays whole.
+
 Guest-side counterpart to host authority:
 
 ```text
@@ -591,7 +595,10 @@ Owns: every wire type, since the enum lives here.
   stream's `JointScreenGrab` from the topmost campaign layer or a battle's last-added plugin, JPEG in
   Base64 over the bridge), `CoopTestCombatScript` + `CoopTestHarnessCombatPlugin` (armed battle
   script, census, the one-time unpause after deployment, and the bridge's pump during a battle),
-  `CoopSelfTest` + `CoopSelfTestPlan` (in-game recorder and scripted steps).
+  `CoopSelfTest` + `CoopSelfTestPlan` (in-game recorder and scripted steps), `CoopRecordMode` +
+  `CoopRecordCombatPlugin` (record mode, `-Dcoop.record=1`), `CoopRecordPacing` (keeps record mode's
+  shot, timeline write and market dump out of one frame and out of a join's first 20 s) and
+  `CoopFrameGapWatch` (record mode's `Coop record hitch` lines).
 - **`coop.util`** (5) - `CoopLog`, `CoopDebug` (diagnostics opt-in), `CoopText`, `CoopFrameProfiler`,
   `CoopIntelFacts`.
 - **`coop.rewards`** (1) - `CoopRewardSplitter`, the co-op share policy as pure arithmetic.

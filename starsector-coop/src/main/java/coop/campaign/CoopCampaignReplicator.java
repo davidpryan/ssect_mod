@@ -1295,12 +1295,25 @@ public final class CoopCampaignReplicator
         }
         lastStateDigestMillis = nowMillis;
         try {
+            long startNanos = System.nanoTime();
             String digest = CoopStateDigest.encode(localStateDigests());
             if (!digest.isEmpty()) {
                 send(CoopMessages.stateDigest(session.sessionId(), service.nextSeq(), nowMillis, digest));
             }
+            logStateCheckCost("host digest", startNanos);
         } catch (RuntimeException | LinkageError ex) {
             CoopStateDigest.warnFailure("the host digest failed", ex);
+        }
+    }
+
+    /**
+     * Issue #139: what the once-a-minute check cost its frame, so a lag spike a minute apart can be
+     * told apart from the record shots. Only with the frame profiler on (record mode turns it on).
+     */
+    private static void logStateCheckCost(String what, long startNanos) {
+        if (coop.util.CoopFrameProfiler.isEnabled()) {
+            CoopLog.info(CoopCampaignReplicator.class, "Coop state check timing: " + what + " in "
+                    + (System.nanoTime() - startNanos) / 1_000L / 1000.0 + " ms");
         }
     }
 
@@ -1419,9 +1432,11 @@ public final class CoopCampaignReplicator
             return;
         }
         try {
+            long startNanos = System.nanoTime();
             Map<CoopStateDigest.Domain, String> host = CoopStateDigest.decode(
                     CoopMessages.requiredPayloadString(message, "digest"));
             Map<CoopStateDigest.Domain, String> local = localStateDigests();
+            logStateCheckCost("guest compare", startNanos);
             CoopStateDigest.Outcome outcome = stateTracker.compare(host, local);
             if (!outcome.differing().isEmpty() && outcome.repair().isEmpty()) {
                 CoopLog.info(CoopCampaignReplicator.class, "Coop state check: "

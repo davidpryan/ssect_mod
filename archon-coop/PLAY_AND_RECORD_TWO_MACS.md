@@ -8,12 +8,19 @@ Record mode (`-Dcoop.record=1`, issue #132) is not a test run. Nothing is checke
 the game, the AI never flies anyone's ship, help popups still show, and no orange "test tools on"
 line appears. Each game only:
 
-- writes more detail into its log (the mod's debug lines),
+- writes more detail into its log (the mod's debug lines, though not one line per stream packet),
 - keeps a state timeline every 15 s in `saves/common/coop_selftest_*` (the self-test recorder's
-  file, which `coopbot analyze` can compare between the two Macs afterwards),
+  files, one every two minutes, which `coopbot analyze` merges and compares between the two Macs),
 - takes an in-game screenshot of its own window every 60 s on the map and every 20 s in a battle,
   with the mod's own capture (no macOS screen recording permission). Each costs one frame about
   10 to 30 ms. Only the newest 300 of a launch are kept.
+- logs its frame times: a `Coop frame profile` line every 5 s, and a `Coop record hitch` line for
+  each frame that took longer than about 66 ms, naming the record job that ran last (issue #139).
+
+Record mode's own heavy work (the screenshot, the timeline's file write, its market list) never
+runs in the same frame as another such job, and none of it runs in the first 20 s after the guest
+joins. A hitch line whose `last record job:` ran under about 100 ms before it (for example
+`shot 35 ms ago`) is record mode's own spike; any other hitch is not.
 
 Every command runs in Terminal from `~/ssect_mod`. Quit the game before `install`, `role`, `seed` or
 `record`. First time on a Mac? Do `PLAY_ON_TWO_MACS.md` "What both players need" and step 1 first.

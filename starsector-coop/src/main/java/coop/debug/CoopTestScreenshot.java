@@ -196,13 +196,16 @@ public final class CoopTestScreenshot {
         if (request == null) {
             return;
         }
+        long startNanos = System.nanoTime();
         try {
             Grabbed shot = grabFrame(request.width(), request.quality(), now, false);
             String encoded = Base64.getEncoder().encodeToString(shot.jpeg());
             finish(request, where, shot.width(), shot.height(), shot.sourceWidth(), shot.sourceHeight(), encoded, now);
+            // Issue #139: what the shot cost the frame it was taken in (grab, JPEG and base64).
             CoopLog.info(CoopTestScreenshot.class, "Coop test screenshot " + request.id()
                     + (request.label().isEmpty() ? "" : " (" + request.label() + ")") + ": " + shot.width() + "x"
-                    + shot.height() + " from " + where + ", " + shot.jpeg().length / 1024 + " KB");
+                    + shot.height() + " from " + where + ", " + shot.jpeg().length / 1024 + " KB in "
+                    + (System.nanoTime() - startNanos) / 1_000_000L + " ms");
         } catch (Throwable ex) {
             String why = ex instanceof GrabFailed ? ex.getMessage() : "the capture threw " + ex.getClass().getSimpleName();
             fail(request, where, why, now);

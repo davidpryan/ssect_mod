@@ -100,6 +100,15 @@ class CoopSelfTestTest {
     }
 
     @Test
+    void recordModeKeepsEachFileSmallSoAFlushStaysCheap() {
+        assertEquals(CoopSelfTestPlan.SAMPLES_PER_CHUNK, CoopSelfTestPlan.samplesPerChunk(false));
+        assertEquals(CoopSelfTestPlan.CHUNK_CHARS, CoopSelfTestPlan.chunkChars(false));
+        assertTrue(CoopSelfTestPlan.samplesPerChunk(true) * CoopSelfTestPlan.SAMPLE_SECONDS <= 120f,
+                "at most two minutes of samples per file");
+        assertTrue(CoopSelfTestPlan.chunkChars(true) <= CoopSelfTestPlan.CHUNK_CHARS / 4);
+    }
+
+    @Test
     void fileNamesMatchWhatTheAnalyzerGlobs() {
         assertEquals("coop_selftest_123_0.json", CoopSelfTestPlan.fileName("123", 0));
         assertEquals("coop_selftest_123_markets.json", CoopSelfTestPlan.marketsFileName("123"));

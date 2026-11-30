@@ -164,6 +164,11 @@ public class RecordingNetService extends CoopNetService {
         pendingOutbound.add(message);
     }
 
+    @Override
+    public int queuedInboundCount() {
+        return inbound.size();
+    }
+
     /**
      * The primitive the real service polls through, so overriding this one covers
      * {@link #pollInbound()} as well.

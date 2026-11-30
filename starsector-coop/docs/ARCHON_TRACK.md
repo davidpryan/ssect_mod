@@ -1376,3 +1376,15 @@ comparison; a rejected connect names both builds in the feed. Not observed in a 
 | BLD2 | Install one clean build in both copies with old `coopbot-reports/` still present, then run `drive` | both `hello.build` stamps match the checkout without `-dirty` |
 | BLD3 | Re-run the hand checks previously made on the old PR #31 build | only checks observed passing on the current build are ticked under #52 |
 | BLD4 | Connect different builds, then matching builds | different: refused as before, both feeds name host and guest builds with `COOP-MODS` and the reinstall/restart remedy; matching: no mismatch feed |
+
+Guest join jerk and lag spikes with record mode (issue #139). Record mode's heavy jobs are paced
+(`CoopRecordPacing`), the timeline files are smaller, the per-packet stream lines are off, a join's
+inbound burst is spread over frames (8 ms a frame past the first 64 messages), and record mode logs
+frame times. Compiled against the public API with shims and unit-tested; not run in a game.
+
+| # | Check | Pass looks like |
+| --- | --- | --- |
+| LAG1 | Two Macs on one Wi-Fi, record mode on both; guest joins, then 10 minutes on the map | both logs have `Coop frame profile` every 5 s; no `Coop net ... TIME_SNAPSHOT` or `STATE_DATAGRAM` lines; any `Coop record hitch` line names its last job; note whether spikes still recur once a minute |
+| LAG2 | In the same logs, the 20 s after `session active` | no `Coop record shot`, `timeline write` or `market dump` line in that window; any `Coop spread a busy inbound drain over N frames` line says how the join burst was split |
+| LAG3 | Same logs, one minute apart | `Coop state check timing: host digest` / `guest compare` stay under a few ms; `Coop record shot N ... KB in X ms` and `KB written in Y ms` give the shot's real cost on each Mac |
+| LAG4 | Repeat LAG1 with `record off` on both Macs | the guest view feels the same or better; if spikes remain with record off, they are not record mode's (look at the frame profile with `-Dcoop.debug.frameProfile=true`) |

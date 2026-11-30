@@ -23,6 +23,7 @@ import java.util.function.LongSupplier;
  *   <li>in-game, no relaunch: sector memory flag {@code $coopFrameProfile}, e.g. console
  *       {@code SetMemoryKey $coopFrameProfile true}. The flag is re-read every
  *       {@value #TOGGLE_POLL_FRAMES} frames, so it takes a few seconds to take effect.</li>
+ *   <li>with record mode ({@code -Dcoop.record=1}, issue #139), which calls {@link #forceOn()}.</li>
  * </ul>
  *
  * <p><b>Cost when disabled.</b> Every entry point starts with a read of one static boolean and
@@ -64,6 +65,8 @@ public final class CoopFrameProfiler {
      * refreshed from the sector memory flag by {@link #beginFrame()}.
      */
     private static volatile boolean enabled = Boolean.getBoolean(PROPERTY);
+    /** Set once by record mode: on for the whole launch, whatever the memory flag says. */
+    private static volatile boolean forced;
     /** The pump's current profiler, so static seams (roster rebuilds) can find it. Campaign thread. */
     private static CoopFrameProfiler active;
 
@@ -114,6 +117,12 @@ public final class CoopFrameProfiler {
         CoopFrameProfiler profiler = new CoopFrameProfiler();
         active = profiler;
         return profiler;
+    }
+
+    /** Record mode (issue #139): profile the whole launch, so its log has the pump's frame costs. */
+    public static void forceOn() {
+        forced = true;
+        enabled = true;
     }
 
     /** The flag every hot-path call site branches on. */
@@ -354,7 +363,7 @@ public final class CoopFrameProfiler {
     }
 
     private static void refreshEnabledFromMemory() {
-        if (Boolean.getBoolean(PROPERTY)) {
+        if (forced || Boolean.getBoolean(PROPERTY)) {
             enabled = true;
             return;
         }
@@ -374,6 +383,7 @@ public final class CoopFrameProfiler {
     /** Test seam: the enabled flag is otherwise only driven by the JVM property and the memory flag. */
     static void setEnabledForTesting(boolean value) {
         enabled = value;
+        forced = false;
     }
 
     /** Test seam: mirrors {@link #installFresh()} without constructing an engine-clocked profiler. */
