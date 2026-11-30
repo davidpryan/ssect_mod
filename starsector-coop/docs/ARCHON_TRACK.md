@@ -1376,3 +1376,15 @@ comparison; a rejected connect names both builds in the feed. Not observed in a 
 | BLD2 | Install one clean build in both copies with old `coopbot-reports/` still present, then run `drive` | both `hello.build` stamps match the checkout without `-dirty` |
 | BLD3 | Re-run the hand checks previously made on the old PR #31 build | only checks observed passing on the current build are ticked under #52 |
 | BLD4 | Connect different builds, then matching builds | different: refused as before, both feeds name host and guest builds with `COOP-MODS` and the reinstall/restart remedy; matching: no mismatch feed |
+
+Every Coop Options setting in the settings file (issue #147). The host's session-rule changes on the
+page are also written to `saves/common/coop_options.json.data` as the next new campaign's rules;
+`CoopOptionsConfigFileCoverageTest` holds every page row to a file key and a row in
+`docs/player/INSTALL.md`. Compiled and unit-tested against the public API source with shims only.
+
+| # | Check | Pass looks like |
+| --- | --- | --- |
+| CFG1 | Quit, set `"coop.hudCorner": "BL"` and `"coop.partner.arrow": false` in `saves/common/coop_options.json.data`, start the game | Coop Options shows both values tagged `(your settings)`; the HUD sits bottom left |
+| CFG2 | On the page change `Follow distance` and, as host, turn `Shared experience` off | the file now has `coop.followDistance` and `"coop.sharedXp": "false"`; the running campaign's rule changed at once and the guest feed names it |
+| CFG3 | Copy that file to the other PC, start there and host a new campaign | the new campaign starts with `Shared experience` off; an existing campaign on that PC keeps its own rules |
+| CFG4 | Put `"coop.noSuchKey": 1` and `"coop.sharedXp": "maybe"` in the file, start the game | game starts; `starsector.log` has one WARN per problem; `Shared experience` reads its default |
