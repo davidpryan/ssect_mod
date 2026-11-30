@@ -42,6 +42,24 @@ class JoinBattleOfferTest {
     }
 
     @Test
+    void aJoinLineLaterThanTheWaitStillBringsThePromptUp() {
+        // Issue #47: the wait used to decide the battle for good.
+        JoinBattleOffer offer = new JoinBattleOffer();
+        assertEquals(NONE, offer.tick("b1", null, true, false, false, false, 0L));
+        assertEquals(NONE, offer.tick("b1", null, true, false, false, false, JoinBattleOffer.WAIT_FOR_INFO_MILLIS));
+        assertTrue(offer.unavailable());
+        assertEquals(REQUEST, offer.tick("b1", READY, true, false, false, false, JoinBattleOffer.WAIT_FOR_INFO_MILLIS + 5_000L));
+        assertTrue(offer.wanted());
+
+        JoinBattleOffer late = new JoinBattleOffer();
+        late.tick("b1", null, true, false, false, false, 0L);
+        late.tick("b1", null, true, false, false, false, JoinBattleOffer.WAIT_FOR_INFO_MILLIS);
+        assertEquals(NONE, late.tick("b1", OFF, true, false, false, false, JoinBattleOffer.WAIT_FOR_INFO_MILLIS + 1L));
+        assertEquals(NONE, late.tick("b1", READY, true, false, false, false, JoinBattleOffer.WAIT_FOR_INFO_MILLIS + 2L),
+                "a late line that says no decides the battle like an early one");
+    }
+
+    @Test
     void turnedOffMeansNoPrompt() {
         JoinBattleOffer offer = new JoinBattleOffer();
         assertEquals(NONE, offer.tick("b1", READY, false, false, false, false, 0L));

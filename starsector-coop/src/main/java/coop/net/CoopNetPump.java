@@ -8520,6 +8520,12 @@ public class CoopNetPump implements EveryFrameScript {
             long snapshotClock = payload.requiredLong("snapshotClock");
             CoopGuestSnapshot snapshot = CoopGuestSnapshot.decodeBody(payload.requiredString("body"));
             if (!guestRestore.receive(offerId, snapshot)) {
+                if (offerId.trim().equals(guestRestore.lastAnswerOfferId())) {
+                    // Answered in an earlier session and the host never heard it: say it again now.
+                    CoopLog.info(CoopNetPump.class, "Coop restore offer " + offerId + " was answered in"
+                            + " an earlier session; repeating that answer instead of asking again");
+                    nextGuestSnapshotAtMillis = 0L;
+                }
                 return;
             }
             long savedAt = guestSaveTimeSupplier.getAsLong();
