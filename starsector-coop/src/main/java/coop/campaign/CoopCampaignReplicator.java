@@ -897,7 +897,13 @@ public final class CoopCampaignReplicator
             case MISSION_CLAIM_REJECT -> guestApplyMissionReject(message);
             case MARKET_OPEN -> handleMarketOpen(message);
             case MARKET_SNAPSHOT -> applyMarketSnapshot(message);
-            case MARKET_TXN -> hostApplyMarketTxn(message);
+            case MARKET_TXN -> {
+                if (isGuest()) {
+                    guestApplyMarketImpact(message);
+                } else {
+                    hostApplyMarketTxn(message);
+                }
+            }
             case WORLD_DELTA -> handleWorldDelta(message);
             case RAID_RESULT -> handleRaidResult(message);
             case COLONY_FOUNDED, COLONY_ABANDONED -> handleColonyLifecycle(message);
@@ -2912,6 +2918,11 @@ public final class CoopCampaignReplicator
             // this callback too, and tallying it would put a market you never traded at into the
             // "markets traded with" set. Every other submarket (open, black, military, local
             // resources) is a real trade and still counts.
+            try {
+                reportHostTradeImpact(transaction, submarketId); // fork issue #11
+            } catch (RuntimeException | LinkageError ex) {
+                CoopLog.warn(CoopCampaignReplicator.class, "Failed to report the host's trade impact", ex);
+            }
             if (Submarkets.SUBMARKET_STORAGE.equals(submarketId)) {
                 return;
             }
@@ -3244,6 +3255,80 @@ public final class CoopCampaignReplicator
         if (applied) {
             CoopLog.info(CoopCampaignReplicator.class, "Coop applied MARKET_TXN market=" + marketId
                     + " submarket=" + submarketId + " " + kind + ":" + itemId + " qty=" + qty);
+        }
+        // Fork issue #11: the guest's own engine already moved its price; the canonical market's
+        // price moves here, once (the mod's source is the wire line).
+        if (kind == CoopMarketSync.ItemKind.COMMODITY && CoopTradeImpact.apply(targetMarket, submarketId,
+                itemId, qty, CoopTradeImpact.source(message.senderId(), message.seq(), qty < 0))) {
+            CoopLog.info(CoopCampaignReplicator.class, "Coop applied the guest's trade impact market="
+                    + marketId + " submarket=" + submarketId + " commodity=" + itemId + " qty=" + qty);
+        }
+    }
+
+    /**
+     * Guest, fork issue #11: the host's own commodity trade, reported as a {@code MARKET_TXN} line
+     * for its price effect only. The host's cargo reaches this game through {@code MARKET_SNAPSHOT}
+     * at the next open; what the snapshot cannot carry is the commodity's trade mod, which is what
+     * this adds, through the same submarket's vanilla rule. Apply-once by the mod's source.
+     */
+    private void guestApplyMarketImpact(CoopMessages.Message message) {
+        if (!isGuest() || !isActive()) {
+            return;
+        }
+        CoopMessages.Payload payload = CoopMessages.payload(message);
+        CoopMarketSync.ItemKind kind;
+        try {
+            kind = CoopMarketSync.ItemKind.valueOf(payload.requiredString("kind"));
+        } catch (IllegalArgumentException ex) {
+            return;
+        }
+        if (kind != CoopMarketSync.ItemKind.COMMODITY) {
+            return;
+        }
+        String marketId = marketIds.toLocal(payload.requiredString("marketId"));
+        String submarketId = payload.requiredString("submarketId");
+        String commodityId = payload.requiredString("itemId");
+        int qty = (int) payload.requiredLong("qty");
+        MarketAPI market = findMarket(marketId);
+        if (market == null) {
+            CoopLog.info(CoopCampaignReplicator.class, "Coop host trade impact skipped: no market="
+                    + marketId + " on this client");
+            return;
+        }
+        if (CoopTradeImpact.apply(market, submarketId, commodityId, qty,
+                CoopTradeImpact.source(message.senderId(), message.seq(), qty < 0))) {
+            CoopLog.info(CoopCampaignReplicator.class, "Coop applied the host's trade impact market="
+                    + marketId + " submarket=" + submarketId + " commodity=" + commodityId + " qty=" + qty);
+        }
+    }
+
+    /**
+     * Host, fork issue #11: tells the guest the price effect of the host's own commodity trade, one
+     * {@code MARKET_TXN} line per stack, at a submarket that takes part in the economy.
+     */
+    private void reportHostTradeImpact(PlayerMarketTransaction transaction, String submarketId) {
+        if (submarketId == null || !CoopTradeImpact.participates(transaction.getSubmarket())) {
+            return;
+        }
+        String marketId = transaction.getMarket().getId();
+        reportHostCommodityLines(marketId, submarketId, transaction.getBought(), +1);
+        reportHostCommodityLines(marketId, submarketId, transaction.getSold(), -1);
+    }
+
+    private void reportHostCommodityLines(String marketId, String submarketId, CargoAPI cargo, int sign) {
+        if (cargo == null) {
+            return;
+        }
+        for (CargoStackAPI stack : cargo.getStacksCopy()) {
+            if (stack == null || !stack.isCommodityStack() || stack.getCommodityId() == null) {
+                continue;
+            }
+            int qty = Math.round(stack.getSize()) * sign;
+            if (qty != 0) {
+                send(CoopMessages.marketTxn(session.sessionId(), service.nextSeq(), now(),
+                        marketIds.toWire(marketId), submarketId, CoopMarketSync.ItemKind.COMMODITY.name(),
+                        stack.getCommodityId(), qty, 0f, session.localPlayerId(), ""));
+            }
         }
     }
 
