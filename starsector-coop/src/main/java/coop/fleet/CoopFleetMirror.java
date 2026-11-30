@@ -111,6 +111,21 @@ public class CoopFleetMirror implements CoopNpcMirror {
     private int commanderLevel;
     /** Watches this mirror's battle and owns the member-state freeze; inert on an NPC mirror. */
     private final CoopAllyBattleTracker battleTracker = new CoopAllyBattleTracker();
+    /**
+     * How long the owner's pre-loss roster may be refused after an ally battle that cost the owner
+     * ships ({@link #takeAllyBattleOutcome}). One round trip is what it really takes; this only has
+     * to cover a slow link, and on expiry the owner's roster is applied whatever its hash says.
+     */
+    static final long PRE_LOSS_ROSTER_HOLD_MILLIS = 10_000L;
+    /**
+     * The owner's structural hash the mirror wore when an ally battle that destroyed ships ended, or
+     * null. The owner keeps streaming that roster until the battle result reaches it, so a snapshot
+     * still carrying this hash describes ships that are already dead.
+     */
+    private String preLossRosterHash;
+    private long preLossRosterHoldUntilMillis;
+    private boolean preLossRosterLogged;
+    private java.util.function.LongSupplier wallClock = System::currentTimeMillis;
     private String lastFleetHash;
     /**
      * A structural hash whose roster could not be built completely (an unresolvable variant/hull), kept
@@ -239,6 +254,8 @@ public class CoopFleetMirror implements CoopNpcMirror {
             // to diff. See CoopAllyBattleTracker.
             if (battleTracker.frozen()) {
                 noteMemberStateFrozen();
+            } else if (holdsPreLossRoster(snapshot.fleetHash())) {
+                notePreLossRosterHeld(snapshot.fleetHash());
             } else if (shouldSkipRosterApply(true, snapshot.members().size())) {
                 // Phase 17: the player path is the only one the empty-roster guard covers. See
                 // shouldSkipRosterApply — the NPC path below must keep accepting empty rosters.
@@ -848,9 +865,11 @@ public class CoopFleetMirror implements CoopNpcMirror {
      * sent to the owner as ALLY_BATTLE_RESULT. Taking it releases the member-state freeze.
      *
      * <p>It also drops {@link #lastFleetHash}, so the <em>next</em> roster the owner sends rebuilds
-     * the mirror whatever its hash says. That is the plan's roster resync backstop: by the time the
-     * owner's snapshot comes back it has applied the losses, but a battle that killed nothing still
-     * leaves a mirror the engine rearranged, and the structural hash cannot see either.
+     * the mirror whatever its hash says. That is the plan's roster resync backstop: a battle that
+     * killed nothing still leaves a mirror the engine rearranged, and the structural hash cannot see
+     * it. A battle that did kill ships also holds off the owner's snapshots that still carry the
+     * pre-battle hash: the owner streams those until the result reaches it, and rebuilding from one
+     * would bring the dead ships back ({@link #holdsPreLossRoster}).
      */
     /** The owner's own member id for a mirror member's engine id, or null when unknown. */
     /** Archon track: the partner's latest loadouts, keyed by their fleet member id. */
@@ -897,10 +916,57 @@ public class CoopFleetMirror implements CoopNpcMirror {
     public coop.combat.CoopAllyBattleOutcome takeAllyBattleOutcome() {
         coop.combat.CoopAllyBattleOutcome outcome = battleTracker.takeOutcome();
         if (outcome != null) {
+            if (!outcome.destroyedMemberIds().isEmpty() && lastFleetHash != null) {
+                // The owner has not seen this result yet: until it has, its snapshots still carry
+                // the roster the battle just cut down, and the dropped latch below would rebuild the
+                // mirror from it and bring the destroyed ships back for a round trip.
+                preLossRosterHash = lastFleetHash;
+                preLossRosterHoldUntilMillis = wallClock.getAsLong() + PRE_LOSS_ROSTER_HOLD_MILLIS;
+                preLossRosterLogged = false;
+            }
             lastFleetHash = null;
             retriedFleetHash = null;
         }
         return outcome;
+    }
+
+    /**
+     * True while a snapshot is the owner's pre-loss roster from before an ally battle's result
+     * reached it (see {@link #takeAllyBattleOutcome}). The hold ends on the first snapshot with any
+     * other hash, which is the owner having applied the losses, or after
+     * {@link #PRE_LOSS_ROSTER_HOLD_MILLIS}.
+     */
+    boolean holdsPreLossRoster(String fleetHash) {
+        if (preLossRosterHash == null) {
+            return false;
+        }
+        if (shouldHoldPreLossRoster(preLossRosterHash, preLossRosterHoldUntilMillis, fleetHash,
+                wallClock.getAsLong())) {
+            return true;
+        }
+        preLossRosterHash = null;
+        return false;
+    }
+
+    /** The pure half of {@link #holdsPreLossRoster}. */
+    static boolean shouldHoldPreLossRoster(String preLossHash, long holdUntilMillis, String fleetHash,
+                                           long nowMillis) {
+        return preLossHash != null && nowMillis < holdUntilMillis && preLossHash.equals(fleetHash);
+    }
+
+    private void notePreLossRosterHeld(String fleetHash) {
+        if (preLossRosterLogged) {
+            return;
+        }
+        preLossRosterLogged = true;
+        CoopLog.info(CoopFleetMirror.class, "Coop ally mirror kept its post-battle ships: the owner's"
+                + " snapshot still has the roster from before its losses coopFleetId=" + coopFleetId
+                + " fleetHash=" + fleetHash);
+    }
+
+    /** Test seam: the clock {@link #holdsPreLossRoster} reads. */
+    void setWallClockForTesting(java.util.function.LongSupplier clock) {
+        this.wallClock = Objects.requireNonNull(clock, "clock");
     }
 
     /**
@@ -1969,6 +2035,9 @@ public class CoopFleetMirror implements CoopNpcMirror {
         // engine it would have gone to is the one that just stopped having a mirror, and a result
         // addressed to a fleet nobody is mirroring any more has nothing to apply to.
         battleTracker.reset();
+        preLossRosterHash = null;
+        preLossRosterHoldUntilMillis = 0L;
+        preLossRosterLogged = false;
         allyAllowed = false;
         ownerPlayerId = "";
         commanderSkills = "";

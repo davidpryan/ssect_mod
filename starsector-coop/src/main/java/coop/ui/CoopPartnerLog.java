@@ -3,7 +3,9 @@ package coop.ui;
 import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.Deque;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 
 /**
  * Archon track: the partner's recent moves - jumps, battles, docking - as the "Coop Partner" intel
@@ -16,7 +18,8 @@ import java.util.List;
  * <p>Only two events reach the message feed, and only when the shared place is a star system: the
  * partner arriving in your system and leaving it. Battles already have their own banners
  * ({@code CoopBattleBridge}), gifts theirs ({@code CoopCreditTransfer}), and a jump between two
- * systems neither of you is in is not news worth a line.
+ * systems neither of you is in is not news worth a line. Each line goes out at most once per
+ * {@link #FEED_REPEAT_MILLIS} ({@link #allowFeed}).
  */
 public final class CoopPartnerLog {
 
@@ -70,7 +73,16 @@ public final class CoopPartnerLog {
         }
     }
 
+    /**
+     * The same feed line (same partner, same kind, same system) is posted at most once in this long,
+     * wall clock, so a partner hopping in and out at a jump point does not repeat it. The Recent list
+     * still records every move, and the HUD partner line stays live.
+     */
+    public static final long FEED_REPEAT_MILLIS = 120_000L;
+
     private final Deque<Entry> entries = new ArrayDeque<>();
+    /** Feed line to the wall clock it was last posted at. */
+    private final Map<String, Long> feedPostedAt = new HashMap<>();
 
     /**
      * Adds one entry at the front, dropping the oldest past {@link #CAPACITY}. A line identical to the
@@ -100,6 +112,23 @@ public final class CoopPartnerLog {
 
     public synchronized void clear() {
         entries.clear();
+        feedPostedAt.clear();
+    }
+
+    /**
+     * Whether {@code feedLine} may go to the message feed now: not posted within
+     * {@link #FEED_REPEAT_MILLIS}. A yes counts as posted.
+     */
+    public synchronized boolean allowFeed(String feedLine, long nowMillis) {
+        if (feedLine == null || feedLine.isEmpty()) {
+            return false;
+        }
+        Long last = feedPostedAt.get(feedLine);
+        if (last != null && nowMillis - last < FEED_REPEAT_MILLIS && nowMillis >= last) {
+            return false;
+        }
+        feedPostedAt.put(feedLine, nowMillis);
+        return true;
     }
 
     /**
