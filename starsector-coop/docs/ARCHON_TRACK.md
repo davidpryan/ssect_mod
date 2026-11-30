@@ -172,6 +172,19 @@ add it retries each frame for about 5 s and then sends it back under `return-<le
 never bounced again. A gift the transport discards undelivered goes back into the giver's fleet; the
 refund and a send-back share that `return-` id, so only one of them lands.
 
+**Free room on Send cargo (#143).** The Send cargo picker's side panel shows both fleets' free cargo
+space, redrawn on every pick, with fuel room and berths (crew plus marines) once the pick holds fuel
+or personnel, each "now" and "after". This player's figures are read from its own hold; the
+partner's come from their last `CARGO_VIEW` picture (no new message), less any cargo gift sent after
+that picture arrived (`CoopSendCargoRoom.noteSent`, kept a minute, not saved). With
+`coop.partnerInventory` off, or before the first picture, the panel says the partner's room is not
+known and why. A pick that overruns a limit it adds to turns the panel's last line red, and Send then
+asks "Send it anyway?" with Send anyway and Back. An oversized gift was never refused or cut: the
+receiver's `GiftEngine.addCargo` adds every stack whatever room is left (vanilla's cargo has no cap),
+so nothing is lost and their fleet goes over capacity, as after over-looting. That stays; the
+receiver now also gets "Your fleet is now over capacity (...). Nothing was lost; ..." naming each limit
+the gift overran. The words are in the engine-free `CoopSendCargoRoom`.
+
 While a player's Fight Alongside is on, their pump sends `FLEET_REFIT` every time their loadouts
 or flagship change and once a minute: a first `@flagship|<member id>` line naming their flagship,
 then every ship as a `CoopShipDetail` line. The partner's mirror applies the loadouts to mirror ships
@@ -1126,6 +1139,26 @@ against the RC9 game jars; not yet run in a game. Tagged INV so the numbers do n
 | INV6 | Fly through hyperspace for a minute on both | the partner's fuel keeps falling on the other's intel entry; the logs show no `CARGO_VIEW` at INFO (it is DEBUG) |
 | INV7 | The host switches `See your partner's cargo and ships` off on Coop Options | within a few seconds the intel Cargo and Ships sections and the two Exchange options are gone on both games; on again, they return within about 5 s |
 | INV8 | Cut the link and let it resume | the cargo view comes back within about 5 s of the resume, without waiting for the half-minute resend |
+
+Send cargo free room (#143). Type-checked against the public 0.98a API source only (no RC9 jars in that
+build) and the engine-free part unit-tested; not yet run in a game. Tagged SCR.
+
+| # | Check | Pass looks like |
+| --- | --- | --- |
+| SCR1 | On each Mac, Partner Exchange, Send cargo, nothing picked | beside the picker: `Your fleet: cargo space <n> free of <max>.` and `<Partner>'s fleet (as of <age>): cargo space <n> free of <max>.`, each matching that fleet's own cargo screen (max minus used) |
+| SCR2 | Pick 50 supplies, then put 20 back | both lines gain `(<n> free after sending)` / `(<n> free after this gift)` and change with each pick, by the supplies' cargo space |
+| SCR3 | Pick fuel, then crew | `fuel room <n> free of <max>` and `berths <n> free of <max>` appear on both lines with their after values; cargo space does not change for them |
+| SCR4 | Send 50 supplies, reopen Send cargo at once | the partner's free cargo space is already 50 lower, before their next picture; after a few seconds it still reads 50 lower, not 100 |
+| SCR5 | Pick more than the partner's free cargo space and press Send | the panel's last line is red, `Too much for <partner>: <n> cargo space over ...`; Send prints `... Send it anyway?` with Send anyway and Back; Back prints `Nothing was sent; ...` and the hold is unchanged |
+| SCR6 | Repeat SCR5 and press Send anyway | the cargo leaves this hold; the partner gets the usual received line plus `Your fleet is now over capacity (cargo <n> of <max>). Nothing was lost; ...`; their cargo screen shows every item and the logistics strip red |
+| SCR7 | Host switches `See your partner's cargo and ships` off, then Send cargo on both | the partner line says the room is not known because the host has it off; sending still works without a warning |
+
+Unverified until checks SCR1 to SCR7 run: that the picker calls `recreateTextPanel` on every pick
+with `combined` holding the pick so far (vanilla's AI core and Objectives pickers rely on it); that
+`CargoStackAPI.getCargoSpace()` matches what the stack adds to `getSpaceUsed()` and that fuel and
+personnel stacks add nothing to it; that the picked cargo object is still whole when Send anyway is
+pressed after the picker closed; and that RC9 has every API call used (all are in the public 0.98a
+API).
 
 Unverified until checks INV1 to INV8 run: that `showFleetInfo` draws a second fleet that is not in
 the interaction (the mirror) in a plain mod dialog, as vanilla's tutorial draws one; that

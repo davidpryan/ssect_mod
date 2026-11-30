@@ -9079,6 +9079,18 @@ public final class CoopCampaignReplicator
             }
             if (added > 0) {
                 notifyPlayer(CoopExchangeText.cargoReceived(items, CoopExchangeAbility.partnerName()));
+                // #143: every stack is added whatever room is left (nothing is lost); say so when the
+                // gift put this fleet over a limit it added to.
+                try {
+                    String over = CoopSendCargoRoom.receivedOverCapacity(
+                            CoopExchangeAbility.roomOf(fleet.getCargo()), CoopSendCargoRoom.touched(stacks));
+                    if (!over.isEmpty()) {
+                        notifyPlayer(over);
+                        CoopLog.info(CoopCampaignReplicator.class, "Coop gift: cargo gift put this fleet over capacity");
+                    }
+                } catch (RuntimeException | LinkageError ex) {
+                    CoopLog.warn(CoopCampaignReplicator.class, "Coop gift: could not read the room after a cargo gift", ex);
+                }
             }
             return added > 0;
         }

@@ -205,13 +205,76 @@ public class CoopExchangeAbility extends BaseDurationAbility {
         return new CoopGift.Stack(stack.getType().name(), id, data, stack.getSize());
     }
 
+    /** This fleet's three capacities now; null with no fleet. */
+    static CoopSendCargoRoom.Room myRoom() {
+        CampaignFleetAPI fleet = Global.getSector() == null ? null : Global.getSector().getPlayerFleet();
+        CargoAPI cargo = fleet == null ? null : fleet.getCargo();
+        return cargo == null ? null : roomOf(cargo);
+    }
+
+    /** A live cargo's three capacities, as vanilla's {@code $cargoRoom} / {@code $fuelRoom} / {@code $crewRoom}. */
+    static CoopSendCargoRoom.Room roomOf(CargoAPI cargo) {
+        try {
+            cargo.updateSpaceUsed(); // cached by the engine; a gift just added must count
+        } catch (RuntimeException | LinkageError ignored) {
+            // a stale read is still worth showing
+        }
+        return new CoopSendCargoRoom.Room(cargo.getSpaceUsed(), cargo.getMaxCapacity(), cargo.getFuel(),
+                cargo.getMaxFuel(), cargo.getTotalPersonnel(), cargo.getMaxPersonnel());
+    }
+
+    /** The partner's room from their last picture less what was sent since; null when unknown. */
+    static CoopSendCargoRoom.Room partnerRoomNow() {
+        CoopPartnerInventory.Received view = CoopPartnerInventory.partnerView();
+        return view == null ? null
+                : CoopSendCargoRoom.partnerRoomNow(view.hold(), view.receivedAtMillis(), System.currentTimeMillis());
+    }
+
+    /** What a picked cargo takes. */
+    static CoopSendCargoRoom.Load loadOf(CargoAPI cargo) {
+        return cargo == null ? CoopSendCargoRoom.Load.NONE : loadOf(cargo.getStacksCopy());
+    }
+
+    /**
+     * What some stacks take: fuel and personnel (crew, marines) each against their own limit, the rest
+     * by the engine's own cargo space per stack.
+     */
+    static CoopSendCargoRoom.Load loadOf(List<CargoStackAPI> stacks) {
+        float space = 0f;
+        float fuel = 0f;
+        float personnel = 0f;
+        if (stacks != null) {
+            for (CargoStackAPI stack : stacks) {
+                try {
+                    if (stack == null || stack.isNull() || stack.getSize() <= 0f) {
+                        continue;
+                    }
+                    if (stack.isFuelStack()) {
+                        fuel += stack.getSize();
+                    } else if (stack.isPersonnelStack()) {
+                        personnel += stack.getSize();
+                    } else {
+                        space += stack.getCargoSpace();
+                    }
+                } catch (RuntimeException | LinkageError ex) {
+                    // one unreadable stack costs exactly itself
+                }
+            }
+        }
+        return new CoopSendCargoRoom.Load(space, fuel, personnel);
+    }
+
     private static final class ExchangeDialog implements InteractionDialogPlugin {
         private static final Object SHIP = "coop.exchange.ship";
         private static final Object CARGO = "coop.exchange.cargo";
         private static final Object LEAVE = "coop.exchange.leave";
         private static final Object VIEW_SHIPS = "coop.exchange.viewShips";
         private static final Object VIEW_CARGO = "coop.exchange.viewCargo";
+        private static final Object SEND_ANYWAY = "coop.exchange.sendAnyway";
+        private static final Object BACK = "coop.exchange.back";
         private InteractionDialogAPI dialog;
+        /** A pick that does not fit the partner's room, waiting for Send anyway or Back (#143). */
+        private CargoAPI oversizedPick;
 
         @Override
         public void init(InteractionDialogAPI dialog) {
@@ -239,6 +302,17 @@ public class CoopExchangeAbility extends BaseDurationAbility {
             try {
                 if (optionData == LEAVE) {
                     dialog.dismiss();
+                } else if (optionData == SEND_ANYWAY) {
+                    CargoAPI pick = oversizedPick;
+                    oversizedPick = null;
+                    options();
+                    if (pick != null) {
+                        sendCargo(Global.getSector().getPlayerFleet(), pick);
+                    }
+                } else if (optionData == BACK) {
+                    oversizedPick = null;
+                    dialog.getTextPanel().addPara("Nothing was sent; the cargo is still in your hold.");
+                    options();
                 } else if (optionData == SHIP) {
                     pickShip();
                 } else if (optionData == CARGO) {
@@ -343,19 +417,56 @@ public class CoopExchangeAbility extends BaseDurationAbility {
                             if (picked == null || picked.isEmpty()) {
                                 return;
                             }
-                            sendCargo(fleet, picked);
+                            // Read again at the click: the partner's picture may have moved on.
+                            String over = CoopSendCargoRoom.overflow(partnerRoomNow(), loadOf(picked),
+                                    partnerName());
+                            if (over.isEmpty()) {
+                                sendCargo(fleet, picked);
+                                return;
+                            }
+                            oversizedPick = picked;
+                            dialog.getTextPanel().addPara(CoopSendCargoRoom.confirmOversized(over),
+                                    Misc.getNegativeHighlightColor());
+                            dialog.getOptionPanel().clearOptions();
+                            dialog.getOptionPanel().addOption("Send anyway", SEND_ANYWAY);
+                            dialog.getOptionPanel().addOption("Back", BACK);
+                            dialog.setOptionOnEscape("Back", BACK);
                         }
 
                         @Override
                         public void cancelledCargoSelection() {
                         }
 
+                        /** Both fleets' free room, before and after what is picked so far (#143). */
                         @Override
                         public void recreateTextPanel(TooltipMakerAPI panel, CargoAPI cargo,
                                                       CargoStackAPI pickedUp, boolean pickedUpFromSource,
                                                       CargoAPI combined) {
+                            drawRoom(panel, combined);
                         }
                     });
+        }
+
+        /** The send-cargo side panel; a failure costs the panel, never the picker. */
+        private static void drawRoom(TooltipMakerAPI panel, CargoAPI picked) {
+            try {
+                CoopPartnerInventory.Received view = CoopPartnerInventory.partnerView();
+                long now = System.currentTimeMillis();
+                String age = view == null ? "" : CoopPartnerInventory.age(view.receivedAtMillis(), now);
+                List<CoopSendCargoRoom.Line> lines = CoopSendCargoRoom.panel(myRoom(), partnerRoomNow(), age,
+                        CoopPartnerInventory.viewOn(), loadOf(picked), partnerName());
+                float pad = 0f;
+                for (CoopSendCargoRoom.Line line : lines) {
+                    if (line.warn()) {
+                        panel.addPara(line.text(), Misc.getNegativeHighlightColor(), pad);
+                    } else {
+                        panel.addPara(line.text(), pad);
+                    }
+                    pad = 10f;
+                }
+            } catch (RuntimeException | LinkageError ex) {
+                CoopLog.warn(CoopExchangeAbility.class, "Coop could not draw the send-cargo room panel", ex);
+            }
         }
 
         /**
@@ -442,11 +553,16 @@ public class CoopExchangeAbility extends BaseDurationAbility {
             CoopGift gift = CoopGift.active();
             // Only what went on the wire leaves the hold: a stack stackToWire cannot name stays here
             // rather than being removed with nothing sent for it.
+            final CoopSendCargoRoom.Load load = loadOf(going);
             boolean sent = gift != null && !stacks.isEmpty() && gift.giveCargo(stacks, () -> {
                 for (CargoStackAPI stack : going) {
                     fleet.getCargo().removeItems(stack.getType(), stack.getData(), stack.getSize());
                 }
             });
+            if (sent) {
+                // The partner's picture does not have this gift yet; count it against their room.
+                CoopSendCargoRoom.noteSent(load, System.currentTimeMillis());
+            }
             dialog.getTextPanel().addPara(sent ? CoopExchangeText.cargoSent(items, partnerName())
                     : "Nothing was sent; the cargo is still in your hold.");
         }

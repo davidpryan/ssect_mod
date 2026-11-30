@@ -432,7 +432,8 @@ Owns: every wire type, since the enum lives here.
   moved over once in `CoopOptionsPolicy.ensureSeeded`);
   `coop.campaign.CoopSharedTreasury` (wallet, `xp:` and `sp:` counters), `CoopFreeRespec`, `CoopGift`
   and `CoopExchangeAbility` (`COOP_GIFT`; every sentence it and the receiver's feed show is in
-  the engine-free `CoopExchangeText`), `CoopFollowPartnerAbility`, `CoopTeleportAbility` /
+  the engine-free `CoopExchangeText`; Send cargo's free-room panel and over-capacity warnings are in
+  the engine-free `CoopSendCargoRoom`), `CoopFollowPartnerAbility`, `CoopTeleportAbility` /
   `CoopTeleport` / `CoopTeleportLive` (`TELEPORT_REQUEST` guest to host, `TELEPORT_RESULT` back; the
   host approves every jump and picks the spot; while the partner holds a shared station dock the
   answer is `JOIN` and the joiner is placed at once and docks there, `coop.shareStations`);
