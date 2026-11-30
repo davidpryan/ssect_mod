@@ -1849,3 +1849,10 @@ Which save to load on a Mac (fork issue #36, `coop-mac.sh saves`). All SV checks
 | --- | --- | --- |
 | SV1 | On a Mac with two co-op campaigns played, run `./archon-coop/mac/coop-mac.sh saves` | the first entry is the newest save of the campaign played last; its character, level and game date match the top matching row in Load Game |
 | SV2 | Host and guest each run it, then load what it names | the session starts with no "saves are from different points" message |
+Guest mirror freeze after a held dialog rebuild (fork #50). Compiled and unit-tested against the RC9
+game jars; **not run in a game**.
+
+| # | Check | Pass looks like |
+| --- | --- | --- |
+| B4-50-1 | Guest, diagnostics on: let a pirate fleet engage the guest so the host inflates it while the guest's encounter dialog opens; destroy two of its ships and stay in the salvage screen for 20 s | guest log `Coop mirror roster rebuild held while the player's dialog is open`, then `Coop mirror frozen pending host battle reconciliation`; no `released from post-battle freeze` line until the host's `BATTLE_RESULT applied`; the two ships never reappear on the guest's map |
+| B4-50-2 | Same, but destroy the whole fleet | the fleet does not reappear on the guest's map after the dialog closes; the mirror is disposed when the host's next set leaves it out |
