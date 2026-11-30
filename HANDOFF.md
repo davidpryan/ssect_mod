@@ -1,5 +1,7 @@
 # Handoff: where the project stands and how to pick it up
 
+> **On the davidpryan/ssect_mod fork, read `FORK_HANDOFF.md` first.** It describes the fork's state after the 2026-11-29/30 agent sweep (~135 commits past the `903047d` this file describes) and links tracker issue #184.
+
 For any agent or person taking over: another Claude session, ChatGPT / Codex, or a human. GitHub
 issues are the source of truth for open work. This file is the map to them. Snapshot date:
 **2026-11-29, 21:05 UTC**. If it is older than a few days, trust the issues over this file.
