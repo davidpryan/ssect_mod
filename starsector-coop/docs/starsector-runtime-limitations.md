@@ -365,7 +365,10 @@ screen, the pump falls back to a shared pause until the screen closes and logs `
 advance under`; without that the guest, told the world is running, would run ahead of a host that
 is not advancing, and the clock reconciler never rewinds. The guest's own engine under its own
 interaction dialog (a jump point) keeps vanilla's pause, so the guest falls behind for those
-seconds and the reconciler catches it up. Live checks PM1 to PM4 in `ARCHON_TRACK.md`.
+seconds and the reconciler catches it up. A host save or refit Simulator battle stops the host's
+campaign without a pause edge (the campaign pump does not run then); the host's `STALL_NOTICE`
+holds the guest's clock until the host's next `TIME_SNAPSHOT` (`coop.time.CoopHostStallHold`, fork
+#10). Live checks PM1 to PM4 and HS1 to HS3 in `ARCHON_TRACK.md`.
 
 ### Listen in reads a dialog off its widgets
 
