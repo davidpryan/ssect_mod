@@ -844,6 +844,25 @@ class CoopMessagesTest {
 
     // ---- Phase 32 addition B: CREDITS_GRANT ------------------------------------------------------
 
+    /**
+     * Fork #90: the amount is range-checked before it is narrowed. A long below Integer.MIN_VALUE
+     * used to wrap into a large positive int (-4000000000 paid 294967296 credits).
+     */
+    @Test
+    void creditsGrantAmountsOutsideTheIntRangeAreRefusedNotWrapped() {
+        for (String amount : List.of("-1", "0", "-4000000000", String.valueOf(4294967296L + 5L),
+                String.valueOf((long) CoopMessages.MAX_CREDITS_GRANT + 1L))) {
+            CoopMessages.Message message = new CoopMessages.Message(CoopMessages.Type.CREDITS_GRANT,
+                    "session-a", 3L, 3L,
+                    "{\"ledgerId\":\"x-1\",\"amount\":" + amount + ",\"reason\":\"gift\"}", null);
+            assertThrows(IllegalArgumentException.class, () -> CoopMessages.parseCreditsGrant(message),
+                    "amount " + amount);
+        }
+        CoopMessages.Message ok = new CoopMessages.Message(CoopMessages.Type.CREDITS_GRANT,
+                "session-a", 3L, 3L, "{\"ledgerId\":\"x-1\",\"amount\":250,\"reason\":\"gift\"}", null);
+        assertEquals(250, CoopMessages.parseCreditsGrant(ok).amount());
+    }
+
     @Test
     void creditsGrantRoundTripsThroughTheWire() {
         CoopMessages.Message message = CoopMessages.creditsGrant("session-a", 11L, 1234L,

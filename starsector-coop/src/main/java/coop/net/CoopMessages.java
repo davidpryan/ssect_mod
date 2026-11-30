@@ -2837,6 +2837,21 @@ public final class CoopMessages {
             return CoopMessages.requiredLong(fields, name);
         }
 
+        /**
+         * A whole-number field that must lie in {@code [min, max]}, checked on the {@code long} the
+         * wire carries before it is narrowed, so an out-of-range value is refused rather than wrapped.
+         *
+         * @throws IllegalArgumentException when the field is missing, not an integer, or out of range
+         */
+        public int requiredInt(String name, int min, int max) {
+            long value = CoopMessages.requiredLong(fields, name);
+            if (value < min || value > max) {
+                throw new IllegalArgumentException(name + " out of range [" + min + ", " + max + "]: "
+                        + value);
+            }
+            return (int) value;
+        }
+
         /** Long counterpart of {@link #optionalString}, for counters added to shipped messages. */
         public long optionalLong(String name, long fallback) {
             Object value = fields.get(name);
@@ -3021,11 +3036,10 @@ public final class CoopMessages {
      */
     public static CreditsGrant parseCreditsGrant(Message message) {
         Payload payload = payload(message);
-        long amount = payload.requiredLong("amount");
-        if (amount > MAX_CREDITS_GRANT) {
-            throw new IllegalArgumentException("credits grant amount out of range: " + amount);
-        }
-        return new CreditsGrant(payload.requiredString("ledgerId"), (int) amount,
+        // Range-checked as a long, before the narrowing (fork #90): a value below Integer.MIN_VALUE
+        // used to wrap into a large positive int and pass the compact constructor as a payment.
+        int amount = payload.requiredInt("amount", 1, MAX_CREDITS_GRANT);
+        return new CreditsGrant(payload.requiredString("ledgerId"), amount,
                 payload.requiredString("reason"));
     }
 
