@@ -224,7 +224,9 @@ while their Fight Alongside is off. Cargo had no live copy anywhere (the guest's
 uses. Since #84 the header is `INV2` (same eight fields) and every line after it starts with a
 tag: `C` a cargo stack, `L|market id|market name|cut` a storage locker followed by its `l` stacks and
 `s|ship (hull)` stored ships, `O|name|level|personality|skills` an officer with no ship (skills are
-one nested field, each `+name` elite or `-name`), and the request lines `R` and `A` below. A line
+one nested field, each `+name` elite or `-name`), `F|supplies a day|fuel a light-year|crew needed|repairing`
+the sender's own fleet logistics (fork #41; the summary then says how many days the supplies and how many
+light-years the fuel last, the crew the fleet needs and `Ships repairing.`), and the request lines `R` and `A` below. A line
 with an unknown tag is skipped; an `INV1` body (bare stack lines) is still read. The hold is read every 5 s; the picture goes out when it changed, every 30 s anyway and at
 once after a session start or resume. Counts are rounded to whole units first, so fuel burning off in
 hyperspace changes the picture only when a whole unit goes. At most 400 stacks go out.
@@ -1250,6 +1252,7 @@ campaign viewport's visible rectangle onto the UI's screen size), which check 68
 | 70 | Intel (E), Coop, **Coop Partner** | the entry reads `Partner: <name>`; selecting it shows the map at their fleet with an arrow from yours, the Where / Doing / Fleet lines and a dated Recent list (jumps, battles, visits) |
 | 71 | Partner jumps into your system, then out; then switch each of the four Partner rows off on Coop Options | feed lines `Coop: <name> arrived in <system>.` and `... left <system>.`; each switch removes its helper within half a second and nothing else changes |
 | PA1 | Partner fights an NPC fleet and wins, then fights another and retreats (fork #5) | the Coop Partner entry's Recent list reads `Won the battle with <enemy>`, then `Disengaged from <enemy>` (or `Lost the battle with <enemy>`), matching the feed banners `Coop: <name> won the battle ...`; no plain `Battle over` while the link stays up |
+| PA2 | Partner docks at one market, undocks, and docks there again twice more (fork #24) | the Coop Partner entry's Recent list shows one `Visited <market> (x3)` line dated at the last visit, and the older lines (jumps, battles) are still there |
 
 The partner's fleet on your map (fork issues #8 and later): what the partner's own game shows on
 their fleet, shown on their mirror too. Compiled and unit-tested against the RC9 game jars; **not
@@ -1838,12 +1841,15 @@ unit-tested against the RC9 game jars; not yet run in a game. All PF checks are 
 | # | Check | Pass looks like |
 | --- | --- | --- |
 | PF1 | With `coop.partnerInventory` on, refit a ship's weapons; the partner quits their game, relaunches, loads and rejoins (resume or new session); within 10 s the partner opens Partner Exchange, View partner's ships (fork #4) | the refitted ship shows your weapons, not the stock variant; your log has `Coop FLEET_REFIT sent` within a few seconds of the rejoin, not a minute later |
+| PF2 | With `coop.partnerInventory` on, the host's fleet holds supplies and fuel; the guest opens Intel, Coop, Partner: `<host>` (fork #41) | the Cargo line reads `Fuel <n> of <max> (about <n> light-years), supplies <n> (about <n> days), crew <n> (<n> needed)`, and the days and light-years match what the host's own fleet tooltip (supplies a day, fuel a light-year) gives; after a battle with damaged ships it ends `Ships repairing.` until the host's ships are repaired |
+
 Update check and support link (fork issue #3). All LK checks are **not run**.
 
 | # | Check | Pass looks like |
 | --- | --- | --- |
 | LK1 | Refuse a session on purpose (for example a guest with a different seed), then press `Open support thread` on the dialog | the browser opens `https://github.com/whryan/ssect_mod/issues`; the dialog stays up |
 | LK2 | Windows: open the Coop Launcher while `whryan/ssect_mod` has no release | the install check reads `Update check: unavailable (no release published yet)`, never an upstream `Update available` |
+
 Which save to load on a Mac (fork issue #36, `coop-mac.sh saves`). All SV checks are **not run**.
 
 | # | Check | Pass looks like |

@@ -32,6 +32,7 @@ public final class CoopPartnerInventoryLive implements CoopPartnerInventory.Engi
     private static boolean readFailureLogged;
     private static boolean storageFailureLogged;
     private static boolean officerFailureLogged;
+    private static boolean logisticsFailureLogged;
 
     /**
      * Storage changes only when a player stands at a market, so the walk over every market runs at
@@ -72,11 +73,33 @@ public final class CoopPartnerInventoryLive implements CoopPartnerInventory.Engi
             return new CoopPartnerInventory.Hold(credits, Math.round(cargo.getSpaceUsed()),
                     Math.round(cargo.getMaxCapacity()), Math.round(cargo.getMaxFuel()),
                     cargo.getTotalPersonnel(), Math.round(cargo.getMaxPersonnel()), kept, cut[0],
-                    storage(), spareOfficers(fleet));
+                    storage(), spareOfficers(fleet), logistics(fleet));
         } catch (RuntimeException | LinkageError ex) {
             if (!readFailureLogged) {
                 readFailureLogged = true;
                 CoopLog.warn(CoopPartnerInventoryLive.class, "Coop could not read this fleet's cargo for the partner", ex);
+            }
+            return null;
+        }
+    }
+
+    /**
+     * This fleet's own supply and fuel use, crew need and repairs (fork #41), or null when the
+     * engine will not say; the picture then goes out without the line, as from an older build.
+     */
+    static CoopPartnerInventory.Logistics logistics(CampaignFleetAPI fleet) {
+        try {
+            com.fs.starfarer.api.fleet.FleetLogisticsAPI logistics = fleet.getLogistics();
+            if (logistics == null || fleet.getFleetData() == null) {
+                return null;
+            }
+            return new CoopPartnerInventory.Logistics(logistics.getTotalSuppliesPerDay(),
+                    logistics.getFuelCostPerLightYear(), Math.round(fleet.getFleetData().getMinCrew()),
+                    fleet.getFleetData().areAnyShipsPerformingRepairs());
+        } catch (RuntimeException | LinkageError ex) {
+            if (!logisticsFailureLogged) {
+                logisticsFailureLogged = true;
+                CoopLog.warn(CoopPartnerInventoryLive.class, "Coop could not read this fleet's logistics for the partner", ex);
             }
             return null;
         }
