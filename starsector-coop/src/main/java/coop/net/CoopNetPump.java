@@ -884,6 +884,10 @@ public class CoopNetPump implements EveryFrameScript {
     private long lightPreclaimTouchedAt;
     private long lightPreclaimNextSendAt;
     private String lastBlockedEntityName;
+    // Issue #142: the situation of the partner claim applyLocalBlocking last looked up, by entity id.
+    private String partnerClaimSituationEntityId;
+    private coop.time.CoopPauseSituations.Situation partnerClaimSituation =
+            coop.time.CoopPauseSituations.Situation.ENTITY_DIALOG;
     /**
      * Archon track, two players at one station: the entity key of the shareable station whose dialog
      * the local player has open (whether at its dock or its shop), or null.
@@ -970,6 +974,16 @@ public class CoopNetPump implements EveryFrameScript {
     private boolean clockReconcilerDialogWasOpen;
     /** The snapshot object last fed to the reconciler; each TIME_SNAPSHOT message is one sample. */
     private CoopTimeLock.TimeSnapshot lastReconciledTimeSnapshot;
+    // Issue #142: vanilla pause edges the host kept to itself since its last screen-free frame, for
+    // noteHostLocalScreenPause's one INFO and one WARN.
+    private int hostLocalScreenRepauses;
+    private static final int HOST_LOCAL_SCREEN_REPAUSE_WARN = 30;
+    // Issue #142 safety net: frames the host's clock sat still under a screen meant to run the world,
+    // and whether that tripped the fallback to a shared pause for the rest of the screen.
+    private int hostScreenStallFrames;
+    private long hostScreenStallTimestamp;
+    private boolean hostScreenStallFallback;
+    private static final int HOST_SCREEN_STALL_FRAMES = 45;
     // Host: the effective pause we applied last frame, used to detect vanilla auto-pause edges (the
     // host pause key itself is captured by CoopHostPauseInputListener, not here).
     private boolean hostEffectivePauseApplied;
@@ -7233,6 +7247,16 @@ public class CoopNetPump implements EveryFrameScript {
         }
         try {
             boolean observed = sector.isPaused();
+            coop.time.CoopPauseSituations.Situation situation = hostPauseSituation(sector);
+            if (situation == coop.time.CoopPauseSituations.Situation.NONE) {
+                hostLocalScreenRepauses = 0;
+                hostScreenStallFrames = 0;
+                if (hostScreenStallFallback) {
+                    // The screen the fallback held the world for has closed: give the clock back.
+                    hostScreenStallFallback = false;
+                    pauseCoordinator.setHostPauseIntent(false);
+                }
+            }
             // Phase 20 live QA (F2): the clock may still be paused by the pump's own no-session hold,
             // and that pause belongs to coop, not to the host player. Consumed here, on the first
             // active frame, because this is the only place that decides what the pause means.
@@ -7262,8 +7286,31 @@ public class CoopNetPump implements EveryFrameScript {
             } else if (observed != hostEffectivePauseApplied) {
                 // The clock changed without us setting it AND not via the pause key (that is consumed
                 // by CoopHostPauseInputListener and routed to onHostPauseKey). So this is vanilla
-                // auto-pause (combat/messages); treat it as the host's own pause intent.
-                pauseCoordinator.setHostPauseIntent(observed);
+                // auto-pause: a screen the host opened, or combat/messages.
+                if (observed && isHostLocalScreenPause(situation, optionsPolicy::applied)) {
+                    // Issue #142: the host opened a screen that does not pause the partner (by
+                    // default a personal screen or a quick action). Vanilla paused the host's own
+                    // engine for it; that is not a pause for both, so it is not recorded as the
+                    // host's intent and the effective pause below runs the world on.
+                    noteHostLocalScreenPause(situation);
+                } else {
+                    pauseCoordinator.setHostPauseIntent(observed);
+                }
+            }
+            boolean runningUnderScreen = !hostScreenStallFallback && !pauseCoordinator.effectivePaused()
+                    && isHostLocalScreenPause(situation, optionsPolicy::applied);
+            if (!runningUnderScreen) {
+                hostScreenStallFrames = 0;
+            } else if (hostClockStalledUnderScreen(sector)) {
+                // Issue #142 safety net: the host's world is meant to run under this screen but its
+                // clock has not moved. The guest, told "running", would run on ahead of a host that
+                // is not advancing, and the reconciler never rewinds. Fall back to the old rule (a
+                // pause for both) until the screen closes.
+                hostScreenStallFallback = true;
+                pauseCoordinator.setHostPauseIntent(true);
+                CoopLog.warn(CoopNetPump.class, "Coop host: the clock did not advance under "
+                        + coop.time.CoopPauseSituations.describe(situation) + " for "
+                        + HOST_SCREEN_STALL_FRAMES + " frames; pausing both players until it closes");
             }
             boolean effective = pauseCoordinator.effectivePaused();
             if (observed != effective) {
@@ -7277,6 +7324,69 @@ public class CoopNetPump implements EveryFrameScript {
         }
     }
 
+    /**
+     * Issue #142: whether a vanilla pause edge that came with this host screen stays on the host's
+     * own game. True only for a screen whose situation the policy says does not pause the partner;
+     * a pause with nothing open (a message, combat) is always the host's intent, as before.
+     */
+    static boolean isHostLocalScreenPause(coop.time.CoopPauseSituations.Situation situation,
+                                          java.util.function.Function<String, String> applied) {
+        return situation != null && situation != coop.time.CoopPauseSituations.Situation.NONE
+                && !coop.time.CoopPauseSituations.pausesPartner(situation, applied);
+    }
+
+    /**
+     * True once the host's campaign clock has read the same timestamp for
+     * {@link #HOST_SCREEN_STALL_FRAMES} frames in a row while a local screen is open and the shared
+     * pause is off. A running clock moves every frame (one game day is ten real seconds), so a
+     * timestamp that sits still means the engine is not advancing under the screen. No clock (the
+     * headless tests) never stalls.
+     */
+    private boolean hostClockStalledUnderScreen(SectorAPI sector) {
+        long now;
+        try {
+            com.fs.starfarer.api.campaign.CampaignClockAPI clock = sector.getClock();
+            if (clock == null) {
+                return false;
+            }
+            now = clock.getTimestamp();
+        } catch (RuntimeException | LinkageError ex) {
+            return false;
+        }
+        if (hostScreenStallFrames > 0 && now == hostScreenStallTimestamp) {
+            hostScreenStallFrames++;
+        } else {
+            hostScreenStallFrames = 1;
+            hostScreenStallTimestamp = now;
+        }
+        return hostScreenStallFrames >= HOST_SCREEN_STALL_FRAMES;
+    }
+
+    private coop.time.CoopPauseSituations.Situation hostPauseSituation(SectorAPI sector) {
+        try {
+            return pauseSituationOf(sector.getCampaignUI());
+        } catch (RuntimeException | LinkageError ex) {
+            return coop.time.CoopPauseSituations.Situation.NONE;
+        }
+    }
+
+    /**
+     * One INFO line per screen the host opens with the world kept running, and one WARN if vanilla
+     * keeps pausing underneath it: that would mean the host's engine does not advance under its own
+     * screen, which is the first thing the live check for issue #142 has to rule out.
+     */
+    private void noteHostLocalScreenPause(coop.time.CoopPauseSituations.Situation situation) {
+        hostLocalScreenRepauses++;
+        if (hostLocalScreenRepauses == 1) {
+            CoopLog.info(CoopNetPump.class, "Coop host opened " + coop.time.CoopPauseSituations.describe(situation)
+                    + "; the partner's game keeps running (coop.pause.* policy)");
+        } else if (hostLocalScreenRepauses == HOST_LOCAL_SCREEN_REPAUSE_WARN) {
+            CoopLog.warn(CoopNetPump.class, "Coop host: the game re-paused itself " + hostLocalScreenRepauses
+                    + " times under " + coop.time.CoopPauseSituations.describe(situation)
+                    + "; the host's world may not advance while its own screens are open");
+        }
+    }
+
     private void syncGuestSharedPauseIntent() {
         if (!service.isConnected()) {
             return;
@@ -7285,30 +7395,22 @@ public class CoopNetPump implements EveryFrameScript {
         try {
             SectorAPI sector = Global.getSector();
             CampaignUIAPI ui = sector == null ? null : sector.getCampaignUI();
-            boolean dialogOrMenu = ui != null && isBlockingDialogOrMenuOpen(ui);
-            boolean coreTab = ui != null && isCoreTabOpen(ui);
-            if (!coreTab) {
-                // Phase 28 M2, the NEXT_SCREEN_TOGGLE boundary. No core tab is open, so a flip that
-                // arrived while one WAS open takes effect now - before the next open, and never
-                // underneath one. This is the whole of "a flip does not yank the pause out from
-                // under a screen the guest already has open".
-                //
-                // Core tabs only, not "nothing at all is open": the core tabs are the only thing
-                // this key governs. Waiting for an interaction dialog to close as well would park
-                // the boundary behind a docked-station conversation that can run for minutes, and
-                // that dialog pauses regardless of the option - so crossing the boundary underneath
-                // it changes nothing the player can see.
-                optionsPolicy.advanceBoundary(coop.config.CoopOptionsRegistry.PAUSE_ON_GUEST_SCREENS);
+            coop.time.CoopPauseSituations.Situation situation = pauseSituationOf(ui);
+            // Issues #142/#146, the NEXT_SCREEN_TOGGLE boundary. A switch applies the moment no
+            // screen it governs is open, so a flip never takes the pause away from (or puts it
+            // under) a screen the guest already has open; every other switch applies at once.
+            for (String key : coop.time.CoopPauseSituations.keysAtBoundary(situation)) {
+                optionsPolicy.advanceBoundary(key);
             }
-            // The two hardwired intents are not negotiable: an interaction dialog pauses because the
-            // Phase 12 market model trades against open-time state (correctness, not comfort), and
-            // the in-game menu pauses because the player has left the game. Only the core tabs -
-            // map/fleet/character/refit/cargo/intel, all local-only views - are behind the policy.
-            // The bridge lever rides the same level as a screen (Phase 30). Without it the verb only
-            // flipped the coordinator's latch and this line recomputed it from the real UI on the
-            // very next frame, so a scripted "pause" on the guest was a no-op that reported success.
-            boolean screenOpen = bridgePauseIntent || dialogOrMenu || (coreTab && optionsPolicy.appliedBool(
-                    coop.config.CoopOptionsRegistry.PAUSE_ON_GUEST_SCREENS));
+            // Which screens pause is the host's policy (coop.pause.*, defaults from issue #145): by
+            // default a personal screen or a quick action leaves the host's world running, a dialog
+            // pauses it, and a market dialog always does (the Phase 12 market model trades against
+            // open-time state). The bridge lever rides the same level as a screen (Phase 30).
+            // Without it the verb only flipped the coordinator's latch and this line recomputed it
+            // from the real UI on the very next frame, so a scripted "pause" on the guest was a
+            // no-op that reported success.
+            boolean screenOpen = bridgePauseIntent
+                    || coop.time.CoopPauseSituations.pausesPartner(situation, optionsPolicy::applied);
             if (pauseCoordinator.updateGuestScreenLevel(screenOpen)) {
                 sendPauseIntent(CoopMessages.PauseSource.SCREEN, screenOpen);
             }
@@ -7335,10 +7437,75 @@ public class CoopNetPump implements EveryFrameScript {
     }
 
     /**
+     * Issues #142/#145/#146: what this player has on screen, sorted into one pause situation (see
+     * {@link coop.time.CoopPauseSituations}). Read every frame on both sides: the guest turns it into
+     * its screen intent, the host into whether its own engine's pause is a pause for both.
+     */
+    static coop.time.CoopPauseSituations.Situation pauseSituationOf(CampaignUIAPI ui) {
+        if (ui == null) {
+            return coop.time.CoopPauseSituations.Situation.NONE;
+        }
+        InteractionDialogAPI dialog = ui.getCurrentInteractionDialog();
+        boolean quickTarget = false;
+        boolean marketTarget = false;
+        boolean listenInCopy = false;
+        if (dialog != null) {
+            try {
+                listenInCopy = dialog.getPlugin() instanceof coop.convo.CoopConvoMirrorDialog;
+            } catch (RuntimeException | LinkageError ex) {
+                listenInCopy = false;
+            }
+            SectorEntityToken target = dialog.getInteractionTarget();
+            quickTarget = isQuickActionTarget(target);
+            marketTarget = isMarketTarget(target);
+        }
+        com.fs.starfarer.api.campaign.CoreUITabId tab = ui.getCurrentCoreTab();
+        return coop.time.CoopPauseSituations.classify(new coop.time.CoopPauseSituations.Screen(
+                tab != null,
+                tab == com.fs.starfarer.api.campaign.CoreUITabId.OUTPOSTS,
+                dialog != null,
+                ui.isShowingDialog(),
+                ui.isShowingMenu(),
+                quickTarget,
+                marketTarget,
+                listenInCopy));
+    }
+
+    /**
+     * A quick action's dialog target: a jump point (system, gravity-well or hyperspace) or a
+     * warning beacon. Both dialogs are one or two options and change nothing either player shares.
+     */
+    static boolean isQuickActionTarget(SectorEntityToken target) {
+        try {
+            return target instanceof com.fs.starfarer.api.campaign.JumpPointAPI
+                    || target != null && target.hasTag(com.fs.starfarer.api.impl.campaign.ids.Tags.WARNING_BEACON);
+        } catch (RuntimeException | LinkageError ex) {
+            return false;
+        }
+    }
+
+    /**
+     * A dialog target with a market the player can trade at: anything but a fleet or a bare
+     * planet's condition-only market. Unlike {@link #isShareableStation} it keeps hidden and hostile
+     * markets, because the pause they need is about the trade snapshot, not about sharing the dock.
+     */
+    static boolean isMarketTarget(SectorEntityToken target) {
+        try {
+            if (target == null || target instanceof CampaignFleetAPI) {
+                return false;
+            }
+            com.fs.starfarer.api.campaign.econ.MarketAPI market = target.getMarket();
+            return market != null && !market.isPlanetConditionMarketOnly();
+        } catch (RuntimeException | LinkageError ex) {
+            return false;
+        }
+    }
+
+    /**
      * The full predicate: every vanilla screen that takes the keyboard away from the campaign.
      *
-     * <p><b>Still the whole thing, deliberately.</b> Phase 28 split the shared-pause intent into two
-     * terms so {@code coop.pauseOnGuestScreens} can drop the core-tab half, but the guest input
+     * <p><b>Still the whole thing, deliberately.</b> The shared-pause intent is decided per situation
+     * ({@link #pauseSituationOf}, the {@code coop.pause.*} switches), but the guest input
      * blocker's suspend logic ({@code syncGuestInputBlocker}) must keep using all of it: what it
      * asks is "does a screen own the keyboard", which is true whatever the pause policy says. Wiring
      * the option in here instead would trap the guest inside its own dialogs the moment the world
@@ -7349,31 +7516,10 @@ public class CoopNetPump implements EveryFrameScript {
         if (ui == null) {
             return false;
         }
-        return isBlockingDialogOrMenuOpen(ui) || isCoreTabOpen(ui);
-    }
-
-    /**
-     * The half of the predicate that pauses the shared world no matter what the policy says: an
-     * interaction dialog (Phase 12 market correctness) or the in-game menu.
-     */
-    private static boolean isBlockingDialogOrMenuOpen(CampaignUIAPI ui) {
-        // Phase 28 review (decompiled CampaignState, 0.98a): opening a core tab from the button bar
-        // sets the same dialogType field that isShowingDialog() reads, so a core tab alone reports
-        // as "showing dialog". Subtract exactly that case, or coop.pauseOnGuestScreens=false could
-        // never stop the guest's screen pause. Keyed on getCurrentInteractionDialog(): a docked
-        // market dialog reports a core tab too, and that one must keep pausing (Phase 12 open-time
-        // snapshot model). isVanillaBlockingScreenOpen keeps the full union, so the input blocker's
-        // suspend logic is unaffected.
-        boolean coreTabOnly = ui.getCurrentCoreTab() != null && ui.getCurrentInteractionDialog() == null;
-        return (ui.isShowingDialog() && !coreTabOnly) || ui.isShowingMenu();
-    }
-
-    /**
-     * The half {@code coop.pauseOnGuestScreens} governs: the vanilla core tabs
-     * (map/fleet/character/refit/cargo/intel), all of them local-only views.
-     */
-    private static boolean isCoreTabOpen(CampaignUIAPI ui) {
-        return ui.getCurrentCoreTab() != null;
+        // Phase 28 review (decompiled CampaignState, 0.98a): a core tab sets the same dialogType
+        // that isShowingDialog() reads, which is why pauseSituationOf checks the core tab before it
+        // reads a bare isShowingDialog() as a popup. Here the union is all that matters.
+        return ui.isShowingDialog() || ui.isShowingMenu() || ui.getCurrentCoreTab() != null;
     }
 
     private void handlePauseIntent(CoopMessages.Message message) {
@@ -10780,6 +10926,20 @@ public class CoopNetPump implements EveryFrameScript {
      * docked at too: the shop lines cover that.
      */
     String blockingNotice(CoopInteractionClaim blocking) {
+        return blockingNotice(blocking, true);
+    }
+
+    /**
+     * The same line for a partner whose dialog leaves the world running (issue #142): it says the
+     * game keeps going and that only a dialog of this player's own has to wait.
+     */
+    String blockingNotice(CoopInteractionClaim blocking, boolean worldPaused) {
+        if (!worldPaused) {
+            String name = blocking.entityName() == null || blocking.entityName().isEmpty()
+                    ? null : blocking.entityName();
+            return remoteDisplayName() + " is busy" + (name == null ? "" : " at " + name)
+                    + ". Your game keeps running; a dialog of your own opens when they are done.";
+        }
         String who = remoteDisplayName();
         String station = CoopSharedStation.stationOf(blocking);
         String name = blocking.entityName() == null || blocking.entityName().isEmpty()
@@ -10942,10 +11102,14 @@ public class CoopNetPump implements EveryFrameScript {
                 // Engine-level guard: stop a new interaction dialog from opening this frame.
                 ui.setDisallowPlayerInteractionsForOneFrame();
             }
-            // Guest-only input lock: map clicks only, so the guest's own screens stay usable. No-op on host.
-            timeLock.setInteractionBlocked(true);
+            // Guest-only input lock: map clicks only, so the guest's own screens stay usable. No-op on
+            // host. Issue #142: only while the partner's dialog pauses the world; a quick action (a
+            // jump point) leaves both games running, and a fleet nobody may steer while time runs
+            // would be worse than a click that waits.
+            boolean partnerPauses = partnerClaimPausesWorld(sector, blocking);
+            timeLock.setInteractionBlocked(partnerPauses);
             if (!blocking.entityName().equals(lastBlockedEntityName)) {
-                String notice = blockingNotice(blocking);
+                String notice = blockingNotice(blocking, partnerPauses);
                 if (ui != null && notice != null) {
                     ui.addMessage(notice);
                 }
@@ -10955,6 +11119,45 @@ public class CoopNetPump implements EveryFrameScript {
             timeLock.setInteractionBlocked(false);
             lastBlockedEntityName = null;
         }
+    }
+
+    /**
+     * Issue #142: whether the partner's claimed dialog pauses the shared world, by the same
+     * situations and policy the partner's own pump uses. Worked out once per claimed entity (the
+     * lookup walks every location), so the per-frame cost is one string compare. An entity this
+     * game cannot find reads as a plain dialog, which pauses by default: the old behaviour.
+     */
+    private boolean partnerClaimPausesWorld(SectorAPI sector, CoopInteractionClaim blocking) {
+        String entityId = blocking.entityId();
+        if (!Objects.equals(entityId, partnerClaimSituationEntityId)) {
+            partnerClaimSituationEntityId = entityId;
+            partnerClaimSituation = partnerClaimSituationOf(sector, blocking);
+        }
+        return coop.time.CoopPauseSituations.pausesPartner(partnerClaimSituation, optionsPolicy::applied);
+    }
+
+    private coop.time.CoopPauseSituations.Situation partnerClaimSituationOf(SectorAPI sector,
+                                                                           CoopInteractionClaim blocking) {
+        String entityId = blocking.entityId();
+        if (COLONY_MANAGEMENT_ENTITY_ID.equals(entityId)) {
+            return coop.time.CoopPauseSituations.Situation.COLONY_SCREEN;
+        }
+        if (CoopSharedStation.stationOf(blocking) != null) {
+            return coop.time.CoopPauseSituations.Situation.MARKET_DIALOG;
+        }
+        SectorEntityToken target = null;
+        try {
+            target = coop.fleet.CoopEntityIds.byId(sector, entityId);
+        } catch (RuntimeException | LinkageError ex) {
+            target = null;
+        }
+        if (isMarketTarget(target)) {
+            return coop.time.CoopPauseSituations.Situation.MARKET_DIALOG;
+        }
+        if (isQuickActionTarget(target)) {
+            return coop.time.CoopPauseSituations.Situation.QUICK_ACTION;
+        }
+        return coop.time.CoopPauseSituations.Situation.ENTITY_DIALOG;
     }
 
     private void resetInteractionState() {

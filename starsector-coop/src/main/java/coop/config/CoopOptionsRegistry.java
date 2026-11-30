@@ -50,7 +50,7 @@ public final class CoopOptionsRegistry {
      * <p>The rule the whole phase rests on: <b>nothing applies retroactively</b>. A consumer reads
      * {@link CoopOptionsPolicy#applied(String)}, never the pending value, and calls
      * {@link CoopOptionsPolicy#advanceBoundary(String)} at the moment named here - which is what
-     * stops a mid-screen {@code pauseOnGuestScreens} flip from yanking the pause out from under a
+     * stops a mid-screen {@code coop.pause.*} flip from yanking the pause out from under a
      * screen the guest already has open.
      *
      * <p>{@link #IMMEDIATE} means there is no boundary to wait for: pending and applied are the same
@@ -250,7 +250,23 @@ public final class CoopOptionsRegistry {
     /** #115: real minutes between the host's co-op safety saves ({@code coop.save.CoopSafetySave}); 0 is off. */
     public static final String SAFETY_SAVE_MINUTES = "coop.safetySaveMinutes";
     public static final String ALLOW_GUEST_PAUSE = "coop.allowGuestPause";
-    public static final String PAUSE_ON_GUEST_SCREENS = "coop.pauseOnGuestScreens";
+    /**
+     * Issue #146: the master switch for whether a player's menus pause the partner's game. Off, no
+     * menu pauses anyone except a market dialog; on, each switch below decides for its own kind of
+     * screen. Read through {@code coop.time.CoopPauseSituations}; the table behind the defaults is
+     * {@code docs/PAUSE_SITUATIONS.md} (issue #145).
+     */
+    public static final String PAUSE_PARTNER_MENUS = "coop.pause.partnerMenus";
+    /** Personal screens: intel, map, cargo, fleet, refit, character, codex, the in-game menu. */
+    public static final String PAUSE_PERSONAL_SCREENS = "coop.pause.personalScreens";
+    /** Quick actions: jump points, warning beacons, confirmation and ability popups. */
+    public static final String PAUSE_QUICK_ACTIONS = "coop.pause.quickActions";
+    /** Every other interaction dialog: planets, derelicts, NPC fleets, stations that are not markets. */
+    public static final String PAUSE_ENTITY_DIALOGS = "coop.pause.entityDialogs";
+    /** The colony management screen. */
+    public static final String PAUSE_COLONY_SCREEN = "coop.pause.colonyScreen";
+    /** The Listen in copy of the partner's conversation. */
+    public static final String PAUSE_LISTEN_IN = "coop.pause.listenIn";
     public static final String ALLOW_MID_SESSION_JOIN = "coop.allowMidSessionJoin";
     public static final String LOOT_SPLIT = "coop.lootSplit";
     public static final String INCOME_SPLIT = "coop.incomeSplit";
@@ -476,14 +492,47 @@ public final class CoopOptionsRegistry {
                 "Whether the guest may pause and unpause the shared world. INERT until Phase 25"
                         + " builds. Never gates the screen pause below - that would punish the guest"
                         + " silently."));
-        options.add(boolOption(PAUSE_ON_GUEST_SCREENS, Tier.POLICY, "true",
-                "Phase 28 (Phase 11 lever)", "next screen open/close", ApplyBoundary.NEXT_SCREEN_TOGGLE,
-                "true is exact Phase 11 behaviour: the world stops while a guest browses the vanilla"
-                        + " auto-pause screens (map/fleet/character/refit/cargo/intel). false lets"
-                        + " the world keep running - your partner reads while time passes. Does NOT"
-                        + " touch the two hardwired pause intents: interaction dialogs (the market"
-                        + " open-snapshot model trades against open-time state, so that pause is"
-                        + " correctness) and combat auto-pause. Wired in milestone 2."));
+        // Issues #142/#146 (the owner's call, 2026-11-29): a player's personal screens and quick
+        // actions no longer pause the partner; a pressed pause key stays shared. These replace
+        // coop.pauseOnGuestScreens, which governed the guest's core tabs only. The boundary is
+        // NEXT_SCREEN_TOGGLE on both sides: CoopPauseSituations.keysAtBoundary holds back only the
+        // switches that govern the screen open at that moment.
+        options.add(boolOption(PAUSE_PARTNER_MENUS, Tier.POLICY, "true", "Issue #146",
+                "next screen open/close", ApplyBoundary.NEXT_SCREEN_TOGGLE,
+                "true lets the switches below decide which of a player's screens pause the partner's"
+                        + " game. false means no screen pauses the partner, whatever the switches"
+                        + " below say. Either way a dialog at a market always pauses (trades are"
+                        + " settled against the market as it was when the dialog opened), battles"
+                        + " always pause, and the pause key always pauses both players."));
+        options.add(boolOption(PAUSE_PERSONAL_SCREENS, Tier.POLICY, "false", "Issue #142",
+                "next screen open/close", ApplyBoundary.NEXT_SCREEN_TOGGLE,
+                "true pauses both players while either one has a personal screen open: intel, map,"
+                        + " cargo, fleet, refit, character, the codex or the game menu, opened from the"
+                        + " campaign map. false lets the partner's game keep running."
+                        + " In force only while coop.pause.partnerMenus is on."));
+        options.add(boolOption(PAUSE_QUICK_ACTIONS, Tier.POLICY, "false", "Issue #142",
+                "next screen open/close", ApplyBoundary.NEXT_SCREEN_TOGGLE,
+                "true pauses both players during a quick action: a jump point's or a warning"
+                        + " beacon's dialog, and a confirmation or ability popup (the transponder)."
+                        + " false lets the partner's game keep running."
+                        + " In force only while coop.pause.partnerMenus is on."));
+        options.add(boolOption(PAUSE_ENTITY_DIALOGS, Tier.POLICY, "true", "Issue #145",
+                "next screen open/close", ApplyBoundary.NEXT_SCREEN_TOGGLE,
+                "true pauses both players while either one is in any other dialog: a planet, a"
+                        + " derelict or salvage site, an NPC fleet, a station that is not a market."
+                        + " false lets the partner's game keep running."
+                        + " In force only while coop.pause.partnerMenus is on."));
+        options.add(boolOption(PAUSE_COLONY_SCREEN, Tier.POLICY, "true", "Issue #145",
+                "next screen open/close", ApplyBoundary.NEXT_SCREEN_TOGGLE,
+                "true pauses both players while either one has the colony management screen open."
+                        + " false lets the partner's game keep running; only one player edits"
+                        + " colonies at a time either way."
+                        + " In force only while coop.pause.partnerMenus is on."));
+        options.add(boolOption(PAUSE_LISTEN_IN, Tier.POLICY, "true", "Issue #145",
+                "next screen open/close", ApplyBoundary.NEXT_SCREEN_TOGGLE,
+                "true pauses both players while one is watching the other's conversation through"
+                        + " Listen in. The conversation itself follows the switch for its own kind of"
+                        + " dialog. In force only while coop.pause.partnerMenus is on."));
         options.add(boolOption(ALLOW_MID_SESSION_JOIN, Tier.POLICY, "true", "Phase 27",
                 "next connection attempt", ApplyBoundary.NEXT_CONNECTION,
                 "Whether a guest may join a campaign already in progress. INERT until Phase 27"
@@ -635,7 +684,8 @@ public final class CoopOptionsRegistry {
                         + " docked, Teleport to Partner takes you to the station and docks you there"
                         + " too. The station's shop (trade, ships, refit, storage) serves one player at"
                         + " a time; the other's shop options wait, greyed, until it is free. Time stays"
-                        + " paused while either player is in a menu. false keeps one player per station."
+                        + " paused while either player is in a market dialog. false keeps one player per"
+                        + " station."
                         + " In force only while Archon mode (coop.archonMode) is on."));
         options.add(boolOption(SHARED_ABILITIES, Tier.POLICY, "true", "Archon track",
                 "within a few seconds", ApplyBoundary.IMMEDIATE,
@@ -900,6 +950,11 @@ public final class CoopOptionsRegistry {
                 new NotConfigurable("combat auto-pause",
                         "The campaign does not advance during a battle on either side; making that"
                                 + " optional desynchronises the world by construction."),
+                new NotConfigurable("the pause while a player is in a market dialog",
+                        "Trades are settled against the market as it was when the dialog opened"
+                                + " (Phase 12); a world that ran on underneath would sell stock and"
+                                + " prices that have moved. The coop.pause.* switches cover every"
+                                + " other screen."),
                 new NotConfigurable("interaction-gate and claim arbitration",
                         "Single-authority arbitration is what stops two players trading against the"
                                 + " same market state. A knob here is a duplication bug."),

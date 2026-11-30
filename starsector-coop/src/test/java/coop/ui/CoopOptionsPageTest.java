@@ -59,7 +59,7 @@ class CoopOptionsPageTest {
 
     @Test
     void theConfirmPromptIsWideEnoughForTheLongestOne() {
-        // BaseIntelPlugin ships 550, which wraps the three-paragraph pauseOnGuestScreens prompt into
+        // BaseIntelPlugin ships 550, which wraps the three-paragraph coop.pause.partnerMenus prompt into
         // a column tall enough to crowd the dialog.
         assertEquals(650f, page.getConfirmationPromptWidth(CoopOptionsPage.BUTTON_RESET));
     }

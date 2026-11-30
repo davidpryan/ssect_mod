@@ -381,11 +381,16 @@ Open the intel screen, pick the **Coop** tag in the filter list, and open **Coop
 under the same tag as the session and stats pages and it is there from the first frame of a campaign
 running under the mod, session or no session.
 
-Three groups on it:
+The groups on it:
 
 - **Session rules (host).** The rules this campaign is played under. They live in the campaign's own
   save and the host sends them to the guest, so both of you read the same value. The host presses the
   buttons; the guest reads each value with `(host setting)` after it and no button next to it.
+  **Archon mode (host)** and **Partner menus and the pause (host)** are session rules too, in their
+  own groups. The second decides which of either player's screens stop time for both: by default
+  your own screens (map, intel, cargo, fleet, refit, character, the game menu) and quick actions (a
+  jump point, a confirmation popup) do not, and dialogs do. A dialog at a market, a battle and the
+  pause key always pause both.
 - **Your preferences.** Local to your install and never sent to your partner: whether the link HUD is
   drawn, which corner it sits in, which key writes a log marker.
 - **Connection (read at launch).** Host port, join address and port, router port mapping, password,
@@ -408,7 +413,7 @@ bottom puts everything back to the shipped values; pressed by a guest it resets 
 preferences.
 
 Three changes stop and ask first, with a dialog that names what you lose rather than asking whether
-you are sure: turning off the pause while a guest reads a screen, clearing the password, and moving
+you are sure: the master switch for partner menus and the pause, clearing the password, and moving
 the reconnect grace.
 
 ### Archon track: shared wallet, joint command, following
@@ -498,8 +503,8 @@ Every value carries a tag saying where it came from:
 A session rule that cannot take effect the instant it changes shows `pending - applies <when>` under
 it until the moment arrives: `next screen open/close`, `next connection attempt`, `next drop`, `next
 battle result`, `next month tick`, `next colonization`. Nothing here applies backwards. The one that
-comes up in play is the guest-screen pause: flip it while your partner has the map open and it waits
-for them to close it, rather than pulling the pause out from under them.
+comes up in play is the partner-menu pause: flip Personal screens while your partner has the map open
+and it waits for them to close it, rather than pulling the pause out from under them.
 
 ### Rows that do nothing yet
 
@@ -623,7 +628,12 @@ written back here as well, so the next new campaign starts with it.
 |---|---|---|
 | `coop.maxGuests` | `1` | Peer capacity. Anything other than 1 is clamped back to 1 with a warning in the log. |
 | `coop.reconnectGraceSeconds` | `60` | How long a dropped link is held open before the session ends, 0 to 3600. `0` ends it on the first drop. Each side sets its own. |
-| `coop.pauseOnGuestScreens` | `true` | Whether the world stops while a guest browses the vanilla auto-pause screens. `false` lets the world keep running. Interaction dialogs and combat pause either way. |
+| `coop.pause.partnerMenus` | `true` | Master switch: `true` lets the five switches below decide which of either player's screens pause both; `false` means none do. Market dialogs, battles and the pause key pause both either way. |
+| `coop.pause.personalScreens` | `false` | Intel, map, cargo, fleet, refit, character, the codex and the game menu, opened from the campaign map. |
+| `coop.pause.quickActions` | `false` | A jump point's or warning beacon's dialog, a confirmation or ability popup. |
+| `coop.pause.entityDialogs` | `true` | Every other dialog: planets, derelicts and salvage, NPC fleets, stations that are not markets. |
+| `coop.pause.colonyScreen` | `true` | The colony management screen. |
+| `coop.pause.listenIn` | `true` | Watching your partner's conversation through Listen in. |
 | `coop.allowGuestPause` | `true` | Whether the guest may pause the shared world. No effect in this build. |
 | `coop.allowMidSessionJoin` | `true` | Whether a guest may join a campaign already in progress. No effect in this build. |
 | `coop.lootSplit` | `equal` | How salvage from a jointly fought battle is divided. No effect in this build. |

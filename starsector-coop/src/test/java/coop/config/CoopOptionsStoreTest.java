@@ -480,12 +480,12 @@ class CoopOptionsStoreTest {
         source.common = json(Map.of(
                 "coop.reconnectGraceSeconds", 99999,
                 "coop.hudCorner", "bl",
-                "coop.pauseOnGuestScreens", "FALSE"));
+                "coop.pause.entityDialogs", "FALSE"));
         CoopOptionsStore store = new CoopOptionsStore(source, props());
 
         assertEquals(3600, store.integer("coop.reconnectGraceSeconds"));
         assertEquals("BL", store.string("coop.hudCorner"));
-        assertFalse(store.bool("coop.pauseOnGuestScreens"));
+        assertFalse(store.bool("coop.pause.entityDialogs"));
     }
 
     @Test
@@ -697,7 +697,7 @@ class CoopOptionsStoreTest {
         FakeSource source = new FakeSource();
         CoopOptionsStore store = new CoopOptionsStore(source, props());
 
-        assertFalse(store.writeOverride(CoopOptionsRegistry.PAUSE_ON_GUEST_SCREENS, "false"),
+        assertFalse(store.writeOverride(CoopOptionsRegistry.PAUSE_ENTITY_DIALOGS, "false"),
                 "policy belongs to the campaign, not to saves/common");
         assertFalse(store.writeOverride(CoopOptionsRegistry.NEW_GAME_SEED, "12345"),
                 "a -D-only key must never become a standing file setting");
@@ -778,14 +778,14 @@ class CoopOptionsStoreTest {
         CoopOptionsStore store = new CoopOptionsStore(source, props());
 
         Map<String, String> mixed = new java.util.LinkedHashMap<>();
-        mixed.put(CoopOptionsRegistry.PAUSE_ON_GUEST_SCREENS, "false");
+        mixed.put(CoopOptionsRegistry.PAUSE_ENTITY_DIALOGS, "false");
         mixed.put(CoopOptionsRegistry.NEW_GAME_SEED, "12345");
         mixed.put(CoopOptionsRegistry.HUD_CORNER, "BL");
         assertTrue(store.writeOverrides(mixed));
 
         assertEquals(1, source.writes);
         assertEquals("BL", source.common.opt(CoopOptionsRegistry.HUD_CORNER));
-        assertNull(source.common.opt(CoopOptionsRegistry.PAUSE_ON_GUEST_SCREENS));
+        assertNull(source.common.opt(CoopOptionsRegistry.PAUSE_ENTITY_DIALOGS));
         assertNull(source.common.opt(CoopOptionsRegistry.NEW_GAME_SEED));
     }
 

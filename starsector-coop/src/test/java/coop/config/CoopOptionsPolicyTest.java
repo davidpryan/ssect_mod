@@ -19,7 +19,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
  */
 class CoopOptionsPolicyTest {
 
-    private static final String PAUSE = CoopOptionsRegistry.PAUSE_ON_GUEST_SCREENS;
+    private static final String PAUSE = CoopOptionsRegistry.PAUSE_ENTITY_DIALOGS;
     private static final String ALLOW_PAUSE = CoopOptionsRegistry.ALLOW_GUEST_PAUSE;
 
     private final Map<String, Object> persistent = new LinkedHashMap<>();

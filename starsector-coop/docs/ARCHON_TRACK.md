@@ -45,6 +45,7 @@ still owed, and it has not yet been played Mac to Windows over the internet.
 | The guest's own faction moves: NPC relation changes the guest's game makes (Nexerelin agents and peace, quest outcomes) are folded in by the host and shared | `coop.campaign.CoopGuestRelationWatcher`, `GUEST_REP_DELTA` type `FACTION_PAIR`, host policy `coop.guestFactionActions` | on (Archon mode) |
 | Two players at one station: while one player is docked at a market open to the player, Teleport to Partner docks the other there too; the dialog, bar and missions serve both, the shop (cargo, fleet, refit) and comm-directory hiring one at a time | `coop.interaction.CoopInteractionGate` shared claims and `CoopSharedStation` shop ids, `CoopTeleport` `JOIN` answers, host policy `coop.shareStations` | on (Archon mode) |
 | The waiting player's own screens: while the partner is in a dialog or menu the world stays paused, but intel, map, cargo, fleet, refit and character open; only campaign map clicks are held | `coop.input.CoopCampaignInputBlocker` (map clicks, in `processCampaignInputPreFleetControl`) | always |
+| Personal screens and quick actions do not pause the partner: intel, map, cargo, fleet, refit, character, the codex, the game menu, popups and jump point dialogs leave the partner's game running; the pause key, market dialogs and battles still pause both; which screens pause is a host switch per kind (`docs/PAUSE_SITUATIONS.md`) | `coop.time.CoopPauseSituations`, `CoopNetPump.pauseSituationOf` / `syncHostSharedPause` / `syncGuestSharedPauseIntent`, host policy `coop.pause.*` | on (personal screens and quick actions off, dialogs on) |
 | Shared abilities: each player learns every campaign ability the other has (Transverse Jump from the host's Galatia Academy story, Reverse Polarity and Generate Slipsurge, any a mod grants); nothing is taken away | `coop.campaign.CoopSharedKnowledge`, `KNOWLEDGE_SET`, host policy `coop.sharedAbilities` | on (Archon mode) |
 | Shared map: star systems either player has entered, and the derelicts, caches, probes, beacons and stations either has discovered, show on both maps with no second discovery XP | same, host policy `coop.sharedMapKnowledge` | on (Archon mode) |
 | Shared hyperspace topography: every reading moves both bars and each stage's reward comes to both; the Topographic Data for a full bar goes to the player whose reading fills it, and both bars restart together | same, host policy `coop.sharedTopography` | on (Archon mode) |
@@ -1697,3 +1698,21 @@ page are also written to `saves/common/coop_options.json.data` as the next new c
 | CFG2 | On the page change `Follow distance` and, as host, turn `Shared experience` off | the file now has `coop.followDistance` and `"coop.sharedXp": "false"`; the running campaign's rule changed at once and the guest feed names it |
 | CFG3 | Copy that file to the other PC, start there and host a new campaign | the new campaign starts with `Shared experience` off; an existing campaign on that PC keeps its own rules |
 | CFG4 | Put `"coop.noSuchKey": 1` and `"coop.sharedXp": "maybe"` in the file, start the game | game starts; `starsector.log` has one WARN per problem; `Shared experience` reads its default |
+Partner menus and the pause (#142, #145, #146). Owed checks also on #142 and #146; they replace the
+old rule's check in #66 ("the map stays paused while anyone is in a menu"). Compiled and
+unit-tested against the public 0.98a API with shims for the RC9-only classes, not against the RC9
+jars, and not run in a game. The first thing PM1 and PM3 settle is whether the host's engine
+advances under its own screen once the pump unpauses it: if it does not, the host log has
+`the clock did not advance under` and both players pause, as before #142.
+
+| # | Check | Pass looks like |
+| --- | --- | --- |
+| PM1 | Both flying in one system; the host opens Intel (E) and leaves it open 20 seconds | the guest's map keeps running (its date moves, fleets move); host log `Coop host opened a personal screen; the partner's game keeps running`, and no `did not advance` line; after closing, both dates agree within an hour |
+| PM2 | Same with the guest opening Intel, then the map, cargo, fleet, refit and character screens, then Esc | the host's map keeps running throughout; no `Coop guest pause intent applied source=SCREEN` in the host log |
+| PM3 | The host flies into a jump point and confirms the jump; then the guest does | the partner's map does not stop at any point; the partner can still click the map to move while the jump dialog is up; feed `<name> is busy at <jump point>. Your game keeps running...` |
+| PM4 | Transponder on in a system with a patrol, so its confirmation pops up; each side | the partner's map keeps running while the popup is up |
+| PM5 | Either player presses pause, then opens Intel; then the other opens the map | both stay paused the whole time; only the pause key unpauses them |
+| PM6 | Either player docks at a market, then opens a planet's or derelict's dialog | both maps stop each time, as before |
+| PM7 | Host: Coop Options, Partner menus and the pause, turn on Personal screens; the guest opens the map; the host turns it off while the guest's map is open; the guest closes and reopens the map | the guest's first map pauses both; the flip leaves that pause in place (`pending`); closing it unpauses; the reopened map does not pause |
+| PM8 | Host turns the master switch off and confirms; the guest opens a derelict's dialog, then docks at a market | the derelict leaves the host running; the market pauses both; the guest's page shows the section read-only with `(host setting)` and the switches that are on read `on (master switch is off)` |
+| PM9 | Set `"coop.pause.quickActions":true` in `saves/common/coop_options.json.data`, start a new co-op campaign, jump through a jump point | the jump dialog pauses both; Coop Options shows Quick actions `on (this campaign)` |

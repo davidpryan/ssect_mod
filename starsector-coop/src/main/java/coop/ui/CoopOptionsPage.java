@@ -883,7 +883,7 @@ public class CoopOptionsPage extends BaseIntelPlugin {
 
     /**
      * Wider than {@code BaseIntelPlugin}'s 550. These prompts are three paragraphs, not one line -
-     * the pauseOnGuestScreens one runs to about sixty words - and at 550 they wrap into a column
+     * the coop.pause.partnerMenus one runs to about sixty words - and at 550 they wrap into a column
      * tall enough to crowd the dialog.
      */
     @Override

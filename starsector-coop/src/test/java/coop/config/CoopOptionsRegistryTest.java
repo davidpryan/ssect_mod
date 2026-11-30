@@ -50,7 +50,7 @@ class CoopOptionsRegistryTest {
     @Test
     void theBoundaryEnumAgreesWithTheWordsForTheKeysThatHaveConsumers() {
         assertEquals(CoopOptionsRegistry.ApplyBoundary.NEXT_SCREEN_TOGGLE,
-                CoopOptionsRegistry.require(CoopOptionsRegistry.PAUSE_ON_GUEST_SCREENS).boundary());
+                CoopOptionsRegistry.require(CoopOptionsRegistry.PAUSE_ENTITY_DIALOGS).boundary());
         assertEquals(CoopOptionsRegistry.ApplyBoundary.NEXT_DROP,
                 CoopOptionsRegistry.require(CoopOptionsRegistry.RECONNECT_GRACE_SECONDS).boundary());
         for (Option option : CoopOptionsRegistry.options()) {
@@ -158,7 +158,7 @@ class CoopOptionsRegistryTest {
                 "coop.hostPort", "coop.connectHost", "coop.connectPort", "coop.portMapping",
                 "coop.password", "coop.playerName",
                 "coop.maxGuests", "coop.reconnectGraceSeconds", "coop.allowGuestPause",
-                "coop.pauseOnGuestScreens", "coop.allowMidSessionJoin", "coop.lootSplit",
+                "coop.pause.entityDialogs", "coop.allowMidSessionJoin", "coop.lootSplit",
                 "coop.incomeSplit", "coop.guestColonizationConsent",
                 "coop.hud.disable", "coop.hudCorner", "coop.feedVerbosity", "coop.partnerColor")) {
             assertTrue(CoopOptionsRegistry.isRegistered(key), key + " is missing from the registry");
@@ -168,7 +168,7 @@ class CoopOptionsRegistryTest {
     @Test
     void tiersMatchThePlan() {
         assertEquals(Tier.LAUNCH, CoopOptionsRegistry.require("coop.hostPort").tier());
-        assertEquals(Tier.POLICY, CoopOptionsRegistry.require("coop.pauseOnGuestScreens").tier());
+        assertEquals(Tier.POLICY, CoopOptionsRegistry.require("coop.pause.entityDialogs").tier());
         assertEquals(Tier.CLIENT, CoopOptionsRegistry.require("coop.hudCorner").tier());
         assertFalse(CoopOptionsRegistry.byTier(Tier.POLICY).isEmpty());
         assertEquals(CoopOptionsRegistry.options().size(),
@@ -186,14 +186,14 @@ class CoopOptionsRegistryTest {
 
     @Test
     void boolValuesAreValidatedCaseInsensitively() {
-        Option option = CoopOptionsRegistry.require("coop.pauseOnGuestScreens");
+        Option option = CoopOptionsRegistry.require("coop.pause.entityDialogs");
         assertEquals("false", option.coerce("FALSE").value());
         assertEquals("true", option.coerce("  true ").value());
 
         Coercion bad = option.coerce("yes");
         assertEquals("true", bad.value());
         assertFalse(bad.clean());
-        assertTrue(bad.warning().contains("coop.pauseOnGuestScreens=yes"));
+        assertTrue(bad.warning().contains("coop.pause.entityDialogs=yes"));
     }
 
     @Test
