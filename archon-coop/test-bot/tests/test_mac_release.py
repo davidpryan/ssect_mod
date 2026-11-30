@@ -264,6 +264,43 @@ class ScriptSyntaxTest(unittest.TestCase):
                     self.assertNotIn("#", line, "%s: zsh passes # on as an argument: %s" % (name, line))
 
 
+class CoopMacBuildTest(unittest.TestCase):
+    """coop-mac.sh build_cc with a fake javac, from a checkout whose path has spaces (fork issue #42)."""
+
+    def setUp(self):
+        self.tmp = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, self.tmp)
+
+    def test_every_source_reaches_javac_as_one_argument_when_the_checkout_path_has_spaces(self):
+        checkout = os.path.join(self.tmp, "claude ss coopy", "ssect mod")
+        cc = os.path.join(checkout, "cooperative-combat", "CoOpCombat")
+        sources = [os.path.join(cc, "src", "data", "scripts", name) for name in ("A.java", "B C.java")]
+        for path in sources:
+            fakes.write(path, "class X {}\n")
+        fakes.write(os.path.join(cc, "data", "config", "x.json"), "{}")
+        fakes.write(os.path.join(cc, "graphics", "x.png"), "png")
+        fakes.write(os.path.join(cc, "text", "mod_info.json"), '{"id": "CoOpCombat"}')
+        core = os.path.join(self.tmp, "core")
+        fakes.write(os.path.join(core, "starfarer.api.jar"), "jar")
+        mods = os.path.join(self.tmp, "game", "mods")
+        luna = fakes.plain_mod(mods, "LunaLib", "lunalib")
+        fakes.write(os.path.join(luna, "jars", "LunaLib.jar"), "jar")
+        jdk = os.path.join(self.tmp, "jdk")
+        args_file = os.path.join(self.tmp, "javac-args")
+        fakes.write(os.path.join(jdk, "bin", "javac"),
+                    '#!/bin/bash\nfor a in "$@"; do printf "%%s\\n" "$a"; done > "%s"\n' % args_file, mode=0o755)
+        fakes.write(os.path.join(jdk, "bin", "jar"), "#!/bin/sh\nexit 0\n", mode=0o755)
+        script = ('COOP_MAC_SOURCED=1; . "$1"; CC_SRC="$2"; CORE="$3"; MODS="$4"; JAVA_HOME="$5"; '
+                  'build_cc')
+        result = subprocess.run(["bash", "-c", script, "-", COOP_MAC, cc, core, mods, jdk],
+                                capture_output=True, text=True)
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        with open(args_file, encoding="utf-8") as handle:
+            args = handle.read().splitlines()
+        self.assertEqual(sorted(a for a in args if a.endswith(".java")), sorted(sources))
+        self.assertTrue(os.path.isfile(os.path.join(mods, "CoOpCombat", "mod_info.json")))
+
+
 @unittest.skipUnless(NODE and shutil.which("unzip"), "node and unzip are needed")
 class ReleaseRoundTripTest(unittest.TestCase):
     """coop-mac.sh release, then install and uninstall from the zip it made."""
