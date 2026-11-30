@@ -1,5 +1,6 @@
 package coop.ui;
 
+import coop.interaction.CoopSharedStation;
 import coop.net.CoopConnectionRole;
 
 import java.util.Locale;
@@ -50,7 +51,41 @@ public record CoopPartnerStatus(String name,
         IN_BATTLE,
         IN_DIALOG,
         PAUSED,
-        IN_MENU
+        IN_MENU,
+        /** At a station's shop: its trade, ship, refit or storage screen. */
+        SHOPPING,
+        /** Talking to someone for hire in a station's comm directory. */
+        HIRING,
+        /** In the colony editor, which is no place. */
+        MANAGING_COLONIES;
+
+        /** A dialog at a place (its dock, shop or hire desk): moving between them is one visit. */
+        public boolean atPlace() {
+            return this == IN_DIALOG || this == SHOPPING || this == HIRING;
+        }
+    }
+
+    /**
+     * The gate's claim id for the colony editor; {@code CoopNetPump.COLONY_MANAGEMENT_ENTITY_ID} is
+     * the same string (a test holds the two together).
+     */
+    public static final String COLONY_MANAGEMENT_CLAIM = "coop:colony-management";
+
+    /**
+     * What a partner holding the gate claim {@code claimId} is doing: at a station's shop or hire
+     * desk ({@link CoopSharedStation}), in colony management, or in a plain dialog.
+     */
+    public static Activity dialogActivity(String claimId) {
+        if (CoopSharedStation.isShopId(claimId)) {
+            return Activity.SHOPPING;
+        }
+        if (CoopSharedStation.isCommId(claimId)) {
+            return Activity.HIRING;
+        }
+        if (COLONY_MANAGEMENT_CLAIM.equals(claimId)) {
+            return Activity.MANAGING_COLONIES;
+        }
+        return Activity.IN_DIALOG;
     }
 
     /**
@@ -179,6 +214,9 @@ public record CoopPartnerStatus(String name,
             case IN_BATTLE -> (activityDetail.isEmpty() ? "in battle" : "fighting " + clip(activityDetail))
                     + (battleScore.isEmpty() ? "" : " (" + battleScore + ")");
             case IN_DIALOG -> activityDetail.isEmpty() ? "in a dialog" : "at " + clip(activityDetail);
+            case SHOPPING -> activityDetail.isEmpty() ? "shopping" : "shopping at " + clip(activityDetail);
+            case HIRING -> activityDetail.isEmpty() ? "hiring" : "hiring at " + clip(activityDetail);
+            case MANAGING_COLONIES -> "managing colonies";
             case PAUSED -> "paused";
             case IN_MENU -> "in a menu";
             case NONE -> "";
@@ -266,6 +304,11 @@ public record CoopPartnerStatus(String name,
                     + (battleScore.isEmpty() ? "" : ". Ships up, theirs vs the enemy's: " + battleScore)
                     + ".";
             case IN_DIALOG -> activityDetail.isEmpty() ? "In a dialog." : "At " + activityDetail + ".";
+            case SHOPPING -> "Using the shop" + (activityDetail.isEmpty() ? "" : " at " + activityDetail)
+                    + ": trade, ships, refit or storage.";
+            case HIRING -> "Talking to someone for hire"
+                    + (activityDetail.isEmpty() ? "" : " in " + activityDetail + "'s comm directory") + ".";
+            case MANAGING_COLONIES -> "In colony management.";
             case PAUSED -> "Has the game paused.";
             case IN_MENU -> "Reading a screen (map, fleet, cargo or the like).";
             case NONE -> travelSentence();
@@ -333,6 +376,8 @@ public record CoopPartnerStatus(String name,
             }
         } else if (localRole == CoopConnectionRole.GUEST && "host".equals(holder)) {
             return Activity.PAUSED;
+        } else if (localRole == CoopConnectionRole.GUEST && "host's screen".equals(holder)) {
+            return Activity.IN_MENU;
         }
         return Activity.NONE;
     }

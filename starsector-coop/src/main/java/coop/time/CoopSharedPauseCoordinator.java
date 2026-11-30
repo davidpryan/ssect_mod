@@ -6,7 +6,8 @@ package coop.time;
  *
  * <p><b>Authority model.</b> The host is authoritative. It tracks the intents and computes the
  * effective pause as their OR:
- * <pre>effectivePaused = hostPauseIntent || guestKeyPauseIntent || guestScreenPauseIntent || eitherInCombat</pre>
+ * <pre>effectivePaused = hostPauseIntent || hostScreenPauseIntent || guestKeyPauseIntent
+ *                 || guestScreenPauseIntent || eitherInCombat || reconnectHold</pre>
  * The host applies {@code effectivePaused} to its own {@code Sector} clock; the value then rides the
  * existing Phase 7 {@code TIME_SNAPSHOT} to the guest, whose clock always follows the host snapshot.
  * The guest never calls {@code setPaused} locally to drive divergence — it only reports its
@@ -45,6 +46,7 @@ package coop.time;
 public class CoopSharedPauseCoordinator {
     // ---- Host authority state (also the guest's view of its own reported intents) ----
     private boolean hostPauseIntent;
+    private boolean hostScreenPauseIntent;   // host has a screen open that pauses the partner (a level)
     private boolean guestKeyPauseIntent;     // guest manual pause — host MAY override
     private boolean guestScreenPauseIntent;  // guest screen-open pause — host may NOT override
     private boolean eitherInCombat;
@@ -90,6 +92,22 @@ public class CoopSharedPauseCoordinator {
 
     public synchronized boolean hostPauseIntent() {
         return hostPauseIntent;
+    }
+
+    /**
+     * Fork issue #25: the host has a screen open that pauses the partner (a dialog, a market, the
+     * colony screen, or the #142 stall fallback). A level the pump sets every frame from what the
+     * host has on screen, the host's twin of {@link #applyGuestScreenPauseIntent}. It used to be read
+     * only off a vanilla pause edge, so a dialog the host opened while the world was already paused
+     * for something else never counted, and the world ran under it once that something cleared.
+     * No pause key clears it; closing the screen does.
+     */
+    public synchronized void setHostScreenPauseIntent(boolean paused) {
+        hostScreenPauseIntent = paused;
+    }
+
+    public synchronized boolean hostScreenPauseIntent() {
+        return hostScreenPauseIntent;
     }
 
     /**
@@ -205,8 +223,8 @@ public class CoopSharedPauseCoordinator {
 
     /** The host-authoritative effective pause: the OR of all intents. */
     public synchronized boolean effectivePaused() {
-        return hostPauseIntent || guestKeyPauseIntent || guestScreenPauseIntent || eitherInCombat
-                || reconnectHold;
+        return hostPauseIntent || hostScreenPauseIntent || guestKeyPauseIntent || guestScreenPauseIntent
+                || eitherInCombat || reconnectHold;
     }
 
     /* ===================== Guest side ===================== */
@@ -265,6 +283,7 @@ public class CoopSharedPauseCoordinator {
     /** Clear all transient intent state on session end so nothing leaks across sessions. */
     public synchronized void reset() {
         hostPauseIntent = false;
+        hostScreenPauseIntent = false;
         guestKeyPauseIntent = false;
         guestScreenPauseIntent = false;
         eitherInCombat = false;
