@@ -1749,6 +1749,7 @@ in a game.
 | ST7 | Kanta's protection lost on either game | the partner loses it too (`-> -`) |
 | ST8 | Save and reload both games after ST2-ST4, then reconnect | the outcomes are still on both games; reconnecting sends a baseline with no new writes |
 | ST9 | Play The Usurpers (Sindrian Diktat) through in co-op with both players | note every scene where the two games disagree; the `$sdtu` keys reach the partner once the mission ends |
+| ST11 | ST5, with the link cut and restored inside the grace after the guest finishes and before the host does (#62) | when the host's run ends its log has `Coop STORY_FLAG unparked` for the guest's keys, applied or answered once |
 Every Coop Options setting in the settings file (issue #147). The host's session-rule changes on the
 page are also written to `saves/common/coop_options.json.data` as the next new campaign's rules;
 `CoopOptionsConfigFileCoverageTest` holds every page row to a file key and a row in
