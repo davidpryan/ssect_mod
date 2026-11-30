@@ -252,7 +252,7 @@ public final class CoopPartnerWatch implements EveryFrameScript {
             detail = bridge.remoteBattleEnemy();
             score = score(bridge.remoteStatus());
         } else if (!signals.interaction().isEmpty()) {
-            activity = CoopPartnerStatus.Activity.IN_DIALOG;
+            activity = CoopPartnerStatus.dialogActivity(signals.interactionId());
             detail = signals.interaction();
         } else {
             activity = CoopPartnerStatus.activityFromPauseHolder(signals.role(), signals.pauseHolder());

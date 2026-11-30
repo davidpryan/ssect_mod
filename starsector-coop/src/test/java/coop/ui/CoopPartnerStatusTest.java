@@ -102,6 +102,37 @@ class CoopPartnerStatusTest {
     }
 
     @Test
+    void theGatesClaimIdSaysShoppingHiringOrColonyManagement() {
+        assertEquals(CoopPartnerStatus.Activity.SHOPPING, CoopPartnerStatus.dialogActivity(
+                coop.interaction.CoopSharedStation.shopIdFor("jangala_station")));
+        assertEquals(CoopPartnerStatus.Activity.HIRING, CoopPartnerStatus.dialogActivity(
+                coop.interaction.CoopSharedStation.commIdFor("jangala_station")));
+        assertEquals(CoopPartnerStatus.Activity.MANAGING_COLONIES,
+                CoopPartnerStatus.dialogActivity("coop:colony-management"));
+        assertEquals(CoopPartnerStatus.Activity.IN_DIALOG, CoopPartnerStatus.dialogActivity("jangala_station"));
+        assertEquals(CoopPartnerStatus.Activity.IN_DIALOG, CoopPartnerStatus.dialogActivity(""));
+        assertEquals(CoopPartnerStatus.Activity.IN_DIALOG, CoopPartnerStatus.dialogActivity(null));
+        assertEquals(CoopPartnerStatus.Activity.IN_DIALOG, CoopPartnerStatus.dialogActivity("coop:shop:"),
+                "a shop prefix with no station is no shop");
+    }
+
+    @Test
+    void shoppingHiringAndColonyManagementWording() {
+        CoopPartnerStatus base = sameSystem(3_000f, 0f);
+        CoopPartnerStatus shop = with(base, CoopPartnerStatus.Activity.SHOPPING, "Jangala");
+        assertEquals("shopping at Jangala", shop.activityText());
+        assertEquals("Using the shop at Jangala: trade, ships, refit or storage.", shop.activitySentence());
+        assertEquals("shopping", with(base, CoopPartnerStatus.Activity.SHOPPING, "").activityText());
+        CoopPartnerStatus hire = with(base, CoopPartnerStatus.Activity.HIRING, "Jangala");
+        assertEquals("hiring at Jangala", hire.activityText());
+        assertEquals("Talking to someone for hire in Jangala's comm directory.", hire.activitySentence());
+        CoopPartnerStatus colony = with(base, CoopPartnerStatus.Activity.MANAGING_COLONIES, "colony management");
+        assertEquals("managing colonies", colony.activityText());
+        assertEquals("In colony management.", colony.activitySentence());
+        assertTrue(colony.hudLine(DOT).contains(DOT + "managing colonies"), colony.hudLine(DOT));
+    }
+
+    @Test
     void longNamesAreClippedOnTheHudLineButNotOnThePage() {
         String enemy = "Luddic Path Raiding Fleet of Great Length";
         CoopPartnerStatus fighting = with(sameSystem(3_000f, 0f), CoopPartnerStatus.Activity.IN_BATTLE, enemy);

@@ -131,8 +131,8 @@ public final class CoopPartnerLog {
         } else if (was == CoopPartnerStatus.Activity.IN_BATTLE && now != CoopPartnerStatus.Activity.IN_BATTLE) {
             out.add(new Event(Kind.BATTLE_ENDED, battleEndedLine(lastBattleEnemy, battleOutcome), ""));
         }
-        if (now == CoopPartnerStatus.Activity.IN_DIALOG && was != CoopPartnerStatus.Activity.IN_DIALOG
-                && !after.activityDetail().isEmpty()) {
+        // The dock, its shop and its hire desk are one visit; colony management is no place.
+        if (now.atPlace() && !was.atPlace() && !after.activityDetail().isEmpty()) {
             out.add(new Event(Kind.VISITED, "Visited " + after.activityDetail(), ""));
         }
         return out;
