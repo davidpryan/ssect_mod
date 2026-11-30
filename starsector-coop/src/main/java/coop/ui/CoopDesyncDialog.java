@@ -48,8 +48,11 @@ import java.util.function.Supplier;
  */
 public abstract class CoopDesyncDialog implements InteractionDialogPlugin, CoopDismissableDialog {
 
-    /** Where "Open support thread" goes. */
-    public static final String SUPPORT_URL = "https://github.com/AyoKeito/starsector-coop/issues";
+    /**
+     * Where "Open support thread" goes: this build's own issue tracker. The upstream tracker cannot
+     * act on a report about Archon code.
+     */
+    public static final String SUPPORT_URL = "https://github.com/whryan/ssect_mod/issues";
 
     /** The log file the player is told to search; stated by name because nothing can copy it there. */
     public static final String LOG_FILE = "starsector.log";
@@ -733,13 +736,13 @@ public abstract class CoopDesyncDialog implements InteractionDialogPlugin, CoopD
             return switch (cause()) {
                 case GRACE_EXPIRED -> "The co-op session was not resumed: the reconnect window closed"
                         + " before the link came back.";
-                case DIFFERENT_CAMPAIGN -> partner() + " is holding a different session than the one"
+                case DIFFERENT_CAMPAIGN -> capitalised(partner()) + " is holding a different session than the one"
                         + " this game tried to resume.";
                 case SLOT_TAKEN -> "That place in the session belongs to a different player.";
-                case HOST_IN_GRACE -> partner() + " is still holding the session for the player who"
+                case HOST_IN_GRACE -> capitalised(partner()) + " is still holding the session for the player who"
                         + " dropped.";
                 case ENDED_BY_PLAYER -> "The co-op session was ended by hand.";
-                case PARTNER_LEFT -> partner() + " left the game.";
+                case PARTNER_LEFT -> capitalised(partner()) + " left the game.";
                 case HOST_RESTARTED -> role == CoopConnectionRole.HOST
                         ? "The guest asked to resume a session this game no longer holds."
                         : "The host's game restarted, so the old co-op session is gone.";
@@ -791,9 +794,8 @@ public abstract class CoopDesyncDialog implements InteractionDialogPlugin, CoopD
                     body.add("They quit to the menu or closed the game, and said so on the way out,"
                             + " so co-op ended the session straight away instead of holding your"
                             + " world open waiting for them.");
-                    body.add("Nothing went wrong and nothing was lost. Start a fresh session"
-                            + " whenever you are both ready: load your co-op saves and connect"
-                            + " again.");
+                    body.add(partnerLeftSaveParagraph());
+                    body.add(partnerLeftWhatNext());
                 }
                 case HOST_RESTARTED -> {
                     if (role == CoopConnectionRole.HOST) {
@@ -817,6 +819,39 @@ public abstract class CoopDesyncDialog implements InteractionDialogPlugin, CoopD
                 }
             }
             return body;
+        }
+
+        /**
+         * Fork issue #12: Starsector does not save when a game quits, and the mod has no quit hook
+         * that could, so "nothing was lost" was not true. The partner's newest save is the last
+         * co-op save (or one of their own); saying so is what lets the pair pick up from one point.
+         */
+        private String partnerLeftSaveParagraph() {
+            return "Nothing went wrong, but Starsector does not save when a game quits. "
+                    + capitalised(partner()) + "'s newest save is the last co-op save, or one they"
+                    + " made by hand on the way out; what they did after it is not in it.";
+        }
+
+        /** Fork issue #12: only the host's game can carry the campaign on, so the advice differs. */
+        private String partnerLeftWhatNext() {
+            if (role == CoopConnectionRole.HOST) {
+                return "You can keep playing alone, but what you do from now on is not in the"
+                        + " guest's save. Next time, both of you load your newest co-op saves and"
+                        + " connect again; if the saves are from different points, a message at the"
+                        + " start of the session says whose is older.";
+            }
+            if (role == CoopConnectionRole.GUEST) {
+                return "The host's game is the campaign, so this game cannot carry the session on"
+                        + " alone. Next time, both of you load your newest co-op saves and connect"
+                        + " again; if the saves are from different points, a message at the start of"
+                        + " the session says which one to load.";
+            }
+            return "Start a fresh session whenever you are both ready: load your newest co-op saves"
+                    + " and connect again.";
+        }
+
+        private static String capitalised(String value) {
+            return value.isEmpty() ? value : Character.toUpperCase(value.charAt(0)) + value.substring(1);
         }
 
         /**

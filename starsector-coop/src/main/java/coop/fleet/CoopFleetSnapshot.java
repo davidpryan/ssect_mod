@@ -346,7 +346,7 @@ public record CoopFleetSnapshot(String playerId, String username, String locatio
      */
     public record Tick(String locationId, float x, float y, float velocityX, float velocityY,
                        boolean transponderOn, CoopSensorSync.Profile sensors, String fleetHash16,
-                       List<MemberState> members, boolean allyAllowed) {
+                       List<MemberState> members, boolean allyAllowed, String travel) {
 
         /** Header fields before the per-member pairs: location, 4 motion, transponder, sensors, hash, count. */
         private static final int HEADER_FIELD_COUNT = 8 + CoopSensorSync.FIELD_COUNT;
@@ -358,6 +358,15 @@ public record CoopFleetSnapshot(String playerId, String username, String locatio
             fleetHash16 = normalize(fleetHash16);
             sensors = sensors == null ? CoopSensorSync.Profile.UNKNOWN : sensors;
             members = members == null ? List.of() : List.copyOf(members);
+            travel = CoopPartnerTravel.isField(travel) ? travel : "";
+        }
+
+        /** A tick with no travel abilities running (fork #8): what every tick was before. */
+        public Tick(String locationId, float x, float y, float velocityX, float velocityY,
+                    boolean transponderOn, CoopSensorSync.Profile sensors, String fleetHash16,
+                    List<MemberState> members, boolean allyAllowed) {
+            this(locationId, x, y, velocityX, velocityY, transponderOn, sensors, fleetHash16, members,
+                    allyAllowed, "");
         }
 
         /** A tick from a sender that does not replicate its ally consent (pre-0.1.4 shape). */
@@ -370,6 +379,14 @@ public record CoopFleetSnapshot(String playerId, String username, String locatio
 
         /** The tick view of a full snapshot, in the roster's canonical order (see the class note). */
         public static Tick of(CoopFleetSnapshot snapshot) {
+            return of(snapshot, "");
+        }
+
+        /**
+         * As {@link #of(CoopFleetSnapshot)}, with the sender's running travel abilities
+         * ({@link CoopPartnerTravel#encode}, "" for none). Fork #8.
+         */
+        public static Tick of(CoopFleetSnapshot snapshot, String travel) {
             Objects.requireNonNull(snapshot, "snapshot");
             List<Member> members = snapshot.members();
             List<MemberState> states = new ArrayList<>(members.size());
@@ -379,7 +396,7 @@ public record CoopFleetSnapshot(String playerId, String username, String locatio
             }
             return new Tick(snapshot.locationId(), snapshot.x(), snapshot.y(),
                     snapshot.velocityX(), snapshot.velocityY(), snapshot.transponderOn(),
-                    snapshot.sensors(), snapshot.fleetHash16(), states, snapshot.allyAllowed());
+                    snapshot.sensors(), snapshot.fleetHash16(), states, snapshot.allyAllowed(), travel);
         }
 
         /**
@@ -411,6 +428,10 @@ public record CoopFleetSnapshot(String playerId, String username, String locatio
                                 CoopFleetCodec.FRACTION_STEP));
             }
             out.append('|').append(allyAllowed ? '1' : '0');
+            if (!travel.isEmpty()) {
+                // Fork #8: only when something is running, so a quiet tick is unchanged.
+                out.append('|').append(CoopFleetCodec.escape(travel));
+            }
             return out.toString();
         }
 
@@ -423,7 +444,10 @@ public record CoopFleetSnapshot(String playerId, String username, String locatio
             }
             int memberCount = Integer.parseInt(fields.get(MEMBER_COUNT_INDEX));
             int stateEnd = HEADER_FIELD_COUNT + memberCount * 2;
-            boolean carriesAllyBit = memberCount >= 0 && fields.size() == stateEnd + 1;
+            boolean carriesTravel = memberCount >= 0 && fields.size() == stateEnd + 2
+                    && CoopPartnerTravel.isField(fields.get(stateEnd + 1));
+            boolean carriesAllyBit = memberCount >= 0
+                    && (fields.size() == stateEnd + 1 || carriesTravel);
             if (memberCount < 0 || (fields.size() != stateEnd && !carriesAllyBit)) {
                 throw new IllegalArgumentException("Declared " + memberCount
                         + " members but the record carries " + (fields.size() - HEADER_FIELD_COUNT)
@@ -441,7 +465,8 @@ public record CoopFleetSnapshot(String playerId, String username, String locatio
                     "1".equals(fields.get(5)),
                     CoopSensorSync.parse(fields, SENSOR_FIELD_OFFSET),
                     fields.get(SENSOR_FIELD_OFFSET + CoopSensorSync.FIELD_COUNT), states,
-                    carriesAllyBit && "1".equals(fields.get(stateEnd)));
+                    carriesAllyBit && "1".equals(fields.get(stateEnd)),
+                    carriesTravel ? fields.get(stateEnd + 1) : "");
         }
     }
 
