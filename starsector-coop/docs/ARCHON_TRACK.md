@@ -51,7 +51,7 @@ still owed, and it has not yet been played Mac to Windows over the internet.
 | Shared faction look: the faction screen's name, flag and colours, latest edit wins | same, host policy `coop.sharedFactionIdentity` | on (Archon mode) |
 | Shared fleet doctrine: the doctrine screen's composition, quality, numbers, size and aggression, latest edit wins | same, host policy `coop.sharedFleetDoctrine` | on (Archon mode) |
 | Shared contacts: a contact either player develops becomes the other's too, at the same market | same, host policy `coop.sharedContacts` | on (Archon mode) |
-| See your partner's cargo and ships: the Coop Partner intel entry lists the partner's fuel, supplies, crew, marines and cargo space and draws their cargo and ship icons; Partner Exchange gains View partner's ships (their fleet beside yours) and View partner's cargo (the game's cargo screen). Look only | `coop.campaign.CoopPartnerInventory` + `Live`, `CARGO_VIEW`, `FLEET_REFIT` also sent with this rule on, host policy `coop.partnerInventory` | on (Archon mode) |
+| See your partner's cargo and ships: the Coop Partner intel entry lists the partner's fuel, supplies, crew, marines and cargo space and draws their cargo and ship icons; Partner Exchange gains View partner's ships (their fleet beside yours, with their officers who have no ship) and View partner's cargo (the game's cargo screen, with their storage at each market). Picking items there asks the partner for them; the partner sends or says no in Partner Exchange (#84). Nothing moves without the partner's click | `coop.campaign.CoopPartnerInventory` + `Live`, `CARGO_VIEW`, `FLEET_REFIT` also sent with this rule on, host policy `coop.partnerInventory` | on (Archon mode) |
 | Shared blueprints: a blueprint either player learns is known on both games, and the Doctrine and Blueprints screen's priority marks and auto-enable switches are one set | `coop.colony.CoopBlueprintShare`, host policy `coop.sharedBlueprints` | on (Archon mode) |
 | Shared saved ship designs: a design saved or removed on either refit screen is on both, under the same id | `coop.colony.CoopDesignShare`, host policy `coop.sharedDesigns` | on (Archon mode) |
 | Shared custom production: one order book either player edits; the host's game produces and pays it once | `coop.colony.CoopProductionShare` + `CoopProductionHold`, host policy `coop.sharedProduction` | on (Archon mode) |
@@ -192,7 +192,11 @@ while their Fight Alongside is off. Cargo had no live copy anywhere (the guest's
 `GUEST_SNAPSHOT` to the host is a write-only backup), so each side now sends `CARGO_VIEW`: a header
 `INV1|credits|cargo used|cargo max|fuel max|personnel|personnel max|stacks cut` and one
 `CoopGift` stack line per stack (type, id, special data, count), the same stack encoding a cargo gift
-uses. The hold is read every 5 s; the picture goes out when it changed, every 30 s anyway and at
+uses. Since #84 the header is `INV2` (same eight fields) and every line after it starts with a
+tag: `C` a cargo stack, `L|market id|market name|cut` a storage locker followed by its `l` stacks and
+`s|ship (hull)` stored ships, `O|name|level|personality|skills` an officer with no ship (skills are
+one nested field, each `+name` elite or `-name`), and the request lines `R` and `A` below. A line
+with an unknown tag is skipped; an `INV1` body (bare stack lines) is still read. The hold is read every 5 s; the picture goes out when it changed, every 30 s anyway and at
 once after a session start or resume. Counts are rounded to whole units first, so fuel burning off in
 hyperspace changes the picture only when a whole unit goes. At most 400 stacks go out.
 
@@ -211,8 +215,37 @@ up to 40 cargo icons through `TooltipMakerAPI.showCargo`) and Ships (up to 40 ic
 `VisualPanelAPI.showFleetInfo("Your fleet", own fleet, "<Partner>'s fleet", mirror)`, and
 `View <partner>'s cargo`, which opens the game's cargo picker on the copy with Close and Back, a note
 that it is a copy, and the logistics strip and reset button off (the strip would show this player's
-own capacity). A pick in it does nothing but say so. Both options and both intel sections are there
+own capacity). A pick in it is a request (below). Both options and both intel sections are there
 only while the rule is in force; the guest follows the host's value.
+
+**Asking for an item (#84).** The partner's cargo screen is titled `<Partner>'s cargo: pick what to
+ask for`, with `Ask for these` and `Back`. Each picked stack becomes one open request
+(`CoopPartnerRequests`, at most 20 open), sent as an `R|id|type|item|data|count` line on the asker's
+next `CARGO_VIEW`. The owner's game posts `<Asker> asks you for 50 Supplies. Open Partner Exchange
+to send it or say no.` and Partner Exchange gains `Requests from <asker> (n)`: per request,
+`Send 50 Supplies` (cut to what the hold has; greyed out with none) and `Say no to 50 Supplies`.
+Send runs the ordinary cargo gift path once (`CoopGift.giveCargo`, the same ledger and retry as
+Send cargo) and only then records the answer; the answer goes back as `A|id|SENT|count` or
+`A|id|DECLINED|0`. The asker drops the request when it reads the answer; the owner keeps the answer
+until the asker's picture stops listing the request, so a stale or resent picture can never reopen
+it and one request moves its items at most once. The asker's feed gets `<Owner> said no to ...` or,
+for a part send, `<Owner> sent 30 of the 50 Supplies you asked for`; a full send is told by the
+gift's own `sent you` line. `Your requests (n)` lists the asker's open ones and can take them all
+back. A request is only a request: there is no auto-accept (william's rule that the partner chooses
+to send), and a new session drops every request both ways. Requests ride the cargo picture rather
+than a message of their own, so they need no new message type and heal like the rest of the
+picture, at the cost of up to one 5 s poll each way.
+
+**Storage and spare officers (#84).** Each picture also carries every storage locker the sender's
+game shows with something in it (economy markets where vanilla's `Misc.playerHasStorageAccess` is
+true; walked at most every 30 s; up to 30 lockers, 120 stacks and 60 ship names each) and the
+officers on the sender's books who captain no ship (level, personality, skills with elite marks;
+up to 40; AI cores and the player left out). Storage is shared, so on the host's picture this is
+the canonical locker and on the guest's it is what the guest's game last saw. Abandoned stations
+sit outside the economy (#111) and are not walked, so their lockers do not show. The intel entry
+shows a Storage section after Cargo (a line per locker and icons for the first five) and
+`Officers without a ship` under Ships; Partner Exchange prints the lockers above the cargo screen
+and the officers under the ships view.
 
 ## Teleport to Partner
 
@@ -1121,11 +1154,32 @@ against the RC9 game jars; not yet run in a game. Tagged INV so the numbers do n
 | INV1 | Session live, Archon mode on; the guest opens Intel, Coop, Partner: `<host>` | below Fleet: a Cargo heading with `Fuel <n> of <max>, supplies <n>, crew <n>, marines <n> (<n> of <max> berths), cargo <n> of <max> used. Updated just now.` matching the host's own cargo screen, the host's cargo icons, then a Ships heading with the host's ship icons |
 | INV2 | The host buys 100 supplies; the guest reopens the intel entry within about 10 s | supplies 100 higher, `Updated` a few seconds ago; the guest's bridge `archon` shows `inventory.partner.supplies` up by 100 |
 | INV3 | The guest uses Partner Exchange, `View <host>'s ships` | the dialog shows `Your fleet` and `<Host>'s fleet` side by side; hovering a host ship shows its real weapons and hullmods (refit one on the host first, with the guest's Fight Alongside off), its officer and CR |
-| INV4 | The guest uses `View <host>'s cargo` | the game's cargo screen titled `<Host>'s cargo (look only)` with the host's items and the copy note beside it; no logistics strip; Close and Back both return to the exchange options; clicking items and Close prints `Nothing was taken: ...` and the host's cargo is unchanged |
+| INV4 | The guest uses `View <host>'s cargo` | the game's cargo screen titled `<Host>'s cargo: pick what to ask for` with the host's items and the copy note beside it; no logistics strip; `Ask for these` and Back both return to the exchange options; Back with items picked asks for nothing, and the host's cargo is unchanged either way (asking is INV9) |
 | INV5 | The same both ways: the host looks at the guest's intel entry, ships and cargo | every line above reads the same with the names swapped |
 | INV6 | Fly through hyperspace for a minute on both | the partner's fuel keeps falling on the other's intel entry; the logs show no `CARGO_VIEW` at INFO (it is DEBUG) |
 | INV7 | The host switches `See your partner's cargo and ships` off on Coop Options | within a few seconds the intel Cargo and Ships sections and the two Exchange options are gone on both games; on again, they return within about 5 s |
 | INV8 | Cut the link and let it resume | the cargo view comes back within about 5 s of the resume, without waiting for the half-minute resend |
+
+Item requests, storage and spare officers (#84). Compiled against the public 0.98a API source with
+shims and the pure classes unit-tested; not compiled against the RC9 jars and not run in a game. These
+replace INV4's pick wording: the cargo screen is now titled `<Host>'s cargo: pick what to ask for`.
+
+| # | Check | Pass looks like |
+| --- | --- | --- |
+| INV9 | The guest opens `View <host>'s cargo`, picks 50 supplies and presses `Ask for these` | the guest's text panel says `Asked <host> for 50 Supplies. ...`; within about 5 s the host's feed shows `<Guest> asks you for 50 Supplies. Open Partner Exchange to send it or say no.`; the host's cargo is unchanged so far |
+| INV10 | The host opens Partner Exchange, `Requests from <guest> (1)`, `Send 50 Supplies` | 50 supplies leave the host's hold and arrive once in the guest's (the guest's feed `<Host> sent you 50 Supplies.`); both cargo views update within about 5 s; the option list no longer offers the request; host log `Coop partner request <id> send qty=50.0 sent=true` exactly once |
+| INV11 | Repeat INV9, then the host chooses `Say no to 50 Supplies` | nothing moves; within about 5 s the guest's feed shows `<Host> said no to your request for 50 Supplies.` and `Your requests` is gone from the guest's Exchange |
+| INV12 | The guest asks for 50 supplies while the host has 30 | the host's option reads `Send 30 Supplies (all you have of the 50)`; after it, the guest gets 30 and the feed line `<Host> sent 30 of the 50 Supplies you asked for; that was all they had.` |
+| INV13 | The guest asks, then uses `Your requests (1)`, `Take back every request` before the host answers | within about 5 s the host's `Requests from <guest>` option is gone |
+| INV14 | The host stores cargo and a ship at a market, and has an officer with no ship; the guest opens the host's intel entry | a Storage heading with `<market>: <items>; 1 ship: <name> (<hull>).` and icons matching the host's storage screen; under Ships, `Officers without a ship` with `<name>, level <n>, <personality>: <skills, elite marked>` matching the host's officer screen; the bridge `archon` shows them under `inventory.partner.storage` and `.spareOfficers` |
+| INV15 | The guest uses `View <host>'s ships` and `View <host>'s cargo` | the officer list prints under the fleets; the storage lines print above the cargo screen |
+| INV16 | The same both ways: the host asks the guest, and looks at the guest's storage and officers | every line above reads the same with the names swapped |
+
+Unverified until checks INV9 to INV16 run: that the cargo picker's confirm button can carry the
+label `Ask for these`; that `OptionPanelAPI.setEnabled` greys out a request option keyed by a
+string; that a special item request (a blueprint, a modspec) resolves to the same item in the owner's
+cargo through `getQuantity(SPECIAL, new SpecialItemData(..))`; and that `playerHasStorageAccess` on
+the guest matches the host's shared lockers.
 
 Unverified until checks INV1 to INV8 run: that `showFleetInfo` draws a second fleet that is not in
 the interaction (the mirror) in a plain mod dialog, as vanilla's tutorial draws one; that

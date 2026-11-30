@@ -26,8 +26,10 @@ import java.util.Objects;
  */
 public final class CoopPartnerInventory {
 
-    /** Format tag on the first line of every body. */
-    public static final String HEADER = "INV1";
+    /** Format tag on the first line of every body this build sends. */
+    public static final String HEADER = "INV2";
+    /** The first format (PR #46): the head line, then bare stack lines; still read. */
+    public static final String HEADER_V1 = "INV1";
     /** How often the local hold is read. */
     public static final long POLL_MILLIS = 5_000L;
     /** A full resend even with no change, so a lost or pre-join copy heals. */
@@ -36,8 +38,23 @@ public final class CoopPartnerInventory {
     public static final float QUANTITY_STEP = 1f;
     /** At most this many stacks go out; a hold with more is cut, and says so. */
     public static final int MAX_STACKS = 400;
+    /** At most this many storage lockers go out (#84). */
+    public static final int MAX_LOCKERS = 30;
+    /** At most this many stacks per locker; a locker with more is cut, and says so. */
+    public static final int MAX_LOCKER_STACKS = 120;
+    /** At most this many stored ships are named per locker. */
+    public static final int MAX_LOCKER_SHIPS = 60;
+    /** At most this many unassigned officers go out (#84). */
+    public static final int MAX_OFFICERS = 40;
 
     private static final int HEADER_FIELDS = 8;
+
+    /** Line tags in an {@link #HEADER} body. Unknown tags are skipped, so a later build can add one. */
+    static final String TAG_CARGO = "C";
+    static final String TAG_LOCKER = "L";
+    static final String TAG_LOCKER_STACK = "l";
+    static final String TAG_LOCKER_SHIP = "s";
+    static final String TAG_OFFICER = "O";
 
     /** The game, as this feature needs it. */
     public interface Engine {
@@ -49,17 +66,67 @@ public final class CoopPartnerInventory {
     }
 
     /**
+     * One market's storage locker as the sender's game has it (#84). Storage is shared, so on the
+     * host this is the canonical locker; on the guest it is what that game last saw.
+     *
+     * @param ships     the stored ships, each as "name (hull)", at most {@link #MAX_LOCKER_SHIPS}
+     * @param truncated how many stacks and ships were left out past the limits
+     */
+    public record Locker(String marketId, String marketName, List<CoopGift.Stack> stacks, List<String> ships,
+                         int truncated) {
+        public Locker {
+            marketId = CoopDelimited.normalize(marketId);
+            marketName = CoopDelimited.normalize(marketName);
+            stacks = stacks == null ? List.of() : List.copyOf(stacks);
+            ships = ships == null ? List.of() : List.copyOf(ships);
+            truncated = Math.max(0, truncated);
+        }
+
+        public boolean isEmpty() {
+            return stacks.isEmpty() && ships.isEmpty();
+        }
+    }
+
+    /** One officer skill, by its display name; elite when the skill is at level 2. */
+    public record Skill(String name, boolean elite) {
+        public Skill {
+            name = CoopDelimited.normalize(name);
+        }
+    }
+
+    /** An officer on the sender's books with no ship to captain (#84). */
+    public record Officer(String name, int level, String personality, List<Skill> skills) {
+        public Officer {
+            name = CoopDelimited.normalize(name);
+            personality = CoopDelimited.normalize(personality);
+            skills = skills == null ? List.of() : List.copyOf(skills);
+        }
+    }
+
+    /**
      * One player's hold. Credits ride along for the shared-wallet-off case; with the shared wallet on
-     * both numbers are the same.
+     * both numbers are the same. The storage lockers and the spare officers ride with it (#84).
      *
      * @param stacks    every stack, each quantity already rounded (see {@link #rounded})
      * @param truncated how many stacks were left out past {@link #MAX_STACKS}
+     * @param storage   every storage locker with something in it, see {@link Locker}
+     * @param officers  the officers with no ship, see {@link Officer}
      */
     public record Hold(long credits, int cargoUsed, int cargoMax, int fuelMax, int personnelUsed,
-                       int personnelMax, List<CoopGift.Stack> stacks, int truncated) {
+                       int personnelMax, List<CoopGift.Stack> stacks, int truncated, List<Locker> storage,
+                       List<Officer> officers) {
         public Hold {
             stacks = stacks == null ? List.of() : List.copyOf(stacks);
             truncated = Math.max(0, truncated);
+            storage = storage == null ? List.of() : List.copyOf(storage);
+            officers = officers == null ? List.of() : List.copyOf(officers);
+        }
+
+        /** A hold with no storage and no spare officers (the PR #46 shape). */
+        public Hold(long credits, int cargoUsed, int cargoMax, int fuelMax, int personnelUsed,
+                    int personnelMax, List<CoopGift.Stack> stacks, int truncated) {
+            this(credits, cargoUsed, cargoMax, fuelMax, personnelUsed, personnelMax, stacks, truncated,
+                    List.of(), List.of());
         }
 
         /** The quantity of one commodity, 0 when the hold has none. */
@@ -67,6 +134,18 @@ public final class CoopPartnerInventory {
             float total = 0f;
             for (CoopGift.Stack stack : stacks) {
                 if (RESOURCES.equals(stack.type()) && stack.id().equals(commodityId)) {
+                    total += stack.quantity();
+                }
+            }
+            return total;
+        }
+
+        /** How much of one item (type, id and data all match) the hold has; 0 when none. */
+        public float quantityOf(String type, String id, String data) {
+            float total = 0f;
+            for (CoopGift.Stack stack : stacks) {
+                if (stack.type().equals(type) && stack.id().equals(id)
+                        && stack.data().equals(CoopDelimited.normalize(data))) {
                     total += stack.quantity();
                 }
             }
@@ -83,31 +162,166 @@ public final class CoopPartnerInventory {
                     .append('|').append(personnelUsed)
                     .append('|').append(personnelMax)
                     .append('|').append(truncated);
-            if (!stacks.isEmpty()) {
-                out.append('\n').append(CoopGift.encodeStacks(stacks));
+            for (CoopGift.Stack stack : stacks) {
+                out.append('\n').append(TAG_CARGO).append('|').append(stackFields(stack));
+            }
+            for (Locker locker : storage) {
+                out.append('\n').append(TAG_LOCKER).append('|').append(CoopDelimited.field(locker.marketId()))
+                        .append('|').append(CoopDelimited.field(locker.marketName()))
+                        .append('|').append(locker.truncated());
+                for (CoopGift.Stack stack : locker.stacks()) {
+                    out.append('\n').append(TAG_LOCKER_STACK).append('|').append(stackFields(stack));
+                }
+                for (String ship : locker.ships()) {
+                    out.append('\n').append(TAG_LOCKER_SHIP).append('|').append(CoopDelimited.field(ship));
+                }
+            }
+            for (Officer officer : officers) {
+                out.append('\n').append(TAG_OFFICER).append('|').append(CoopDelimited.field(officer.name()))
+                        .append('|').append(officer.level())
+                        .append('|').append(CoopDelimited.field(officer.personality()))
+                        .append('|').append(CoopDelimited.field(encodeSkills(officer.skills())));
             }
             return out.toString();
         }
 
-        /** Reads a body; throws {@link IllegalArgumentException} on anything malformed. */
+        /**
+         * Reads a body, either format; throws {@link IllegalArgumentException} on anything malformed.
+         * Lines with a tag this build does not know (the partner's requests among them, read by
+         * {@link CoopPartnerRequests}) are skipped.
+         */
         public static Hold decode(String body) {
             Objects.requireNonNull(body, "body");
             int newline = body.indexOf('\n');
             String head = newline < 0 ? body : body.substring(0, newline);
             List<String> f = CoopDelimited.split(head);
-            if (f.size() != HEADER_FIELDS || !HEADER.equals(f.get(0))) {
+            if (f.size() != HEADER_FIELDS || !(HEADER.equals(f.get(0)) || HEADER_V1.equals(f.get(0)))) {
                 throw new IllegalArgumentException("not a cargo view");
             }
             try {
-                List<CoopGift.Stack> stacks = newline < 0 ? List.of()
-                        : CoopGift.decodeStacks(body.substring(newline + 1));
+                String rest = newline < 0 ? "" : body.substring(newline + 1);
+                List<CoopGift.Stack> stacks = new ArrayList<>();
+                List<Locker> storage = new ArrayList<>();
+                List<Officer> officers = new ArrayList<>();
+                if (HEADER_V1.equals(f.get(0))) {
+                    stacks.addAll(CoopGift.decodeStacks(rest));
+                } else if (!rest.isEmpty()) {
+                    decodeLines(rest, stacks, storage, officers);
+                }
                 return new Hold(Long.parseLong(f.get(1)), Integer.parseInt(f.get(2)),
                         Integer.parseInt(f.get(3)), Integer.parseInt(f.get(4)), Integer.parseInt(f.get(5)),
-                        Integer.parseInt(f.get(6)), stacks, Integer.parseInt(f.get(7)));
+                        Integer.parseInt(f.get(6)), stacks, Integer.parseInt(f.get(7)), storage, officers);
             } catch (NumberFormatException ex) {
                 throw new IllegalArgumentException("bad number in a cargo view", ex);
             }
         }
+
+        private static void decodeLines(String rest, List<CoopGift.Stack> stacks, List<Locker> storage,
+                                        List<Officer> officers) {
+            String lockerId = null;
+            String lockerName = null;
+            int lockerCut = 0;
+            List<CoopGift.Stack> lockerStacks = null;
+            List<String> lockerShips = null;
+            for (String line : rest.split("\n", -1)) {
+                List<String> f = CoopDelimited.split(line);
+                String tag = f.get(0);
+                switch (tag) {
+                    case TAG_CARGO -> stacks.add(stackOf(f));
+                    case TAG_LOCKER -> {
+                        if (lockerStacks != null) {
+                            storage.add(new Locker(lockerId, lockerName, lockerStacks, lockerShips, lockerCut));
+                        }
+                        need(f, 4, "locker");
+                        lockerId = f.get(1);
+                        lockerName = f.get(2);
+                        lockerCut = Integer.parseInt(f.get(3));
+                        lockerStacks = new ArrayList<>();
+                        lockerShips = new ArrayList<>();
+                    }
+                    case TAG_LOCKER_STACK -> {
+                        if (lockerStacks == null) {
+                            throw new IllegalArgumentException("a locker stack before its locker");
+                        }
+                        lockerStacks.add(stackOf(f));
+                    }
+                    case TAG_LOCKER_SHIP -> {
+                        if (lockerShips == null) {
+                            throw new IllegalArgumentException("a stored ship before its locker");
+                        }
+                        need(f, 2, "stored ship");
+                        lockerShips.add(f.get(1));
+                    }
+                    case TAG_OFFICER -> {
+                        need(f, 5, "officer");
+                        officers.add(new Officer(f.get(1), Integer.parseInt(f.get(2)), f.get(3),
+                                decodeSkills(f.get(4))));
+                    }
+                    default -> {
+                        // a request line (CoopPartnerRequests) or a later build's addition
+                    }
+                }
+            }
+            if (lockerStacks != null) {
+                storage.add(new Locker(lockerId, lockerName, lockerStacks, lockerShips, lockerCut));
+            }
+        }
+    }
+
+    // ---- line codec shared with CoopPartnerRequests ----------------------------------------------
+
+    /** A stack as four escaped fields: type, id, data, quantity. */
+    static String stackFields(CoopGift.Stack stack) {
+        return CoopDelimited.field(stack.type()) + '|' + CoopDelimited.field(stack.id()) + '|'
+                + CoopDelimited.field(stack.data()) + '|' + Float.toString(stack.quantity());
+    }
+
+    /** The stack in fields 1 to 4 of a tagged line. */
+    static CoopGift.Stack stackOf(List<String> f) {
+        return stackAt(f, 1, 5);
+    }
+
+    /** The stack in fields {@code from} to {@code from + 3}, the line having exactly {@code size} fields. */
+    static CoopGift.Stack stackAt(List<String> f, int from, int size) {
+        need(f, size, "stack");
+        try {
+            return new CoopGift.Stack(f.get(from), f.get(from + 1), f.get(from + 2),
+                    Float.parseFloat(f.get(from + 3)));
+        } catch (NumberFormatException ex) {
+            throw new IllegalArgumentException("bad quantity", ex);
+        }
+    }
+
+    private static void need(List<String> f, int size, String what) {
+        if (f.size() != size) {
+            throw new IllegalArgumentException("malformed " + what);
+        }
+    }
+
+    /** Skills as one nested field: each entry is "+name" (elite) or "-name". */
+    static String encodeSkills(List<Skill> skills) {
+        StringBuilder out = new StringBuilder();
+        for (Skill skill : skills) {
+            if (out.length() > 0) {
+                out.append('|');
+            }
+            out.append(CoopDelimited.field((skill.elite() ? "+" : "-") + skill.name()));
+        }
+        return out.toString();
+    }
+
+    static List<Skill> decodeSkills(String text) {
+        List<Skill> out = new ArrayList<>();
+        if (text == null || text.isEmpty()) {
+            return out;
+        }
+        for (String entry : CoopDelimited.split(text)) {
+            if (entry.length() < 2 || (entry.charAt(0) != '+' && entry.charAt(0) != '-')) {
+                throw new IllegalArgumentException("malformed skill");
+            }
+            out.add(new Skill(entry.substring(1), entry.charAt(0) == '+'));
+        }
+        return out;
     }
 
     /** The partner's last hold, when it arrived (this engine's clock), and in which session. */
@@ -127,6 +341,7 @@ public final class CoopPartnerInventory {
     private boolean rearmed = true;
     private int sentCount;
     private volatile Received received;
+    private final CoopPartnerRequests requests = new CoopPartnerRequests();
 
     public CoopPartnerInventory(Engine engine) {
         this.engine = Objects.requireNonNull(engine, "engine");
@@ -181,9 +396,12 @@ public final class CoopPartnerInventory {
             // The last session's partner is not this one's. A picture this session already
             // brought (the inbound drain runs before this tick) stays.
             Received kept = received;
-            if (kept != null && !Objects.equals(kept.sessionId(), sessionId)) {
+            boolean keptIsThisSessions = kept != null && Objects.equals(kept.sessionId(), sessionId);
+            if (!keptIsThisSessions) {
                 received = null;
             }
+            // Requests belong to one session: a new partner never sees, or answers, the old one's.
+            requests.newSession(keptIsThisSessions);
             lastSentBody = null;
             rearm();
         }
@@ -200,7 +418,7 @@ public final class CoopPartnerInventory {
         if (hold == null) {
             return null;
         }
-        String body = hold.encode();
+        String body = hold.encode() + requests.lines();
         boolean due = rearmed || !body.equals(lastSentBody)
                 || lastSentAt == Long.MIN_VALUE || nowMillis - lastSentAt >= RESEND_MILLIS;
         if (!due) {
@@ -222,7 +440,19 @@ public final class CoopPartnerInventory {
     public Hold receive(String body, long nowMillis, String sessionId) {
         Hold hold = Hold.decode(body);
         received = new Received(hold, nowMillis, sessionId);
+        requests.receive(body);
         return hold;
+    }
+
+    /** The requests both ways that ride on this picture (#84). */
+    public CoopPartnerRequests requests() {
+        return requests;
+    }
+
+    /** The live instance's requests, or null with no session pump. */
+    public static CoopPartnerRequests activeRequests() {
+        CoopPartnerInventory inventory = active;
+        return inventory == null ? null : inventory.requests;
     }
 
     /** The partner's last picture, whatever the rule says (for the bridge). */
@@ -330,5 +560,125 @@ public final class CoopPartnerInventory {
             cut[0] = left;
         }
         return out;
+    }
+
+    /**
+     * One locker ready to send: stacks rounded, at most {@link #MAX_LOCKER_STACKS} of them and
+     * {@link #MAX_LOCKER_SHIPS} ships, the rest counted. Null when nothing is left in it.
+     */
+    public static Locker prepareLocker(String marketId, String marketName, List<CoopGift.Stack> stacks,
+                                       List<String> ships) {
+        List<CoopGift.Stack> kept = new ArrayList<>();
+        int left = 0;
+        if (stacks != null) {
+            for (CoopGift.Stack stack : stacks) {
+                float q = stack == null ? 0f : rounded(stack.quantity());
+                if (q <= 0f) {
+                    continue;
+                }
+                if (kept.size() >= MAX_LOCKER_STACKS) {
+                    left++;
+                    continue;
+                }
+                kept.add(new CoopGift.Stack(stack.type(), stack.id(), stack.data(), q));
+            }
+        }
+        List<String> named = new ArrayList<>();
+        if (ships != null) {
+            for (String ship : ships) {
+                if (ship == null || ship.isBlank()) {
+                    continue;
+                }
+                if (named.size() >= MAX_LOCKER_SHIPS) {
+                    left++;
+                    continue;
+                }
+                named.add(ship);
+            }
+        }
+        if (kept.isEmpty() && named.isEmpty()) {
+            return null;
+        }
+        String name = marketName == null || marketName.isBlank() ? CoopDelimited.normalize(marketId) : marketName;
+        return new Locker(marketId, name, kept, named, left);
+    }
+
+    /** Non-empty lockers sorted by market name, at most {@link #MAX_LOCKERS}. */
+    public static List<Locker> prepareStorage(List<Locker> lockers) {
+        List<Locker> out = new ArrayList<>();
+        if (lockers != null) {
+            for (Locker locker : lockers) {
+                if (locker != null && !locker.isEmpty()) {
+                    out.add(locker);
+                }
+            }
+        }
+        out.sort((a, b) -> {
+            int byName = a.marketName().compareToIgnoreCase(b.marketName());
+            return byName != 0 ? byName : a.marketId().compareTo(b.marketId());
+        });
+        return out.size() > MAX_LOCKERS ? new ArrayList<>(out.subList(0, MAX_LOCKERS)) : out;
+    }
+
+    /** Officers sorted highest level first, then by name, at most {@link #MAX_OFFICERS}. */
+    public static List<Officer> prepareOfficers(List<Officer> officers) {
+        List<Officer> out = new ArrayList<>();
+        if (officers != null) {
+            for (Officer officer : officers) {
+                if (officer != null) {
+                    out.add(officer);
+                }
+            }
+        }
+        out.sort((a, b) -> a.level() != b.level() ? Integer.compare(b.level(), a.level())
+                : a.name().compareToIgnoreCase(b.name()));
+        return out.size() > MAX_OFFICERS ? new ArrayList<>(out.subList(0, MAX_OFFICERS)) : out;
+    }
+
+    // ---- words for storage and officers (#84) ----------------------------------------------------
+
+    /** "Jangala: 120 Supplies, 4 Heavy Mauler and 2 more; ships: Hammer (Enforcer)". */
+    public static String lockerLine(Locker locker, java.util.function.Function<CoopGift.Stack, String> names) {
+        List<CoopExchangeText.Item> items = new ArrayList<>();
+        for (CoopGift.Stack stack : locker.stacks()) {
+            String name = names == null ? null : names.apply(stack);
+            items.add(new CoopExchangeText.Item(name == null || name.isBlank() ? stack.id() : name,
+                    stack.quantity()));
+        }
+        StringBuilder out = new StringBuilder(locker.marketName()).append(": ");
+        out.append(items.isEmpty() ? "no cargo" : CoopExchangeText.describe(items));
+        if (!locker.ships().isEmpty()) {
+            out.append("; ").append(locker.ships().size() == 1 ? "1 ship: " : locker.ships().size() + " ships: ");
+            int shown = Math.min(4, locker.ships().size());
+            out.append(String.join(", ", locker.ships().subList(0, shown)));
+            if (locker.ships().size() > shown) {
+                out.append(" and ").append(locker.ships().size() - shown).append(" more");
+            }
+        }
+        if (locker.truncated() > 0) {
+            out.append(" (").append(locker.truncated()).append(" more not listed)");
+        }
+        return out.append('.').toString();
+    }
+
+    /** "Jane Doe, level 5, steady: Helmsmanship (elite), Target Analysis, Field Modulation". */
+    public static String officerLine(Officer officer) {
+        StringBuilder out = new StringBuilder(officer.name().isBlank() ? "An officer" : officer.name());
+        out.append(", level ").append(officer.level());
+        if (!officer.personality().isBlank()) {
+            out.append(", ").append(officer.personality().toLowerCase(Locale.ROOT));
+        }
+        if (officer.skills().isEmpty()) {
+            return out.append(", no skills yet.").toString();
+        }
+        out.append(": ");
+        for (int i = 0; i < officer.skills().size(); i++) {
+            Skill skill = officer.skills().get(i);
+            if (i > 0) {
+                out.append(", ");
+            }
+            out.append(skill.name()).append(skill.elite() ? " (elite)" : "");
+        }
+        return out.append('.').toString();
     }
 }

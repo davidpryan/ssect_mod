@@ -211,6 +211,15 @@ public class CoopExchangeAbility extends BaseDurationAbility {
         private static final Object LEAVE = "coop.exchange.leave";
         private static final Object VIEW_SHIPS = "coop.exchange.viewShips";
         private static final Object VIEW_CARGO = "coop.exchange.viewCargo";
+        private static final Object REQUESTS = "coop.exchange.requests";
+        private static final Object MY_REQUESTS = "coop.exchange.myRequests";
+        private static final Object WITHDRAW_ALL = "coop.exchange.withdrawAll";
+        private static final Object BACK = "coop.exchange.back";
+        /** Request options carry their request's id after one of these prefixes (#84). */
+        private static final String SEND_PREFIX = "coop.exchange.req.send:";
+        private static final String DECLINE_PREFIX = "coop.exchange.req.decline:";
+        /** How many of the partner's requests one page of options answers. */
+        private static final int REQUESTS_PER_PAGE = 6;
         private InteractionDialogAPI dialog;
 
         @Override
@@ -229,6 +238,16 @@ public class CoopExchangeAbility extends BaseDurationAbility {
             if (CoopPartnerInventory.viewOn()) {
                 dialog.getOptionPanel().addOption(CoopExchangeText.viewShipsOption(partnerName()), VIEW_SHIPS);
                 dialog.getOptionPanel().addOption(CoopExchangeText.viewCargoOption(partnerName()), VIEW_CARGO);
+                // #84: the partner's requests, and this player's own, while any are open.
+                CoopPartnerRequests requests = CoopPartnerInventory.activeRequests();
+                if (requests != null && !requests.incoming().isEmpty()) {
+                    dialog.getOptionPanel().addOption(
+                            CoopRequestText.requestsOption(partnerName(), requests.incoming().size()), REQUESTS);
+                }
+                if (requests != null && !requests.outgoing().isEmpty()) {
+                    dialog.getOptionPanel().addOption(
+                            CoopRequestText.yourRequestsOption(requests.outgoing().size()), MY_REQUESTS);
+                }
             }
             dialog.getOptionPanel().addOption("Leave", LEAVE);
             dialog.setOptionOnEscape("Leave", LEAVE);
@@ -247,6 +266,18 @@ public class CoopExchangeAbility extends BaseDurationAbility {
                     viewPartnerShips();
                 } else if (optionData == VIEW_CARGO) {
                     viewPartnerCargo();
+                } else if (optionData == REQUESTS) {
+                    showRequests();
+                } else if (optionData == MY_REQUESTS) {
+                    showMyRequests();
+                } else if (optionData == WITHDRAW_ALL) {
+                    withdrawAll();
+                } else if (optionData == BACK) {
+                    options();
+                } else if (optionData instanceof String data && data.startsWith(SEND_PREFIX)) {
+                    sendRequested(data.substring(SEND_PREFIX.length()));
+                } else if (optionData instanceof String data && data.startsWith(DECLINE_PREFIX)) {
+                    declineRequested(data.substring(DECLINE_PREFIX.length()));
                 }
             } catch (RuntimeException | LinkageError ex) {
                 CoopLog.warn(CoopExchangeAbility.class, "Coop partner exchange failed", ex);
@@ -374,6 +405,35 @@ public class CoopExchangeAbility extends BaseDurationAbility {
             dialog.getVisualPanel().showFleetInfo("Your fleet", me,
                     capitalized(CoopExchangeText.possessive(partnerName())) + " fleet", partner);
             dialog.getTextPanel().addPara(CoopExchangeText.partnerShipsShown(partnerName(), ships));
+            showSpareOfficers();
+        }
+
+        /** #84: the partner's officers with no ship, from their last picture, under the ships. */
+        private void showSpareOfficers() {
+            CoopPartnerInventory.Received view = CoopPartnerInventory.partnerView();
+            if (view == null) {
+                return;
+            }
+            List<CoopPartnerInventory.Officer> officers = view.hold().officers();
+            if (officers.isEmpty()) {
+                dialog.getTextPanel().addPara(CoopRequestText.officersNone(partnerName()));
+                return;
+            }
+            StringBuilder out = new StringBuilder(CoopRequestText.officersHeading()).append(':');
+            for (CoopPartnerInventory.Officer officer : officers) {
+                out.append("\n- ").append(CoopPartnerInventory.officerLine(officer));
+            }
+            dialog.getTextPanel().addPara(out.toString());
+        }
+
+        /** #84: the partner's storage lockers, from their last picture, beside their cargo. */
+        private void showPartnerStorage(CoopPartnerInventory.Hold hold) {
+            List<CoopPartnerInventory.Locker> lockers = hold.storage();
+            StringBuilder out = new StringBuilder(CoopRequestText.storageIntro(partnerName(), lockers.size()));
+            for (CoopPartnerInventory.Locker locker : lockers) {
+                out.append("\n- ").append(CoopPartnerInventory.lockerLine(locker, CoopPartnerInventoryLive::displayName));
+            }
+            dialog.getTextPanel().addPara(out.toString());
         }
 
         /**
@@ -386,16 +446,21 @@ public class CoopExchangeAbility extends BaseDurationAbility {
                 dialog.getTextPanel().addPara(CoopExchangeText.partnerCargoMissing(partnerName()));
                 return;
             }
+            showPartnerStorage(view.hold());
             CargoAPI copy = CoopPartnerInventoryLive.viewCargo(view.hold());
-            final String note = CoopExchangeText.partnerCargoNote(partnerName(),
+            final String note = CoopRequestText.cargoNote(partnerName(),
                     CoopPartnerInventory.summary(view.hold()),
                     CoopPartnerInventory.age(view.receivedAtMillis(), System.currentTimeMillis()));
-            dialog.showCargoPickerDialog(CoopExchangeText.partnerCargoTitle(partnerName()), "Close", "Back",
-                    true, 310f, copy, new CargoPickerListener() {
+            dialog.showCargoPickerDialog(CoopRequestText.cargoTitle(partnerName()), CoopRequestText.ASK_BUTTON,
+                    "Back", true, 310f, copy, new CargoPickerListener() {
+                        /**
+                         * A pick is a request (#84): the copy is thrown away, nothing moves here,
+                         * and the partner chooses whether to send.
+                         */
                         @Override
                         public void pickedCargo(CargoAPI picked) {
                             if (picked != null && !picked.isEmpty()) {
-                                dialog.getTextPanel().addPara(CoopExchangeText.partnerCargoNothingTaken(partnerName()));
+                                askFor(picked);
                             }
                         }
 
@@ -421,6 +486,160 @@ public class CoopExchangeAbility extends BaseDurationAbility {
                             return false;
                         }
                     });
+        }
+
+        /** Each picked stack becomes one request to the partner (#84). */
+        private void askFor(CargoAPI picked) {
+            CoopPartnerRequests requests = CoopPartnerInventory.activeRequests();
+            if (requests == null) {
+                dialog.getTextPanel().addPara(CoopRequestText.asked(List.of(), 0, partnerName()));
+                return;
+            }
+            List<CoopExchangeText.Item> items = new ArrayList<>();
+            int refused = 0;
+            for (CargoStackAPI stack : picked.getStacksCopy()) {
+                CoopGift.Stack wire = stackToWire(stack);
+                if (wire == null) {
+                    continue;
+                }
+                if (requests.ask(wire, System.currentTimeMillis()) == null) {
+                    refused++;
+                } else {
+                    items.add(new CoopExchangeText.Item(displayName(stack, wire.id()), wire.quantity()));
+                }
+            }
+            CoopLog.info(CoopExchangeAbility.class, "Coop partner request asked=" + items.size()
+                    + " refused=" + refused);
+            dialog.getTextPanel().addPara(CoopRequestText.asked(items, refused, partnerName()));
+            options();
+        }
+
+        /** The partner's open requests, each with Send and Say no (#84). */
+        private void showRequests() {
+            CoopPartnerRequests requests = CoopPartnerInventory.activeRequests();
+            List<CoopPartnerRequests.Request> open = requests == null ? List.of() : requests.incoming();
+            if (open.isEmpty()) {
+                dialog.getTextPanel().addPara(CoopRequestText.requestGone(partnerName()));
+                options();
+                return;
+            }
+            int shown = Math.min(REQUESTS_PER_PAGE, open.size());
+            dialog.getTextPanel().addPara(CoopRequestText.requestsIntro(partnerName(), open.size(), shown));
+            CargoAPI mine = Global.getSector().getPlayerFleet().getCargo();
+            dialog.getOptionPanel().clearOptions();
+            for (int i = 0; i < shown; i++) {
+                CoopPartnerRequests.Request request = open.get(i);
+                String item = CoopPartnerInventoryLive.displayName(request.stack());
+                float sendable = CoopPartnerRequests.sendable(request, inHold(mine, request.stack()));
+                // One String instance for the option and its enabled flag, whatever the panel compares by.
+                String sendKey = SEND_PREFIX + request.id();
+                dialog.getOptionPanel().addOption(
+                        CoopRequestText.sendOption(item, request.stack().quantity(), sendable), sendKey);
+                if (!(sendable > 0f)) {
+                    dialog.getOptionPanel().setEnabled(sendKey, false);
+                }
+                dialog.getOptionPanel().addOption(CoopRequestText.declineOption(item, request.stack().quantity()),
+                        DECLINE_PREFIX + request.id());
+            }
+            dialog.getOptionPanel().addOption("Back", BACK);
+            dialog.setOptionOnEscape("Back", BACK);
+        }
+
+        /** How much of one wire item this cargo holds; 0 for an item this install cannot name. */
+        private static float inHold(CargoAPI cargo, CoopGift.Stack stack) {
+            try {
+                CargoAPI.CargoItemType type = CargoAPI.CargoItemType.valueOf(stack.type());
+                return cargo.getQuantity(type, CoopPartnerInventoryLive.itemData(type, stack));
+            } catch (RuntimeException | LinkageError ex) {
+                return 0f;
+            }
+        }
+
+        /**
+         * One click sends one request through the ordinary gift path, at most once: the request is
+         * answered only after the send went through, and an answered request is never offered again.
+         */
+        private void sendRequested(String id) {
+            CoopPartnerRequests requests = CoopPartnerInventory.activeRequests();
+            final CoopPartnerRequests.Request request = requests == null ? null : requests.incoming(id);
+            if (request == null) {
+                dialog.getTextPanel().addPara(CoopRequestText.requestGone(partnerName()));
+                showRequestsOrMenu();
+                return;
+            }
+            final CampaignFleetAPI fleet = Global.getSector().getPlayerFleet();
+            String item = CoopPartnerInventoryLive.displayName(request.stack());
+            final float quantity = CoopPartnerRequests.sendable(request, inHold(fleet.getCargo(), request.stack()));
+            if (!(quantity > 0f)) {
+                dialog.getTextPanel().addPara(CoopRequestText.noneToSend(item));
+                showRequestsOrMenu();
+                return;
+            }
+            final CargoAPI.CargoItemType type = CargoAPI.CargoItemType.valueOf(request.stack().type());
+            final Object data = CoopPartnerInventoryLive.itemData(type, request.stack());
+            CoopGift.Stack wire = new CoopGift.Stack(request.stack().type(), request.stack().id(),
+                    request.stack().data(), quantity);
+            CoopGift gift = CoopGift.active();
+            boolean sent = gift != null && gift.giveCargo(List.of(wire),
+                    () -> fleet.getCargo().removeItems(type, data, quantity));
+            if (sent) {
+                requests.answer(id, CoopPartnerRequests.Outcome.SENT, quantity);
+                dialog.getTextPanel().addPara(CoopRequestText.sent(partnerName(), item, quantity));
+            } else {
+                dialog.getTextPanel().addPara(CoopRequestText.notSent());
+            }
+            CoopLog.info(CoopExchangeAbility.class, "Coop partner request " + id + " send qty=" + quantity
+                    + " sent=" + sent);
+            showRequestsOrMenu();
+        }
+
+        private void declineRequested(String id) {
+            CoopPartnerRequests requests = CoopPartnerInventory.activeRequests();
+            CoopPartnerRequests.Request request = requests == null ? null : requests.incoming(id);
+            if (request == null || !requests.answer(id, CoopPartnerRequests.Outcome.DECLINED, 0f)) {
+                dialog.getTextPanel().addPara(CoopRequestText.requestGone(partnerName()));
+            } else {
+                dialog.getTextPanel().addPara(CoopRequestText.declined(partnerName(),
+                        CoopPartnerInventoryLive.displayName(request.stack()), request.stack().quantity()));
+                CoopLog.info(CoopExchangeAbility.class, "Coop partner request " + id + " declined");
+            }
+            showRequestsOrMenu();
+        }
+
+        private void showRequestsOrMenu() {
+            CoopPartnerRequests requests = CoopPartnerInventory.activeRequests();
+            if (requests != null && !requests.incoming().isEmpty()) {
+                showRequests();
+            } else {
+                options();
+            }
+        }
+
+        /** This player's open requests, with a way to take them back (#84). */
+        private void showMyRequests() {
+            CoopPartnerRequests requests = CoopPartnerInventory.activeRequests();
+            List<CoopPartnerRequests.Request> open = requests == null ? List.of() : requests.outgoing();
+            if (open.isEmpty()) {
+                options();
+                return;
+            }
+            List<String> lines = new ArrayList<>();
+            for (CoopPartnerRequests.Request request : open) {
+                lines.add(CoopRequestText.requestLine(CoopPartnerInventoryLive.displayName(request.stack()),
+                        request.stack().quantity()));
+            }
+            dialog.getTextPanel().addPara(CoopRequestText.yourRequestsIntro(partnerName(), lines));
+            dialog.getOptionPanel().clearOptions();
+            dialog.getOptionPanel().addOption(CoopRequestText.WITHDRAW_ALL, WITHDRAW_ALL);
+            dialog.getOptionPanel().addOption("Back", BACK);
+            dialog.setOptionOnEscape("Back", BACK);
+        }
+
+        private void withdrawAll() {
+            CoopPartnerRequests requests = CoopPartnerInventory.activeRequests();
+            int n = requests == null ? 0 : requests.withdrawAll();
+            dialog.getTextPanel().addPara(CoopRequestText.withdrawn(n));
+            options();
         }
 
         private static String capitalized(String text) {

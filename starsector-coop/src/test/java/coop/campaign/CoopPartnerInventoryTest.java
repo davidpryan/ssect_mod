@@ -371,4 +371,150 @@ class CoopPartnerInventoryTest {
         assertEquals("3 minutes ago", CoopPartnerInventory.age(0L, 200_000L));
         assertEquals("just now", CoopPartnerInventory.age(10_000L, 0L), "a clock step back is not negative");
     }
+
+    // ---- storage and spare officers (#84) ----------------------------------------------------------
+
+    private static CoopPartnerInventory.Hold holdWithStorageAndOfficers() {
+        CoopPartnerInventory.Locker jangala = CoopPartnerInventory.prepareLocker("jangala", "Jangala",
+                List.of(new CoopGift.Stack("RESOURCES", "supplies", "", 120.4f),
+                        new CoopGift.Stack("SPECIAL", "industry_bp", "orbital|works", 1f)),
+                List.of("ISS Hammer (Enforcer-class)"));
+        CoopPartnerInventory.Locker corvus = CoopPartnerInventory.prepareLocker("corvus_abandoned_station",
+                "Abandoned Terraforming Platform", List.of(), List.of("Pipe | Dream (Kite)"));
+        CoopPartnerInventory.Officer jane = new CoopPartnerInventory.Officer("Jane Doe", 5, "Steady",
+                List.of(new CoopPartnerInventory.Skill("Helmsmanship", true),
+                        new CoopPartnerInventory.Skill("Target Analysis", false)));
+        CoopPartnerInventory.Officer bare = new CoopPartnerInventory.Officer("New | Hire", 1, "", List.of());
+        return new CoopPartnerInventory.Hold(25_000L, 300, 1_200, 600, 260, 400,
+                typicalHold().localHold().stacks(), 0,
+                CoopPartnerInventory.prepareStorage(List.of(jangala, corvus)),
+                CoopPartnerInventory.prepareOfficers(List.of(bare, jane)));
+    }
+
+    @Test
+    void storageAndSpareOfficersRoundTrip() {
+        CoopPartnerInventory.Hold hold = holdWithStorageAndOfficers();
+        CoopPartnerInventory.Hold back = CoopPartnerInventory.Hold.decode(hold.encode());
+        assertEquals(hold, back);
+        assertEquals(2, back.storage().size());
+        assertEquals("Abandoned Terraforming Platform", back.storage().get(0).marketName(), "sorted by name");
+        assertEquals("Pipe | Dream (Kite)", back.storage().get(0).ships().get(0));
+        assertEquals(120f, back.storage().get(1).stacks().get(0).quantity(), "locker stacks are rounded too");
+        assertEquals("orbital|works", back.storage().get(1).stacks().get(1).data());
+        assertEquals("Jane Doe", back.officers().get(0).name(), "highest level first");
+        assertTrue(back.officers().get(0).skills().get(0).elite());
+        assertEquals("New | Hire", back.officers().get(1).name());
+        assertTrue(back.officers().get(1).skills().isEmpty());
+    }
+
+    @Test
+    void aFirstFormatBodyStillReads() {
+        String v1 = "INV1|5|1|10|5|1|5|0\nRESOURCES|food||10.0";
+        CoopPartnerInventory.Hold back = CoopPartnerInventory.Hold.decode(v1);
+        assertEquals(10f, back.commodity("food"));
+        assertTrue(back.storage().isEmpty());
+        assertTrue(back.officers().isEmpty());
+    }
+
+    @Test
+    void aSecondFormatBodyWithBrokenLinesIsRefused() {
+        assertThrows(IllegalArgumentException.class,
+                () -> CoopPartnerInventory.Hold.decode("INV2|1|0|0|0|0|0|0\nl|RESOURCES|food||1.0"),
+                "a locker stack before its locker");
+        assertThrows(IllegalArgumentException.class,
+                () -> CoopPartnerInventory.Hold.decode("INV2|1|0|0|0|0|0|0\nO|Jane|five|Steady|"));
+        assertThrows(IllegalArgumentException.class,
+                () -> CoopPartnerInventory.Hold.decode("INV2|1|0|0|0|0|0|0\nO|Jane|5|Steady|Helmsmanship"),
+                "a skill without its elite mark");
+        assertThrows(IllegalArgumentException.class,
+                () -> CoopPartnerInventory.Hold.decode("INV2|1|0|0|0|0|0|0\nC|RESOURCES|food|1.0"));
+    }
+
+    @Test
+    void aLaterBuildsLineIsSkipped() {
+        CoopPartnerInventory.Hold back = CoopPartnerInventory.Hold.decode(
+                "INV2|1|0|0|0|0|0|0\nC|RESOURCES|food||3.0\nZ|something|new");
+        assertEquals(3f, back.commodity("food"));
+    }
+
+    @Test
+    void anEmptyLockerIsLeftOutAndABigOneIsCut() {
+        assertNull(CoopPartnerInventory.prepareLocker("m", "M",
+                List.of(new CoopGift.Stack("RESOURCES", "dust", "", 0.2f)), List.of(" ")));
+        List<CoopGift.Stack> many = new ArrayList<>();
+        for (int i = 0; i < CoopPartnerInventory.MAX_LOCKER_STACKS + 3; i++) {
+            many.add(new CoopGift.Stack("WEAPONS", "w" + i, "", 1f));
+        }
+        List<String> ships = new ArrayList<>();
+        for (int i = 0; i < CoopPartnerInventory.MAX_LOCKER_SHIPS + 2; i++) {
+            ships.add("Ship " + i);
+        }
+        CoopPartnerInventory.Locker locker = CoopPartnerInventory.prepareLocker("m", "", many, ships);
+        assertEquals(CoopPartnerInventory.MAX_LOCKER_STACKS, locker.stacks().size());
+        assertEquals(CoopPartnerInventory.MAX_LOCKER_SHIPS, locker.ships().size());
+        assertEquals(5, locker.truncated());
+        assertEquals("m", locker.marketName(), "no name: the id stands in");
+    }
+
+    @Test
+    void storageAndOfficersAreCapped() {
+        List<CoopPartnerInventory.Locker> lockers = new ArrayList<>();
+        for (int i = 0; i < CoopPartnerInventory.MAX_LOCKERS + 4; i++) {
+            lockers.add(CoopPartnerInventory.prepareLocker("m" + i, String.format("Market %02d", i),
+                    List.of(new CoopGift.Stack("RESOURCES", "food", "", 1f)), List.of()));
+        }
+        lockers.add(null);
+        List<CoopPartnerInventory.Locker> kept = CoopPartnerInventory.prepareStorage(lockers);
+        assertEquals(CoopPartnerInventory.MAX_LOCKERS, kept.size());
+        assertEquals("Market 00", kept.get(0).marketName());
+
+        List<CoopPartnerInventory.Officer> officers = new ArrayList<>();
+        for (int i = 0; i < CoopPartnerInventory.MAX_OFFICERS + 4; i++) {
+            officers.add(new CoopPartnerInventory.Officer("Officer " + i, i % 7, "Steady", List.of()));
+        }
+        List<CoopPartnerInventory.Officer> sorted = CoopPartnerInventory.prepareOfficers(officers);
+        assertEquals(CoopPartnerInventory.MAX_OFFICERS, sorted.size());
+        assertEquals(6, sorted.get(0).level());
+    }
+
+    @Test
+    void aNewLockerOrOfficerIsAChangeAndGoesOut() {
+        final CoopPartnerInventory.Hold[] now = {typicalHold().localHold()};
+        CoopPartnerInventory inventory = new CoopPartnerInventory(new CoopPartnerInventory.Engine() {
+            @Override
+            public boolean ruleOn() {
+                return true;
+            }
+
+            @Override
+            public CoopPartnerInventory.Hold localHold() {
+                return now[0];
+            }
+        });
+        assertNotNull(inventory.tick(0L, SESSION));
+        assertNull(inventory.tick(CoopPartnerInventory.POLL_MILLIS, SESSION));
+        now[0] = holdWithStorageAndOfficers();
+        String body = inventory.tick(2 * CoopPartnerInventory.POLL_MILLIS, SESSION);
+        assertNotNull(body);
+        assertEquals(2, CoopPartnerInventory.Hold.decode(body).storage().size());
+    }
+
+    @Test
+    void lockerAndOfficerLinesReadForAPerson() {
+        CoopPartnerInventory.Hold hold = holdWithStorageAndOfficers();
+        assertEquals("Jangala: 120 Supplies and 1 Orbital Works; 1 ship: ISS Hammer (Enforcer-class).",
+                CoopPartnerInventory.lockerLine(hold.storage().get(1),
+                        stack -> stack.id().equals("supplies") ? "Supplies" : "Orbital Works"));
+        assertEquals("Abandoned Terraforming Platform: no cargo; 1 ship: Pipe | Dream (Kite).",
+                CoopPartnerInventory.lockerLine(hold.storage().get(0), null));
+        assertEquals("Jane Doe, level 5, steady: Helmsmanship (elite), Target Analysis.",
+                CoopPartnerInventory.officerLine(hold.officers().get(0)));
+        assertEquals("New | Hire, level 1, no skills yet.",
+                CoopPartnerInventory.officerLine(hold.officers().get(1)));
+        CoopPartnerInventory.Locker cut = new CoopPartnerInventory.Locker("x", "X",
+                List.of(new CoopGift.Stack("RESOURCES", "food", "", 2f)),
+                List.of("A", "B", "C", "D", "E", "F"), 3);
+        assertEquals("X: 2 food; 6 ships: A, B, C, D and 2 more (3 more not listed).",
+                CoopPartnerInventory.lockerLine(cut, stack -> null));
+    }
 }

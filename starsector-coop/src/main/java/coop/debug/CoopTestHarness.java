@@ -244,6 +244,9 @@ public final class CoopTestHarness {
         out.put("viewOn", coop.campaign.CoopPartnerInventory.viewOn());
         out.put("sent", inventory.sentCount());
         out.put("lastSentAgeMs", inventory.sentCount() == 0 ? -1L : nowMillis - inventory.lastSentAt());
+        // #84: open requests both ways.
+        out.put("requestsOut", inventory.requests().outgoing().size());
+        out.put("requestsIn", inventory.requests().incoming().size());
         coop.campaign.CoopPartnerInventory.Received received = inventory.received();
         if (received == null) {
             out.put("partner", JSONObject.NULL);
@@ -267,6 +270,17 @@ public final class CoopTestHarness {
             ids.put(hold.stacks().get(i).id());
         }
         partner.put("ids", ids);
+        // #84: the partner's storage lockers (market ids) and spare officers (names).
+        org.json.JSONArray lockers = new org.json.JSONArray();
+        for (coop.campaign.CoopPartnerInventory.Locker locker : hold.storage()) {
+            lockers.put(locker.marketId());
+        }
+        partner.put("storage", lockers);
+        org.json.JSONArray officers = new org.json.JSONArray();
+        for (coop.campaign.CoopPartnerInventory.Officer officer : hold.officers()) {
+            officers.put(officer.name());
+        }
+        partner.put("spareOfficers", officers);
         out.put("partner", partner);
         return out;
     }
