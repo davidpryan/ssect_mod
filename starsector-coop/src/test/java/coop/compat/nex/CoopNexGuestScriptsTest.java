@@ -71,6 +71,33 @@ class CoopNexGuestScriptsTest {
     }
 
     @Test
+    void covertOpsManagerKeepsItsEventListenerForTheGuestsAgentSalaries() {
+        // Its only campaign-event override is reportEconomyTick, which charges agent salaries.
+        CoopNexGuestScripts.Removal removal = CoopNexGuestScripts.REMOVED.get("exerelin.campaign.CovertOpsManager");
+        assertTrue(removal.script());
+        assertFalse(removal.listeners());
+        assertFalse(removal.campaignEvents());
+        assertEquals("exerelin_covertWarfareManager",
+                CoopNexGuestScripts.KEPT_LISTENERS.get("exerelin.campaign.CovertOpsManager"));
+    }
+
+    @Test
+    void aKeptListenerAnEarlierBuildRemovedIsRegisteredAgainOnce() {
+        com.fs.starfarer.api.campaign.CampaignEventListener manager =
+                new com.fs.starfarer.api.campaign.BaseCampaignEventListener(false) {
+                };
+        java.util.Map<String, Object> data = new java.util.HashMap<>();
+        data.put("exerelin_covertWarfareManager", manager);
+        java.util.List<com.fs.starfarer.api.campaign.CampaignEventListener> listeners = new java.util.ArrayList<>();
+
+        assertEquals(1, CoopNexCompat.restoreKeptListeners(data, listeners, listeners::add));
+        assertEquals(java.util.List.of(manager), listeners);
+        assertEquals(0, CoopNexCompat.restoreKeptListeners(data, listeners, listeners::add), "never twice");
+        assertEquals(0, CoopNexCompat.restoreKeptListeners(new java.util.HashMap<>(), listeners, listeners::add),
+                "nothing without Nexerelin's manager");
+    }
+
+    @Test
     void simpleNameHandlesPackagesAndNestedClasses() {
         assertEquals("SectorManager", CoopNexGuestScripts.simpleName("exerelin.campaign.SectorManager"));
         assertEquals("Inner", CoopNexGuestScripts.simpleName("a.b.Outer$Inner"));
