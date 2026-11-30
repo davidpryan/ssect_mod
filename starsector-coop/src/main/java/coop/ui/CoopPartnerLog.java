@@ -114,6 +114,19 @@ public final class CoopPartnerLog {
     public static List<Event> diff(CoopPartnerStatus before, CoopPartnerStatus after,
                                    CoopPartnerStatus.Activity lastActivity, String myLocationId,
                                    boolean myInSystem) {
+        return diff(before, after, lastActivity, "", "", myLocationId, myInSystem);
+    }
+
+    /**
+     * {@link #diff(CoopPartnerStatus, CoopPartnerStatus, CoopPartnerStatus.Activity, String, boolean)}
+     * with what a battle that just ended was against and how it went, for its log line.
+     *
+     * @param lastBattleEnemy the enemy the partner was fighting while the battle ran, or ""
+     * @param battleOutcome   the bridge's worded outcome ("won the battle"), or "" when unknown
+     */
+    public static List<Event> diff(CoopPartnerStatus before, CoopPartnerStatus after,
+                                   CoopPartnerStatus.Activity lastActivity, String lastBattleEnemy,
+                                   String battleOutcome, String myLocationId, boolean myInSystem) {
         List<Event> out = new ArrayList<>();
         if (after == null) {
             return out;
@@ -141,13 +154,30 @@ public final class CoopPartnerLog {
             out.add(new Event(Kind.BATTLE_STARTED, after.activityDetail().isEmpty()
                     ? "Started a battle" : "Started a battle with " + after.activityDetail(), ""));
         } else if (was == CoopPartnerStatus.Activity.IN_BATTLE && now != CoopPartnerStatus.Activity.IN_BATTLE) {
-            out.add(new Event(Kind.BATTLE_ENDED, "Battle over", ""));
+            out.add(new Event(Kind.BATTLE_ENDED, battleEndedLine(lastBattleEnemy, battleOutcome), ""));
         }
         if (now == CoopPartnerStatus.Activity.IN_DIALOG && was != CoopPartnerStatus.Activity.IN_DIALOG
                 && !after.activityDetail().isEmpty()) {
             out.add(new Event(Kind.VISITED, "Visited " + after.activityDetail(), ""));
         }
         return out;
+    }
+
+    /**
+     * "Won the battle with Pirate Raiders", "Lost the battle with ..", "Disengaged from ..",
+     * "Battle with Pirate Raiders over", or "Battle over" when neither is known.
+     */
+    static String battleEndedLine(String enemy, String outcome) {
+        String foe = enemy == null ? "" : enemy.trim();
+        String how = outcome == null ? "" : outcome.trim();
+        if (how.isEmpty()) {
+            return foe.isEmpty() ? "Battle over" : "Battle with " + foe + " over";
+        }
+        String phrase = Character.toUpperCase(how.charAt(0)) + how.substring(1);
+        if (foe.isEmpty()) {
+            return phrase;
+        }
+        return phrase + ("disengaged".equals(how) ? " from " : " with ") + foe;
     }
 
     private static String placeWord(CoopPartnerStatus status) {

@@ -228,6 +228,11 @@ public final class CoopBattleBridge {
     private String remoteBattleId = "";
     /** The other player's enemy as BATTLE_BEGIN named it; read only while {@link #remoteBattleActive}. */
     private String remoteBattleEnemy = "";
+    /**
+     * The partner's last ended battle as the feed banner words it ("won the battle"), kept for the
+     * Coop Partner log; "" while a battle runs, after the silence rule gave up on one, or before any.
+     */
+    private String lastRemoteBattleOutcome = "";
     /** Host {@code coopFleetId}s the partner reported fighting, from its {@code BATTLE_BEGIN}. */
     private final List<String> remoteBattleNpcFleetIds = new ArrayList<>();
     /** Issue #51: the friendly host fleets on the partner's side, from {@code BATTLE_BEGIN}'s allyFleetIds. */
@@ -577,6 +582,7 @@ public final class CoopBattleBridge {
         List<String> concluded = List.copyOf(remoteBattleNpcFleetIds);
         expiredRemoteBattleId = battleId == null ? "" : battleId;
         expiredRemoteBattleEnemy = remoteBattleEnemy;
+        lastRemoteBattleOutcome = "";
         expiredRemoteBattleNpcFleetIds.clear();
         expiredRemoteBattleNpcFleetIds.addAll(concluded);
         remoteBattleNpcFleetIds.clear();
@@ -672,6 +678,15 @@ public final class CoopBattleBridge {
         return remoteBattleActive ? remoteBattleEnemy : "";
     }
 
+    /**
+     * How the other player's last battle ended, worded as the feed banner says it ("won the battle",
+     * "lost the battle", "disengaged", "finished the battle"), or "" while one runs, when the silence
+     * rule ended it, or before any. Read by the Coop Partner log when the battle drops off.
+     */
+    public String lastRemoteBattleOutcome() {
+        return remoteBattleActive ? "" : lastRemoteBattleOutcome;
+    }
+
     /** The newest snapshot of the other player's battle, or null. */
     public CoopBattleStatus remoteStatus() {
         return remoteStatus;
@@ -707,6 +722,7 @@ public final class CoopBattleBridge {
         remoteBattleSignalAtMillis = clock.getAsLong();
         remoteBattleId = battleId;
         remoteBattleEnemy = enemy == null ? "" : enemy;
+        lastRemoteBattleOutcome = "";
         clearExpiredRemoteBattle();
         remoteBattleNpcFleetIds.clear();
         remoteBattleNpcFleetIds.addAll(
@@ -783,6 +799,7 @@ public final class CoopBattleBridge {
         String outcome = payload.requiredString("outcome");
         // The survivor line rides on the last status that arrived — no new message fields.
         queueBanner(battleEndBanner(partnerName(), outcome, survivorSummary(remoteStatus)));
+        lastRemoteBattleOutcome = outcomePhrase(outcome);
         if (!remoteBattleActive) {
             // The end of a battle the silence rule had given up on: its fleets still need the end.
             restoreExpiredRemoteBattle(battleId);
@@ -1639,6 +1656,7 @@ public final class CoopBattleBridge {
         engageDialogFleetName = "";
         engageDialogBecameBattle = false;
         restoreCustomsShield(sector);
+        lastRemoteBattleOutcome = "";
         if (remoteBattleActive) {
             remoteBattleActive = false;
             remoteBattleSignalAtMillis = 0L;

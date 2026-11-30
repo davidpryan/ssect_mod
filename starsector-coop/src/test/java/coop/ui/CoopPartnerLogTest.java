@@ -98,6 +98,37 @@ class CoopPartnerLogTest {
     }
 
     @Test
+    void aBattleEndSaysWhoItWasAgainstAndHowItWent() {
+        CoopPartnerStatus here = in("corvus", "Corvus", false);
+        List<CoopPartnerLog.Event> won = CoopPartnerLog.diff(here, here, BATTLE, "Pirate Raiders",
+                "won the battle", "corvus", true);
+        assertEquals(1, won.size());
+        assertEquals(CoopPartnerLog.Kind.BATTLE_ENDED, won.get(0).kind());
+        assertEquals("Won the battle with Pirate Raiders", won.get(0).line());
+        assertEquals("", won.get(0).feedLine(), "the bridge's banner already tells the feed");
+
+        assertEquals("Lost the battle with Pirate Raiders",
+                CoopPartnerLog.diff(here, here, BATTLE, "Pirate Raiders", "lost the battle", "corvus", true)
+                        .get(0).line());
+        assertEquals("Disengaged from Pirate Raiders",
+                CoopPartnerLog.diff(here, here, BATTLE, "Pirate Raiders", "disengaged", "corvus", true)
+                        .get(0).line());
+    }
+
+    @Test
+    void aBattleEndWithoutAnOutcomeOrEnemyFallsBack() {
+        assertEquals("Battle with Pirate Raiders over", CoopPartnerLog.battleEndedLine("Pirate Raiders", ""));
+        assertEquals("Battle over", CoopPartnerLog.battleEndedLine("", ""));
+        assertEquals("Battle over", CoopPartnerLog.battleEndedLine(null, null));
+        assertEquals("Won the battle", CoopPartnerLog.battleEndedLine("", "won the battle"));
+        assertEquals("Finished the battle with Pirate Raiders",
+                CoopPartnerLog.battleEndedLine(" Pirate Raiders ", "finished the battle"));
+        // The five-argument form is the old one: no enemy, no outcome.
+        CoopPartnerStatus here = in("corvus", "Corvus", false);
+        assertEquals("Battle over", CoopPartnerLog.diff(here, here, BATTLE, "corvus", true).get(0).line());
+    }
+
+    @Test
     void openingADialogIsAVisit() {
         CoopPartnerStatus here = in("corvus", "Corvus", false);
         List<CoopPartnerLog.Event> visit = CoopPartnerLog.diff(here,
