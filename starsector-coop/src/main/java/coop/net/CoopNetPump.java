@@ -802,6 +802,8 @@ public class CoopNetPump implements EveryFrameScript {
     private boolean npcReplicationStreaming;
     /** Link-scoped twin of {@link #npcReplicationStreaming}: true exactly while the link is up. */
     private boolean npcLinkStreaming;
+    /** Edge memory for the partner-battle stream hold's log lines (#87). */
+    private boolean stateStreamsHeldForPartnerBattle;
     private boolean baseReplicationStreaming;
     private boolean slipstreamReplicationStreaming;
     private boolean wreckReplicationStreaming;
@@ -1099,6 +1101,7 @@ public class CoopNetPump implements EveryFrameScript {
         this.campaignReplicator.setStatsSink(new StatsSink());
         this.npcFleetReplicator = new CoopNpcFleetReplicator(service, sessionState, clockMillis,
                 streamClock, this::sendStateDatagram);
+        this.npcFleetReplicator.setMotionHold(this::holdStateStreamsForPartnerBattle);
         // Phase 32 addition A: the base authority is the only writer of the hidden-base market-id
         // table and the replicator the only reader, so they share the replicator's instance.
         this.baseAuthority = new CoopBaseAuthority(service, sessionState, clockMillis,
@@ -1228,6 +1231,10 @@ public class CoopNetPump implements EveryFrameScript {
     /** Test-only read of the NPC fleet replicator, e.g. to observe the guest presence pass. */
     CoopNpcFleetReplicator npcFleetReplicatorForTest() {
         return npcFleetReplicator;
+    }
+
+    CoopBattleBridge battleBridgeForTest() {
+        return battleBridge;
     }
 
     /** Test read: pre-drop messages applied after a grace window opened; see {@link #survivesTheDropEdge}. */
@@ -7596,8 +7603,32 @@ public class CoopNetPump implements EveryFrameScript {
         }
     }
 
+    /**
+     * Whether the UDP state streams ({@code FLEET_SNAPSHOT} and the host's {@code NPC_FLEET_MOTION})
+     * are held because the partner is in a battle of its own (#87). Its campaign pump is stopped for
+     * the whole battle, and our campaign sits in the shared combat pause, so all we would send is the
+     * same frozen sample ten times a second: datagrams that queue unread in the partner's socket (or
+     * on TCP under the UDP fallback) and land in one stale burst on its first frame back, where the
+     * jitter estimate reads them as a spike. The service's idle {@code UDP_PROBE} keeps the NAT
+     * mapping and the partner's UDP-silence clock fed meanwhile, and the streams resume on the frame
+     * {@code BATTLE_END} arrives (or the battle bridge's silence rule gives the battle up).
+     */
+    boolean holdStateStreamsForPartnerBattle() {
+        boolean hold = battleBridge.isRemoteBattleActive();
+        if (hold != stateStreamsHeldForPartnerBattle) {
+            stateStreamsHeldForPartnerBattle = hold;
+            CoopLog.info(CoopNetPump.class, hold
+                    ? "Coop holding the state streams while the partner is in a battle"
+                    : "Coop resumed the state streams: the partner's battle is over");
+        }
+        return hold;
+    }
+
     private void maybeSendFleetSnapshot() {
         if (!shouldStreamFleet()) {
+            return;
+        }
+        if (holdStateStreamsForPartnerBattle()) {
             return;
         }
         if (!fleetSnapshotCadence.shouldSend(streamClock.gameTimeMillis(),
