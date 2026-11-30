@@ -4639,18 +4639,23 @@ public class CoopNetPump implements EveryFrameScript {
         // Credit red-team P1-1: past this edge peerProvenForOutbound() goes true again and
         // expectedSessionToken is already null, so both gates that were holding a queued CREDITS_GRANT
         // for the reconnect are down. The next socket to attach would be written a grant belonging to
-        // a session that no longer exists. Drop them here instead; each one is refunded to the sender.
-        int refundedGrants = service.discardOutboundCreditsGrants();
+        // a session that no longer exists. Drop them here instead.
+        //
         // 0.1.1: and the same edge for reliable messages that DID reach a socket but were never
-        // acknowledged. There is no session left to replay them into, so the grants among them are
-        // refunded through the same listener (which writes its own line and feed entry per refund)
-        // and the rest - returned here - is written off loudly, because a MARKET_TXN that never
-        // landed is a divergence the two saves now carry.
-        java.util.Map<CoopMessages.Type, Integer> lost =
-                service.drainUnackedReliable("session-end");
-        if (refundedGrants > 0) {
-            CoopLog.warn(CoopNetPump.class, "Coop dropped " + refundedGrants
-                    + " undelivered credit grant(s) with the session; they were returned to the sender");
+        // acknowledged. There is no session left to replay them into, so the grants among them go
+        // the same way and the rest - returned here - is written off loudly, because a MARKET_TXN
+        // that never landed is a divergence the two saves now carry.
+        //
+        // #120: "the same way" is per kind, not "returned to the sender": a gift or a forwarded
+        // payout is refunded, a shared-wallet change is kept for the next session, a whole-balance
+        // sync is dropped. The settlement decides, logs each kind and writes one feed line.
+        campaignReplicator.beginGrantSettlement();
+        java.util.Map<CoopMessages.Type, Integer> lost;
+        try {
+            service.discardOutboundCreditsGrants();
+            lost = service.drainUnackedReliable("session-end");
+        } finally {
+            campaignReplicator.finishGrantSettlement(sessionState.remoteName());
         }
         int lostActions = CoopNetService.totalOf(lost);
         if (lostActions > 0) {

@@ -716,24 +716,36 @@ public final class CoopSharedTreasury {
         }
     }
 
-    /** The transport threw a treasury grant away; send it again under the same id later. */
-    public void onDiscarded(String ledgerId, String cause) {
+    /**
+     * The transport threw a grant of this counter away; send it again under the same id later.
+     *
+     * <p>#120: a session end is no exception. A change that never reached the partner is still owed
+     * to the shared value, and the next session is where it can land: this side keeps it, the
+     * receiver's ledger dedup makes a redelivery of one it did apply free, and the host's balance
+     * sync at the start of the next session corrects anything a reload on either side undid.
+     *
+     * @return true when the grant is kept to re-send (a change, the first-session seed or merge);
+     *         false for a whole-value sync or raise, which the next interval replaces anyway, and
+     *         for an id this side did not send
+     */
+    public boolean onDiscarded(String ledgerId, String cause) {
         if (ledgerId != null && ledgerId.equals(seedLedgerId)) {
             seedToSend = true; // same id again; the receiver's dedup makes a late duplicate safe
-            return;
+            return true;
         }
         if (ledgerId != null && ledgerId.equals(mergeLedgerId)) {
             mergeToSend = true; // same id: the host's dedup and its merge flag make a repeat safe
-            return;
+            return true;
         }
         if (ledgerId == null || !outstanding.containsKey(ledgerId)) {
-            return;
+            return false;
         }
         if (!retry.contains(ledgerId)) {
             retry.add(ledgerId);
         }
         CoopLog.warn(CoopSharedTreasury.class, "Coop " + label + " delta discarded ledger=" + ledgerId
                 + " cause=" + cause + "; will re-send under the same id");
+        return true;
     }
 
     /** Policy off or session over: forget the observed baseline so a later enable starts fresh. */

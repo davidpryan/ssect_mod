@@ -424,12 +424,35 @@ public final class CoopCreditTransfer implements coop.net.CoopOutboundDiscardLis
      *         already refunded it, or the wallet refused the write
      */
     public boolean refund(String ledgerId, int amount, String cause) {
+        return refund(ledgerId, amount, cause, true) == Refund.RETURNED;
+    }
+
+    /** What a refund did with one undelivered grant; see {@link #refundQuietly}. */
+    public enum Refund {
+        /** The amount is back in this side's wallet. */
+        RETURNED,
+        /** This side sent it, but the wallet could not be written: the amount is still owed. */
+        FAILED,
+        /** Not this side's grant, already refunded, or an impossible amount: nothing moved. */
+        IGNORED
+    }
+
+    /**
+     * {@link #refund} without its feed line (#120). A session end can drop several grants at once,
+     * and one line per grant buried the one thing the player needs to know; the session-end
+     * settlement ({@link CoopGrantSettlement}) writes a single line for all of them instead.
+     */
+    public Refund refundQuietly(String ledgerId, int amount, String cause) {
+        return refund(ledgerId, amount, cause, false);
+    }
+
+    private Refund refund(String ledgerId, int amount, String cause, boolean announce) {
         String id = coop.util.CoopText.requireText(ledgerId, "ledgerId");
         String site = cause == null || cause.isBlank() ? "unknown" : cause.trim();
         if (amount <= 0 || amount > MAX_AMOUNT) {
             CoopLog.warn(CoopCreditTransfer.class, "Coop refused to refund an impossible amount="
                     + amount + " ledger=" + id + " cause=" + site);
-            return false;
+            return Refund.IGNORED;
         }
         if (!sent.contains(id)) {
             // Either this engine never sent it (a mirrored or replayed frame) or it has already been
@@ -437,7 +460,7 @@ public final class CoopCreditTransfer implements coop.net.CoopOutboundDiscardLis
             CoopLog.info(CoopCreditTransfer.class, "Coop credits refund skipped ledger=" + id
                     + " amount=" + amount + " cause=" + site
                     + "; this engine did not send it or it was already refunded");
-            return false;
+            return Refund.IGNORED;
         }
         if (id.equals(sendingLedgerId)) {
             sendingDiscarded = true;
@@ -447,16 +470,28 @@ public final class CoopCreditTransfer implements coop.net.CoopOutboundDiscardLis
             // notification for the same id is the one chance left to pay it back.
             CoopLog.warn(CoopCreditTransfer.class, "Coop credits refund FAILED amount=" + amount
                     + " ledger=" + id + " cause=" + site + ": the wallet could not be written");
-            return false;
+            return Refund.FAILED;
         }
         sent.remove(id);
         CoopLog.warn(CoopCreditTransfer.class, "Coop credits refunded amount=" + amount
                 + " ledger=" + id + " cause=" + site);
-        String line = "Your " + format(amount) + " credits to " + partnerLabel()
-                + " could not be delivered and were returned.";
-        engine.feed(line);
+        if (announce) {
+            String line = "Your " + format(amount) + " credits to " + partnerLabel()
+                    + " could not be delivered and were returned.";
+            engine.feed(line);
+            noteIntel(line);
+        }
+        return Refund.RETURNED;
+    }
+
+    /** One line in both feeds, for {@link CoopGrantSettlement}'s summary. */
+    void announce(String line) {
+        try {
+            engine.feed(line);
+        } catch (RuntimeException | LinkageError ex) {
+            CoopLog.warn(CoopCreditTransfer.class, "Coop could not post a credit line to the feed", ex);
+        }
         noteIntel(line);
-        return true;
     }
 
     /** Whether this engine still considers a grant it sent to be in flight. Tests and the bridge. */

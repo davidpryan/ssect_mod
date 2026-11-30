@@ -120,6 +120,77 @@ class CoopCampaignReplicatorCreditsTest {
                 engine.feed.toString());
     }
 
+    /**
+     * #120: at a session end the replicator's discard listener settles each grant by its kind. The
+     * gift is returned to the sender, the shared-wallet change is kept for the next session rather
+     * than "returned to the sender" (nobody was debited for it), and the player reads one line.
+     */
+    @Test
+    void aSessionEndSettlesEachGrantByItsKindWithOneFeedLine() {
+        RecordingNetService service = new RecordingNetService(CoopConnectionRole.HOST);
+        CoopCampaignReplicator replicator =
+                new CoopCampaignReplicator(service, activeHostSession(), () -> 1L);
+        FakeCreditEngine engine = new FakeCreditEngine(60_000L);
+        CoopCreditTransfer transfer = replicator.replaceCreditTransferEngineForTest(engine);
+        CoopSharedTreasuryTest.Wallet pot = new CoopSharedTreasuryTest.Wallet(5_000L, true);
+        CoopSharedTreasury treasury = replicator.replaceTreasuryEngineForTest(pot);
+        treasury.tick(); // baseline
+        assertEquals(CoopCreditTransfer.Result.SENT, transfer.send(50_000));
+        pot.credits += 1_000L;
+        treasury.tick();
+        java.util.List<CoopMessages.Message> grants = service.sent.stream()
+                .filter(message -> message.type() == CoopMessages.Type.CREDITS_GRANT).toList();
+        assertEquals(2, grants.size());
+        engine.feed.clear();
+
+        replicator.beginGrantSettlement();
+        for (CoopMessages.Message grant : grants) {
+            service.reportOutboundDiscardForTest(grant, "session-end");
+        }
+        CoopGrantSettlement settled = replicator.finishGrantSettlement("Guest");
+
+        assertEquals(2, settled.total());
+        assertEquals(60_000L, engine.credits, "the gift came back");
+        assertEquals(6_000L, pot.credits, "the wallet change is not undone");
+        assertEquals(1, settled.walletChangesKept());
+        assertEquals(1, engine.feed.size(), engine.feed.toString());
+        assertTrue(engine.feed.get(0).contains("50,000 credits went back to your wallet"), engine.feed.toString());
+        assertTrue(engine.feed.get(0).contains("A shared-wallet change (+1,000 credits)"), engine.feed.toString());
+
+        // Outside a settlement the listener is what it always was: one refund line per grant.
+        assertEquals(CoopCreditTransfer.Result.SENT, transfer.send(1_000));
+        service.reportOutboundDiscardForTest(service.lastOfType(CoopMessages.Type.CREDITS_GRANT), "queue-cap");
+        assertTrue(engine.feed.get(engine.feed.size() - 1).contains("were returned"), engine.feed.toString());
+    }
+
+    /**
+     * #120: while a reconnect grace holds credit grants, the shared wallet keeps its change instead of
+     * queueing a grant behind the gate, and sends it once the gate opens.
+     */
+    @Test
+    void theSharedWalletQueuesNothingWhileAReconnectGraceHoldsGrants() {
+        RecordingNetService service = new RecordingNetService(CoopConnectionRole.HOST);
+        CoopCampaignReplicator replicator =
+                new CoopCampaignReplicator(service, activeHostSession(), () -> 1L);
+        CoopSharedTreasuryTest.Wallet pot = new CoopSharedTreasuryTest.Wallet(5_000L, true);
+        CoopSharedTreasury treasury = replicator.replaceTreasuryEngineForTest(pot);
+        treasury.tick();
+        service.setOutboundWriteGate(type -> type == CoopMessages.Type.SESSION_RESUME_REQUEST);
+
+        org.junit.jupiter.api.Assertions.assertFalse(treasury.sendSync(),
+                "no balance sync queued to arrive stale after the resume");
+        pot.credits += 1_000L;
+        treasury.tick();
+        org.junit.jupiter.api.Assertions.assertNull(service.lastOfType(CoopMessages.Type.CREDITS_GRANT));
+
+        service.setOutboundWriteGate(null);
+        treasury.tick();
+        CoopMessages.CreditsGrant sent =
+                CoopMessages.parseCreditsGrant(service.lastOfType(CoopMessages.Type.CREDITS_GRANT));
+        assertEquals(1_000, sent.amount());
+        assertTrue(sent.reason().startsWith("treasury:in"), sent.reason());
+    }
+
     /** Credit red-team P2-3: an arrival is on the intel page too, not only the campaign feed. */
     @Test
     void anAppliedGrantIsRecordedOnTheSessionIntelFeed() {
