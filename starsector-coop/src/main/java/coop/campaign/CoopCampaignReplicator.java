@@ -317,6 +317,9 @@ public final class CoopCampaignReplicator
             new CoopStorageUnlockSync(CoopStorageUnlockSync.liveEngine());
     private final CoopCommissionSync commissionSync =
             new CoopCommissionSync(CoopCommissionSync.liveEngine());
+    /** #81: story-quest outcomes (allowed memory keys), both ways, host-authoritative. */
+    private final CoopStoryOutcomeSync storyOutcomes =
+            new CoopStoryOutcomeSync(CoopStoryOutcomeSync.liveEngine());
     /** Guest backstop: a commission the guest's own engine started (a Nexerelin faction start). */
     private final CoopGuestCommissionGuard guestCommissionGuard =
             new CoopGuestCommissionGuard(CoopGuestCommissionGuard.liveEngine());
@@ -800,6 +803,7 @@ public final class CoopCampaignReplicator
         commissionSync.clearMirrored();
         commissionSync.reset();
         guestCommissionGuard.reset();
+        storyOutcomes.reset();
         lastBarPoolPollMillis = 0L;
         barPoolCapture.reset();
         barPoolInjector.reset();
@@ -5648,6 +5652,19 @@ public final class CoopCampaignReplicator
                         && npcMarketSync.admitGuestOwner(delta.entityId(), delta.newStateJson()))) {
             return;
         }
+        // #81: the host takes a guest's story change only when it still holds the value the guest
+        // changed it from. Ahead of the ledger, like the checks above, so a refused or parked change
+        // leaves no trace there.
+        boolean storyRebroadcast = true;
+        if (isHost() && delta.kind() == CoopWorldDelta.Kind.STORY_FLAG) {
+            CoopStoryOutcomeSync.Decision decision = admitGuestStoryChange(delta);
+            if (decision != CoopStoryOutcomeSync.Decision.APPLIED
+                    && decision != CoopStoryOutcomeSync.Decision.ALREADY) {
+                return;
+            }
+            // The guest already holds what it reported; an ALREADY needs no echo.
+            storyRebroadcast = decision == CoopStoryOutcomeSync.Decision.APPLIED;
+        }
         boolean firstApply = worldLedger.apply(delta);
         if (firstApply && delta.consumed()) {
             // Phase 21 stats. Dedup guarantee: worldLedger.apply() returns true exactly once per
@@ -5670,7 +5687,7 @@ public final class CoopCampaignReplicator
         trackedSalvageables.remove(delta.entityId());
         // Host integrates the guest report into authoritative state and rebroadcasts so both clients
         // converge; idempotency on the ledger means the echo is a no-op on the originator.
-        if (isHost() && isActive()) {
+        if (isHost() && isActive() && storyRebroadcast) {
             send(CoopMessages.worldDelta(session.sessionId(), service.nextSeq(), now(),
                     delta.entityId(), delta.kind().name(), delta.consumed(),
                     delta.newStateJson(), delta.actingPlayerId()));
@@ -5728,6 +5745,19 @@ public final class CoopCampaignReplicator
                 // itself and is flagged under the host's id; onMarketIdMapped moves that flag the
                 // moment CoopBaseAuthority pairs the base.
                 storageUnlockSync.applyRemote(marketIds.toLocal(delta.entityId()));
+                return;
+            }
+            case STORY_FLAG -> {
+                // The host decided in handleWorldDelta, before the ledger; only the guest writes here.
+                if (!isHost()) {
+                    CoopStoryOutcomes.Change change = CoopStoryOutcomes.Change.decode(
+                            delta.entityId(), delta.newStateJson());
+                    if (storyOutcomes.receive(change, false)
+                            == CoopStoryOutcomeSync.Decision.REFUSED) {
+                        CoopLog.warn(CoopCampaignReplicator.class, "Coop refused STORY_FLAG entity="
+                                + delta.entityId() + ": not a shared story outcome");
+                    }
+                }
                 return;
             }
             case COMMISSION -> {
@@ -6465,6 +6495,7 @@ public final class CoopCampaignReplicator
         stateTracker.reset();
         storageUnlockSync.reset();
         commissionSync.reset();
+        storyOutcomes.reset();
         nexActions.rearm();
         supportFleets.rearm();
         if (CoopNexCompat.enabled() && isActive()) {
@@ -6537,6 +6568,64 @@ public final class CoopCampaignReplicator
                                 + localSuffix(unlocked, wireUnlocked));
             }
         }
+    }
+
+    /**
+     * #81: story-quest outcomes. Both roles poll, because either player plays the quests; baselines
+     * and the host's answers go past the ledger, live changes through it.
+     */
+    private void tickStoryOutcomes() {
+        try {
+            for (CoopStoryOutcomeSync.Send send : storyOutcomes.poll(now(), isHost())) {
+                CoopStoryOutcomes.Change change = send.change();
+                if (send.force()) {
+                    emitWorldDeltaBaseline(CoopWorldDelta.Kind.STORY_FLAG, change.entityId(),
+                            change.payload());
+                } else if (emitWorldDelta(CoopWorldDelta.Kind.STORY_FLAG, change.entityId(),
+                        change.payload())) {
+                    CoopLog.info(CoopCampaignReplicator.class, "Coop captured STORY_FLAG " + change);
+                }
+            }
+        } catch (RuntimeException | LinkageError ex) {
+            CoopLog.warn(CoopCampaignReplicator.class, "Story-outcome poll failed", ex);
+        }
+    }
+
+    /**
+     * Host: decides a guest's story change, writing it when it is taken and answering with the
+     * host's value when it is not.
+     */
+    private CoopStoryOutcomeSync.Decision admitGuestStoryChange(CoopWorldDelta delta) {
+        CoopStoryOutcomes.Change change = CoopStoryOutcomes.Change.decode(delta.entityId(),
+                delta.newStateJson());
+        CoopStoryOutcomeSync.Decision decision;
+        replayGuard.begin();
+        try {
+            decision = storyOutcomes.receive(change, true);
+        } catch (RuntimeException | LinkageError ex) {
+            CoopLog.warn(CoopCampaignReplicator.class, "Failed to apply STORY_FLAG", ex);
+            return CoopStoryOutcomeSync.Decision.REFUSED;
+        } finally {
+            replayGuard.end();
+        }
+        switch (decision) {
+            case REFUSED -> CoopLog.warn(CoopCampaignReplicator.class, "Coop refused STORY_FLAG entity="
+                    + delta.entityId() + " from " + delta.actingPlayerId()
+                    + ": not a shared story outcome");
+            case CONFLICT -> {
+                CoopStoryOutcomes.Change answer = storyOutcomes.answer(change);
+                CoopLog.info(CoopCampaignReplicator.class, "Coop kept the host's STORY_FLAG "
+                        + answer + " over the guest's " + change);
+                if (isActive()) {
+                    emitWorldDeltaBaseline(CoopWorldDelta.Kind.STORY_FLAG, answer.entityId(),
+                            answer.payload());
+                }
+            }
+            default -> {
+                // APPLIED / ALREADY continue through the ledger; PARKED waits for the mission here.
+            }
+        }
+        return decision;
     }
 
     /**
@@ -6659,6 +6748,7 @@ public final class CoopCampaignReplicator
         // the player's fleet parked in hyperspace, and the salvage scan below returns early there.
         tickStorageUnlock();
         tickCommission();
+        tickStoryOutcomes();
         tickNexActions();
         tickSupportFleets();
         long nowMillis = now();
