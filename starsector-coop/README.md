@@ -5,7 +5,7 @@ the same markets, and manage colonies together. The host runs the world; the gue
 Your ships, cargo, credits, officers, and skills stay yours.
 
 <p>
-  <a href="https://github.com/AyoKeito/starsector-coop/releases">Releases</a> &nbsp;·&nbsp;
+  <a href="https://github.com/whryan/ssect_mod/releases">Releases</a> &nbsp;·&nbsp;
   <a href="#quick-start">Quick start</a> &nbsp;·&nbsp;
   <a href="docs/player/LIMITATIONS.md">Known limitations</a> &nbsp;·&nbsp;
   <a href="CHANGELOG.md">Changelog</a>
@@ -114,7 +114,7 @@ Read [what is and is not shared](docs/player/LIMITATIONS.md) before committing t
 **Collect reports before relaunching the game**, which rewrites `starsector.log`.
 
 On both PCs, open **Logs → Save a bug report** in the co-op launcher. Then
-[open an issue](https://github.com/AyoKeito/starsector-coop/issues/new/choose) with both report ZIPs,
+[open an issue](https://github.com/whryan/ssect_mod/issues/new/choose) with both report ZIPs,
 what each player was doing, and any `[COOP-DOCTOR]` line from the session-ending dialog or
 `report.txt` inside the ZIP.
 

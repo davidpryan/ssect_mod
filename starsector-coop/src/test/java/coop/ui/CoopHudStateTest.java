@@ -158,6 +158,14 @@ class CoopHudStateTest {
     }
 
     @Test
+    void displayHolderOnTheGuestNamesTheHostsStall() {
+        assertEquals("host saving",
+                CoopHudState.displayHolder(CoopHudState.HOLDER_HOST_SAVING, CoopConnectionRole.GUEST));
+        assertEquals("host's Simulator battle",
+                CoopHudState.displayHolder(CoopHudState.HOLDER_HOST_SIMULATOR, CoopConnectionRole.GUEST));
+    }
+
+    @Test
     void displayHolderMapsNobodyToTheEmptyString() {
         assertEquals("", CoopHudState.displayHolder(null, CoopConnectionRole.HOST));
         assertEquals("", CoopHudState.displayHolder("", CoopConnectionRole.GUEST));

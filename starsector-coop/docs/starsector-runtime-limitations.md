@@ -324,7 +324,7 @@ Station fleets are never mirrored, so each game fights the station it generated.
 
 ### Trade consequences run only on the engine that made the trade
 
-Smuggling suspicion, the odds a patrol scans you, learning a blueprint from a sale, and the price impact of a large trade all run on the trading player's engine against that player's cargo and rep. Since Phase 32 the black market and military submarket contents are shared, but the consequences are not: two players at the same black market can read different suspicion strings. The cargo moves; the consequences do not.
+Smuggling suspicion, the odds a patrol scans you, learning a blueprint from a sale, and the player's own "recently sold here" price penalty (`PlayerTradeDataForSubmarket`) all run on the trading player's engine against that player's cargo and rep. Since Phase 32 the black market and military submarket contents are shared, but these consequences are not: two players at the same black market can read different suspicion strings. The market's own commodity price does follow both players' trades: each commodity line adds vanilla's trade mod on the other game too (`CoopTradeImpact`, fork issue #11).
 
 ### NPC war entries on the guest are copies
 
@@ -365,7 +365,10 @@ screen, the pump falls back to a shared pause until the screen closes and logs `
 advance under`; without that the guest, told the world is running, would run ahead of a host that
 is not advancing, and the clock reconciler never rewinds. The guest's own engine under its own
 interaction dialog (a jump point) keeps vanilla's pause, so the guest falls behind for those
-seconds and the reconciler catches it up. Live checks PM1 to PM4 in `ARCHON_TRACK.md`.
+seconds and the reconciler catches it up. A host save or refit Simulator battle stops the host's
+campaign without a pause edge (the campaign pump does not run then); the host's `STALL_NOTICE`
+holds the guest's clock until the host's next `TIME_SNAPSHOT` (`coop.time.CoopHostStallHold`, fork
+#10). Live checks PM1 to PM4 and HS1 to HS3 in `ARCHON_TRACK.md`.
 
 ### Listen in reads a dialog off its widgets
 

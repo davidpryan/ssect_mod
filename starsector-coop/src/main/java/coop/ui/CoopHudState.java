@@ -132,6 +132,14 @@ public record CoopHudState(String roleBadge,
      */
     public static final String HOLDER_RECONNECT = "reconnect";
 
+    /**
+     * Raw holder token, guest only (fork issue #10): the host announced a save and its clock is
+     * not advancing, so the guest's waits for its next snapshot. Never on the wire.
+     */
+    public static final String HOLDER_HOST_SAVING = "host saving";
+    /** Raw holder token, guest only (fork issue #10): the host is in a refit Simulator battle. */
+    public static final String HOLDER_HOST_SIMULATOR = "host simulator";
+
     /** Transport wording: the state stream is on UDP, which is the normal case. */
     public static final String TRANSPORT_UDP = "udp";
     /** Transport wording: UDP is blocked and the state stream is wrapped in TCP. */
@@ -171,6 +179,8 @@ public record CoopHudState(String roleBadge,
      *   <tr><td>guest screen</td><td>guest's screen</td><td>your screen</td></tr>
      *   <tr><td>host screen</td><td>your screen</td><td>host's screen</td></tr>
      *   <tr><td>combat</td><td>combat</td><td>combat</td></tr>
+     *   <tr><td>host saving</td><td>-</td><td>host saving</td></tr>
+     *   <tr><td>host simulator</td><td>-</td><td>host's Simulator battle</td></tr>
      * </table>
      *
      * <p>A null/blank raw holder maps to {@code ""} (nobody). An unrecognised token is passed
@@ -202,6 +212,7 @@ public record CoopHudState(String roleBadge,
                 case HOLDER_GUEST -> "you";
                 case HOLDER_GUEST_SCREEN -> "your screen";
                 case HOLDER_HOST_SCREEN -> "host's screen";
+                case HOLDER_HOST_SIMULATOR -> "host's Simulator battle";
                 default -> raw;
             };
         }

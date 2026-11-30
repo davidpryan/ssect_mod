@@ -47,7 +47,17 @@ public final class JoinBattleDialog implements InteractionDialogPlugin, CoopDism
 
     /** The battle view's line once the ship this player flew is lost. */
     static String viewLostLine(String shipName) {
-        return shipName + " was lost. Esc goes back to the list to pick another ship.";
+        return viewLostLine(shipName, false);
+    }
+
+    /** Issue #6: the same line for a ship that retreated off the map. */
+    static String viewLostLine(String shipName, boolean retreated) {
+        return shipName + (retreated ? " retreated" : " was lost") + ". Esc goes back to the list to pick another ship.";
+    }
+
+    /** The list page's note once the ship this player flew is gone. */
+    static String lostNote(String shipName, boolean retreated) {
+        return shipName + (retreated ? " retreated" : " was lost") + ". Pick another ship to keep fighting.";
     }
     static final String TEXT_STREAM = "Watch and fly";
     static final float REDRAW_SECONDS = 1.5f;
@@ -133,7 +143,7 @@ public final class JoinBattleDialog implements InteractionDialogPlugin, CoopDism
         page = model.flying().isEmpty() ? Page.PICK : Page.FLYING;
         String lost = model.takeLostShipName();
         if (!lost.isEmpty()) {
-            note = lost + " was lost. Pick another ship to keep fighting.";
+            note = lostNote(lost, model.lostShipRetreated());
         }
         render();
     }
@@ -203,11 +213,12 @@ public final class JoinBattleDialog implements InteractionDialogPlugin, CoopDism
                     String flying = model.flying();
                     if (flying.isEmpty()) {
                         String lost = model.takeLostShipName();
-                        note = lost.isEmpty() ? "You are not flying a ship now." : lost + " was lost. Pick another ship to keep fighting.";
+                        boolean retreated = model.lostShipRetreated();
+                        note = lost.isEmpty() ? "You are not flying a ship now." : lostNote(lost, retreated);
                         page = Page.PICK;
                         JointBattleViewPanel open = view.isOpen() ? view.panel() : null;
                         if (open != null) {
-                            open.setNoShipHint(lost.isEmpty() ? VIEW_NO_SHIP : viewLostLine(lost));
+                            open.setNoShipHint(lost.isEmpty() ? VIEW_NO_SHIP : viewLostLine(lost, retreated));
                         }
                         render();
                     } else if (!flying.equals(drawnFlying)) {

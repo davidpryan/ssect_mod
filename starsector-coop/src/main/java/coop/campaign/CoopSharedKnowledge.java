@@ -33,7 +33,8 @@ import coop.config.CoopOptionsRegistry;
  *   <li>{@code coop.sharedFleetDoctrine}: the doctrine screen's fleet composition, quality, ship
  *   size and aggression for the player faction's own fleets. Latest edit wins.</li>
  *   <li>{@code coop.sharedContacts}: developed contacts. A contact either player develops becomes a
- *   contact of the other, at the same market. Priority and suspension stay each player's own.</li>
+ *   contact of the other, at the same market, with its contact types and its relationship (the
+ *   guest takes the host's relationship). Priority and suspension stay each player's own.</li>
  * </ul>
  *
  * <p><b>Why one whole-state message.</b> Every part is a value that only grows (sets, a counter) or
@@ -161,7 +162,15 @@ public final class CoopSharedKnowledge {
      */
     public record Contact(String personId, String marketId, String firstName, String lastName,
                           String gender, String portrait, String factionId, String rankId,
-                          String postId, String importance) {
+                          String postId, String importance, String tags, float rel) {
+        /** A contact with no tags and no known relationship (an older sender's line). */
+        public Contact(String personId, String marketId, String firstName, String lastName,
+                       String gender, String portrait, String factionId, String rankId,
+                       String postId, String importance) {
+            this(personId, marketId, firstName, lastName, gender, portrait, factionId, rankId, postId,
+                    importance, "", Float.NaN);
+        }
+
         public Contact {
             personId = text(personId);
             marketId = text(marketId);
@@ -173,6 +182,43 @@ public final class CoopSharedKnowledge {
             rankId = text(rankId);
             postId = text(postId);
             importance = text(importance);
+            tags = text(tags);
+            rel = Float.isFinite(rel) ? Math.max(-1f, Math.min(1f, rel)) : Float.NaN;
+        }
+
+        /** Whether the sender said what the relationship is; an older build's line does not. */
+        public boolean hasRel() {
+            return !Float.isNaN(rel);
+        }
+
+        /** The person's tags, in the order sent (sorted by the sender). */
+        public List<String> tagList() {
+            List<String> out = new ArrayList<>();
+            for (String tag : tags.split(",")) {
+                if (!tag.isBlank()) {
+                    out.add(tag.trim());
+                }
+            }
+            return out;
+        }
+
+        /** Tags in the wire form: sorted, comma-joined, with no empty or comma-bearing tag. */
+        public static String joinTags(java.util.Collection<String> tags) {
+            if (tags == null || tags.isEmpty()) {
+                return "";
+            }
+            TreeSet<String> sorted = new TreeSet<>();
+            for (String tag : tags) {
+                if (tag != null && !tag.isBlank() && tag.indexOf(',') < 0) {
+                    sorted.add(tag.trim());
+                }
+            }
+            return String.join(",", sorted);
+        }
+
+        /** The same contact with the relationship rounded the way it travels, for comparisons. */
+        static float wireRel(float rel) {
+            return Float.isNaN(rel) ? Float.NaN : Math.round(rel * 1000f) / 1000f;
         }
 
         /** The name as the feed line says it. */
@@ -183,9 +229,10 @@ public final class CoopSharedKnowledge {
 
         List<String> fields() {
             return List.of(personId, marketId, firstName, lastName, gender, portrait, factionId,
-                    rankId, postId, importance);
+                    rankId, postId, importance, tags, hasRel() ? Float.toString(wireRel(rel)) : "");
         }
 
+        /** Fields every build sends; {@code tags} and {@code rel} follow them since #7. */
         static final int FIELD_COUNT = 10;
     }
 
@@ -295,8 +342,17 @@ public final class CoopSharedKnowledge {
                         }
                         case "C" -> {
                             if (f.size() >= 1 + Contact.FIELD_COUNT && !f.get(1).isEmpty() && !f.get(2).isEmpty()) {
+                                String tags = f.size() > 11 ? f.get(11) : "";
+                                float rel = Float.NaN;
+                                if (f.size() > 12 && !f.get(12).isBlank()) {
+                                    try {
+                                        rel = Float.parseFloat(f.get(12).trim());
+                                    } catch (NumberFormatException ex) {
+                                        rel = Float.NaN;
+                                    }
+                                }
                                 contacts.put(f.get(1), new Contact(f.get(1), f.get(2), f.get(3), f.get(4),
-                                        f.get(5), f.get(6), f.get(7), f.get(8), f.get(9), f.get(10)));
+                                        f.get(5), f.get(6), f.get(7), f.get(8), f.get(9), f.get(10), tags, rel));
                             }
                         }
                         default -> {
@@ -389,7 +445,10 @@ public final class CoopSharedKnowledge {
 
         void applyDoctrine(Doctrine doctrine);
 
-        /** The local developed contacts (not potential, not lost), keyed by person id. */
+        /**
+         * The local developed contacts (not potential, not lost), keyed by the id both games use for
+         * the person: the partner's id for a copy matched by name, else the person's own (#7).
+         */
         Map<String, Contact> developedContacts();
 
         /**
@@ -399,6 +458,14 @@ public final class CoopSharedKnowledge {
          * @return true when a contact was added or a potential one developed
          */
         boolean addContact(Contact contact);
+
+        /**
+         * Brings a contact both games hold in line with the partner's (#7): adds {@code addTags} to
+         * the person and, unless {@code rel} is NaN, sets the relationship to it.
+         *
+         * @param personId the id the contact is listed under in {@link #developedContacts()}
+         */
+        void updateContact(String personId, List<String> addTags, float rel);
 
         /** A value from the save's persistent data, or null. */
         String stored(String key);
@@ -570,8 +637,13 @@ public final class CoopSharedKnowledge {
         if (engine.ruleOn(CoopOptionsRegistry.SHARED_CONTACTS) && !partner.contacts().isEmpty()) {
             Map<String, Contact> mine = engine.developedContacts();
             for (Contact contact : partner.contacts().values()) {
-                if (!mine.containsKey(contact.personId()) && engine.addContact(contact)) {
-                    contacts.add(contact.displayName());
+                Contact local = mine.get(contact.personId());
+                if (local == null) {
+                    if (engine.addContact(contact)) {
+                        contacts.add(contact.displayName());
+                    }
+                } else {
+                    updateContact(local, contact);
                 }
             }
         }
@@ -581,6 +653,28 @@ public final class CoopSharedKnowledge {
             engine.notice(line);
         }
         return applied;
+    }
+
+    /**
+     * A contact both games hold (#7): the contact types either game gave the person are added here
+     * (a union, never removed), and the guest takes the host's relationship, because the host is
+     * the authority for person reputation ({@code REP_DELTA}) and a delta sent before this game had
+     * the person was lost.
+     */
+    private void updateContact(Contact local, Contact partner) {
+        List<String> missing = new ArrayList<>();
+        Set<String> have = new LinkedHashSet<>(local.tagList());
+        for (String tag : partner.tagList()) {
+            if (!have.contains(tag)) {
+                missing.add(tag);
+            }
+        }
+        boolean takeRel = !engine.isHost() && partner.hasRel()
+                && (!local.hasRel() || Math.abs(Contact.wireRel(local.rel()) - Contact.wireRel(partner.rel())) > 0.0005f);
+        if (missing.isEmpty() && !takeRel) {
+            return;
+        }
+        engine.updateContact(partner.personId(), missing, takeRel ? partner.rel() : Float.NaN);
     }
 
     /** The partner's last state, or null before the first one this load; for the bridge. */
