@@ -1797,3 +1797,16 @@ Partner left: what the dialog says about saves (fork issue #12). All PL checks a
 | --- | --- | --- |
 | PL1 | In a session, the guest quits to the main menu | the host's dialog reads `The guest left the game.`, then `Starsector does not save when a game quits. The guest's newest save is the last co-op save ...` and `You can keep playing alone, but what you do from now on is not in the guest's save. ...`; no `nothing was lost` |
 | PL2 | In a session, the host quits to the main menu | the guest's dialog reads `The host left the game.`, `The host's newest save is the last co-op save ...` and `The host's game is the campaign, so this game cannot carry the session on alone. ...` |
+
+The partner's own fleet as the other player sees it (fork audit S4, 2026-11-29). Compiled and
+unit-tested against the RC9 game jars; not yet run in a game. All PF checks are **not run**.
+
+| # | Check | Pass looks like |
+| --- | --- | --- |
+| PF1 | With `coop.partnerInventory` on, refit a ship's weapons; the partner quits their game, relaunches, loads and rejoins (resume or new session); within 10 s the partner opens Partner Exchange, View partner's ships (fork #4) | the refitted ship shows your weapons, not the stock variant; your log has `Coop FLEET_REFIT sent` within a few seconds of the rejoin, not a minute later |
+Update check and support link (fork issue #3). All LK checks are **not run**.
+
+| # | Check | Pass looks like |
+| --- | --- | --- |
+| LK1 | Refuse a session on purpose (for example a guest with a different seed), then press `Open support thread` on the dialog | the browser opens `https://github.com/whryan/ssect_mod/issues`; the dialog stays up |
+| LK2 | Windows: open the Coop Launcher while `whryan/ssect_mod` has no release | the install check reads `Update check: unavailable (no release published yet)`, never an upstream `Update available` |

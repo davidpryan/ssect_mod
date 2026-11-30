@@ -320,11 +320,13 @@ refused with `COOP-MODS`. A new release means both of you update before the next
 
 The launcher checks at start and puts the answer in the install-check panel: `Update available:
 <version>`, `Up to date: <version>`, or `Update check: unavailable` with the reason. It is one request
-to GitHub's releases API and it never blocks the window. In the Archon build (github.com/whryan/ssect_mod)
-that check still reads the upstream starsector-coop releases, so an `Update available` there is not a
-build of this one: installing it removes the Archon features. For the same reason this build lists no
-file in `data/config/version/version_files.csv`, so Version Checker and LunaLib do not offer upstream
-releases; `coop.version` stays for the release packager.
+to GitHub's releases API and it never blocks the window. In the Archon build it reads the Archon
+repository's releases (github.com/whryan/ssect_mod), never the upstream starsector-coop ones: an
+upstream release is not this build, and installing it would remove the Archon features. The Archon
+repository has published no release yet, so the row reads `Update check: unavailable (no release
+published yet)`; that is expected. This build also lists no file in
+`data/config/version/version_files.csv`, so Version Checker and LunaLib stay quiet; `coop.version`
+stays for the release packager.
 
 The launcher checks GitHub's latest stable release. A preview marked **Pre-release** is outside that
 check; use its release page and install its packaged ZIP manually on both PCs.

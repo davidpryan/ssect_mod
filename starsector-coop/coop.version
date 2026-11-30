@@ -4,11 +4,13 @@
     # and from its parser, src/org/lazywizard/versionchecker/UpdateInfo.java (VersionFile ctor).
     # Whole-line and end-of-line "#" comments are stripped before parsing, so they are legal here.
     #
-    # This file is listed in data/config/version/version_files.csv. Version Checker reads that CSV
-    # (merged across mods, column "version file") and loads each path it names.
+    # Version Checker reads data/config/version/version_files.csv (merged across mods, column
+    # "version file") and loads each path it names. This build lists nothing there on purpose, so
+    # Version Checker and LunaLib stay quiet until the Archon repository (whryan/ssect_mod) publishes
+    # releases; the URLs below already point at it, and the release packager reads this file.
 
     # Where the online copy of this file lives. Must be the raw file, not a redirect page.
-    "masterVersionFile":"https://raw.githubusercontent.com/openmans/starsector-coop/main/coop.version",
+    "masterVersionFile":"https://raw.githubusercontent.com/whryan/ssect_mod/main/starsector-coop/coop.version",
 
     # Displayed in-game. Matches "name" in mod_info.json.
     "modName":"Starsector Coop V1",
@@ -26,6 +28,6 @@
     },
 
     # Optional, read by LunaLib's bundled version checker UI.
-    "directDownloadURL":"https://github.com/AyoKeito/starsector-coop/releases/latest",
-    "changelogURL":"https://raw.githubusercontent.com/AyoKeito/starsector-coop/main/CHANGELOG.md"
+    "directDownloadURL":"https://github.com/whryan/ssect_mod/releases",
+    "changelogURL":"https://raw.githubusercontent.com/whryan/ssect_mod/main/starsector-coop/CHANGELOG.md"
 }
