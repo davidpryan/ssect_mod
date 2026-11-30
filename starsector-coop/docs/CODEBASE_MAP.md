@@ -207,6 +207,7 @@ Owns: every wire type, since the enum lives here.
 - `CoopPartnerTravel` (pure) / `CoopTravelVisuals` - fork #8: the tick's optional `T` field names the
   sender's running Sustained Burn, Emergency Burn, Go Dark and Sensor Burst; the partner's mirror
   redraws their engine view shifts every frame and shows vanilla's floating label as one switches on.
+  Follow Partner rides it too (#72), for the partner line's `following you` (`CoopPartnerSignals.travel`).
 - `CoopFleetMirror`, `CoopGuestMirrorHandle`, `CoopPresenceIndicator`, `CoopMirrorTags` - the
   partner's fleet as a local AI fleet, always visible, tagged so nothing mistakes it for real.
   Phase 33: the player mirror also carries an ally *posture* (`applyPlayerMirrorPosture`, from the
