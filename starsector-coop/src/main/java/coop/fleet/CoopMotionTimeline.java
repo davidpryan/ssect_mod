@@ -8,7 +8,7 @@ package coop.fleet;
  * Phase 11 shared clock rather than any RTT estimate (no RTT/2 anywhere; see the research banner).
  *
  * <p>Drift between the cursor and its target is absorbed by <em>time-scaling with a dead zone</em>,
- * never positional blending: inside ±one send interval ({@link #deadZoneSeconds()}) the timescale is exactly 1 (Mirror's
+ * never positional blending: inside ±half a send interval ({@link #deadZoneSeconds()}) the timescale is exactly 1 (Mirror's
  * documented anti-ping-pong guard), outside it the cursor runs 2% fast or 4% slow at the band's edge,
  * and faster or slower in proportion to how far past the edge the drift is, up to
  * {@link #MAX_CATCHUP_TIMESCALE} and down to {@link #MIN_SLOWDOWN_TIMESCALE} (see the 2026-11-28 note
@@ -51,6 +51,10 @@ package coop.fleet;
  * EMA and the correction never overshoot into the opposite path: the loop is overdamped. Drift just
  * past the band still gets exactly the old 2% and 4%, and inside the band nothing changed.
  *
+ * <p><b>The target is a ramp between samples (#87).</b> See {@link #target()}: it runs on from the
+ * newest stamp at the fitted stream rate, for at most one send interval, instead of standing still
+ * until the next sample lands. The dead zone shrank to half an interval with it.
+ *
  * <p>Pure math, no engine types; the pump owns one per remote peer (exactly one in v1).
  */
 public final class CoopMotionTimeline {
@@ -71,13 +75,23 @@ public final class CoopMotionTimeline {
     /** Upper clamp: past half a second the mirror is visibly behind the world it is drawn into. */
     public static final double MAX_DELAY_SECONDS = 0.500;
     /**
-     * ±1 send interval around the target where the timescale is exactly 1, at most this much. The
-     * band is one interval of the peer's stream ({@link #setSampleIntervalSeconds}), so the 20 Hz
-     * tier gets a 50 ms band: a 100 ms band around a 110 ms delay would let the cursor sit most of
-     * the buffer ahead of where it should be and run the mirrors dry. At 10 Hz and 5 Hz it stays
-     * 100 ms, exactly as before the top tier was enabled.
+     * ±half a send interval around the target where the timescale is exactly 1, at most this much.
+     * The band follows the peer's stream ({@link #setSampleIntervalSeconds}): 50 ms at 10 Hz and
+     * 5 Hz, 25 ms at the 20 Hz top tier.
+     *
+     * <p>It was ±one whole interval (100 ms at 10 Hz) while the target was the staircase
+     * {@code latest - delay}: the band had to swallow that staircase's own one-interval sawtooth.
+     * The target is a ramp now ({@link #target()}, #87), so the sawtooth is gone and a full-interval
+     * band only let the cursor rest up to an interval off where the delay puts it. Measured in a
+     * 60 fps sim after a delay step: at 10 Hz the cursor used to settle 0.107 s further behind the
+     * delay (catching up) or 0.05 s ahead of it (catching down); with the ramp and this band, 0.031 s
+     * and 0.016 s, and across 5/10/20 Hz with 0-100 ms jitter never more than 0.04 s either way.
+     * Against the ramp the old band would have let the cursor rest within 2 ms of the newest stamp,
+     * which is why the two changes go together.
      */
-    static final double DEAD_ZONE_SECONDS = 0.100;
+    static final double DEAD_ZONE_SECONDS = 0.050;
+    /** The send interval assumed until the pump reports the peer's tier: the 10 Hz default. */
+    static final double DEFAULT_SAMPLE_INTERVAL_SECONDS = 0.100;
     /** The timescale just past the dead zone's leading edge (the cursor is behind its target). */
     static final double CATCHUP_TIMESCALE = 1.02;
     /** The timescale just past the dead zone's trailing edge (the cursor is ahead of its target). */
@@ -116,6 +130,10 @@ public final class CoopMotionTimeline {
     private double delaySeconds = DELAY_SECONDS;
     private double deadZoneSeconds = DEAD_ZONE_SECONDS;
     private double latestSampleTime = Double.NaN;
+    /** {@link #localSeconds} when {@link #latestSampleTime} last rose; anchors the smooth target. */
+    private double localAtLatestSample;
+    /** The peer's send interval: how far past the newest stamp the target may run (#87). */
+    private double sampleIntervalSeconds = DEFAULT_SAMPLE_INTERVAL_SECONDS;
     private double cursor = Double.NaN;
     private double driftEma;
     private double lastTimescale = 1.0;
@@ -154,12 +172,14 @@ public final class CoopMotionTimeline {
     }
 
     /**
-     * The peer's send interval, which sizes the dead zone: one interval, capped at
-     * {@link #DEAD_ZONE_SECONDS}. A non-positive or NaN value is ignored.
+     * The peer's send interval, which sizes the dead zone (half an interval, capped at
+     * {@link #DEAD_ZONE_SECONDS}) and caps how far the target runs past the newest stamp. A
+     * non-positive or NaN value is ignored.
      */
     public void setSampleIntervalSeconds(double seconds) {
         if (seconds > 0.0) {
-            deadZoneSeconds = Math.min(DEAD_ZONE_SECONDS, seconds);
+            deadZoneSeconds = Math.min(DEAD_ZONE_SECONDS, 0.5 * seconds);
+            sampleIntervalSeconds = seconds;
         }
     }
 
@@ -173,6 +193,24 @@ public final class CoopMotionTimeline {
         if (Double.isNaN(latestSampleTime) || sampleTimeSeconds > latestSampleTime) {
             latestSampleTime = sampleTimeSeconds;
         }
+    }
+
+    /**
+     * The point the cursor steers toward: one delay behind the sender's estimated <em>current</em>
+     * stamp, not behind its newest received one (#87). The newest stamp only moves when a sample
+     * lands, so a target of {@code latest - delay} is a staircase that drops a full send interval
+     * behind between samples. The drift EMA averages that sawtooth, so the cursor settled about half
+     * an interval behind where the delay put it, and the ±one-interval dead zone then hid up to
+     * another interval on top (measured at 10 Hz: 0.107 s of extra lag after a catch-up, beyond the
+     * 0.2 s delay). Advancing the target from the newest stamp at the fitted stream rate makes it a
+     * ramp between samples. The run past the newest stamp is capped at one send interval, so a
+     * starved stream stops the target one interval later than before and never walks it off into
+     * motion nobody has sent; the cursor's own starvation bound below is unchanged. NaN until the
+     * first sample. Package-private for tests.
+     */
+    double target() {
+        double sinceSample = Math.max(0.0, localSeconds - localAtLatestSample);
+        return latestSampleTime + Math.min(sinceSample * streamRate, sampleIntervalSeconds) - delaySeconds;
     }
 
     /**
@@ -190,14 +228,21 @@ public final class CoopMotionTimeline {
         }
         if (Double.isNaN(lastPointStamp) || latestSampleTime > lastPointStamp) {
             notePoint(latestSampleTime);
+            // A stamp counts as received on the frame that first sees it, after that frame's dt:
+            // the sample landed somewhere inside the frame, and counting the whole frame as time
+            // since it put the cursor a frame ahead (the 60 fps sim ran dry at 20 Hz that way).
+            localAtLatestSample = localSeconds;
         }
-        double target = latestSampleTime - delaySeconds;
+        double target = target();
         if (Double.isNaN(cursor)) {
             cursor = target;
             driftEma = 0.0;
             return cursor;
         }
-        double drift = target - cursor;
+        // Against where this frame's dt carries the cursor at the stream's pace, not where the last
+        // frame left it: the target already includes this frame's dt, so comparing it with the old
+        // cursor read one frame of drift into every sample (#87). The band used to hide that.
+        double drift = target - (cursor + Math.max(0.0, gameDtSeconds) * streamRate);
         if (drift > RESEAT_SECONDS) {
             cursor = target;
             driftEma = 0.0;
@@ -326,6 +371,8 @@ public final class CoopMotionTimeline {
         driftEma = 0.0;
         delaySeconds = DELAY_SECONDS;
         deadZoneSeconds = DEAD_ZONE_SECONDS;
+        sampleIntervalSeconds = DEFAULT_SAMPLE_INTERVAL_SECONDS;
+        localAtLatestSample = 0.0;
         lastTimescale = 1.0;
         streamRate = 1.0;
         localSeconds = 0.0;

@@ -12,6 +12,14 @@ class CoopMotionTimelineTest {
 
     private final CoopMotionTimeline timeline = new CoopMotionTimeline();
 
+    /**
+     * How far the target sits ahead of where the next frame of {@code dt} carries the cursor at the
+     * stream's pace: the drift the timeline itself steers on (#87). Read after a sample is noted.
+     */
+    private double offset(double dt) {
+        return timeline.target() - (timeline.cursor() + dt * timeline.streamRate());
+    }
+
     @Test
     void cursorIsNanUntilTheFirstSample() {
         assertTrue(Double.isNaN(timeline.advance(0.016)));
@@ -123,7 +131,9 @@ class CoopMotionTimelineTest {
             previous = cursor;
         }
 
-        assertTrue(timeline.cursor() <= (10.0 - DELAY) + CoopMotionTimeline.RESEAT_SECONDS + 1e-9,
+        // The target runs on one send interval past the newest stamp (#87), then stops.
+        assertTrue(timeline.cursor() <= (10.0 - DELAY) + CoopMotionTimeline.DEFAULT_SAMPLE_INTERVAL_SECONDS
+                        + CoopMotionTimeline.RESEAT_SECONDS + 1e-9,
                 "a starved cursor must stop, not walk off: " + timeline.cursor());
         // Far enough past the last sample that CoopMotionInterpolator's ladder has coasted, decayed
         // and parked the mirror — the outcome the phase's acceptance criterion asks for.
@@ -202,17 +212,21 @@ class CoopMotionTimelineTest {
     /**
      * Settles the cursor with zero steady-state drift: the sample for frame N+1 is noted after frame
      * N has advanced, which is the phase a real stream and a real frame loop converge on. Returns the
-     * newest sample stamp.
+     * newest sample stamp, already noted for the caller's next frame.
      */
     private double settle(double startStamp, int frames) {
         timeline.noteSample(startStamp);
         timeline.advance(0.1);
         double latest = startStamp;
+        // Every frame sees a fresh stamp, including the first after the bootstrap: a frame with
+        // none lets the target ramp on (#87) and then the next stamp lands a frame late.
         for (int i = 0; i < frames; i++) {
-            timeline.advance(0.1);
             latest += 0.1;
             timeline.noteSample(latest);
+            timeline.advance(0.1);
         }
+        latest += 0.1;
+        timeline.noteSample(latest);
         return latest;
     }
 
@@ -243,7 +257,7 @@ class CoopMotionTimelineTest {
         }
 
         assertTrue(sawSlowdown, "a widened delay must be absorbed by the slow-down path");
-        double residual = (latest - 0.500) - timeline.cursor();
+        double residual = offset(0.1);
         assertTrue(Math.abs(residual) <= DEAD_ZONE + 1e-6,
                 "the correction settles inside the dead zone; residual was " + residual);
     }
@@ -280,10 +294,10 @@ class CoopMotionTimelineTest {
      * would otherwise read as the feature not working.
      */
     @Test
-    void aOneHundredMillisecondDelayStepProducesNoCorrectionAtAll() {
+    void aOneDeadZoneDelayStepProducesNoCorrectionAtAll() {
         double latest = settle(10.0, 20);
 
-        timeline.setDelaySeconds(DELAY + 0.100);
+        timeline.setDelaySeconds(DELAY + DEAD_ZONE);
 
         for (int i = 0; i < 60; i++) {
             double before = timeline.cursor();
@@ -295,19 +309,47 @@ class CoopMotionTimelineTest {
         }
     }
 
+    /**
+     * #87: the target used to be the staircase {@code latest - delay}, which the drift EMA averaged
+     * half an interval behind the delay, and the one-interval band then let the cursor rest another
+     * interval off. Caught up from a 0.5 s delay to 0.2 s at 60 fps and 10 Hz, the old cursor settled
+     * 0.107 s further behind the sender than the delay asks for. It now settles within the band.
+     */
+    @Test
+    void afterACatchUpTheCursorSitsOneDelayBehindTheSenderNotAnIntervalMore() {
+        double dt = 1.0 / 60.0;
+        double now = 0.0;
+        long sent = 0;
+        timeline.setDelaySeconds(0.5);
+        for (int frame = 0; frame < 60 * 60; frame++) {
+            now += dt;
+            if (frame == 60 * 20) {
+                timeline.setDelaySeconds(0.2);
+            }
+            while (sent * 0.1 <= now) {
+                timeline.noteSample(sent * 0.1);
+                sent++;
+            }
+            timeline.advance(dt);
+        }
+        double lag = now - timeline.cursor();
+        assertTrue(Math.abs(lag - 0.2) <= DEAD_ZONE + dt, "settled " + (lag - 0.2) + " s off the delay");
+    }
+
     // ---- the 20 Hz tier: the dead zone follows the send interval ---------------------------------
 
     @Test
-    void theDeadZoneIsOneSendIntervalAtMostOneHundredMilliseconds() {
+    void theDeadZoneIsHalfASendIntervalAtMostFiftyMilliseconds() {
         assertEquals(DEAD_ZONE, timeline.deadZoneSeconds(), 1e-9);
+        assertEquals(0.05, DEAD_ZONE, 1e-9, "half the 10 Hz default interval");
         timeline.setSampleIntervalSeconds(0.05);
-        assertEquals(0.05, timeline.deadZoneSeconds(), 1e-9);
+        assertEquals(0.025, timeline.deadZoneSeconds(), 1e-9);
         timeline.setSampleIntervalSeconds(0.2);
-        assertEquals(DEAD_ZONE, timeline.deadZoneSeconds(), 1e-9, "the 5 Hz floor keeps the old band");
+        assertEquals(DEAD_ZONE, timeline.deadZoneSeconds(), 1e-9, "the 5 Hz band is capped like 10 Hz");
         timeline.setSampleIntervalSeconds(0.05);
         timeline.setSampleIntervalSeconds(0.0);
         timeline.setSampleIntervalSeconds(Double.NaN);
-        assertEquals(0.05, timeline.deadZoneSeconds(), 1e-9, "nonsense is ignored");
+        assertEquals(0.025, timeline.deadZoneSeconds(), 1e-9, "nonsense is ignored");
         timeline.reset();
         assertEquals(DEAD_ZONE, timeline.deadZoneSeconds(), 1e-9);
     }
@@ -345,8 +387,9 @@ class CoopMotionTimelineTest {
         }
 
         assertTrue(sawCatchUp, "the catch-up path must run");
-        double residual = (latest - 0.110) - timeline.cursor();
-        assertTrue(residual <= 0.05 + 1e-6, "settles inside the 20 Hz band; residual was " + residual);
+        double residual = offset(0.05);
+        assertTrue(residual <= timeline.deadZoneSeconds() + 1e-6,
+                "settles inside the 20 Hz band; residual was " + residual);
     }
 
     // ---- the correction grows with the drift (2026-11-28) ------------------------------------------
@@ -399,7 +442,7 @@ class CoopMotionTimelineTest {
         }
         assertTrue(caughtUpAt < 10.0, "caught up after " + caughtUpAt + " s");
         assertTrue(!sawSlowdown, "the correction overshot into the slow-down path");
-        double residual = (latest - 0.200) - timeline.cursor();
+        double residual = offset(0.05);
         assertTrue(residual >= -1e-6 && residual <= DEAD_ZONE + 1e-6, "settles inside the band: " + residual);
     }
 
@@ -553,7 +596,7 @@ class CoopMotionTimelineTest {
             minStep = Math.min(minStep, step);
             maxStep = Math.max(maxStep, step);
             maxLead = Math.max(maxLead, cursor - timeline.latestSampleTime());
-            double target = timeline.latestSampleTime() - timeline.delaySeconds();
+            double target = timeline.target();
             offTarget = Math.abs(cursor - target);
             maxOffTarget = Math.max(maxOffTarget, offTarget);
         }
@@ -564,11 +607,15 @@ class CoopMotionTimelineTest {
         timeline.noteSample(startStamp);
         timeline.advance(step);
         double latest = startStamp;
+        // Every frame sees a fresh stamp, including the first after the bootstrap: a frame with
+        // none lets the target ramp on (#87) and then the next stamp lands a frame late.
         for (int i = 0; i < frames; i++) {
-            timeline.advance(step);
             latest += step;
             timeline.noteSample(latest);
+            timeline.advance(step);
         }
+        latest += step;
+        timeline.noteSample(latest);
         return latest;
     }
 }
