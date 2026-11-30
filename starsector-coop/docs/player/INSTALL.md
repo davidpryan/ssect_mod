@@ -628,6 +628,7 @@ written back here as well, so the next new campaign starts with it.
 |---|---|---|
 | `coop.maxGuests` | `1` | Peer capacity. Anything other than 1 is clamped back to 1 with a warning in the log. |
 | `coop.reconnectGraceSeconds` | `60` | How long a dropped link is held open before the session ends, 0 to 3600. `0` ends it on the first drop. Each side sets its own. |
+| `coop.safetySaveMinutes` | `10` | Host. Every this many minutes of play the host's game autosaves and the guest's game saves the matching copy, so a crash loses at most about this much. Any other save restarts the count. It waits while a screen is open or either player is in a battle, and skips a paused game whose date has not moved. `0` turns it off, 0 to 60. Takes effect immediately. |
 | `coop.pause.partnerMenus` | `true` | Master switch: `true` lets the five switches below decide which of either player's screens pause both; `false` means none do. Market dialogs, battles and the pause key pause both either way. |
 | `coop.pause.personalScreens` | `false` | Intel, map, cargo, fleet, refit, character, the codex and the game menu, opened from the campaign map. |
 | `coop.pause.quickActions` | `false` | A jump point's or warning beacon's dialog, a confirmation or ability popup. |
@@ -684,6 +685,7 @@ written back here as well, so the next new campaign starts with it.
 | `coop.markKey` | `F10` | Which key writes a `COOP-MARK` line into both logs. An LWJGL key name (`F10`, `F12`, `HOME`); an unknown name is warned about in the log and falls back to `F10`. On a Mac, press fn with an F-key. Read once when the game loads. |
 | `coop.listenKey` | `L` | Which key opens the copy of your partner's conversation (`coop.listenIn`) and closes it. An LWJGL key name (`L`, `F9`, `HOME`); an unknown name is warned about in the log and falls back to `L`. The key is only taken while your partner is in a conversation and you are on the map with nothing of your own open, so it does its usual job the rest of the time. Read once when the game loads. |
 | `coop.followDistance` | `250` | How close Follow Partner keeps your fleet to your partner's, 100 to 2000 campaign units. |
+| `coop.wallet.feedThreshold` | `10000` | With the shared wallet on, a change your partner makes of at least this many credits also posts a message-feed line saying who, how much and what for. `0` turns the lines off. The Coop Partner intel entry lists every change either way. Each player sets their own. |
 | `coop.partner.hudLine` | `true` | `true` draws a second HUD line under the link line: where your partner is, what they are doing and how many ships they have. |
 | `coop.partner.arrow` | `true` | `true` draws an arrow at the edge of the campaign view pointing at your partner when they are off screen. |
 | `coop.partner.intel` | `true` | `true` lists a **Coop Partner** entry under Intel, Coop, and marks your partner on the sector map. |
