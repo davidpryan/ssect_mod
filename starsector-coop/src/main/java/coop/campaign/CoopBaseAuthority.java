@@ -1142,6 +1142,9 @@ public final class CoopBaseAuthority {
                 String name = entity == null || entity.getName() == null ? "" : entity.getName();
                 CampaignFleetAPI station = Misc.getStationFleet(market);
                 CampaignFleetAPI player = sector.getPlayerFleet();
+                // Fork #110: what the kill is worth on the colony crisis meter, read while the base
+                // still stands (vanilla's pirate test reads the live base).
+                coop.colony.CoopCrisisBaseCredit.Credit crisisCredit = coop.colony.CoopCrisisBaseCredit.assess(base);
                 if (station != null && player != null && base instanceof FleetEventListener listener) {
                     listener.reportFleetDespawnedToListener(station,
                             CampaignEventListener.FleetDespawnReason.DESTROYED_BY_BATTLE,
@@ -1159,6 +1162,9 @@ public final class CoopBaseAuthority {
                     plugin.endAfterDelay();
                 }
                 removeFleet(station);
+                // Vanilla adds this only in HostileActivityEventIntel.reportBattleOccurred, which a
+                // partner's kill never reaches.
+                coop.colony.CoopCrisisBaseCredit.apply(crisisCredit, name);
                 return new PartnerKill(true, paymentOf(base), name);
             }
             return PartnerKill.NOT_LIVE;
