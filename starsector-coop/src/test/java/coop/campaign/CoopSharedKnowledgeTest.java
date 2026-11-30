@@ -355,6 +355,51 @@ class CoopSharedKnowledgeTest {
         assertTrue(me.notices.get(0).contains("Ana Bell is now your contact too"), me.notices.toString());
     }
 
+    @Test
+    void aContactCarriesItsTypeTagsAndRelationshipAndAnOldLineStillReads() {
+        CoopSharedKnowledge.Contact contact = new CoopSharedKnowledge.Contact("p9", "jangala", "Ana", "Bell",
+                "FEMALE", "", "hegemony", "", "", "MEDIUM",
+                CoopSharedKnowledge.Contact.joinTags(List.of("trade", "military", "bad,tag", "")), 0.25f);
+        assertEquals("military,trade", contact.tags());
+        String body = new CoopSharedKnowledge.State(null, null, null, null, null, null, Map.of("p9", contact)).encode();
+
+        CoopSharedKnowledge.Contact back = CoopSharedKnowledge.State.decode(body).contacts().get("p9");
+
+        assertEquals(List.of("military", "trade"), back.tagList());
+        assertEquals(0.25f, back.rel(), 1e-6);
+        String oldBody = body.replace("|military,trade|0.25", "");
+        assertFalse(oldBody.equals(body), "the old ten-field form: " + body);
+        CoopSharedKnowledge.Contact old = CoopSharedKnowledge.State.decode(oldBody).contacts().get("p9");
+        assertTrue(old.tagList().isEmpty());
+        assertFalse(old.hasRel(), "an older build's line says nothing about the relationship");
+    }
+
+    @Test
+    void theGuestTakesTheHostsRelationshipAndBothAddMissingContactTypes() {
+        CoopSharedKnowledge.Contact mine = new CoopSharedKnowledge.Contact("p9", "jangala", "Ana", "Bell",
+                "FEMALE", "", "hegemony", "", "", "MEDIUM", "trade", 0f);
+        CoopSharedKnowledge.Contact theirs = new CoopSharedKnowledge.Contact("p9", "jangala", "Ana", "Bell",
+                "FEMALE", "", "hegemony", "", "", "MEDIUM", "military,trade", 0.3f);
+        String body = new CoopSharedKnowledge.State(null, null, null, null, null, null, Map.of("p9", theirs)).encode();
+
+        FakeEngine guest = new FakeEngine(false);
+        guest.contacts.put("p9", mine);
+        CoopSharedKnowledge.Applied applied = new CoopSharedKnowledge(guest).receive(body);
+        assertTrue(applied.contacts().isEmpty(), "already a contact: no feed line, no second add");
+        assertEquals(0, guest.addContactCalls);
+        assertEquals(List.of("p9 [military] 0.3"), guest.updateCalls);
+
+        FakeEngine host = new FakeEngine(true);
+        host.contacts.put("p9", mine);
+        new CoopSharedKnowledge(host).receive(body);
+        assertEquals(List.of("p9 [military] NaN"), host.updateCalls, "the host keeps its own relationship");
+
+        FakeEngine same = new FakeEngine(false);
+        same.contacts.put("p9", theirs);
+        new CoopSharedKnowledge(same).receive(body);
+        assertTrue(same.updateCalls.isEmpty(), "nothing to change, nothing written");
+    }
+
     // ---- sending --------------------------------------------------------------------------------
 
     @Test
@@ -611,6 +656,13 @@ class CoopSharedKnowledgeTest {
             addContactCalls++;
             contacts.put(contact.personId(), contact);
             return true;
+        }
+
+        final List<String> updateCalls = new ArrayList<>();
+
+        @Override
+        public void updateContact(String personId, List<String> addTags, float rel) {
+            updateCalls.add(personId + " " + addTags + " " + rel);
         }
 
         @Override public String stored(String key) { return saved.get(key); }

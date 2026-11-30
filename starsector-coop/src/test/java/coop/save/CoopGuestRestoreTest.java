@@ -259,6 +259,47 @@ class CoopGuestRestoreTest {
     }
 
     @Test
+    void anAnswerLostAtASessionEndIsRepeatedWhenTheHostOffersAgain() {
+        CoopGuestRestore.HostState host = new CoopGuestRestore.HostState();
+        CoopGuestRestore.GuestState guest = new CoopGuestRestore.GuestState();
+        CoopGuestSnapshot offered = snapshot(10L);
+        String id = CoopGuestRestore.offerId(offered);
+        host.stash(offered);
+        host.markSent();
+        assertTrue(guest.receive(id, offered));
+        guest.answer(CoopGuestRestore.Outcome.APPLIED);
+        // The session ends before the snapshot carrying the answer reaches the host.
+        host.endSession();
+        guest.endSession();
+        assertEquals("", guest.lastAnswerOfferId());
+
+        // Next session: the host still holds the same copy and offers it again.
+        assertEquals(CoopGuestRestore.Decision.OFFER,
+                CoopGuestRestore.decide(offered, CAMPAIGN, GUEST, host.answered()));
+        host.stash(offered);
+        assertFalse(guest.receive(id, offered), "never asked, nor applied, a second time");
+        assertFalse(guest.holdsSnapshots());
+        assertEquals(id, guest.lastAnswerOfferId(), "the old answer is named again");
+        assertEquals(CoopGuestRestore.Outcome.APPLIED, guest.lastOutcome());
+        assertTrue(host.acceptSnapshot(guest.lastAnswerOfferId()),
+                "the host's hold on guest snapshots is released");
+        assertNull(host.outstandingOfferId());
+    }
+
+    @Test
+    void aReplayOfAnOlderOfferDoesNotDisplaceThisSessionsAnswer() {
+        CoopGuestRestore.GuestState guest = new CoopGuestRestore.GuestState();
+        assertTrue(guest.receive("o1", snapshot(10L)));
+        guest.answer(CoopGuestRestore.Outcome.KEPT);
+        guest.endSession();
+        assertTrue(guest.receive("o2", snapshot(20L)));
+        guest.answer(CoopGuestRestore.Outcome.NOT_NEWER);
+        assertFalse(guest.receive("o1", snapshot(10L)));
+        assertEquals("o2", guest.lastAnswerOfferId());
+        assertEquals(CoopGuestRestore.Outcome.NOT_NEWER, guest.lastOutcome());
+    }
+
+    @Test
     void anUnreadableOfferIsStillAnswered() {
         CoopGuestRestore.GuestState guest = new CoopGuestRestore.GuestState();
         guest.answerUnread("bad", CoopGuestRestore.Outcome.REFUSED);
