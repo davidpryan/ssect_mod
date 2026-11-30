@@ -146,6 +146,9 @@ During a battle the campaign frame does not run. `CoopBattleBridge.onCombatFrame
 battle lifecycle, `pumpSimulatorNetwork`); both go through `pumpCombatNetwork`, which handles orders
 and connection control (including a session resume) at once and parks campaign messages in
 `deferredInbound` for `drainInbound` after the battle.
+`drainInbound` is time-budgeted in a live session: a battle's parked replay stops at 4 ms past 16
+entries, and live traffic at 8 ms past 64 messages (issue #139, a join's opening burst); the rest
+waits, in order, for the next frame. During a reconnect window the drain stays whole.
 
 Guest-side counterpart to host authority:
 
@@ -664,6 +667,10 @@ Owns: every wire type, since the enum lives here.
   bracketed around saves so the file keeps the player's setting), and `CoopRecordMode` +
   `CoopRecordCombatPlugin` (`-Dcoop.record=1`, not a test tool: debug logging, the self-test
   recorder's timeline and an in-mod screenshot every 60 s on the map and 20 s in battle).
+  `CoopSelfTest` + `CoopSelfTestPlan` (in-game recorder and scripted steps), `CoopRecordMode` +
+  `CoopRecordCombatPlugin` (record mode, `-Dcoop.record=1`), `CoopRecordPacing` (keeps record mode's
+  shot, timeline write and market dump out of one frame and out of a join's first 20 s) and
+  `CoopFrameGapWatch` (record mode's `Coop record hitch` lines).
 - **`coop.util`** (5) - `CoopLog`, `CoopDebug` (diagnostics opt-in), `CoopText`, `CoopFrameProfiler`,
   `CoopIntelFacts`.
 - **`coop.rewards`** (1) - `CoopRewardSplitter`, the co-op share policy as pure arithmetic.

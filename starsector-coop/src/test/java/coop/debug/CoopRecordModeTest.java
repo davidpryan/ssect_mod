@@ -23,6 +23,21 @@ class CoopRecordModeTest {
     }
 
     @Test
+    void wireLinesStayAsTheyWereWithoutRecordMode() {
+        // The test JVM does not record; the log level alone decides, as before issue #139.
+        assertTrue(CoopRecordMode.wireLinesAllowed());
+    }
+
+    @Test
+    void theHitchLineSaysWhatRanLast() {
+        assertEquals("Coop record hitch: 140 ms between campaign frames (+2 more since the last line, worst 90 ms); "
+                        + "last record job: shot 30 ms ago; in the join window",
+                CoopRecordMode.hitchLine(new CoopFrameGapWatch.Hitch(140L, 2, 90L), "shot 30 ms ago", true));
+        assertEquals("Coop record hitch: 70 ms between campaign frames; last record job: none",
+                CoopRecordMode.hitchLine(new CoopFrameGapWatch.Hitch(70L, 0, 0L), "none", false));
+    }
+
+    @Test
     void recordModeIsNotATestTool() {
         assertEquals(java.util.List.of(), CoopTestTools.active(k -> CoopRecordMode.PROPERTY.equals(k) ? "1" : null));
     }

@@ -37,6 +37,23 @@ public final class CoopSelfTestPlan {
     static final int SAMPLES_PER_CHUNK = 300;
     /** writeJSONToCommon refuses files over 1 MB; start a new file well before that (fleets with many fits). */
     static final int CHUNK_CHARS = 600_000;
+    /**
+     * Record mode's smaller files (issue #139): every flush rewrites the whole current file, so its
+     * cost grew with the file, to a 600 KB rewrite every 15 s in the tenth minute of a play session.
+     * Two minutes of samples per file keeps one flush to a few tens of KB; the analyzer merges files.
+     */
+    static final int RECORD_SAMPLES_PER_CHUNK = 60;
+    static final int RECORD_CHUNK_CHARS = 150_000;
+
+    /** Samples per file: smaller in record mode, where the flush shares the frame with real play. */
+    static int samplesPerChunk(boolean recordMode) {
+        return recordMode ? RECORD_SAMPLES_PER_CHUNK : SAMPLES_PER_CHUNK;
+    }
+
+    /** Characters per file before the next one starts; smaller in record mode. */
+    static int chunkChars(boolean recordMode) {
+        return recordMode ? RECORD_CHUNK_CHARS : CHUNK_CHARS;
+    }
 
     /** The hullmod the refit step adds: any hull can take it, and it changes no slot. */
     static final String REFIT_HULLMOD = "reinforcedhull";

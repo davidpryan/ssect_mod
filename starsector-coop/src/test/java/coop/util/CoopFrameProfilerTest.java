@@ -56,6 +56,17 @@ class CoopFrameProfilerTest {
     }
 
     @Test
+    void recordModeKeepsTheProfilerOnThroughTheMemoryFlagPoll() {
+        CoopFrameProfiler.setEnabledForTesting(false);
+        CoopFrameProfiler.forceOn();
+        for (int i = 0; i < CoopFrameProfiler.TOGGLE_POLL_FRAMES * 2 + 1; i++) {
+            profiler.beginFrame();
+            profiler.endFrame();
+        }
+        assertTrue(CoopFrameProfiler.isEnabled(), "the memory-flag poll must not switch record mode's profile off");
+    }
+
+    @Test
     void recordAccumulatesTotalMaxAndCalls() {
         long start = profiler.start();
         clock.advanceMillis(4.0d);

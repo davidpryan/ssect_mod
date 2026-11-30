@@ -186,6 +186,64 @@ class CoopMidCombatParkTest {
         assertTrue(pump.deferredInboundForTest().isEmpty());
     }
 
+    @Test
+    void aBigLiveBurstIsSpreadOverFramesInOrderOnceItsBudgetIsSpent() {
+        RecordingNetService service = new RecordingNetService(CoopConnectionRole.HOST);
+        CoopNetPump pump = activeHostPump(service);
+        AtomicLong nanos = new AtomicLong();
+        // Every read of the clock is a millisecond later than the one before.
+        pump.liveDrainNanoClock = () -> nanos.getAndAdd(1_000_000L);
+        int burst = 200;
+        for (int i = 1; i <= burst; i++) {
+            service.inbound.add(mark(i));
+        }
+
+        pump.advance(0f);
+        // Start stamp at 0 ms; after the minimum the clock is read once per entry (1 ms, 2 ms, ...),
+        // and the 8 ms read ends the frame.
+        int firstFrame = CoopNetPump.LIVE_DRAIN_MIN_PER_FRAME + 7;
+        assertEquals(burst - firstFrame, service.inbound.size(), "the rest waits in the transport's queue");
+        assertEquals(firstFrame + 1L, service.inbound.peek().seq(), "in order");
+
+        pump.advance(0f);
+        assertEquals(burst - 2 * firstFrame, service.inbound.size());
+
+        pump.advance(0f);
+        assertTrue(service.inbound.isEmpty());
+        assertEquals(2L, pump.liveDrainSpreadFramesForTest());
+    }
+
+    @Test
+    void anOrdinaryBusyFrameIsNeverSplit() {
+        RecordingNetService service = new RecordingNetService(CoopConnectionRole.HOST);
+        CoopNetPump pump = activeHostPump(service);
+        AtomicLong nanos = new AtomicLong();
+        pump.liveDrainNanoClock = () -> nanos.getAndAdd(1_000_000_000L);
+        for (int i = 1; i <= CoopNetPump.LIVE_DRAIN_MIN_PER_FRAME; i++) {
+            service.inbound.add(mark(i));
+        }
+
+        pump.advance(0f);
+
+        assertTrue(service.inbound.isEmpty(), "the minimum always drains, however slow the handlers");
+        assertEquals(0L, pump.liveDrainSpreadFramesForTest());
+    }
+
+    @Test
+    void aFastBurstStillDrainsInOneFrame() {
+        RecordingNetService service = new RecordingNetService(CoopConnectionRole.HOST);
+        CoopNetPump pump = activeHostPump(service);
+        pump.liveDrainNanoClock = () -> 0L;
+        for (int i = 1; i <= 500; i++) {
+            service.inbound.add(mark(i));
+        }
+
+        pump.advance(0f);
+
+        assertTrue(service.inbound.isEmpty());
+        assertEquals(0L, pump.liveDrainSpreadFramesForTest());
+    }
+
     private static CoopNetPump activeHostPump(RecordingNetService service) {
         CoopSessionState session = TestSessions.activeHostSession();
         session.releaseLobby();
