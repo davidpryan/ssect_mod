@@ -313,8 +313,9 @@ public class CoopExchangeAbility extends BaseDurationAbility {
                 options();
             });
             if (!opened) {
-                CoopGuard.run(CoopExchangeAbility.class, "exchange dialog close after a failed open",
-                        () -> dialog.dismiss());
+                // Fork #28: through leave(), so the screen also stops listening to the link; a bare
+                // dismiss left it registered, and the next drop "closed" a dialog that was not there.
+                leave();
             }
         }
 
@@ -414,8 +415,7 @@ public class CoopExchangeAbility extends BaseDurationAbility {
                         + " ship stay with you.");
                 return;
             }
-            pickerOpen = true;
-            dialog.showFleetMemberPickerDialog("Give ships to " + CoopExchangeText.partner(partnerName()),
+            showPicker(() -> dialog.showFleetMemberPickerDialog("Give ships to " + CoopExchangeText.partner(partnerName()),
                     "Give", "Cancel", 3, 7, 58f, true, true, pool, new FleetMemberPickerListener() {
                         @Override
                         public void pickedFleetMembers(List<FleetMemberAPI> members) {
@@ -430,7 +430,7 @@ public class CoopExchangeAbility extends BaseDurationAbility {
                         public void cancelledFleetMemberPicking() {
                             pickerClosed();
                         }
-                    });
+                    }));
         }
 
         /** One gift per ship, each removed only once its own send went through. */
@@ -481,8 +481,7 @@ public class CoopExchangeAbility extends BaseDurationAbility {
                 }
             }
             copy.sort();
-            pickerOpen = true;
-            dialog.showCargoPickerDialog("Send cargo to " + CoopExchangeText.partner(partnerName()), "Send",
+            showPicker(() -> dialog.showCargoPickerDialog("Send cargo to " + CoopExchangeText.partner(partnerName()), "Send",
                     "Cancel", true, 310f, copy,
                     new CargoPickerListener() {
                         @Override
@@ -521,7 +520,7 @@ public class CoopExchangeAbility extends BaseDurationAbility {
                                                       CargoAPI combined) {
                             drawRoom(panel, combined);
                         }
-                    });
+                    }));
         }
 
         /** The send-cargo side panel; a failure costs the panel, never the picker. */
@@ -608,8 +607,7 @@ public class CoopExchangeAbility extends BaseDurationAbility {
             final String note = CoopRequestText.cargoNote(partnerName(),
                     CoopPartnerInventory.summary(view.hold()),
                     CoopPartnerInventory.age(view.receivedAtMillis(), System.currentTimeMillis()));
-            pickerOpen = true;
-            dialog.showCargoPickerDialog(CoopRequestText.cargoTitle(partnerName()), CoopRequestText.ASK_BUTTON,
+            showPicker(() -> dialog.showCargoPickerDialog(CoopRequestText.cargoTitle(partnerName()), CoopRequestText.ASK_BUTTON,
                     "Back", true, 310f, copy, new CargoPickerListener() {
                         /**
                          * A pick is a request (#84): the copy is thrown away, nothing moves here,
@@ -645,7 +643,7 @@ public class CoopExchangeAbility extends BaseDurationAbility {
                         public boolean withReset() {
                             return false;
                         }
-                    });
+                    }));
         }
 
         /** Each picked stack becomes one request to the partner (#84). */
@@ -874,6 +872,21 @@ public class CoopExchangeAbility extends BaseDurationAbility {
 
         private void pickerClosed() {
             pickerOpen = false;
+        }
+
+        /**
+         * Puts a picker up over the dialog. Fork #28: a show call that throws put no picker up, so
+         * {@link #pickerOpen} goes back to false; left true, a link drop would wait for a picker that
+         * is not there and never close the exchange.
+         */
+        private void showPicker(Runnable show) {
+            pickerOpen = true;
+            try {
+                show.run();
+            } catch (RuntimeException | LinkageError ex) {
+                pickerOpen = false;
+                throw ex;
+            }
         }
 
         /** Takes the dialog down and stops listening. Idempotent; never throws. */
