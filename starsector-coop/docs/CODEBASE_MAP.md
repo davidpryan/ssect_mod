@@ -204,6 +204,10 @@ Owns: every wire type, since the enum lives here.
 
 - `CoopFleetSnapshot` / `CoopFleetRoster` / `CoopFleetSnapshotFactory` / `CoopRosterCache` - the
   Phase 20 M4 split: volatile tick on UDP, immutable roster on TCP, recombined at the receiver.
+- `CoopPartnerTravel` (pure) / `CoopTravelVisuals` - fork #8: the tick's optional `T` field names the
+  sender's running Sustained Burn, Emergency Burn, Go Dark and Sensor Burst; the partner's mirror
+  redraws their engine view shifts every frame and shows vanilla's floating label as one switches on.
+  Follow Partner rides it too (#72), for the partner line's `following you` (`CoopPartnerSignals.travel`).
 - `CoopFleetMirror`, `CoopGuestMirrorHandle`, `CoopPresenceIndicator`, `CoopMirrorTags` - the
   partner's fleet as a local AI fleet, always visible, tagged so nothing mistakes it for real.
   Phase 33: the player mirror also carries an ally *posture* (`applyPlayerMirrorPosture`, from the
@@ -265,7 +269,8 @@ Owns: every wire type, since the enum lives here.
   `.sharedFleetDoctrine`, `.sharedContacts`): learned abilities, entered systems, discoveries, the
   hyperspace topography bar, the faction's look and doctrine, and developed contacts, merged both ways
   from one whole-state `KNOWLEDGE_SET` body each side sends every 2 to 30 s. Pure core plus a thin
-  live `Engine`; the pump ticks it after `tickSharedBounties`.
+  live `Engine`; the pump ticks it after `tickSharedBounties`. `CoopContactPeople` gives a contact one
+  id on both games and finds a person `REP_DELTA` names among market people too (#7).
 - `CoopWorldDelta` (+ `CoopWorldEntitySpawn`) - the single guest -> host channel for any guest
   interaction that mutates shared state.
 - `CoopMarketSync` / `CoopMarketSyncGate` / `CoopMarketIds` / `CoopShipDetail` / `CoopPersonDetail` /
@@ -588,7 +593,7 @@ Owns: every wire type, since the enum lives here.
   kills); `CoopPartnerBattleAllyHold` + `CoopHeldFleetPinner` hold the host's real fleets in place
   until that result. Owns `BATTLE_BEGIN`, `BATTLE_STATUS`, `BATTLE_END`, `BATTLE_RESULT`,
   `ENGAGE_GUEST`, `DIALOG_BEGIN`, `ALLY_BATTLE_JOIN`, `ALLY_BATTLE_RESULT`.
-- **`coop.colony`** (19) - shared player faction. `CoopColonySync` (found/abandon),
+- **`coop.colony`** (21) - shared player faction. `CoopColonySync` (found/abandon),
   `CoopColonyManagement` (industries, construction queue, toggles), `CoopColonyIncome`,
   `CoopRaidOutcomeSync`, `CoopExpeditionWarning` + `Sync` + `Intel`, and `CoopCrisisMeter` + `Sync` +
   `Intel` (`coop.sharedCrisisMeter`: the host's colony crisis meter as a read-only guest page, riding
@@ -601,6 +606,8 @@ Owns: every wire type, since the enum lives here.
   `CoopProductionShare` + `CoopProductionHold` (`coop.sharedProduction`; the guest hides its gathering
   point for the month end so only the host produces) and `CoopAdminShare` (`coop.sharedAdmins`);
   `CoopConstructionRefunds` (an engine-aborted construction refund kept once between both games).
+  `CoopColonyGrowth` + `Live` (#14: temporary growth bonuses copied both ways and the host's colony
+  sizes and population weights on the guest, `COLONY_MGMT` field `growth`, routed before the decoder).
   The faction share rides `COLONY_MGMT` under a `share` field, and forwarded Nexerelin actions under
   `nex` (`coop.compat.nex.CoopNexActions`), both routed before the colony decoder. Owns
   `COLONY_FOUNDED`, `COLONY_ABANDONED`, `COLONY_MGMT`, `COLONY_INCOME`, `EXPEDITION_WARNING`,

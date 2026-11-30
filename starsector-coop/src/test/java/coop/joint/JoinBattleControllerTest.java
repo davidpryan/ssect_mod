@@ -107,6 +107,54 @@ class JoinBattleControllerTest {
                 JoinBattleDialog.viewLostLine("ISS Wolfpack", true));
     }
 
+    private static String noKeysBody() {
+        return JoinBattleWire.encodeInfo(new JoinBattleWire.Info(JoinBattleWire.CcState.NO_PLAYER, "", 0f, 0f));
+    }
+
+    @Test
+    void theWaitingPlayerIsToldOnceWhyThereIsNoPrompt() {
+        // Issue #47: the reason used to reach the log only.
+        List<String> notices = new ArrayList<>();
+        JoinBattleController controller = new JoinBattleController(() -> now);
+        controller.setNotifier(notices::add);
+
+        controller.tick("b1", status(CoopBattleStatus.ShipState.ALIVE), noKeysBody(), false);
+        controller.tick("b1", status(CoopBattleStatus.ShipState.ALIVE), noKeysBody(), false);
+        assertFalse(controller.isRequested());
+        assertEquals(List.of("Coop: you can't fly a ship in Sam's battle: Sam's Cooperative Combat has no player 2 keys set."),
+                notices);
+
+        controller.tick("", null, "", false);
+        controller.tick("b2", status(CoopBattleStatus.ShipState.ALIVE), noKeysBody(), false);
+        assertEquals(1, notices.size(), "the same reason in the next battle stays quiet");
+
+        String off = JoinBattleWire.encodeInfo(new JoinBattleWire.Info(JoinBattleWire.CcState.OFF, "", 0f, 0f));
+        controller.tick("b3", status(CoopBattleStatus.ShipState.ALIVE), off, false);
+        assertEquals("Coop: you can't fly a ship in Sam's battle: Cooperative Combat is not running on Sam's game.",
+                notices.get(1));
+    }
+
+    @Test
+    void noNoticeWhenThePlayerTurnedThePromptOffOrNoLineCame() {
+        List<String> notices = new ArrayList<>();
+        JointHooks.setSettingsSource(() -> Map.of(JoinBattleOffer.KEY_ENABLED, "false"));
+        JoinBattleController off = new JoinBattleController(() -> now);
+        off.setNotifier(notices::add);
+        off.tick("b1", status(CoopBattleStatus.ShipState.ALIVE), noKeysBody(), false);
+        assertEquals(List.of(), notices);
+
+        JointHooks.setSettingsSource(Map::of);
+        JoinBattleController silent = new JoinBattleController(() -> now);
+        silent.setNotifier(notices::add);
+        silent.tick("b1", status(CoopBattleStatus.ShipState.ALIVE), "", false);
+        now += JoinBattleOffer.WAIT_FOR_INFO_MILLIS;
+        silent.tick("b1", status(CoopBattleStatus.ShipState.ALIVE), "", false);
+        assertEquals(List.of(), notices, "no join line is not a reason to tell the player");
+        assertEquals("Coop: you can't fly a ship in your partner's battle: Cooperative Combat is not running on your partner's game.",
+                JoinBattleController.unavailableNotice(JoinBattleWire.CcState.OFF, ""));
+        assertEquals("", JoinBattleController.unavailableNotice(JoinBattleWire.CcState.READY, "Sam"));
+    }
+
     @Test
     void lettingGoIsNotLosingTheShip() {
         JoinBattleController controller = new JoinBattleController(() -> now);
