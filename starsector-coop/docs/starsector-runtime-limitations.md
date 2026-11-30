@@ -31,7 +31,7 @@ These are a superset of the engine's list. The superset costs nothing and surviv
 - No `java.nio.file.*`, `java.net.URL.openStream()` or protection-domain jar inspection in handshake code.
 - Field access on engine classes goes through `java.lang.invoke.MethodHandles`, never `java.lang.reflect`. Both compile and unit-test green; only the second one throws in-game.
 - All networking is progressed from `EveryFrameScript.advance()` on the campaign thread. Mod-created daemon threads are not reliable: in two-client testing the `coop-net-*` threads disappeared while the game kept running and left the socket half-open.
-- `CoopNetServiceSandboxCompatibilityTest` and `CoopHandshakeSandboxCompatibilityTest` pin the rules; keep them aligned with any change here.
+- `CoopEngineRulesStaticCheckTest` pins the loader list above over all of coop.jar's compiled classes and the Cooperative Combat sources, along with the other CLAUDE.md engine rules (threads, blocking sockets, control names, `CoopGuard` lambdas, saved-state fields, forks-jar packages, re-seeding). `CoopNetServiceSandboxCompatibilityTest` and `CoopHandshakeSandboxCompatibilityTest` add the netcode- and handshake-specific bans. Keep all three aligned with any change here.
 
 ### `SettingsAPI.loadText` works from inside the sandbox
 
