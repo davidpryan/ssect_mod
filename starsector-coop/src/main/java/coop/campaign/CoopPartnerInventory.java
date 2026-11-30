@@ -55,6 +55,8 @@ public final class CoopPartnerInventory {
     static final String TAG_LOCKER_STACK = "l";
     static final String TAG_LOCKER_SHIP = "s";
     static final String TAG_OFFICER = "O";
+    /** The sender's fleet logistics (fork #41); optional, an older sender has none. */
+    static final String TAG_LOGISTICS = "F";
 
     /** The game, as this feature needs it. */
     public interface Engine {
@@ -104,6 +106,31 @@ public final class CoopPartnerInventory {
     }
 
     /**
+     * What the sender's own game says its fleet uses (fork #41). The receiver cannot work these out
+     * from the mirror fleet: skills, hullmods and the real CR are the owner's, not the mirror's.
+     *
+     * @param suppliesPerDay   {@code FleetLogisticsAPI.getTotalSuppliesPerDay}, repairs included
+     * @param fuelPerLightYear {@code FleetLogisticsAPI.getFuelCostPerLightYear}
+     * @param crewNeeded       {@code FleetDataAPI.getMinCrew}, the skeleton crew of every ship
+     * @param repairing        whether any ship is still repairing or recovering CR
+     */
+    public record Logistics(float suppliesPerDay, float fuelPerLightYear, int crewNeeded, boolean repairing) {
+        public Logistics {
+            suppliesPerDay = tenths(suppliesPerDay);
+            fuelPerLightYear = tenths(fuelPerLightYear);
+            crewNeeded = Math.max(0, crewNeeded);
+        }
+
+        /** Rounded to a tenth, so a picture does not change on every poll; 0 for anything not positive. */
+        static float tenths(float value) {
+            if (!(value > 0f) || Float.isInfinite(value)) {
+                return 0f;
+            }
+            return Math.round(value * 10f) / 10f;
+        }
+    }
+
+    /**
      * One player's hold. Credits ride along for the shared-wallet-off case; with the shared wallet on
      * both numbers are the same. The storage lockers and the spare officers ride with it (#84).
      *
@@ -111,15 +138,24 @@ public final class CoopPartnerInventory {
      * @param truncated how many stacks were left out past {@link #MAX_STACKS}
      * @param storage   every storage locker with something in it, see {@link Locker}
      * @param officers  the officers with no ship, see {@link Officer}
+     * @param logistics the sender's fleet logistics, or null when it sent none (fork #41)
      */
     public record Hold(long credits, int cargoUsed, int cargoMax, int fuelMax, int personnelUsed,
                        int personnelMax, List<CoopGift.Stack> stacks, int truncated, List<Locker> storage,
-                       List<Officer> officers) {
+                       List<Officer> officers, Logistics logistics) {
         public Hold {
             stacks = stacks == null ? List.of() : List.copyOf(stacks);
             truncated = Math.max(0, truncated);
             storage = storage == null ? List.of() : List.copyOf(storage);
             officers = officers == null ? List.of() : List.copyOf(officers);
+        }
+
+        /** A hold with no logistics line (the #84 shape). */
+        public Hold(long credits, int cargoUsed, int cargoMax, int fuelMax, int personnelUsed,
+                    int personnelMax, List<CoopGift.Stack> stacks, int truncated, List<Locker> storage,
+                    List<Officer> officers) {
+            this(credits, cargoUsed, cargoMax, fuelMax, personnelUsed, personnelMax, stacks, truncated,
+                    storage, officers, null);
         }
 
         /** A hold with no storage and no spare officers (the PR #46 shape). */
@@ -182,6 +218,13 @@ public final class CoopPartnerInventory {
                         .append('|').append(CoopDelimited.field(officer.personality()))
                         .append('|').append(CoopDelimited.field(encodeSkills(officer.skills())));
             }
+            if (logistics != null) {
+                out.append('\n').append(TAG_LOGISTICS)
+                        .append('|').append(Float.toString(logistics.suppliesPerDay()))
+                        .append('|').append(Float.toString(logistics.fuelPerLightYear()))
+                        .append('|').append(logistics.crewNeeded())
+                        .append('|').append(logistics.repairing() ? '1' : '0');
+            }
             return out.toString();
         }
 
@@ -203,21 +246,23 @@ public final class CoopPartnerInventory {
                 List<CoopGift.Stack> stacks = new ArrayList<>();
                 List<Locker> storage = new ArrayList<>();
                 List<Officer> officers = new ArrayList<>();
+                Logistics[] logistics = new Logistics[1];
                 if (HEADER_V1.equals(f.get(0))) {
                     stacks.addAll(CoopGift.decodeStacks(rest));
                 } else if (!rest.isEmpty()) {
-                    decodeLines(rest, stacks, storage, officers);
+                    decodeLines(rest, stacks, storage, officers, logistics);
                 }
                 return new Hold(Long.parseLong(f.get(1)), Integer.parseInt(f.get(2)),
                         Integer.parseInt(f.get(3)), Integer.parseInt(f.get(4)), Integer.parseInt(f.get(5)),
-                        Integer.parseInt(f.get(6)), stacks, Integer.parseInt(f.get(7)), storage, officers);
+                        Integer.parseInt(f.get(6)), stacks, Integer.parseInt(f.get(7)), storage, officers,
+                        logistics[0]);
             } catch (NumberFormatException ex) {
                 throw new IllegalArgumentException("bad number in a cargo view", ex);
             }
         }
 
         private static void decodeLines(String rest, List<CoopGift.Stack> stacks, List<Locker> storage,
-                                        List<Officer> officers) {
+                                        List<Officer> officers, Logistics[] logistics) {
             String lockerId = null;
             String lockerName = null;
             int lockerCut = 0;
@@ -256,6 +301,14 @@ public final class CoopPartnerInventory {
                         need(f, 5, "officer");
                         officers.add(new Officer(f.get(1), Integer.parseInt(f.get(2)), f.get(3),
                                 decodeSkills(f.get(4))));
+                    }
+                    case TAG_LOGISTICS -> {
+                        // At least the four fields this build writes; a later build may add more.
+                        if (f.size() < 5) {
+                            throw new IllegalArgumentException("malformed logistics");
+                        }
+                        logistics[0] = new Logistics(Float.parseFloat(f.get(1)), Float.parseFloat(f.get(2)),
+                                Integer.parseInt(f.get(3)), "1".equals(f.get(4)));
                     }
                     default -> {
                         // a request line (CoopPartnerRequests) or a later build's addition
@@ -480,19 +533,34 @@ public final class CoopPartnerInventory {
 
     /**
      * One sentence for the intel page and the exchange dialog, for example "Fuel 450 of 600,
-     * supplies 320, crew 210, marines 50 (260 of 400 berths), cargo 820 of 1,200 used."
+     * supplies 320, crew 210, marines 50 (260 of 400 berths), cargo 820 of 1,200 used." With the
+     * sender's logistics (fork #41) it also says how far the fuel and how long the supplies last,
+     * the crew the fleet needs and whether ships are repairing: "Fuel 450 of 600 (about 22
+     * light-years), supplies 320 (about 40 days), crew 210 (180 needed), ... used. Ships repairing."
      */
     public static String summary(Hold hold) {
         if (hold == null) {
             return "";
         }
+        Logistics logistics = hold.logistics();
+        float fuel = hold.commodity("fuel");
+        float supplies = hold.commodity("supplies");
         StringBuilder out = new StringBuilder();
-        out.append("Fuel ").append(number(hold.commodity("fuel")));
+        out.append("Fuel ").append(number(fuel));
         if (hold.fuelMax() > 0) {
             out.append(" of ").append(number(hold.fuelMax()));
         }
-        out.append(", supplies ").append(number(hold.commodity("supplies")));
+        if (logistics != null && logistics.fuelPerLightYear() > 0f) {
+            out.append(" (").append(lasts(fuel / logistics.fuelPerLightYear(), "light-year")).append(')');
+        }
+        out.append(", supplies ").append(number(supplies));
+        if (logistics != null && logistics.suppliesPerDay() > 0f) {
+            out.append(" (").append(lasts(supplies / logistics.suppliesPerDay(), "day")).append(')');
+        }
         out.append(", crew ").append(number(hold.commodity("crew")));
+        if (logistics != null && logistics.crewNeeded() > 0) {
+            out.append(" (").append(number(logistics.crewNeeded())).append(" needed)");
+        }
         out.append(", marines ").append(number(hold.commodity("marines")));
         if (hold.personnelMax() > 0) {
             out.append(" (").append(number(hold.personnelUsed())).append(" of ")
@@ -503,7 +571,19 @@ public final class CoopPartnerInventory {
             out.append(" of ").append(number(hold.cargoMax()));
         }
         out.append(" used.");
+        if (logistics != null && logistics.repairing()) {
+            out.append(" Ships repairing.");
+        }
         return out.toString();
+    }
+
+    /** "about 40 days", "about 1 light-year", "less than a day". */
+    static String lasts(float amount, String unit) {
+        long whole = Float.isFinite(amount) && amount > 0f ? (long) Math.floor(amount) : 0L;
+        if (whole < 1L) {
+            return "less than a " + unit;
+        }
+        return "about " + number(whole) + " " + unit + (whole == 1L ? "" : "s");
     }
 
     /** "just now", "40 seconds ago", "3 minutes ago": how old the partner's picture is. */
