@@ -6827,7 +6827,8 @@ public final class CoopCampaignReplicator
         stateTracker.reset();
         storageUnlockSync.reset();
         commissionSync.reset();
-        storyOutcomes.reset();
+        // #62: rearm, not reset: the partner's parked story values outlive a resume.
+        storyOutcomes.rearm();
         nexActions.rearm();
         supportFleets.rearm();
         if (CoopNexCompat.enabled() && isActive()) {

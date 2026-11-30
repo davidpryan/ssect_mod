@@ -107,15 +107,24 @@ public final class CoopStoryOutcomeSync {
     }
 
     /**
-     * Session start or resume: the next poll sends a fresh baseline. Parked values are dropped (they
+     * Session start or teardown: the next poll sends a fresh baseline. Parked values are dropped (they
      * came from the old session's peer, which sends its own baseline again).
      */
     public void reset() {
+        rearm();
+        parked.clear();
+    }
+
+    /**
+     * A resume after a link drop (#62): the next poll sends a fresh baseline, as {@link #reset} does,
+     * but the partner's parked values are kept. The peer is the same session's, its own sync is not
+     * reset and sends no baseline, so a value dropped here would never arrive again.
+     */
+    public void rearm() {
         seeded = false;
         pollSeeded = false;
         lastPollMillis = 0L;
         snapshot.clear();
-        parked.clear();
         baselineQueue.clear();
     }
 
