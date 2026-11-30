@@ -9354,7 +9354,7 @@ class CoopNetPumpTest {
         assertTrue(pump.reconnectCoordinatorForTest().hostWaiting());
 
         // Queued on the real peer while the gate held session traffic for the resume.
-        java.util.LinkedList<CoopMessages.Message> queue = service.peerForTest(0).outbound();
+        java.util.LinkedList<CoopMessages.Message> queue = ((CoopNetService) service).peerForTest(0).outbound();
         queue.add(CoopMessages.marketTxn("session-a", 901L, 1000L, "market-a", "open_market", "buy",
                 "fuel", 10, 5f, "host-player"));
         queue.add(CoopMessages.marketTxn("session-a", 902L, 1000L, "market-a", "open_market", "buy",
@@ -9366,7 +9366,7 @@ class CoopNetPumpTest {
         pump.advance(0f);
 
         assertEquals(List.of(CoopMessages.Type.LOBBY_REJECT),
-                service.peerForTest(0).outbound().stream().map(CoopMessages.Message::type).toList(),
+                ((CoopNetService) service).peerForTest(0).outbound().stream().map(CoopMessages.Message::type).toList(),
                 "nothing of the ended session may be written onto the next socket");
         assertTrue(intelEventContaining("(MARKET_TXN×2, WORLD_DELTA×1)"),
                 "the unsent actions are counted with the rest: " + intelEvents());
