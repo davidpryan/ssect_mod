@@ -10087,8 +10087,8 @@ public final class CoopCampaignReplicator
 
         @Override
         public long credits() {
-            // Read directly rather than through LiveEngine.credits(), whose -1 for "no fleet" would
-            // be indistinguishable from a real debt of one credit.
+            // Read directly rather than through LiveEngine.credits(): this keeps the float's floor and
+            // this class's own NO_WALLET sentinel.
             try {
                 SectorAPI sector = Global.getSector();
                 com.fs.starfarer.api.campaign.CampaignFleetAPI fleet =
