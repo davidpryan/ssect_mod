@@ -998,6 +998,7 @@ Exploration sync (fork #15-#18). All EX checks below are **not run**. Use dispos
 | # | Check | Pass looks like |
 | --- | --- | --- |
 | EX1 | In hyperspace, the host jettisons cargo; the guest sees the pods; the host picks them all back up (fork #15) | host log `Coop salvage CONSUME reported entity=<host id>:...`; the guest's pods disappear; nothing can be taken twice. Repeat with the guest taking them first: the host's original disappears |
+| EX2 | The host jettisons 100 metals and 10 heavy machinery in a system; the guest takes only the machinery and leaves; the host opens the pods (fork #16) | guest log `Coop reported POD_STATE`, host log `Coop applied POD_STATE`; the host's pods hold only the 100 metals. Then the host adds 5 food and the guest sees 100 metals + 5 food; the guest stabilizes the pods and the host's copy says stabilized for about 400 days |
 
 Abandoned-station storage (#111, [live-check #129](https://github.com/whryan/ssect_mod/issues/129)).
 All AS checks below are **not run**. Ask william before installation/setup or driving shared games;
@@ -1267,6 +1268,7 @@ campaign viewport's visible rectangle onto the UI's screen size), which check 68
 | 71 | Partner jumps into your system, then out; then switch each of the four Partner rows off on Coop Options | feed lines `Coop: <name> arrived in <system>.` and `... left <system>.`; each switch removes its helper within half a second and nothing else changes |
 | PA1 | Partner fights an NPC fleet and wins, then fights another and retreats (fork #5) | the Coop Partner entry's Recent list reads `Won the battle with <enemy>`, then `Disengaged from <enemy>` (or `Lost the battle with <enemy>`), matching the feed banners `Coop: <name> won the battle ...`; no plain `Battle over` while the link stays up |
 | PA2 | Partner docks at one market, undocks, and docks there again twice more (fork #24) | the Coop Partner entry's Recent list shows one `Visited <market> (x3)` line dated at the last visit, and the older lines (jumps, battles) are still there |
+| PA3 | Partner jumps into your system, back out to hyperspace, and in again, all within a minute; then waits two minutes and leaves (fork #59) | the feed shows `Coop: <name> arrived in <system>.` and `... left <system>.` once each, not a second time for the bounce; the Coop Partner Recent list still has every move; after the two minutes the leave line shows again |
 
 The partner's fleet on your map (fork issues #8 and later): what the partner's own game shows on
 their fleet, shown on their mirror too. Compiled and unit-tested against the RC9 game jars; **not
@@ -1276,6 +1278,7 @@ run** in a game.
 | --- | --- | --- |
 | PT1 | Same system, partner's fleet on screen: the partner turns on Sustained Burn, later Go Dark, then Emergency Burn (fork #8) | on your screen a `Sustained burn` / `Go dark` / `Emergency burn` label rises over their fleet as each switches on, with the ability's sound; their engine flares stretch while burning (orange trails for Emergency Burn) and dim with no trails while dark; each fades within about a second when switched off |
 | PT2 | Same, with the partner off screen or in another system | no label and no sound; when they come into view still burning, their engines already show it |
+| PT3 | The partner turns on Follow Partner, then Go Dark, then Sustained Burn; then they open a market (fork #72) | a `Following you` label rises over their fleet; your partner line reads `Partner <name> · <where> · following you · N ships`, then `following you, running dark`, then `following you, sustained burn, running dark`; Coop Partner's Doing line reads `Following you, on sustained burn and running dark.`; at the market the line reads `at <market>` instead; each part goes when switched off |
 
 A shared dock that turns hostile (#80): the host asks again every frame whether each station a
 player is at is still shareable; when one turns hostile (a raid, an attack on the station), every
@@ -1944,3 +1947,10 @@ change, and the guest's copy takes them.
 | CD2 | Let the disruption run out | both games show the industry working again on the same day; no further damage line on the guest |
 | CD3 | Cut the link during CD1's disruption and resume, or reconnect from a save | the guest's copy shows the host's disruption again after the resume |
 | CD4 | Month end after CD1 | the guest's month-end colony net matches the host's (the drift log line shows no difference from the raid) |
+Ally partner mirror after a battle with losses (fork #79). Compiled and unit-tested against the RC9
+game jars; **not run in a game**.
+
+| # | Check | Pass looks like |
+| --- | --- | --- |
+| B4-79-1 | Fight Alongside on; the partner's mirror joins your battle and loses one ship; close the post-battle dialog and watch the partner's fleet on your map | your log has `Coop ally mirror kept its post-battle ships` and then one `roster refreshed` line once the partner's new roster arrives; the lost ship never shows on the mirror again |
+| B4-79-2 | Same battle with no losses | no `kept its post-battle ships` line; the mirror rebuilds from the partner's next roster at once |

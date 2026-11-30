@@ -133,6 +133,7 @@ public final class CoopPartnerWatch implements EveryFrameScript {
             out.put("distance", status.distance());
             out.put("bearing", status.bearingDegrees());
             out.put("activity", status.activity().name());
+            out.put("travel", status.travel());
             out.put("hudLine", status.hudLine(CoopHudState.SEPARATOR_PIPE));
             out.put("arrowLabel", status.arrowLabel(CoopHudState.SEPARATOR_PIPE));
         }
@@ -221,7 +222,7 @@ public final class CoopPartnerWatch implements EveryFrameScript {
                 String date = dateString(sector);
                 for (CoopPartnerLog.Event event : events) {
                     LOG.add(date, event.line());
-                    if (toggles.notices() && !event.feedLine().isEmpty()) {
+                    if (toggles.notices() && !event.feedLine().isEmpty() && LOG.allowFeed(event.feedLine(), now)) {
                         CoopFeed.post(event.feedLine(), NOTICE_COLOR);
                     }
                 }
@@ -300,7 +301,7 @@ public final class CoopPartnerWatch implements EveryFrameScript {
         points = partner.getFleetPoints();
         return new CoopPartnerStatus(name, true, String.valueOf(CoopLocations.keyOf(theirs)),
                 locationName(theirs), theirs.isHyperspace(), same, distance, bearing, activity, detail,
-                score, ships, points);
+                score, ships, points, coop.fleet.CoopPartnerTravel.describe(signals.travel()));
     }
 
     /** How the partner's last battle ended, as the bridge words it, or "". */
