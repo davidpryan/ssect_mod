@@ -2231,14 +2231,30 @@ public final class CoopMessages {
     public static Message battleBegin(String sessionId, long seq, long sentAtMillis,
                                       String battleId, String playerId, String locationName,
                                       String enemySummary, String npcFleetIds, BattleKind kind) {
+        return battleBegin(sessionId, seq, sentAtMillis, battleId, playerId, locationName,
+                enemySummary, npcFleetIds, kind, "");
+    }
+
+    /**
+     * Issue #51: {@code allyFleetIds}, optional and comma-joined like {@code npcFleetIds}, names the
+     * friendly host fleets fighting on the sender's side ({@code coop.friendlyFleetsJoinGuestBattles});
+     * the host holds them in place until the battle's result. Left out when empty, so a battle without
+     * allies sends exactly what it sent before and an older reader never sees the field.
+     */
+    public static Message battleBegin(String sessionId, long seq, long sentAtMillis,
+                                      String battleId, String playerId, String locationName,
+                                      String enemySummary, String npcFleetIds, BattleKind kind,
+                                      String allyFleetIds) {
         Objects.requireNonNull(kind, "kind");
+        String allies = allyFleetIds == null || allyFleetIds.isEmpty() ? ""
+                : ",\"allyFleetIds\":\"" + escapeJson(allyFleetIds) + "\"";
         return new Message(Type.BATTLE_BEGIN, requireText(sessionId, "sessionId"), seq, sentAtMillis,
                 "{\"battleId\":\"" + escapeJson(requireText(battleId, "battleId")) + "\","
                         + "\"playerId\":\"" + escapeJson(playerId == null ? "" : playerId) + "\","
                         + "\"locationName\":\"" + escapeJson(locationName == null ? "" : locationName) + "\","
                         + "\"enemySummary\":\"" + escapeJson(enemySummary == null ? "" : enemySummary) + "\","
                         + "\"npcFleetIds\":\"" + escapeJson(npcFleetIds == null ? "" : npcFleetIds) + "\","
-                        + "\"kind\":\"" + kind.name() + "\"}");
+                        + "\"kind\":\"" + kind.name() + "\"" + allies + "}");
     }
 
     /**
@@ -2281,13 +2297,29 @@ public final class CoopMessages {
     public static Message battleResult(String sessionId, long seq, long sentAtMillis,
                                        String battleId, String engagingPlayerId, String outcome,
                                        int engagingFleetSize, String body) {
+        return battleResult(sessionId, seq, sentAtMillis, battleId, engagingPlayerId, outcome,
+                engagingFleetSize, body, "");
+    }
+
+    /**
+     * Issue #51: {@code allyBody}, optional, is the losses of the friendly host fleets that fought on
+     * the guest's side, in the same delimited codec as {@code body}
+     * ({@link coop.combat.CoopBattleResult#encodeBody()}). Kept apart from {@code body} so the host's
+     * bounty and mission credit, which read {@code body}, never count a friendly fleet the enemy
+     * destroyed as the guest's kill. Left out when empty.
+     */
+    public static Message battleResult(String sessionId, long seq, long sentAtMillis,
+                                       String battleId, String engagingPlayerId, String outcome,
+                                       int engagingFleetSize, String body, String allyBody) {
+        String allies = allyBody == null || allyBody.isEmpty() ? ""
+                : ",\"allyBody\":\"" + escapeJson(allyBody) + "\"";
         return new Message(Type.BATTLE_RESULT, requireText(sessionId, "sessionId"), seq, sentAtMillis,
                 "{\"battleId\":\"" + escapeJson(requireText(battleId, "battleId")) + "\","
                         + "\"engagingPlayerId\":\""
                         + escapeJson(engagingPlayerId == null ? "" : engagingPlayerId) + "\","
                         + "\"outcome\":\"" + escapeJson(outcome == null ? "" : outcome) + "\","
                         + "\"engagingFleetSize\":" + engagingFleetSize + ","
-                        + "\"body\":\"" + escapeJson(body == null ? "" : body) + "\"}");
+                        + "\"body\":\"" + escapeJson(body == null ? "" : body) + "\"" + allies + "}");
     }
 
     /**

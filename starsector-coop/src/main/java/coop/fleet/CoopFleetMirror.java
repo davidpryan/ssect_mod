@@ -499,6 +499,12 @@ public class CoopFleetMirror implements CoopNpcMirror {
         }
         try {
             MemoryAPI memory = fleet.getMemoryWithoutUpdate();
+            if (memory != null && memory.getBoolean(CoopMirrorTags.NPC_JOIN_ALLOWED_FLAG)) {
+                // Issue #51: CoopGuestBattleAllies opened this friendly mirror to the guest's own
+                // battle pull-in, and owns putting the flag back; re-setting it here would close it
+                // again on every 1 Hz set apply.
+                return;
+            }
             if (memory != null && !memory.getBoolean(MemFlags.FLEET_IGNORES_OTHER_FLEETS)) {
                 memory.set(MemFlags.FLEET_IGNORES_OTHER_FLEETS, true);
             }

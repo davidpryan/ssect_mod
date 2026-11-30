@@ -855,6 +855,14 @@ public class CoopNetPump implements EveryFrameScript {
     private final CoopBattleBridge battleBridge;
     private final CoopNpcThreatWatcher npcThreatWatcher;
     private final CoopBattleResultReconciler battleResultReconciler;
+    /** Issue #51, guest: opens friendly NPC mirrors to the guest's own battle pull-in. */
+    private final coop.combat.CoopGuestBattleAllies guestBattleAllies = new coop.combat.CoopGuestBattleAllies();
+    /** Issue #51, host: holds the real fleets fighting in the guest's battle until its result. */
+    private final coop.combat.CoopPartnerBattleAllyHold partnerBattleAllyHold =
+            new coop.combat.CoopPartnerBattleAllyHold(
+                    new coop.combat.CoopHeldFleetPinner(CoopNetPump::sectorOrNull));
+    /** Issue #51: the partner battle the hold last looked at, so each one begins once. */
+    private String allyHoldBattleId = "";
     /**
      * Phase 33: {@code ALLY_BATTLE_RESULT} ledger ids already applied to the local fleet, oldest
      * first. {@link coop.combat.CoopAllyLossApplier} is idempotent on its own - a second pass finds
@@ -1212,6 +1220,7 @@ public class CoopNetPump implements EveryFrameScript {
                         coopFleetId -> npcThreatWatcher.noteBattleConcluded(
                                 coopFleetId, clockMillis.getAsLong())));
         this.battleBridge.setBattleResultSink(this::onLocalBattleResult);
+        this.battleBridge.setFriendlyFleetsJoin(CoopNetPump::friendlyFleetsJoinGuestBattlesOn);
         this.battleBridge.setMidCombatInboundDrain(this::drainJointOrdersMidCombat);
         this.battleBridge.setSimulatorNetworkPump(this::pumpSimulatorNetwork);
         // Archon track, join any battle: the other player's picks reach Cooperative Combat here.
@@ -3889,6 +3898,7 @@ public class CoopNetPump implements EveryFrameScript {
         // outcome is what releases its member-state freeze, so reading it here means the owner's
         // snapshot resumes applying this frame rather than the next one.
         tickAllyBattle();
+        tickPartnerBattleAllyHold();
         t = profiler.split(SECTION_BATTLE_BRIDGE, t);
         syncSharedPause();
         // Phase 28 M2: immediately behind it, because syncGuestSharedPauseIntent is where the
@@ -7854,6 +7864,13 @@ public class CoopNetPump implements EveryFrameScript {
         // holds structural rebuilds of the mirror it opened on — a roster rebuilt underneath an open
         // encounter dialog reads 0% CR for every ship (see CoopFleetMirrorRegistry's class doc).
         npcFleetRegistry.noteDialogInteraction(targets.dialogTarget(), now);
+        // Issue #51 (coop.friendlyFleetsJoinGuestBattles), guest: open friendly mirrors in range to the
+        // guest's own battle pull-in, and hold the rebuilds of those the open battle dialog pulled in.
+        if (service.role() == CoopConnectionRole.GUEST) {
+            guestBattleAllies.tick(sectorOrNull(), friendlyFleetsJoinGuestBattlesOn(), now);
+            npcFleetRegistry.noteDialogBattleAllies(targets.dialogTarget() == null
+                    ? List.of() : guestBattleAllies.battleAllyIds(), now);
+        }
         // Same frame, same clock read: post-battle freezes expire on wall time, not on the host
         // happening to send another NPC_FLEET_SET (it only sends one when its set hash changes, so
         // a lost BATTLE_RESULT used to freeze a mirror indefinitely).
@@ -9328,6 +9345,9 @@ public class CoopNetPump implements EveryFrameScript {
             // Session really ended: drop all guest NPC mirrors so no stale AI fleet is left behind.
             // Evaluated every frame rather than only on the drop edge, so the teardown still runs
             // exactly once when a window expires minutes after isConnected() went false.
+            guestBattleAllies.closeAll("session ended");
+            partnerBattleAllyHold.releaseAll("session ended");
+            allyHoldBattleId = "";
             npcFleetRegistry.disposeAll();
             questFleets.sessionEnded();
             // Final size summary while the numbers still exist — this is the Phase 20.1 histogram.
@@ -11480,8 +11500,78 @@ public class CoopNetPump implements EveryFrameScript {
             if (battleResultReconciler.apply(result)) {
                 noteBattleForStats(result);
             }
+            applyPartnerAllyLosses(result, payload.optionalString("allyBody", ""));
         } catch (RuntimeException | LinkageError ex) {
             CoopLog.warn(CoopNetPump.class, "Failed to apply BATTLE_RESULT", ex);
+        }
+    }
+
+    /**
+     * Issue #51, host: the losses of the friendly host fleets that fought on the guest's side, applied
+     * through the same reconciler as the opponents under their own ledger id
+     * ({@link CoopBattleBridge#allyLedgerId}), so a resent result applies them once and a retry after
+     * a refused despawn never removes a ship twice (the reconciler recomputes against the current
+     * roster). Never passed to the bounty or mission credit and never counted in the battle stats: a
+     * friendly fleet the enemy destroyed is not the guest's kill. The hold on those fleets ends here,
+     * whatever the outcome, since a result that did not land is retried by its resend, not by holding.
+     */
+    private void applyPartnerAllyLosses(CoopBattleResult result, String allyBody) {
+        try {
+            if (allyBody != null && !allyBody.isEmpty()) {
+                CoopBattleResult allies = CoopBattleResult.decode(
+                        CoopBattleBridge.allyLedgerId(result.battleId()), result.engagingPlayerId(),
+                        result.outcome(), result.engagingFleetSize(), allyBody);
+                boolean applied = battleResultReconciler.apply(allies);
+                CoopLog.info(CoopNetPump.class, "Coop partner ally losses battleId=" + result.battleId()
+                        + " destroyed=" + allies.destroyedFleetIds().size()
+                        + " survivors=" + allies.survivingFleets().size()
+                        + (applied ? " applied" : " not applied (already applied, or refused)"));
+            }
+        } catch (RuntimeException | LinkageError ex) {
+            CoopLog.warn(CoopNetPump.class, "Failed to apply the partner's ally losses battleId="
+                    + result.battleId(), ex);
+        } finally {
+            partnerBattleAllyHold.release(result.battleId(), "battle result handled");
+        }
+    }
+
+    /** Issue #51: the host policy's {@code coop.friendlyFleetsJoinGuestBattles}; false when unreadable. */
+    static boolean friendlyFleetsJoinGuestBattlesOn() {
+        try {
+            coop.config.CoopOptionsPolicy policy = coop.config.CoopOptionsPolicy.active();
+            return policy != null && policy.effectiveBool(
+                    coop.config.CoopOptionsRegistry.FRIENDLY_FLEETS_JOIN_GUEST_BATTLES);
+        } catch (RuntimeException | LinkageError ex) {
+            return false;
+        }
+    }
+
+    /**
+     * Issue #51, host, once per frame (paused too): starts the hold when the partner's
+     * {@code BATTLE_BEGIN} named friendly host fleets, starts its after-end cap when the battle ends,
+     * and pins the held fleets. The release is {@link #applyPartnerAllyLosses}, a cap, or the session.
+     */
+    private void tickPartnerBattleAllyHold() {
+        try {
+            if (service.role() != CoopConnectionRole.HOST) {
+                return;
+            }
+            long now = clockMillis.getAsLong();
+            String battleId = battleBridge.remoteBattleId();
+            boolean active = battleBridge.isRemoteBattleActive();
+            if (active && battleId != null && !battleId.isEmpty() && !battleId.equals(allyHoldBattleId)) {
+                allyHoldBattleId = battleId;
+                List<String> allies = battleBridge.remoteBattleAllyFleetIds();
+                if (!allies.isEmpty() && friendlyFleetsJoinGuestBattlesOn()) {
+                    partnerBattleAllyHold.begin(battleId, allies, now);
+                }
+            }
+            if (!active && !allyHoldBattleId.isEmpty()) {
+                partnerBattleAllyHold.noteEnded(allyHoldBattleId, now);
+            }
+            partnerBattleAllyHold.tick(now);
+        } catch (RuntimeException | LinkageError ex) {
+            CoopLog.warn(CoopNetPump.class, "Coop partner-battle ally hold failed", ex);
         }
     }
 
@@ -11781,13 +11871,23 @@ public class CoopNetPump implements EveryFrameScript {
             for (String coopFleetId : result.involvedFleetIds()) {
                 npcFleetRegistry.markPendingReconcile(coopFleetId, now);
             }
+            // Issue #51: the friendly host fleets that fought on our side ride along, apart.
+            CoopBattleResult allies = battleBridge.takeAllyLosses(result.battleId());
+            if (allies != null) {
+                for (String coopFleetId : allies.involvedFleetIds()) {
+                    npcFleetRegistry.markPendingReconcile(coopFleetId, now);
+                }
+            }
             service.send(CoopMessages.battleResult(sessionState.sessionId(), service.nextSeq(), now,
                     result.battleId(), result.engagingPlayerId(), result.outcome(),
-                    result.engagingFleetSize(), result.encodeBody()));
+                    result.engagingFleetSize(), result.encodeBody(),
+                    allies == null ? "" : allies.encodeBody()));
             service.flushOutbound();
             CoopLog.info(CoopNetPump.class, "Coop BATTLE_RESULT sent battleId=" + result.battleId()
                     + " destroyed=" + result.destroyedFleetIds().size()
-                    + " survivors=" + result.survivingFleets().size());
+                    + " survivors=" + result.survivingFleets().size()
+                    + (allies == null ? "" : " allyDestroyed=" + allies.destroyedFleetIds().size()
+                            + " allySurvivors=" + allies.survivingFleets().size()));
         } catch (RuntimeException | LinkageError ex) {
             CoopLog.warn(CoopNetPump.class, "Failed to dispatch the local coop battle result", ex);
         }

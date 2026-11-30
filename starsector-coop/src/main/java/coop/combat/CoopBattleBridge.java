@@ -199,6 +199,18 @@ public final class CoopBattleBridge {
     private final List<String> killFeed = new ArrayList<>();
     /** Host {@code coopFleetId}s this client is fighting, captured at battle start (Phase 15). */
     private final List<String> localBattleNpcFleetIds = new ArrayList<>();
+    /**
+     * Issue #51: host {@code coopFleetId}s of the NPC mirrors fighting on this (guest) client's side,
+     * captured at battle start with {@code coop.friendlyFleetsJoinGuestBattles} on. Frozen with the
+     * opponents, reported apart from them ({@link #takeAllyLosses}).
+     */
+    private final List<String> localBattleAllyFleetIds = new ArrayList<>();
+    /** Issue #51: the allies of the battle parked in {@link #pendingResult}. */
+    private List<String> pendingAllyFleetIds = List.of();
+    /** Issue #51: the ally losses built with the last result, until the pump takes them. */
+    private CoopBattleResult readyAllyLosses;
+    /** Issue #51: the host policy's {@code coop.friendlyFleetsJoinGuestBattles}, read at battle start. */
+    private java.util.function.BooleanSupplier friendlyFleetsJoin = () -> false;
     /** The finished battle whose campaign result is waiting for the encounter dialog to close. */
     private PendingResult pendingResult;
     /** Last {@link #notifyBattleConcluded} re-fire while the post-battle dialog held the result. */
@@ -218,6 +230,8 @@ public final class CoopBattleBridge {
     private String remoteBattleEnemy = "";
     /** Host {@code coopFleetId}s the partner reported fighting, from its {@code BATTLE_BEGIN}. */
     private final List<String> remoteBattleNpcFleetIds = new ArrayList<>();
+    /** Issue #51: the friendly host fleets on the partner's side, from {@code BATTLE_BEGIN}'s allyFleetIds. */
+    private List<String> remoteBattleAllyFleetIds = List.of();
     /**
      * The battle the silence rule last gave up on, kept so a status or end that turns up for it
      * afterwards (the partner was away, not gone) puts its fleets back instead of ending the fight
@@ -447,10 +461,14 @@ public final class CoopBattleBridge {
                 if (opponents.isEmpty() && fromHandoff) {
                     opponents = List.of(engageDialogFleetId);
                 }
+                // Issue #51: the friendly mirrors vanilla pulled in on our side, named now for the
+                // same reason as the opponents.
+                List<String> allies = service.role() == CoopConnectionRole.GUEST && friendlyFleetsJoinOn()
+                        ? allyCoopFleetIds(engine, opponents) : List.of();
                 beginLocalBattle(engine,
                         fromHandoff ? CoopMessages.BattleKind.ENGAGE_GUEST : CoopMessages.BattleKind.PLAYER,
                         enemy.isEmpty() ? engageDialogFleetName : enemy,
-                        opponents);
+                        opponents, allies);
                 engageDialogBecameBattle |= fromHandoff;
             }
             sawCombatFrame = true;
@@ -473,8 +491,8 @@ public final class CoopBattleBridge {
             // the fleet before the result could be built. Re-marking is an idempotent map write.
             // Only the ids need re-marking here — the begin edge itself already fired from
             // beginLocalBattle, empty list included.
-            if (!localBattleNpcFleetIds.isEmpty()) {
-                notifyBattleBegun(localBattleNpcFleetIds);
+            if (!localBattleNpcFleetIds.isEmpty() || !localBattleAllyFleetIds.isEmpty()) {
+                notifyBattleBegun(union(localBattleNpcFleetIds, localBattleAllyFleetIds));
             }
         } catch (RuntimeException | LinkageError ex) {
             CoopLog.warn(CoopBattleBridge.class, "Coop battle status capture failed", ex);
@@ -693,6 +711,7 @@ public final class CoopBattleBridge {
         remoteBattleNpcFleetIds.clear();
         remoteBattleNpcFleetIds.addAll(
                 splitIds(payload.requiredString("npcFleetIds")));
+        remoteBattleAllyFleetIds = List.copyOf(splitIds(payload.optionalString("allyFleetIds", "")));
         remoteStatus = null;
         remoteStatusBody = "";
         remoteStatusDigest = "";
@@ -824,6 +843,11 @@ public final class CoopBattleBridge {
 
     private void beginLocalBattle(CombatEngineAPI engine, CoopMessages.BattleKind kind,
                                   String enemySummary, List<String> npcFleetIds) {
+        beginLocalBattle(engine, kind, enemySummary, npcFleetIds, List.of());
+    }
+
+    private void beginLocalBattle(CombatEngineAPI engine, CoopMessages.BattleKind kind,
+                                  String enemySummary, List<String> npcFleetIds, List<String> allyFleetIds) {
         sessionWasActive = true;
         localBattleActive = true;
         localBattleEndSent = false;
@@ -840,10 +864,20 @@ public final class CoopBattleBridge {
         if (npcFleetIds != null) {
             localBattleNpcFleetIds.addAll(npcFleetIds);
         }
+        localBattleAllyFleetIds.clear();
+        if (allyFleetIds != null) {
+            for (String id : allyFleetIds) {
+                if (id != null && !id.isEmpty() && !localBattleNpcFleetIds.contains(id)
+                        && !localBattleAllyFleetIds.contains(id)) {
+                    localBattleAllyFleetIds.add(id);
+                }
+            }
+        }
         CoopMessages.Message message = CoopMessages.battleBegin(
                 session.sessionId(), service.nextSeq(), clock.getAsLong(),
                 localBattleId, session.localPlayerId(), currentLocationName(),
-                localEnemySummary, joinIds(localBattleNpcFleetIds), kind);
+                localEnemySummary, joinIds(localBattleNpcFleetIds), kind,
+                joinIds(localBattleAllyFleetIds));
         service.send(message);
         service.flushOutbound();
         if (service.role() == CoopConnectionRole.HOST) {
@@ -853,10 +887,12 @@ public final class CoopBattleBridge {
         }
         CoopLog.info(CoopBattleBridge.class, "Coop BATTLE_BEGIN sent battleId=" + localBattleId
                 + " kind=" + kind + " enemy=" + localEnemySummary
-                + " npcFleetIds=" + joinIds(localBattleNpcFleetIds));
+                + " npcFleetIds=" + joinIds(localBattleNpcFleetIds)
+                + (localBattleAllyFleetIds.isEmpty() ? "" : " allyFleetIds=" + joinIds(localBattleAllyFleetIds)));
         // Phase 15: freeze the guest's mirrors of these fleets now — see BattleFleetListener for why
-        // waiting until battle end loses the race against the inbound NPC_FLEET_SET backlog.
-        notifyBattleBegun(List.copyOf(localBattleNpcFleetIds));
+        // waiting until battle end loses the race against the inbound NPC_FLEET_SET backlog. Issue #51:
+        // the friendly mirrors on our side freeze too, so no rebuild can bring back a ship they lost.
+        notifyBattleBegun(union(localBattleNpcFleetIds, localBattleAllyFleetIds));
     }
 
     private void maybeEndLocalBattle(long nowMillis) {
@@ -880,6 +916,7 @@ public final class CoopBattleBridge {
     private void endLocalBattle(String outcome) {
         String battleId = localBattleId;
         List<String> npcFleetIds = List.copyOf(localBattleNpcFleetIds);
+        List<String> allyFleetIds = List.copyOf(localBattleAllyFleetIds);
         localBattleActive = false;
         lastCombatEndedAtMillis = clock.getAsLong();
         sawCombatFrame = false;
@@ -893,6 +930,7 @@ public final class CoopBattleBridge {
         }
         lastSeenShips.clear();
         localBattleNpcFleetIds.clear();
+        localBattleAllyFleetIds.clear();
         if (service.role() == CoopConnectionRole.HOST) {
             pauseCoordinator.setEitherInCombat(combatPauseIntent(false, remoteBattleActive));
         }
@@ -910,9 +948,10 @@ public final class CoopBattleBridge {
                 + " outcome=" + outcome);
         // Phase 15: tell the world the fight is over now (cooldowns / mirror freeze), and park the
         // campaign result until vanilla has finished applying it behind the encounter dialog.
-        notifyBattleConcluded(npcFleetIds, true);
+        notifyBattleConcluded(union(npcFleetIds, allyFleetIds), true);
         lastFreezeRefreshMillis = clock.getAsLong();
         pendingResult = new PendingResult(battleId, outcome, npcFleetIds, clock.getAsLong());
+        pendingAllyFleetIds = allyFleetIds;
     }
 
     /**
@@ -945,7 +984,7 @@ public final class CoopBattleBridge {
                         pendingResult.npcFleetIds(), nowMillis);
                 if (nowMillis - lastFreezeRefreshMillis >= FREEZE_REFRESH_INTERVAL_MILLIS) {
                     lastFreezeRefreshMillis = nowMillis;
-                    notifyBattleConcluded(pendingResult.npcFleetIds(), true);
+                    notifyBattleConcluded(union(pendingResult.npcFleetIds(), pendingAllyFleetIds), true);
                 }
                 return;
             case WAIT:
@@ -962,6 +1001,9 @@ public final class CoopBattleBridge {
         PendingResult parked = pendingResult;
         pendingResult = null;
         CoopBattleResult result = buildResult(sector, parked);
+        List<String> allies = pendingAllyFleetIds;
+        pendingAllyFleetIds = List.of();
+        readyAllyLosses = allies.isEmpty() ? null : buildAllyLosses(sector, parked, allies);
         CoopLog.info(CoopBattleBridge.class, "Coop battle result ready battleId=" + result.battleId()
                 + " destroyed=" + result.destroyedFleetIds().size()
                 + " survivors=" + result.survivingFleets().size()
@@ -992,7 +1034,79 @@ public final class CoopBattleBridge {
     private CoopBattleResult buildResult(SectorAPI sector, PendingResult parked) {
         List<String> destroyed = new ArrayList<>();
         List<CoopBattleResult.SurvivingFleet> survivors = new ArrayList<>();
-        for (String coopFleetId : parked.npcFleetIds()) {
+        readFleets(sector, parked.npcFleetIds(), destroyed, survivors);
+        return new CoopBattleResult(parked.battleId(), session.localPlayerId(), parked.outcome(),
+                localFleetSize(sector), destroyed, survivors);
+    }
+
+    /**
+     * Issue #51: what the battle did to the friendly host fleets that fought on this guest's side,
+     * read off the world exactly as {@link #buildResult} reads the opponents (same destroyed /
+     * survivor / unreadable rules). Its battle id is {@link #allyLedgerId}, so the host's reconciler
+     * ledger applies it once on its own, and it never reaches the host's bounty or mission credit.
+     */
+    private CoopBattleResult buildAllyLosses(SectorAPI sector, PendingResult parked, List<String> allies) {
+        List<String> destroyed = new ArrayList<>();
+        List<CoopBattleResult.SurvivingFleet> survivors = new ArrayList<>();
+        readFleets(sector, allies, destroyed, survivors);
+        CoopLog.info(CoopBattleBridge.class, "Coop ally losses ready battleId=" + parked.battleId()
+                + " allies=" + joinIds(allies) + " destroyed=" + destroyed.size()
+                + " survivors=" + survivors.size());
+        return new CoopBattleResult(allyLedgerId(parked.battleId()), session.localPlayerId(),
+                parked.outcome(), localFleetSize(sector), destroyed, survivors);
+    }
+
+    /** Issue #51: the reconciler ledger key of a battle's ally losses. */
+    public static String allyLedgerId(String battleId) {
+        return (battleId == null ? "" : battleId) + "#allies";
+    }
+
+    /**
+     * Issue #51: the ally losses built with the result of {@code battleId}, handed over once. Null
+     * when that battle had no allies (or they were already taken).
+     */
+    public CoopBattleResult takeAllyLosses(String battleId) {
+        CoopBattleResult ready = readyAllyLosses;
+        if (ready == null || !ready.battleId().equals(allyLedgerId(battleId))) {
+            return null;
+        }
+        readyAllyLosses = null;
+        return ready;
+    }
+
+    /** Issue #51: wired by the pump to the host policy's {@code coop.friendlyFleetsJoinGuestBattles}. */
+    public void setFriendlyFleetsJoin(java.util.function.BooleanSupplier on) {
+        this.friendlyFleetsJoin = Objects.requireNonNull(on, "on");
+    }
+
+    private boolean friendlyFleetsJoinOn() {
+        try {
+            return friendlyFleetsJoin.getAsBoolean();
+        } catch (RuntimeException | LinkageError ex) {
+            return false;
+        }
+    }
+
+    /** Issue #51: the partner's current battle's friendly host fleets ({@code BATTLE_BEGIN}), else empty. */
+    public List<String> remoteBattleAllyFleetIds() {
+        return remoteBattleAllyFleetIds;
+    }
+
+    static List<String> union(List<String> a, List<String> b) {
+        if (b == null || b.isEmpty()) {
+            return a == null ? List.of() : List.copyOf(a);
+        }
+        LinkedHashSet<String> all = new LinkedHashSet<>();
+        if (a != null) {
+            all.addAll(a);
+        }
+        all.addAll(b);
+        return new ArrayList<>(all);
+    }
+
+    private void readFleets(SectorAPI sector, List<String> coopFleetIds, List<String> destroyed,
+                            List<CoopBattleResult.SurvivingFleet> survivors) {
+        for (String coopFleetId : coopFleetIds) {
             if (coopFleetId == null || coopFleetId.isEmpty()) {
                 continue;
             }
@@ -1022,8 +1136,6 @@ public final class CoopBattleBridge {
                 survivors.add(new CoopBattleResult.SurvivingFleet(coopFleetId, members));
             }
         }
-        return new CoopBattleResult(parked.battleId(), session.localPlayerId(), parked.outcome(),
-                localFleetSize(sector), destroyed, survivors);
     }
 
     /**
@@ -1506,7 +1618,11 @@ public final class CoopBattleBridge {
         lastSeenShips.clear();
         killFeed.clear();
         localBattleNpcFleetIds.clear();
+        localBattleAllyFleetIds.clear();
+        pendingAllyFleetIds = List.of();
+        readyAllyLosses = null;
         remoteBattleNpcFleetIds.clear();
+        remoteBattleAllyFleetIds = List.of();
         clearExpiredRemoteBattle();
         if (pendingResult != null) {
             CoopLog.warn(CoopBattleBridge.class, discardedResultMessage(
@@ -1628,6 +1744,44 @@ public final class CoopBattleBridge {
                 if (!id.isEmpty()) {
                     ids.add(id);
                 }
+            }
+        }
+        return new ArrayList<>(ids);
+    }
+
+    /**
+     * Issue #51: the host {@code coopFleetId}s of the NPC mirrors on the local player's side of this
+     * battle, minus anything already named as an opponent. Guest only (the caller checks): only a
+     * mirror tag names a host fleet there, and the partner's player mirror carries none.
+     */
+    static List<String> allyCoopFleetIds(CombatEngineAPI engine, List<String> opponents) {
+        List<CampaignFleetAPI> side;
+        try {
+            BattleCreationContext context = engine.getContext();
+            CampaignFleetAPI other = context == null ? null : context.getOtherFleet();
+            BattleAPI battle = other == null ? null : other.getBattle();
+            side = battle == null ? null : battle.getPlayerSide();
+        } catch (RuntimeException | LinkageError ex) {
+            CoopLog.warn(CoopBattleBridge.class, "Coop could not enumerate the battle's allied fleets;"
+                    + " friendly host fleets in it will not be reported", ex);
+            return List.of();
+        }
+        return allyIdsOf(side, opponents);
+    }
+
+    /** Pure half of {@link #allyCoopFleetIds}: mirror-tagged fleets of {@code side}, not opponents. */
+    static List<String> allyIdsOf(List<CampaignFleetAPI> side, List<String> opponents) {
+        if (side == null || side.isEmpty()) {
+            return List.of();
+        }
+        LinkedHashSet<String> ids = new LinkedHashSet<>();
+        for (CampaignFleetAPI fleet : side) {
+            if (fleet == null) {
+                continue;
+            }
+            String id = mirrorCoopFleetId(fleet);
+            if (!id.isEmpty() && (opponents == null || !opponents.contains(id))) {
+                ids.add(id);
             }
         }
         return new ArrayList<>(ids);

@@ -1767,3 +1767,19 @@ frame times. Compiled against the public API with shims and unit-tested; not run
 | LAG2 | In the same logs, the 20 s after `session active` | no `Coop record shot`, `timeline write` or `market dump` line in that window; any `Coop spread a busy inbound drain over N frames` line says how the join burst was split |
 | LAG3 | Same logs, one minute apart | `Coop state check timing: host digest` / `guest compare` stay under a few ms; `Coop record shot N ... KB in X ms` and `KB written in Y ms` give the shot's real cost on each Mac |
 | LAG4 | Repeat LAG1 with `record off` on both Macs | the guest view feels the same or better; if spikes remain with record off, they are not record mode's (look at the frame profile with `-Dcoop.debug.frameProfile=true`) |
+Friendly host fleets in the guest's battles (#51, `coop.friendlyFleetsJoinGuestBattles`, off by
+default; turn it on in Coop Options on the host first). All F51 checks are **not run**. The code
+assumes vanilla's pull-in (`pullInNearbyFleets`) accepts an NPC mirror once its
+`FLEET_IGNORES_OTHER_FLEETS` is cleared, which needs the mirror's fleet AI to answer `wantsToJoin`
+true; F51-1 is the check that settles it.
+
+| # | Check | Pass looks like |
+| --- | --- | --- |
+| F51-1 | Guest parks next to a friendly patrol (a Hegemony patrol near pirates, or a colony patrol) and attacks a hostile fleet | the guest's log has `Coop friendly-fleet join: mirror <id> ... may join the guest's battle`; the encounter dialog says `<patrol>: supporting your forces`; the patrol's ships fight on the guest's side; `Coop BATTLE_BEGIN sent ... allyFleetIds=<id>` |
+| F51-2 | In F51-1, let the patrol lose one ship and survive | after the salvage screen the guest logs `Coop ally losses ready ... destroyed=0 survivors=1` and `BATTLE_RESULT sent ... allySurvivors=1`; the host logs `Coop partner ally losses ... applied`; the host's patrol has exactly one ship fewer, and the guest's mirror of it matches once the next set arrives (no ship comes back) |
+| F51-3 | Watch the host's patrol from the host's map during F51-1, through the salvage screen | the host logs `Coop holding 1 host fleet(s) in place`; the patrol does not move until `Coop released 1 held host fleet(s) ... (battle result handled)`, then resumes its patrol |
+| F51-4 | Let a friendly patrol be destroyed in the guest's battle | the host's patrol is gone (despawned once); no bounty, commission or mission credit names it; the guest's mirror does not reappear |
+| F51-5 | During the salvage screen of F51-2, cut the link and resume within grace | the ally losses apply once (`not applied (already applied, or refused)` on a replay), never twice |
+| F51-6 | Leave the option off and repeat F51-1 | no `may join` line; the patrol only watches, as before #51 |
+| F51-7 | A hostile host fleet engages the guest (ENGAGE_GUEST handoff) next to a friendly patrol | the patrol joins on the guest's side as in F51-1; a nearby fleet hostile to the player is never opened (no `may join` line for it); with Nexerelin, no `put mirror ... back out` line for the joined patrol |
+| F51-8 | Host saves during F51-3's hold, quits and reloads that save | the patrol moves again after at most one in-game day (`$coopHeldForPartnerBattle` expires) |

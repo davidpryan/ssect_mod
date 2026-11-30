@@ -24,6 +24,16 @@ public final class CoopMirrorTags {
      */
     public static final String ALLY_ALLOWED_FLAG = "$coopAllyAllowed";
 
+    /**
+     * Issue #51 ({@code coop.friendlyFleetsJoinGuestBattles}): set on a guest's NPC mirror while it
+     * is allowed to be pulled into the guest's own battle on the guest's side, with
+     * {@code FLEET_IGNORES_OTHER_FLEETS} cleared beside it. Written only by
+     * {@code coop.combat.CoopGuestBattleAllies}; read by the paths that would otherwise put the pull-in
+     * shield back or eject the mirror (the snapshot apply's re-assert, the customs staging's restore,
+     * the Nexerelin battle guard). Absent is false, which is the behaviour before #51.
+     */
+    public static final String NPC_JOIN_ALLOWED_FLAG = "$coopNpcJoinAllowed";
+
     private CoopMirrorTags() {
     }
 }
