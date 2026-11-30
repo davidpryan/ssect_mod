@@ -194,7 +194,9 @@ buying and selling ships, refit at the dock) serves one of you at a time. The se
 sent back to the dock with a line naming who has it, and the trade options stay greyed until they
 step away; then your copy of the stock is refreshed, so what they bought is gone. The host can turn
 this off with `Two players at one station` in the Archon mode section of Coop Options, and then the
-second player waits outside as before.
+second player waits outside as before. Hiring from the comm directory also serves one of you at a
+time: while your partner is talking to someone for hire, your hire options stay greyed with a line
+saying so, and someone they hire is gone from your list too.
 
 What it does not cover: a hidden base, a market hostile to you and colony management still take one
 player at a time, and Teleport to Partner while your partner is in any other dialog or menu is still

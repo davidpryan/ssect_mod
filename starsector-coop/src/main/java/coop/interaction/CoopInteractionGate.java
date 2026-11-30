@@ -207,8 +207,23 @@ public final class CoopInteractionGate {
         if (stationKey == null || stationKey.isEmpty()) {
             return false;
         }
+        return partnerHolds(CoopSharedStation.shopIdFor(stationKey), localPlayerId);
+    }
+
+    /**
+     * Whether a player other than {@code localPlayerId} is at that station's comm-directory hire desk
+     * (issue #86).
+     */
+    public synchronized boolean partnerAtComm(String stationKey, String localPlayerId) {
+        if (stationKey == null || stationKey.isEmpty()) {
+            return false;
+        }
+        return partnerHolds(CoopSharedStation.commIdFor(stationKey), localPlayerId);
+    }
+
+    private boolean partnerHolds(String entityId, String localPlayerId) {
         String normPlayer = requireText(localPlayerId, "localPlayerId");
-        Map<String, CoopInteractionClaim> holders = claimsByEntity.get(CoopSharedStation.shopIdFor(stationKey));
+        Map<String, CoopInteractionClaim> holders = claimsByEntity.get(entityId);
         if (holders == null) {
             return false;
         }

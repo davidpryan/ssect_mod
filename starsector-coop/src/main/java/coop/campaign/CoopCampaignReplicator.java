@@ -2092,6 +2092,52 @@ public final class CoopCampaignReplicator
         }
     }
 
+    /**
+     * Issue #86, per frame (both roles), from the pump: hold the comm directory's hire options
+     * ({@link coop.interaction.CoopCommDirectoryHire#HIRE_OPTION_IDS}) greyed while this player does
+     * not hold the station's hire desk, or put them back once it does. Re-asserted every frame while
+     * held, like the shop, because the rule engine rebuilds the option panel on its own schedule.
+     */
+    public void setHireOptionsHeld(boolean held) {
+        try {
+            OptionPanelAPI options = currentOptionPanel();
+            if (options == null) {
+                return;
+            }
+            for (String id : coop.interaction.CoopCommDirectoryHire.HIRE_OPTION_IDS) {
+                if (options.hasOption(id)) {
+                    options.setEnabled(id, !held);
+                }
+            }
+        } catch (RuntimeException | LinkageError ex) {
+            CoopLog.warn(CoopCampaignReplicator.class, "Failed to hold the comm directory's hire options", ex);
+        }
+    }
+
+    /**
+     * Issue #86, guest: report the hires made at the market whose dialog is open now, before the
+     * pump lets go of the station's hire desk, so the host takes the person out of its pool before
+     * either player can take the desk again. The same close-time diff as {@link #onPlayerClosedMarket};
+     * a no-op with no market dialog open or no snapshot applied for it.
+     */
+    public void reportGuestHiresAtOpenMarket() {
+        if (!isGuest() || !isActive() || replayGuard.isReplaying()) {
+            return;
+        }
+        try {
+            SectorAPI sector = Global.getSector();
+            CampaignUIAPI ui = sector == null ? null : sector.getCampaignUI();
+            InteractionDialogAPI dialog = ui == null ? null : ui.getCurrentInteractionDialog();
+            SectorEntityToken target = dialog == null ? null : dialog.getInteractionTarget();
+            MarketAPI market = target == null ? null : target.getMarket();
+            if (market != null && appliedHireables.containsKey(market.getId())) {
+                reportHiresOnClose(market);
+            }
+        } catch (RuntimeException | LinkageError ex) {
+            CoopLog.warn(CoopCampaignReplicator.class, "Failed to report hires on leaving the hire desk", ex);
+        }
+    }
+
     /** Re-enable whatever the gate disabled. Total: a missing dialog just means nothing to restore. */
     private void releaseMarketSyncGate(String reason) {
         if (partnerAtShop) {
