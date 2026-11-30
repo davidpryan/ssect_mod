@@ -147,6 +147,23 @@ class CoopMissionRulesTest {
     }
 
     @Test
+    void theSameGiverUnderAnotherEnginesPersonIdIsStillOneContract() {
+        // #56: market people and contacts are minted per engine, so the same officer has a different
+        // person id on each game; matching ids only let both players run and be paid for one job.
+        CoopSharedMission theirs = contract("host-7f3a", "cheapCom", "jangala", ACTIVE, MISSION);
+        assertTrue(CoopMissionRules.sameContract("guest-41c2", "Giver", "cheapCom", "jangala", theirs));
+        assertTrue(CoopMissionRules.sameContract("guest-41c2", "  giver ", "cheapCom", "jangala", theirs),
+                "case and spacing do not count");
+        assertFalse(CoopMissionRules.sameContract("guest-41c2", "Someone Else", "cheapCom", "jangala", theirs));
+        assertFalse(CoopMissionRules.sameContract("guest-41c2", "", "cheapCom", "jangala", theirs),
+                "no name, no match by name");
+        assertFalse(CoopMissionRules.sameContract("guest-41c2", "Giver", "smuggle", "jangala", theirs));
+        assertFalse(CoopMissionRules.sameContract("guest-41c2", "Giver", "cheapCom", "sindria", theirs));
+        assertTrue(CoopMissionRules.sameContract("host-7f3a", "Other", "cheapCom", "jangala", theirs),
+                "the same id still matches");
+    }
+
+    @Test
     void exactlyOneSideKeepsAContractBothTook() {
         // The earlier acceptance keeps it, evaluated the same way on both games.
         assertTrue(CoopMissionRules.keepLocalCopy(10L, 20L, false));

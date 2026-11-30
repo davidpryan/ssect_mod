@@ -238,6 +238,95 @@ class CoopStoryOutcomeSyncTest {
     }
 
     @Test
+    void aHostValueThatCrossesAnUnreportedGuestChangeDoesNotUndoIt() {
+        // #20: the host's baseline still carries the value the guest changed from.
+        FakeMemory memory = new FakeMemory();
+        memory.put(Scope.PLAYER, "$kantaProtection", false, 0f);
+        CoopStoryOutcomeSync sync = new CoopStoryOutcomeSync(memory);
+        sync.poll(T0, false);
+        memory.put(Scope.PLAYER, "$kantaProtection", true, 0f);
+
+        assertEquals(Decision.LOCAL_PENDING, sync.receive(
+                new Change(Scope.PLAYER, "$kantaProtection", "-", "b:false", 0f), false));
+        assertEquals(true, memory.get(Scope.PLAYER, "$kantaProtection"), "the guest's change stands");
+        assertEquals(0, memory.writes);
+        List<Send> sends = sync.poll(T0 + STEP, false);
+        assertEquals(List.of(new Send(new Change(Scope.PLAYER, "$kantaProtection", "b:false", "b:true", 0f),
+                false)), sends, "and is reported for the host to decide");
+    }
+
+    @Test
+    void aHostValueThatDiffersFromBothStillWinsOverAnUnreportedGuestChange() {
+        FakeMemory memory = new FakeMemory();
+        memory.put(Scope.PLAYER, "$kantaBluffs", 1, 0f);
+        CoopStoryOutcomeSync sync = new CoopStoryOutcomeSync(memory);
+        sync.poll(T0, false);
+        memory.put(Scope.PLAYER, "$kantaBluffs", 2, 0f);
+
+        assertEquals(Decision.APPLIED, sync.receive(
+                new Change(Scope.PLAYER, "$kantaBluffs", "i:1", "i:3", 0f), false));
+        assertEquals(3, memory.get(Scope.PLAYER, "$kantaBluffs"));
+        assertTrue(sync.poll(T0 + STEP, false).isEmpty());
+    }
+
+    @Test
+    void aGuestChoiceMadeWhileTheLinkWasDownSurvivesTheHostsResume() {
+        // #20: neither side polls while the link is down (the replicator's guard); on the resume the
+        // host resets and its baseline reaches the guest before the guest's next poll.
+        Pair pair = new Pair();
+        pair.hostMemory.put(Scope.PLAYER, "$kantaProtection", false, 0f);
+        pair.guestMemory.put(Scope.PLAYER, "$kantaProtection", false, 0f);
+        pair.run(3);
+        // The guest gains and loses it once while connected, so its ledger's last word on the key
+        // is its own change and the host's baseline below is not absorbed there.
+        pair.guestMemory.put(Scope.PLAYER, "$kantaProtection", true, 0f);
+        pair.run(3);
+        pair.guestMemory.put(Scope.PLAYER, "$kantaProtection", false, 0f);
+        pair.run(3);
+        assertEquals(false, pair.hostMemory.get(Scope.PLAYER, "$kantaProtection"));
+
+        pair.guestMemory.put(Scope.PLAYER, "$kantaProtection", true, 0f);
+        pair.now += 10 * STEP;
+        pair.host.reset();
+        pair.emit(pair.host.poll(pair.now, true), pair.hostLedger, pair.toGuest, "host");
+        pair.deliver();
+        pair.run(3);
+
+        assertEquals(true, pair.guestMemory.get(Scope.PLAYER, "$kantaProtection"));
+        assertEquals(true, pair.hostMemory.get(Scope.PLAYER, "$kantaProtection"));
+    }
+
+    @Test
+    void aParkedGuestValueOutlivesTheHostsResumeRearm() {
+        // #62: the guest's sync is not reset on a resume and never reports the value again.
+        FakeMemory memory = new FakeMemory();
+        memory.put(Scope.GLOBAL, "$pk_ref", new Object(), 0f);
+        CoopStoryOutcomeSync sync = new CoopStoryOutcomeSync(memory);
+        sync.poll(T0, true);
+        assertEquals(Decision.PARKED, sync.receive(
+                new Change(Scope.GLOBAL, "$pk_completed", "-", "b:true", 0f), true));
+
+        sync.rearm();
+        assertEquals(1, sync.parkedCount());
+        memory.remove(Scope.GLOBAL, "$pk_ref");
+        sync.poll(T0 + STEP, true);
+        assertEquals(true, memory.get(Scope.GLOBAL, "$pk_completed"), "applied once the mission ends here");
+        assertEquals(1, memory.writes);
+        assertEquals(0, sync.parkedCount());
+    }
+
+    @Test
+    void aSessionResetStillDropsParkedValues() {
+        FakeMemory memory = new FakeMemory();
+        memory.put(Scope.GLOBAL, "$pk_ref", new Object(), 0f);
+        CoopStoryOutcomeSync sync = new CoopStoryOutcomeSync(memory);
+        sync.poll(T0, true);
+        sync.receive(new Change(Scope.GLOBAL, "$pk_completed", "-", "b:true", 0f), true);
+        sync.reset();
+        assertEquals(0, sync.parkedCount());
+    }
+
+    @Test
     void resetSendsAFreshBaseline() {
         FakeMemory memory = new FakeMemory();
         memory.put(Scope.PLAYER, "$isLeagueMember", true, 0f);
@@ -323,7 +412,7 @@ class CoopStoryOutcomeSyncTest {
             }
         }
 
-        private void emit(List<Send> sends, CoopWorldDelta.Ledger ledger, List<CoopWorldDelta> out,
+        void emit(List<Send> sends, CoopWorldDelta.Ledger ledger, List<CoopWorldDelta> out,
                           String who) {
             for (Send send : sends) {
                 CoopWorldDelta delta = delta(send.change(), who);
@@ -333,7 +422,7 @@ class CoopStoryOutcomeSyncTest {
             }
         }
 
-        private void deliver() {
+        void deliver() {
             while (!toHost.isEmpty() || !toGuest.isEmpty()) {
                 List<CoopWorldDelta> hostInbox = new ArrayList<>(toHost);
                 toHost.clear();
