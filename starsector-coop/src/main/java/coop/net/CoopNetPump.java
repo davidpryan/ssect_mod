@@ -3712,7 +3712,7 @@ public class CoopNetPump implements EveryFrameScript {
             }
         }
         return new coop.ui.CoopPartnerSignals(service.role(), true, sessionState.remoteName(),
-                interaction, hud.pauseHolder());
+                interaction, hud.pauseHolder(), fleetMirror.travel());
     }
 
     /**
