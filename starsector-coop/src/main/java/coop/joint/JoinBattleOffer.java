@@ -11,7 +11,8 @@ package coop.joint;
  *       is in it, while the option {@link #KEY_ENABLED} is on (it is by default).</li>
  *   <li>Waits for the first status that says whether the fighting machine can hand a ship over.
  *       When it cannot (no Cooperative Combat, an old one, no player 2 keys) there is no prompt;
- *       the controller logs why once.</li>
+ *       the controller says why once. A battle whose join line is later than
+ *       {@link #WAIT_FOR_INFO_MILLIS} is offered as soon as the line arrives (issue #47).</li>
  *   <li>Yields to every other coop dialog except the tactical map, which waits for it, and comes
  *       back when they are gone.</li>
  *   <li>"Not this battle" or Close puts it away until the next battle, unless the ship this player
@@ -28,7 +29,7 @@ public final class JoinBattleOffer {
 
     public enum Action { NONE, REQUEST, CLOSE }
 
-    enum State { IDLE, WAITING, WANTED, DECLINED, UNAVAILABLE }
+    enum State { IDLE, WAITING, TIMED_OUT, WANTED, DECLINED, UNAVAILABLE }
 
     private State state = State.IDLE;
     private String battleId = "";
@@ -66,7 +67,14 @@ public final class JoinBattleOffer {
                 if (info != null) {
                     state = info.state() == JoinBattleWire.CcState.READY ? State.WANTED : State.UNAVAILABLE;
                 } else if (nowMillis - seenAtMillis >= WAIT_FOR_INFO_MILLIS || nowMillis < seenAtMillis) {
-                    state = State.UNAVAILABLE;
+                    state = State.TIMED_OUT;
+                }
+            }
+            case TIMED_OUT -> {
+                // Issue #47: a slow link or a spread-out inbound burst can bring the first join line
+                // late; it still decides the battle.
+                if (info != null) {
+                    state = info.state() == JoinBattleWire.CcState.READY ? State.WANTED : State.UNAVAILABLE;
                 }
             }
             case DECLINED -> {
@@ -101,7 +109,7 @@ public final class JoinBattleOffer {
 
     /** True when the fighting machine cannot hand a ship over in this battle. */
     public boolean unavailable() {
-        return state == State.UNAVAILABLE;
+        return state == State.UNAVAILABLE || state == State.TIMED_OUT;
     }
 
     /** Battles offered since start, for the log. */

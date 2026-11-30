@@ -268,7 +268,8 @@ Owns: every wire type, since the enum lives here.
   `.sharedFleetDoctrine`, `.sharedContacts`): learned abilities, entered systems, discoveries, the
   hyperspace topography bar, the faction's look and doctrine, and developed contacts, merged both ways
   from one whole-state `KNOWLEDGE_SET` body each side sends every 2 to 30 s. Pure core plus a thin
-  live `Engine`; the pump ticks it after `tickSharedBounties`.
+  live `Engine`; the pump ticks it after `tickSharedBounties`. `CoopContactPeople` gives a contact one
+  id on both games and finds a person `REP_DELTA` names among market people too (#7).
 - `CoopWorldDelta` (+ `CoopWorldEntitySpawn`) - the single guest -> host channel for any guest
   interaction that mutates shared state.
 - `CoopMarketSync` / `CoopMarketSyncGate` / `CoopMarketIds` / `CoopShipDetail` / `CoopPersonDetail` /
