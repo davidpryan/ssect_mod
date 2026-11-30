@@ -40,7 +40,9 @@ public record CoopBattleStatus(String battleId, long statusSeq, long elapsedMill
     public enum ShipState {
         ALIVE,
         DISABLED,
-        DESTROYED
+        DESTROYED,
+        /** Issue #6: left the battle off the map edge; neither standing nor lost. */
+        RETREATED
     }
 
     /**
