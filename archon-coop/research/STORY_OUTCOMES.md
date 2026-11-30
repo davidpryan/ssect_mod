@@ -3,7 +3,7 @@
 Which vanilla story and one-off quests record their outcome in memory, what reads it later, and how
 co-op shares it. Code: `starsector-coop/src/main/java/coop/campaign/CoopStoryOutcomes.java` (the
 allow-list) and `CoopStoryOutcomeSync.java` (the channel). Live checks: `ST1`-`ST9` in
-`starsector-coop/docs/ARCHON_TRACK.md`.
+`starsector-coop/docs/ARCHON_TRACK.md`, plus `ST10` for market and person memory.
 
 **Source.** The public 0.98a `rules.csv` and quest scripts (`starsector-api`), not the RC9 files.
 Every `$global.*` and `$player.*` key a row's script column sets was listed (about 620 keys), and
@@ -34,6 +34,14 @@ RC9 `rules.csv` before trusting the list for RC9**: a key RC9 added is not share
   runs. While a mission runs on a game, that game sends none of the mission's keys and takes none:
   a partner value waits, and is applied when the mission ends there. This stops a finished
   partner's `$pk_completed` from completing a running copy (a second reward).
+- **Market and person memory (#43).** The channel also reads every economy market's memory and
+  every important person's memory, and shares the keys there that belong to a story family (its
+  prefixes and extra keys, the same never-shared suffixes), as `coop:story:m:<marketId>:<$key>` and
+  `coop:story:q:<personId>:<$key>`; for example `$affk_bombardedColony` on the colony A Favor for
+  Kanta had bombarded, with its expiry. The family's running freeze and the host's compare-and-set
+  apply unchanged. Market ids and the story people's ids are gen-time, the same on both games; a
+  change for a market or person the receiving game lacks is refused, never answered "absent".
+  An older build refuses the two new scopes.
 - Only booleans, numbers and strings travel. Mission, entity and person references never do, nor
   any key ending `_ref`, `_inProgress` or `_stage`.
 
@@ -84,8 +92,6 @@ RC9 `rules.csv` before trusting the list for RC9**: a key RC9 added is not share
   host's save the flag is there but the intel is not. Needs a `CoopNexAction`-style rules command
   in the mod's `rules.csv` for each choice. Ask william whether to build that or keep these
   host-only like Galatia.
-- **Person and market memory**: some quests also leave flags on people (`$person.*`) and markets
-  (`$market.gaATG_talkToKanta`, `$affk_completed` on the target market). Not shared yet.
 - **Both players running the same story mission at once**: each has their own copy; the second
   finisher's outcome waits for the first's to end and then loses to the host's. Whether to stop the
   partner starting a mission the other holds is a decision for william (it changes who may start a
