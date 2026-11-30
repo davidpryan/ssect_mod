@@ -1103,6 +1103,8 @@ public class CoopNetPump implements EveryFrameScript {
         // table and the replicator the only reader, so they share the replicator's instance.
         this.baseAuthority = new CoopBaseAuthority(service, sessionState, clockMillis,
                 campaignReplicator.marketIds());
+        // #95: a guest's WORLD_DELTA(BASE_DESTROYED) runs the kill on the host's real base.
+        this.campaignReplicator.setBasePartnerKillHandler(baseAuthority::applyPartnerKill);
         this.slipstreamAuthority = new CoopSlipstreamAuthority(service, sessionState, clockMillis);
         this.wreckAuthority = new CoopWreckAuthority(service, sessionState, clockMillis);
         this.encounterAuthority = new CoopEncounterAuthority(service, sessionState, clockMillis);

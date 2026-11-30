@@ -696,6 +696,18 @@ managers, and the suppressor). Now:
 | Orders | guest to host | follow, hold and extend from the mirror's conversation are queued by the stand-in; resupply and go-home mark the mirror as returning, which the guest takes back off the mirror and sends as `return` |
 | Following | host | the fleet follows whoever gave the last follow: the guest's order points it at the guest's mirror (a host fleet is first taken over, `adopt`), the host's own conversation at the host. Vanilla's catch-up rule runs against the one it follows; with the guest gone it holds where it is |
 
+**A base the guest destroys** (issue #95). The guest fights its own station fleet (station fleets are
+never mirrored), so its battle result names nothing the host knows, and the host's next set used to
+rebuild the base. Now the guest's reconcile notices a mirror that vanilla ended as a player kill and
+sends `WORLD_DELTA(BASE_DESTROYED)` under the host's market id (paired from the base set, never guessed
+by system). The host runs vanilla's own kill on its real base once
+(`PirateBaseIntel`/`LuddicPathBaseIntel.reportFleetDespawnedToListener` with a `CoopPartnerKillBattle`):
+station gone, market out of the economy, intel destroyed, the bounty paid into the host's wallet and,
+with separate wallets, sent on to the guest like a person bounty. Its next set leaves the base out; until
+then the guest holds it back. The guest's mirrors drop any bounty they roll for themselves, so a kill
+pays once; the guest's intel therefore shows no bounty on a base. A kill the host never ran because
+the session ended loses to the host's base.
+
 Not covered: a task force fighting in the guest's own battles (issue #51; no friendly host fleet can
 join a guest battle today, patrols included). The vanilla count of support fleets the dialog allows
 reads the host's whole set on the host and the guest's stand-ins on the guest.
@@ -1314,6 +1326,8 @@ the RC9 game jars; not yet run in a game. All but SF11 run on one Mac with two c
 | HB2 | Let time pass for 30 days with both maps on that system | the two stations stay together as they orbit; no further `moved` line for it in the guest's log |
 | HB3 | Both dock at the base | the same station name in both dock dialogs and market screens; trading still shared as before |
 | HB4 | Save the pair, quit both, load and reconnect | the base is in the same place under the same name again within about 5 s |
+| HB5 | Guest alone destroys a pirate base (the host far away; once with a bounty posted on it, once without; repeat for a Luddic Path base) | the base stays gone in both games, the host's intel shows it destroyed, and any bounty pays once: guest log `Coop guest destroyed the mirrored PIRATE base in <system>; reported to the host as market=...`, host log `Coop ran the partner's base kill market=... bounty=N`; with shared credits on, both wallets rise by N once; with them off, the guest's wallet rises by N (feed `Bounty payout`) and the host's ends where it was; no `Coop guest reconciled bases added=1` for that system afterwards |
+| HB6 | After HB5, save the pair, quit both, load and reconnect | the base is still gone in both games; no second `ran the partner's base kill` line and no second payout |
 | SF1 | Host has a colony with a military base or high command. The guest calls a resupply fleet the usual way and pays | the guest's credits drop once (with the shared wallet, once on both); within a few seconds both intel screens show the fleet (the guest's says `You requested it from <colony>.`); host feed `Your partner called a resupply fleet from <colony>.`; host log `Coop launched the guest's support fleet id=g...` |
 | SF2 | Let time pass until it arrives in the guest's system | on the guest's map the fleet waits near the guest; guest intel `Waiting at <system> for N days. Talk to it to give it orders.` |
 | SF3 | Guest talks to it: follow | it follows the guest's fleet on both maps; guest intel `Following you.`; host log `Coop carried out the guest's support fleet order follow for g...` |
