@@ -1249,6 +1249,7 @@ campaign viewport's visible rectangle onto the UI's screen size), which check 68
 | 69 | Partner starts a battle, then opens a market | the partner line turns orange and reads `fighting <enemy> (5/6 vs 3/8)`, the arrow turns orange; at the market the line reads `at <market>` |
 | 70 | Intel (E), Coop, **Coop Partner** | the entry reads `Partner: <name>`; selecting it shows the map at their fleet with an arrow from yours, the Where / Doing / Fleet lines and a dated Recent list (jumps, battles, visits) |
 | 71 | Partner jumps into your system, then out; then switch each of the four Partner rows off on Coop Options | feed lines `Coop: <name> arrived in <system>.` and `... left <system>.`; each switch removes its helper within half a second and nothing else changes |
+| PA1 | Partner fights an NPC fleet and wins, then fights another and retreats (fork #5) | the Coop Partner entry's Recent list reads `Won the battle with <enemy>`, then `Disengaged from <enemy>` (or `Lost the battle with <enemy>`), matching the feed banners `Coop: <name> won the battle ...`; no plain `Battle over` while the link stays up |
 
 A shared dock that turns hostile (#80): the host asks again every frame whether each station a
 player is at is still shareable; when one turns hostile (a raid, an attack on the station), every
@@ -1803,3 +1804,33 @@ other game too: the guest's `MARKET_TXN` line on the host, and the host's own tr
 | TI2 | The host sells 2000 metals at another NPC open market; the guest then docks there | the guest's metals price matches the host's; guest log `Coop applied the host's trade impact ... commodity=metals qty=-2000` |
 | TI3 | During TI1, cut the link and resume within grace | the host's price drops once, not twice (one `applied the guest's trade impact` line, or a `MARKET_TXN ignored as a duplicate`) |
 | TI4 | Either player moves cargo in and out of storage | no `trade impact` line on either game |
+Partner battle report counts (fork issue davidpryan/ssect_mod#6). **Not run.** Compiled and
+unit-tested against the RC9 game jars. Unverified until BR1 to BR4 run: that a destroyed ship's
+pieces report `isPiece()` and a station's modules `isStationModule()` while they are in
+`engine.getShips()`, and that a retreating ship reports `isRetreating()` in the captures before it
+leaves the map.
+
+| # | Check | Pass looks like |
+| --- | --- | --- |
+| BR1 | Host fights a pirate fleet; guest watches the partner line under the link HUD while host ships break apart | the guest's "fighting ... (a/b vs c/d)" totals never grow when a ship is destroyed and splits into pieces |
+| BR2 | Host attacks a station with modules | the enemy total on the guest's partner line counts the station as one ship |
+| BR3 | Host orders one ship to retreat and loses another, then wins | the guest's end banner reads "won the battle (last report: N of M ships standing, 1 lost, 1 retreated)", M being every ship the host deployed |
+| BR4 | Guest joins the host's battle, flies a ship, orders it to retreat | the join list comes back with "<ship> retreated. Pick another ship to keep fighting." (not "was lost") |
+The partner's own fleet as the other player sees it (fork audit S4, 2026-11-29). Compiled and
+unit-tested against the RC9 game jars; not yet run in a game. All PF checks are **not run**.
+
+| # | Check | Pass looks like |
+| --- | --- | --- |
+| PF1 | With `coop.partnerInventory` on, refit a ship's weapons; the partner quits their game, relaunches, loads and rejoins (resume or new session); within 10 s the partner opens Partner Exchange, View partner's ships (fork #4) | the refitted ship shows your weapons, not the stock variant; your log has `Coop FLEET_REFIT sent` within a few seconds of the rejoin, not a minute later |
+Update check and support link (fork issue #3). All LK checks are **not run**.
+
+| # | Check | Pass looks like |
+| --- | --- | --- |
+| LK1 | Refuse a session on purpose (for example a guest with a different seed), then press `Open support thread` on the dialog | the browser opens `https://github.com/whryan/ssect_mod/issues`; the dialog stays up |
+| LK2 | Windows: open the Coop Launcher while `whryan/ssect_mod` has no release | the install check reads `Update check: unavailable (no release published yet)`, never an upstream `Update available` |
+Which save to load on a Mac (fork issue #36, `coop-mac.sh saves`). All SV checks are **not run**.
+
+| # | Check | Pass looks like |
+| --- | --- | --- |
+| SV1 | On a Mac with two co-op campaigns played, run `./archon-coop/mac/coop-mac.sh saves` | the first entry is the newest save of the campaign played last; its character, level and game date match the top matching row in Load Game |
+| SV2 | Host and guest each run it, then load what it names | the session starts with no "saves are from different points" message |

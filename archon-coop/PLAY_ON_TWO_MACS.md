@@ -78,9 +78,23 @@ It worked if the status line in the corner reads `HOST · session active` on one
 The shared rules are under Intel (`E`), the **Coop** tag, **Coop Options**. Archon mode is on by
 default and only the host can change it.
 
+## Ending a session
+
+Starsector does not save when you quit, and neither does the mod. So before either of you quits:
+
+1. **Host:** save the game (Esc, then save). Every host save makes the guest's game save its matching
+   copy a moment later. If the guest has a screen open, the host's feed says
+   `Co-op: <name> has a screen open; their save will run when it closes.`; the guest closes it.
+2. Then both quit. If the guest quits first, the host's game says so and ends the session at once.
+
+Quitting without that save loses what both of you did since the last co-op save (the co-op safety
+save makes one every 10 minutes by default).
+
 ## Next time
 
-Both load your co-op saves, host first. If the two saves are not a pair, the game says which one is
+Both load your co-op saves, host first. To see which save that is, run
+`./archon-coop/mac/coop-mac.sh saves`: it names your newest co-op save of each campaign by
+character, level, game date and the time you saved it, as Load Game lists them. If the two saves are not a pair, the game says which one is
 older and which save to load. Only a brand-new campaign needs `seed new` again, with the guest setting
 the same seed.
 
@@ -90,7 +104,7 @@ for real.
 ## If a game crashes
 
 - **The guest's game crashed:** the host leaves its game running and waits. The guest opens Starsector
-  again and loads its newest co-op save; it connects by itself.
+  again and loads its newest co-op save (`coop-mac.sh saves` names it); it connects by itself.
 - **The host's game crashed:** the guest keeps its game running. The host opens Starsector again and
   loads its newest co-op save; the guest connects to it by itself.
 - If the guest's game is a day or more ahead of the host's when the session starts, both games show
@@ -105,6 +119,7 @@ for real.
 | --- | --- |
 | The guest is refused because the two games' mods differ | Both run `git pull` and `install`, then try again |
 | The guest is refused with `password rejected` | Use the same password on both Macs, or none on both |
-| A seed mismatch dialog | The guest starts a new game with the host's seed: `seed <host's seed>`, then **New Game** |
+| A seed mismatch dialog, on a brand-new campaign | The dialog names the host's seed. The guest quits Starsector, runs `./archon-coop/mac/coop-mac.sh seed <that seed>`, starts Starsector again and makes a **New Game**. A New Game without the restart builds the old sector again |
+| A seed mismatch dialog, on a campaign you played before | The guest does not make a New Game: it uses **Load Game** and its newest co-op save from that campaign |
 | The guest waits and nothing happens | Check the address. With Tailscale, both Macs must show it as connected. The host must have allowed java to accept connections |
 | Anything else | Both run `./archon-coop/mac/coop-mac.sh logs` and send the zip it puts on the Desktop |

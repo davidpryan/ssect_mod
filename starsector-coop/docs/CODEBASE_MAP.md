@@ -563,7 +563,7 @@ Owns: every wire type, since the enum lives here.
   waiting side gives up on a silent battle after 30 s only once the link is down, 10 minutes while it
   is up; it also carries the combat-frame network calls above);
 - **`coop.combat`** (22) - own-fleet battles plus the Phase 33 AI ally. `CoopBattleBridge`;
-  `CoopBattleStatus` + `CoopBattleStatusCombatPlugin`; `CoopPartnerPilot` +
+  `CoopBattleStatus` + `CoopBattleStatusCombatPlugin` + `CoopBattleRoster` (every ship of the battle, the ones that left the map included, for the partner's counts; #6); `CoopPartnerPilot` +
   `CoopPartnerPilotCombatPlugin` (Archon track: tags the partner's ships for the Cooperative Combat
   fork and deploys the partner's flagship; inert unless `CoOpCombat` is enabled or
   `coop.jointCommand` is on); `CoopJointCommand` (clears and restores the combat-ship ally flag on
