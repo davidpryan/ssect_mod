@@ -382,10 +382,10 @@ public class CoopModPlugin extends BaseModPlugin {
             CoopNetService ending = netService;
             step("load: previous link shutdown", () -> ending.shutdown());
         }
-        if (netPump != null) {
-            tearDownPreviousPump(netPump);
-            netPump = null;
-        }
+        // Every load, pump or not (#58): a load whose pump could not start, or whose pump threw half
+        // way through its constructor, can still have left static handles behind.
+        tearDownPreviousPump(netPump);
+        netPump = null;
         // The held guest snapshot belongs to the session that just ended; the copy already written
         // into the previous save is untouched, which is the point of it.
         step("load: guest snapshot clear", () -> CoopGuestSnapshotStore.clear());
@@ -851,6 +851,13 @@ public class CoopModPlugin extends BaseModPlugin {
         // this static. The new pump installs its own on its first frame; until then the outgoing
         // pump's must not answer a key press with the previous game's partner.
         step("load: conversation share clear", () -> coop.convo.CoopConvo.install(null));
+        // #58: the save hooks. Only a new pump replaces this handle, so a load whose pump cannot
+        // start ran the dead pump's pair-tag minting and checkpoint on every solo save. After the
+        // session-end checkpoint in onGameLoad, which still needs it.
+        step("load: save checkpoint clear", () -> CoopSaveCheckpoint.setActive(null));
+        // #58: the partner arrow and the partner intel entry are installed on every load and read the
+        // watch's last reading, which outlives the title screen; only a started pump resets it.
+        step("load: partner watch clear", () -> coop.ui.CoopPartnerWatch.clearForGameLoad());
     }
 
     @Override

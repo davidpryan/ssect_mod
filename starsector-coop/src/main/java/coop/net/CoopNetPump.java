@@ -5347,6 +5347,9 @@ public class CoopNetPump implements EveryFrameScript {
             sharedKnowledge.rearm();
             // ...and their whole cargo picture.
             partnerInventory.rearm();
+            // ...and their real loadouts and flagship: a partner that restarted its game holds none,
+            // and would fly stock variants beside this fleet until the minute's resend (fork #4).
+            refitBroadcast.reset();
             if (previous == CoopReconnectCoordinator.State.HOST_WAIT) {
                 forceFullRebroadcast();
             } else {
@@ -8003,7 +8006,8 @@ public class CoopNetPump implements EveryFrameScript {
                     localSenderToken(),
                     CoopMessages.Type.FLEET_SNAPSHOT,
                     streamClock.nextEpoch(), stamp,
-                    CoopFleetSnapshot.Tick.of(snapshot).encode());
+                    CoopFleetSnapshot.Tick.of(snapshot,
+                            coop.fleet.CoopTravelVisuals.capture(sector.getPlayerFleet())).encode());
             sendStateDatagram(datagram);
             if (coop.debug.CoopTestBurst.recording()) {
                 coop.debug.CoopTestBurst.event("snapshot.out", "sentGameTimeMillis", stamp, "x", snapshot.x(),
@@ -8484,6 +8488,12 @@ public class CoopNetPump implements EveryFrameScript {
             long snapshotClock = payload.requiredLong("snapshotClock");
             CoopGuestSnapshot snapshot = CoopGuestSnapshot.decodeBody(payload.requiredString("body"));
             if (!guestRestore.receive(offerId, snapshot)) {
+                if (offerId.trim().equals(guestRestore.lastAnswerOfferId())) {
+                    // Answered in an earlier session and the host never heard it: say it again now.
+                    CoopLog.info(CoopNetPump.class, "Coop restore offer " + offerId + " was answered in"
+                            + " an earlier session; repeating that answer instead of asking again");
+                    nextGuestSnapshotAtMillis = 0L;
+                }
                 return;
             }
             long savedAt = guestSaveTimeSupplier.getAsLong();
@@ -9171,6 +9181,7 @@ public class CoopNetPump implements EveryFrameScript {
         double sampleTimeSeconds = section.sentGameTimeMillis() / 1000.0;
         motionTimeline.noteSample(sampleTimeSeconds);
         fleetMirror.apply(snapshot, localPlayerFactionId(), sampleTimeSeconds);
+        fleetMirror.applyTravel(tick.travel());
     }
 
     private void handleNpcFleetMotion(CoopMessages.DatagramSection section,
@@ -11183,7 +11194,7 @@ public class CoopNetPump implements EveryFrameScript {
         }
         partnerCommStationKey = partnerAtDesk ? station : null;
         boolean syncPending = service.role() == CoopConnectionRole.GUEST
-                && campaignReplicator.marketSyncGate().pendingMarketId() != null;
+                && campaignReplicator.marketSyncPending();
         coop.interaction.CoopCommDirectoryHire.Frame frame = commDirectoryHire.onFrame(interactionGate,
                 station, localPlayerId, remoteDisplayName(), hireTalkPersonId, hireTalkPersonName,
                 hireTalkHireable, syncPending);
@@ -11633,6 +11644,8 @@ public class CoopNetPump implements EveryFrameScript {
      */
     private void tickRefitBroadcast() {
         long now = clockMillis.getAsLong();
+        // A new session's partner holds none of this side's loadouts (fork #4).
+        refitBroadcast.noteSession(sessionState.sessionId());
         if (!refitBroadcast.dueForCheck(now)) {
             return;
         }
