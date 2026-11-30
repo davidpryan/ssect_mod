@@ -1793,6 +1793,18 @@ true; F51-1 is the check that settles it.
 | F51-7 | A hostile host fleet engages the guest (ENGAGE_GUEST handoff) next to a friendly patrol | the patrol joins on the guest's side as in F51-1; a nearby fleet hostile to the player is never opened (no `may join` line for it); with Nexerelin, no `put mirror ... back out` line for the joined patrol |
 | F51-8 | Host saves during F51-3's hold, quits and reloads that save | the patrol moves again after at most one in-game day (`$coopHeldForPartnerBattle` expires) |
 
+Partner battle report counts (fork issue davidpryan/ssect_mod#6). **Not run.** Compiled and
+unit-tested against the RC9 game jars. Unverified until BR1 to BR4 run: that a destroyed ship's
+pieces report `isPiece()` and a station's modules `isStationModule()` while they are in
+`engine.getShips()`, and that a retreating ship reports `isRetreating()` in the captures before it
+leaves the map.
+
+| # | Check | Pass looks like |
+| --- | --- | --- |
+| BR1 | Host fights a pirate fleet; guest watches the partner line under the link HUD while host ships break apart | the guest's "fighting ... (a/b vs c/d)" totals never grow when a ship is destroyed and splits into pieces |
+| BR2 | Host attacks a station with modules | the enemy total on the guest's partner line counts the station as one ship |
+| BR3 | Host orders one ship to retreat and loses another, then wins | the guest's end banner reads "won the battle (last report: N of M ships standing, 1 lost, 1 retreated)", M being every ship the host deployed |
+| BR4 | Guest joins the host's battle, flies a ship, orders it to retreat | the join list comes back with "<ship> retreated. Pick another ship to keep fighting." (not "was lost") |
 The partner's own fleet as the other player sees it (fork audit S4, 2026-11-29). Compiled and
 unit-tested against the RC9 game jars; not yet run in a game. All PF checks are **not run**.
 
