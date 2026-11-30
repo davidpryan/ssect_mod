@@ -118,6 +118,11 @@ public record CoopHudState(String roleBadge,
     public static final String HOLDER_GUEST = "guest";
     /** Raw holder token: the guest has a blocking screen open. */
     public static final String HOLDER_GUEST_SCREEN = "guest screen";
+    /**
+     * Raw holder token (fork issue #25): the host has a screen open that pauses the partner, the
+     * host's twin of {@link #HOLDER_GUEST_SCREEN}.
+     */
+    public static final String HOLDER_HOST_SCREEN = "host screen";
     /** Raw holder token: either player is in combat. */
     public static final String HOLDER_COMBAT = "combat";
     /**
@@ -164,6 +169,7 @@ public record CoopHudState(String roleBadge,
      *   <tr><td>host</td><td>you</td><td>host</td></tr>
      *   <tr><td>guest</td><td>guest</td><td>you</td></tr>
      *   <tr><td>guest screen</td><td>guest's screen</td><td>your screen</td></tr>
+     *   <tr><td>host screen</td><td>your screen</td><td>host's screen</td></tr>
      *   <tr><td>combat</td><td>combat</td><td>combat</td></tr>
      * </table>
      *
@@ -185,6 +191,7 @@ public record CoopHudState(String roleBadge,
         if (localRole == CoopConnectionRole.HOST) {
             return switch (raw) {
                 case HOLDER_HOST -> "you";
+                case HOLDER_HOST_SCREEN -> "your screen";
                 case HOLDER_GUEST -> "guest";
                 case HOLDER_GUEST_SCREEN -> "guest's screen";
                 default -> raw;
@@ -194,6 +201,7 @@ public record CoopHudState(String roleBadge,
             return switch (raw) {
                 case HOLDER_GUEST -> "you";
                 case HOLDER_GUEST_SCREEN -> "your screen";
+                case HOLDER_HOST_SCREEN -> "host's screen";
                 default -> raw;
             };
         }

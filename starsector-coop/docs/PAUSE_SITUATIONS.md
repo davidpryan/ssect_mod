@@ -10,9 +10,9 @@ have moved.
 
 ## How a pause reaches the partner
 
-The host decides. `CoopSharedPauseCoordinator.effectivePaused()` (`coop/time`) is the OR of five
-terms: the host's intent, the guest's key intent, the guest's screen intent, either player in
-combat, and the reconnect hold. The host applies it to its own clock in
+The host decides. `CoopSharedPauseCoordinator.effectivePaused()` (`coop/time`) is the OR of six
+terms: the host's key intent, the host's screen intent, the guest's key intent, the guest's screen
+intent, either player in combat, and the reconnect hold. The host applies it to its own clock in
 `CoopNetPump.syncHostSharedPause` (line 7138), and `TIME_SNAPSHOT` carries it to the guest, at once
 on a pause or fast-forward edge (PR #26) and otherwise five times a second.
 
@@ -23,7 +23,11 @@ on a pause or fast-forward edge (PR #26) and otherwise five times a second.
   (`isHostLocalScreenPause`). If the host's clock then does not move for 45 frames, the pump falls
   back to a shared pause until the screen closes (`hostClockStalledUnderScreen`, line 7245), so the
   guest can never run ahead of a host that is not advancing (the guest's clock reconciler never
-  rewinds).
+  rewinds). A host screen that does pause the partner is a level read every frame
+  (`setHostScreenPauseIntent`, fork #25), like the guest's, so it holds even when the host opened
+  it while the world was already paused for something else. Under the host's own dialog vanilla
+  owns the host's clock, as it does the guest's. The HUD names it `paused by your screen` on the
+  host and `paused by host's screen` on the guest; the stall fallback reads the same.
 - **Guest screens.** `syncGuestSharedPauseIntent` (line 7290) sends `PAUSE_INTENT` source `SCREEN`
   whenever "this screen pauses the partner" changes. The guest's own clock follows the host's
   snapshot, except under its own interaction dialog, where vanilla keeps it

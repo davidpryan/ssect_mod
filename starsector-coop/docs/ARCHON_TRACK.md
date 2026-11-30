@@ -1764,6 +1764,15 @@ advances under its own screen once the pump unpauses it: if it does not, the hos
 | PM7 | Host: Coop Options, Partner menus and the pause, turn on Personal screens; the guest opens the map; the host turns it off while the guest's map is open; the guest closes and reopens the map | the guest's first map pauses both; the flip leaves that pause in place (`pending`); closing it unpauses; the reopened map does not pause |
 | PM8 | Host turns the master switch off and confirms; the guest opens a derelict's dialog, then docks at a market | the derelict leaves the host running; the market pauses both; the guest's page shows the section read-only with `(host setting)` and the switches that are on read `on (master switch is off)` |
 | PM9 | Set `"coop.pause.quickActions":true` in `saves/common/coop_options.json.data`, start a new co-op campaign, jump through a jump point | the jump dialog pauses both; Coop Options shows Quick actions `on (this campaign)` |
+The host's pausing screen is a level (fork issue #25). A host dialog, market or colony screen
+pauses both for as long as it is open, even when the host opened it while the world was already
+paused; the HUD names it. Compiled and unit-tested against the RC9 jars; not run in a game.
+
+| # | Check | Pass looks like |
+| --- | --- | --- |
+| HP1 | The guest presses pause; the host docks at a market; the guest presses pause again | both stay paused until the host leaves the market; guest HUD `paused by host's screen`, host HUD `paused by your screen`; the host's trade screen and its options work as usual (no blank option list) |
+| HP2 | The host fights an NPC fleet and wins | after the battle, through the salvage and loot screens, the guest's map stays paused; it runs again when the host closes the dialog |
+| HP3 | The host opens a planet's dialog with nothing else paused | guest HUD `paused by host's screen` (not `paused by host`); the guest's partner panel says the host is in a menu |
 Guest join jerk and lag spikes with record mode (issue #139). Record mode's heavy jobs are paced
 (`CoopRecordPacing`), the timeline files are smaller, the per-packet stream lines are off, a join's
 inbound burst is spread over frames (8 ms a frame past the first 64 messages), and record mode logs

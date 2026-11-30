@@ -150,6 +150,14 @@ class CoopHudStateTest {
     }
 
     @Test
+    void displayHolderNamesTheHostsScreenForEachRole() {
+        assertEquals("your screen",
+                CoopHudState.displayHolder(CoopHudState.HOLDER_HOST_SCREEN, CoopConnectionRole.HOST));
+        assertEquals("host's screen",
+                CoopHudState.displayHolder(CoopHudState.HOLDER_HOST_SCREEN, CoopConnectionRole.GUEST));
+    }
+
+    @Test
     void displayHolderMapsNobodyToTheEmptyString() {
         assertEquals("", CoopHudState.displayHolder(null, CoopConnectionRole.HOST));
         assertEquals("", CoopHudState.displayHolder("", CoopConnectionRole.GUEST));

@@ -31,6 +31,25 @@ class CoopSharedPauseCoordinatorTest {
     }
 
     @Test
+    void theHostScreenLevelPausesOnItsOwnAndNoPauseKeyClearsIt() {
+        CoopSharedPauseCoordinator coordinator = new CoopSharedPauseCoordinator();
+        coordinator.setHostScreenPauseIntent(true);
+        assertTrue(coordinator.effectivePaused());
+
+        // The host's pause key resolves "resume" against a paused world; the screen stays.
+        coordinator.setObservedPaused(true);
+        coordinator.onHostPauseKey();
+        assertTrue(coordinator.effectivePaused(), "only closing the screen ends its pause");
+
+        coordinator.setHostScreenPauseIntent(false);
+        assertFalse(coordinator.effectivePaused());
+
+        coordinator.setHostScreenPauseIntent(true);
+        coordinator.reset();
+        assertFalse(coordinator.hostScreenPauseIntent());
+    }
+
+    @Test
     void guestPauseKeyPressIsForwardedAsOppositeOfObservedState() {
         CoopSharedPauseCoordinator coordinator = new CoopSharedPauseCoordinator();
 
