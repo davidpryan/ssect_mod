@@ -365,6 +365,35 @@ class CoopDesyncDialogTest {
     }
 
     /**
+     * Fork issue #12: Starsector does not save on quit, so the partner's game kept only its last
+     * co-op save. The dialog must say so, never "nothing was lost", and tell each role what it can
+     * do: the host can play on (and is told that is not in the guest's save), the guest cannot.
+     */
+    @Test
+    void aPartnerWhoLeftIsToldTheirSaveIsTheLastCoopSaveAndWhatEachRoleDoesNext() {
+        CoopDesyncReason reason = CoopDesyncReason.classify(
+                CoopReconnectCoordinator.REASON_PARTNER_LEFT, CoopDesyncReason.Source.SESSION_RESUME);
+
+        String host = bodyFor(reason, CoopConnectionRole.HOST);
+        String guest = bodyFor(reason, CoopConnectionRole.GUEST);
+        for (String body : List.of(host, guest)) {
+            assertFalse(body.contains("nothing was lost"), body);
+            assertTrue(body.contains("Starsector does not save when a game quits"), body);
+            assertTrue(body.contains("newest save is the last co-op save"), body);
+            assertTrue(body.contains("both of you load your newest co-op saves"), body);
+        }
+        assertTrue(host.contains("The guest's newest save"), host);
+        assertTrue(host.contains("You can keep playing alone, but what you do from now on is not in"
+                + " the guest's save."), host);
+        assertTrue(host.contains("says whose is older"), host);
+        assertTrue(guest.contains("The host's newest save"), guest);
+        assertTrue(guest.contains("this game cannot carry the session on alone"), guest);
+        assertFalse(guest.contains("keep playing alone"), guest);
+        assertTrue(host.startsWith("The guest left the game."), "a title starts with a capital: " + host);
+        assertTrue(guest.startsWith("The host left the game."), "a title starts with a capital: " + guest);
+    }
+
+    /**
      * Issue #112, CR-D: a host that crashed and came back inside the window answers "no session to
      * resume". The link is up, so the guest must not read "The link is down and the session was
      * released"; it reads that the host restarted and that it is joining the new lobby.
@@ -581,6 +610,12 @@ class CoopDesyncDialogTest {
         assertEquals(0, panel.dismissCount, "the code the player is about to quote is on this screen");
         assertEquals(List.of(CoopDesyncDialog.OPTION_SUPPORT_TEXT, "Close"), panel.options.texts,
                 "an empty option panel is the trapped-player bug");
+    }
+
+    /** Fork issue #3: a bug report about this build goes to this build's tracker, not upstream's. */
+    @Test
+    void theSupportThreadIsThisBuildsIssueTracker() {
+        assertEquals("https://github.com/whryan/ssect_mod/issues", CoopDesyncDialog.SUPPORT_URL);
     }
 
     @Test
