@@ -2116,6 +2116,16 @@ public final class CoopCampaignReplicator
     }
 
     /**
+     * Whether the market's stock is still being fetched from the host: the gate is armed and has not
+     * timed out. Fork issue #9: after the timeout the gate stays armed (a late snapshot still
+     * resolves), but the shop is already open on local stock, so nothing else may keep waiting on it
+     * either; the comm directory's hire options read this, not {@code pendingMarketId() != null}.
+     */
+    public boolean marketSyncPending() {
+        return marketSyncGate.isBlocking(now());
+    }
+
+    /**
      * Per-frame (guest): hold the dock dialog's trade options shut while a {@code MARKET_SNAPSHOT} is
      * outstanding, so nothing can be bought against the guest's own un-synced roll and no snapshot can
      * land under an open trade screen. See {@link CoopMarketSyncGate} for why both are real defects at

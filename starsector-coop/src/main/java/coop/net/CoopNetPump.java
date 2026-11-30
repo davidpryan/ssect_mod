@@ -11179,7 +11179,7 @@ public class CoopNetPump implements EveryFrameScript {
         }
         partnerCommStationKey = partnerAtDesk ? station : null;
         boolean syncPending = service.role() == CoopConnectionRole.GUEST
-                && campaignReplicator.marketSyncGate().pendingMarketId() != null;
+                && campaignReplicator.marketSyncPending();
         coop.interaction.CoopCommDirectoryHire.Frame frame = commDirectoryHire.onFrame(interactionGate,
                 station, localPlayerId, remoteDisplayName(), hireTalkPersonId, hireTalkPersonName,
                 hireTalkHireable, syncPending);
