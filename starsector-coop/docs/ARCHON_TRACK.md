@@ -1791,3 +1791,15 @@ true; F51-1 is the check that settles it.
 | F51-6 | Leave the option off and repeat F51-1 | no `may join` line; the patrol only watches, as before #51 |
 | F51-7 | A hostile host fleet engages the guest (ENGAGE_GUEST handoff) next to a friendly patrol | the patrol joins on the guest's side as in F51-1; a nearby fleet hostile to the player is never opened (no `may join` line for it); with Nexerelin, no `put mirror ... back out` line for the joined patrol |
 | F51-8 | Host saves during F51-3's hold, quits and reloads that save | the patrol moves again after at most one in-game day (`$coopHeldForPartnerBattle` expires) |
+
+Trade price impact on both games (fork issue #11). All TI checks below are **not run**. A commodity
+sale or purchase at a submarket that takes part in the economy now adds vanilla's trade mod on the
+other game too: the guest's `MARKET_TXN` line on the host, and the host's own trade as a commodity
+`MARKET_TXN` line on the guest (price effect only; its cargo still arrives with the next snapshot).
+
+| # | Check | Pass looks like |
+| --- | --- | --- |
+| TI1 | Both note the sell price of food at one NPC open market; the guest sells 2000 food there | the host's game shows the same lower food price there as the guest's (within a credit); host log `Coop applied the guest's trade impact market=<id> submarket=open_market commodity=food qty=-2000` |
+| TI2 | The host sells 2000 metals at another NPC open market; the guest then docks there | the guest's metals price matches the host's; guest log `Coop applied the host's trade impact ... commodity=metals qty=-2000` |
+| TI3 | During TI1, cut the link and resume within grace | the host's price drops once, not twice (one `applied the guest's trade impact` line, or a `MARKET_TXN ignored as a duplicate`) |
+| TI4 | Either player moves cargo in and out of storage | no `trade impact` line on either game |
