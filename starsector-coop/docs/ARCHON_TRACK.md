@@ -1805,6 +1805,20 @@ true; F51-1 is the check that settles it.
 | F51-6 | Leave the option off and repeat F51-1 | no `may join` line; the patrol only watches, as before #51 |
 | F51-7 | A hostile host fleet engages the guest (ENGAGE_GUEST handoff) next to a friendly patrol | the patrol joins on the guest's side as in F51-1; a nearby fleet hostile to the player is never opened (no `may join` line for it); with Nexerelin, no `put mirror ... back out` line for the joined patrol |
 | F51-8 | Host saves during F51-3's hold, quits and reloads that save | the patrol moves again after at most one in-game day (`$coopHeldForPartnerBattle` expires) |
+
+Colony growth on both games (fork issue #14, `coop.colony.CoopColonyGrowth`, `COLONY_MGMT` field
+`growth`; always in a session). Compiled and unit-tested against the RC9 game jars; all CG checks are
+**not run**. Temporary growth bonuses on a player colony (vanilla's `AddPopGrowth`: the "lost miners /
+marooned pirates / Luddic heretics rescued" colony reports) are copied to the other game once, and the
+host sends each colony's size and population weight when they change, so the guest's copy grows with
+the host's even with Nexerelin off.
+
+| # | Check | Pass looks like |
+| --- | --- | --- |
+| CG1 | With Nexerelin off, both players in one session with a shared colony; let a month pass | the colony's "total growth" bar reads the same on both games; on a size step both show the new size within a few seconds (guest log `Coop colony <id> size set to the host's N` only when its own growth had not got there first) |
+| CG2 | Guest docks at the colony and gets one of the "rescued" colony reports | the host's log has `Coop colony growth bonus from partner: <market> +N/month for 90 days`; both games' growth tooltips list the bonus once; the guest's log has no such line for it |
+| CG3 | Repeat CG2 with the host docking | the guest's log has the bonus line; both tooltips list it once |
+| CG4 | After CG2, save both, quit, reload and reconnect | the reconnect is accepted (no fingerprint mismatch); the bonus is listed once on each game, not twice |
 Partner left: what the dialog says about saves (fork issue #12). All PL checks are **not run**.
 
 | # | Check | Pass looks like |
