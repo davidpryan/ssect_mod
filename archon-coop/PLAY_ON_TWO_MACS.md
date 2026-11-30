@@ -92,7 +92,9 @@ save makes one every 10 minutes by default).
 
 ## Next time
 
-Both load your co-op saves, host first. If the two saves are not a pair, the game says which one is
+Both load your co-op saves, host first. To see which save that is, run
+`./archon-coop/mac/coop-mac.sh saves`: it names your newest co-op save of each campaign by
+character, level, game date and the time you saved it, as Load Game lists them. If the two saves are not a pair, the game says which one is
 older and which save to load. Only a brand-new campaign needs `seed new` again, with the guest setting
 the same seed.
 
@@ -102,7 +104,7 @@ for real.
 ## If a game crashes
 
 - **The guest's game crashed:** the host leaves its game running and waits. The guest opens Starsector
-  again and loads its newest co-op save; it connects by itself.
+  again and loads its newest co-op save (`coop-mac.sh saves` names it); it connects by itself.
 - **The host's game crashed:** the guest keeps its game running. The host opens Starsector again and
   loads its newest co-op save; the guest connects to it by itself.
 - If the guest's game is a day or more ahead of the host's when the session starts, both games show
