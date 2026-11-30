@@ -1792,7 +1792,36 @@ true; F51-1 is the check that settles it.
 | F51-6 | Leave the option off and repeat F51-1 | no `may join` line; the patrol only watches, as before #51 |
 | F51-7 | A hostile host fleet engages the guest (ENGAGE_GUEST handoff) next to a friendly patrol | the patrol joins on the guest's side as in F51-1; a nearby fleet hostile to the player is never opened (no `may join` line for it); with Nexerelin, no `put mirror ... back out` line for the joined patrol |
 | F51-8 | Host saves during F51-3's hold, quits and reloads that save | the patrol moves again after at most one in-game day (`$coopHeldForPartnerBattle` expires) |
+Partner left: what the dialog says about saves (fork issue #12). All PL checks are **not run**.
 
+| # | Check | Pass looks like |
+| --- | --- | --- |
+| PL1 | In a session, the guest quits to the main menu | the host's dialog reads `The guest left the game.`, then `Starsector does not save when a game quits. The guest's newest save is the last co-op save ...` and `You can keep playing alone, but what you do from now on is not in the guest's save. ...`; no `nothing was lost` |
+| PL2 | In a session, the host quits to the main menu | the guest's dialog reads `The host left the game.`, `The host's newest save is the last co-op save ...` and `The host's game is the campaign, so this game cannot carry the session on alone. ...` |
+
+Trade price impact on both games (fork issue #11). All TI checks below are **not run**. A commodity
+sale or purchase at a submarket that takes part in the economy now adds vanilla's trade mod on the
+other game too: the guest's `MARKET_TXN` line on the host, and the host's own trade as a commodity
+`MARKET_TXN` line on the guest (price effect only; its cargo still arrives with the next snapshot).
+
+| # | Check | Pass looks like |
+| --- | --- | --- |
+| TI1 | Both note the sell price of food at one NPC open market; the guest sells 2000 food there | the host's game shows the same lower food price there as the guest's (within a credit); host log `Coop applied the guest's trade impact market=<id> submarket=open_market commodity=food qty=-2000` |
+| TI2 | The host sells 2000 metals at another NPC open market; the guest then docks there | the guest's metals price matches the host's; guest log `Coop applied the host's trade impact ... commodity=metals qty=-2000` |
+| TI3 | During TI1, cut the link and resume within grace | the host's price drops once, not twice (one `applied the guest's trade impact` line, or a `MARKET_TXN ignored as a duplicate`) |
+| TI4 | Either player moves cargo in and out of storage | no `trade impact` line on either game |
+Partner battle report counts (fork issue davidpryan/ssect_mod#6). **Not run.** Compiled and
+unit-tested against the RC9 game jars. Unverified until BR1 to BR4 run: that a destroyed ship's
+pieces report `isPiece()` and a station's modules `isStationModule()` while they are in
+`engine.getShips()`, and that a retreating ship reports `isRetreating()` in the captures before it
+leaves the map.
+
+| # | Check | Pass looks like |
+| --- | --- | --- |
+| BR1 | Host fights a pirate fleet; guest watches the partner line under the link HUD while host ships break apart | the guest's "fighting ... (a/b vs c/d)" totals never grow when a ship is destroyed and splits into pieces |
+| BR2 | Host attacks a station with modules | the enemy total on the guest's partner line counts the station as one ship |
+| BR3 | Host orders one ship to retreat and loses another, then wins | the guest's end banner reads "won the battle (last report: N of M ships standing, 1 lost, 1 retreated)", M being every ship the host deployed |
+| BR4 | Guest joins the host's battle, flies a ship, orders it to retreat | the join list comes back with "<ship> retreated. Pick another ship to keep fighting." (not "was lost") |
 The partner's own fleet as the other player sees it (fork audit S4, 2026-11-29). Compiled and
 unit-tested against the RC9 game jars; not yet run in a game. All PF checks are **not run**.
 
