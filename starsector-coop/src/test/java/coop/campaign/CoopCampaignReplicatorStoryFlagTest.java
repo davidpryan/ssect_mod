@@ -102,6 +102,45 @@ class CoopCampaignReplicatorStoryFlagTest {
         assertTrue(service.sent.isEmpty());
     }
 
+    @Test
+    void noStoryChangeIsSentIntoADeadLinkAndItGoesOutOnceTheLinkIsBack() {
+        // #20: a change polled during a reconnect grace was burned into a dead link.
+        playerMemory.put("$kantaProtection", false);
+        Global.setSector(sector());
+        RecordingNetService service = new RecordingNetService(CoopConnectionRole.GUEST);
+        long[] clock = {1_000_000L};
+        CoopCampaignReplicator replicator = new CoopCampaignReplicator(
+                service, activeGuestSession(), () -> clock[0]);
+        replicator.tickWorldDeltas();
+        service.sent.clear();
+
+        service.connected = false;
+        playerMemory.put("$kantaProtection", true);
+        for (int i = 0; i < 5; i++) {
+            clock[0] += CoopStoryOutcomeSync.POLL_INTERVAL_MILLIS;
+            replicator.tickWorldDeltas();
+        }
+        assertTrue(storyDeltas(service).isEmpty(), "nothing is sent while the link is down");
+
+        service.connected = true;
+        clock[0] += CoopStoryOutcomeSync.POLL_INTERVAL_MILLIS;
+        replicator.tickWorldDeltas();
+        java.util.List<Change> sent = storyDeltas(service);
+        assertEquals(java.util.List.of(new Change(Scope.PLAYER, "$kantaProtection", "b:false", "b:true", 0f)),
+                sent);
+    }
+
+    private static java.util.List<Change> storyDeltas(RecordingNetService service) {
+        java.util.List<Change> out = new java.util.ArrayList<>();
+        for (CoopMessages.Message message : service.sent) {
+            if ("STORY_FLAG".equals(CoopMessages.optionalPayloadString(message, "kind", ""))) {
+                out.add(Change.decode(CoopMessages.requiredPayloadString(message, "entityId"),
+                        CoopMessages.requiredPayloadString(message, "newStateJson")));
+            }
+        }
+        return out;
+    }
+
     private static CoopMessages.Message story(Change change, String actingPlayerId) {
         return CoopMessages.worldDelta("session-a", 1L, 0L, change.entityId(), "STORY_FLAG", false,
                 change.payload(), actingPlayerId);
