@@ -28,7 +28,7 @@ comments link it even before william merges that PR.
 4. `starsector-coop/CLAUDE.md`: the mod's own rules and the engine traps that compile fine and
    crash in the game. Its build commands are the upstream Windows ones; for this repo use the
    section "Build and test" below.
-5. `starsector-coop/docs/CODEBASE_MAP.md` (orientation; behind `main`, see #88) and
+5. `starsector-coop/docs/CODEBASE_MAP.md` (orientation) and
    `starsector-coop/docs/ARCHON_TRACK.md` (the Archon design and the "Live checks still owed" table).
 6. For test work: `archon-coop/TEST_RUN.md`, `archon-coop/TEST_GUIDE_ONE_MAC.md`,
    `archon-coop/TEST_GUIDE_TWO_MACS.md`, `archon-coop/test-bot/README.md`.
@@ -57,7 +57,6 @@ Other open work by area:
 - **Guest gaps** (things only the host's game does right): #51, #80, #81, #93, #94, #95, #111.
 - **Nexerelin:** #82, #83.
 - **Small features:** #84, #85. **Bugs:** #86. **Networking leftovers:** #87.
-- **Docs behind `main`:** #88.
 - **A decision for william:** #113 (may the partner join a refit Simulator battle?).
 
 ## In flight and ready for handoff
