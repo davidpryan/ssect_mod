@@ -716,6 +716,7 @@ public class CoopModPlugin extends BaseModPlugin {
         CoopGuestPresence.clearForGameLoad();
         CoopFullFidelitySystemDriver.reset();
         coop.combat.CoopPartnerRecovery.clearForGameLoad();
+        coop.campaign.CoopSendCargoRoom.clear();
     }
 
     /**
