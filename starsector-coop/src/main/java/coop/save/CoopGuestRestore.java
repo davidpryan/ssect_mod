@@ -227,15 +227,27 @@ public final class CoopGuestRestore {
         private String pendingId;
         private CoopGuestSnapshot pending;
         private final Set<String> answered = new LinkedHashSet<>();
+        /** How each answered offer was answered, so a re-offer in a later session can be told again. */
+        private final Map<String, Outcome> outcomes = new LinkedHashMap<>();
         private String lastAnswerId = "";
         private Outcome lastOutcome;
 
         /**
          * An offer arrived. False for one already answered or already pending (a reliable replay),
          * which the caller ignores.
+         *
+         * <p>An offer answered in an earlier session that comes again before anything has been
+         * answered in this one is the host saying it never heard that answer (it reached no snapshot
+         * before the session ended). It is still never asked again, but its answer is re-armed, so the
+         * next snapshot names it and the host stops holding snapshots back.
          */
         public boolean receive(String offerId, CoopGuestSnapshot snapshot) {
             String id = trim(offerId);
+            if (!id.isEmpty() && answered.contains(id) && lastAnswerId.isEmpty() && outcomes.containsKey(id)) {
+                lastAnswerId = id;
+                lastOutcome = outcomes.get(id);
+                return false;
+            }
             if (id.isEmpty() || snapshot == null || answered.contains(id) || id.equals(pendingId)) {
                 return false;
             }
@@ -273,6 +285,7 @@ public final class CoopGuestRestore {
             answered.add(id);
             lastAnswerId = id;
             lastOutcome = Objects.requireNonNull(outcome, "outcome");
+            outcomes.put(id, outcome);
         }
 
         /** The pending offer is answered. No-op without one. */
@@ -283,6 +296,7 @@ public final class CoopGuestRestore {
             answered.add(pendingId);
             lastAnswerId = pendingId;
             lastOutcome = Objects.requireNonNull(outcome, "outcome");
+            outcomes.put(pendingId, outcome);
             pendingId = null;
             pending = null;
         }
@@ -296,7 +310,10 @@ public final class CoopGuestRestore {
             return lastOutcome;
         }
 
-        /** Session over: an undecided offer goes with it (the host drops its side too). */
+        /**
+         * Session over: an undecided offer goes with it (the host drops its side too). Answered offers
+         * stay answered, with their outcomes, so a re-offer next session is told again, not asked.
+         */
         public void endSession() {
             pendingId = null;
             pending = null;

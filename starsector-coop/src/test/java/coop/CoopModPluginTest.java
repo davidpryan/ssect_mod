@@ -447,6 +447,52 @@ class CoopModPluginTest {
         assertEquals(0, stalls.get(), "a replaced pump must not still be receiving save callbacks");
     }
 
+    /**
+     * #58: a load whose pump cannot start gets no new checkpoint, so the outgoing one must not keep
+     * receiving that solo game's save hooks.
+     */
+    @Test
+    void theOutgoingPumpsSaveHooksAreTakenDownWithIt() {
+        AtomicInteger mints = new AtomicInteger();
+        AtomicInteger saves = new AtomicInteger();
+        coop.save.CoopSaveCheckpoint outgoing = new coop.save.CoopSaveCheckpoint();
+        outgoing.setPairTags(new coop.save.CoopSaveCheckpoint.PairTags() {
+            @Override
+            public boolean mintsOnSave() {
+                return true;
+            }
+
+            @Override
+            public void mint() {
+                mints.incrementAndGet();
+            }
+
+            @Override
+            public String currentTag() {
+                return "";
+            }
+
+            @Override
+            public void adopt(String tag, long tagClock) {
+            }
+        });
+        outgoing.setLocalSaveListener(saves::incrementAndGet);
+        coop.save.CoopSaveCheckpoint.setActive(outgoing);
+        try {
+            coop.save.CoopSaveCheckpoint.notifyBeforeLocalSave();
+            assertEquals(1, mints.get(), "precondition: the registered checkpoint receives the hooks");
+
+            CoopModPlugin.tearDownPreviousPump(null);
+
+            coop.save.CoopSaveCheckpoint.notifyBeforeLocalSave();
+            coop.save.CoopSaveCheckpoint.notifyLocalGameSaved(coop.save.CoopSaveCheckpoint.REASON_HOST_SAVE);
+            assertEquals(1, mints.get(), "no pair tag minted by the outgoing pump into the next game");
+            assertEquals(0, saves.get(), "no save reported to the outgoing pump's safety save");
+        } finally {
+            coop.save.CoopSaveCheckpoint.setActive(null);
+        }
+    }
+
     @Test
     void theSessionStatsClassesAreAliasedSoARenameCannotBreakExistingSaves() {
         RecordingXStream x = new RecordingXStream();
