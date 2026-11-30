@@ -107,6 +107,30 @@ class CoopColonyIncomeTest {
         assertEquals(1, CoopColonyIncome.settledColonyTotals(report).colonyCount());
     }
 
+    /**
+     * Nexerelin pays the player a share of every autonomous colony's income (and, as a faction
+     * ruler, of the ruled faction's colonies) through the report: a node under OUTPOSTS for a market
+     * that is not player-owned, with an {@code autonomous} child ({@code ColonyManager
+     * .processAutonomousColonyIncome}). Both games run that economy tick, so both pay it; it has to be
+     * split like colony income or the faction gets it twice.
+     */
+    @Test
+    void nexerelinAutonomousColonyIncomeIsSplitLikeColonyIncome() {
+        MonthlyReport report = new MonthlyReport();
+        addColonyNode(report, playerMarket("market_eos"), 10_000f, 0f);
+        MonthlyReport.FDNode autonomous = report.getNode(MonthlyReport.OUTPOSTS, "market_auto");
+        autonomous.custom = market("market_auto", false);
+        MonthlyReport.FDNode tax = report.getNode(autonomous, CoopColonyIncome.NEX_AUTONOMOUS_NODE);
+        tax.income = 4_000f;
+        tax.upkeep = 1_000f;
+        report.computeTotals();
+
+        CoopColonyIncome.MonthTotals totals = CoopColonyIncome.settledColonyTotals(report);
+
+        assertEquals(13_000f, totals.net());
+        assertEquals(2, totals.colonyCount());
+    }
+
     @Test
     void anEmptyOrAbsentReportIsZeroRatherThanACrash() {
         assertTrue(CoopColonyIncome.settledColonyTotals(null).isSilent());
