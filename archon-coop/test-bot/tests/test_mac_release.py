@@ -340,6 +340,50 @@ class ReleaseRoundTripTest(unittest.TestCase):
         self.assertIn("has the name of the game file", result.stdout + result.stderr)
         self.assertFalse(os.path.isdir(out) and [f for f in os.listdir(out) if f.endswith(".zip")])
 
+    def stale_coop_folder(self):
+        """A second folder holding the co-op mod (an older unzip), next to the fresh mods/coop."""
+        old = fakes.coop_mod(os.path.join(self.builder_app, "mods"), "Starsector Coop V1", game_version=GAME)
+        with zipfile.ZipFile(os.path.join(old, "jars", "coop.jar"), "w") as jar:
+            jar.writestr("META-INF/MANIFEST.MF", "Manifest-Version: 1.0\nCoop-Git-Commit: 0dd0dd0\n")
+        shutil.rmtree(os.path.join(old, ".git"))
+        shutil.rmtree(os.path.join(old, "build"))
+        return old
+
+    def test_two_folders_with_the_coop_id_stop_release_and_pack(self):
+        # Fork issue #33: mod_folders took whichever folder sorts first, here the stale one.
+        self.stale_coop_folder()
+        result, out = self.release()
+        self.assertNotEqual(result.returncode, 0, result.stdout)
+        self.assertIn("Starsector Coop V1 and coop", result.stdout + result.stderr)
+        self.assertFalse(os.path.isdir(out) and [f for f in os.listdir(out) if f.endswith(".zip")])
+        save(os.path.join(self.builder_app, "mods", "enabled_mods.json"), {"enabledMods": ["coop", "CoOpCombat"]})
+        windows = os.path.join(REPO, "archon-coop", "windows")
+        if os.path.isfile(os.path.join(windows, "coop-win.ps1")):
+            pack_out = os.path.join(self.tmp, "pack")
+            result = subprocess.run(["bash", COOP_MAC, "pack", self.builder_app, pack_out],
+                                    capture_output=True, text=True, env=self.env())
+            self.assertNotEqual(result.returncode, 0, result.stdout)
+            self.assertIn("both hold the mod with id coop", result.stdout + result.stderr)
+
+    def test_install_moves_a_second_coop_folder_aside_and_keeps_it(self):
+        old = self.stale_coop_folder()
+        mods = os.path.join(self.builder_app, "mods")
+        script = 'COOP_MAC_SOURCED=1; . "$1"; MODS="$2"; move_aside_same_id coop "$MODS/coop"; move_aside_same_id CoOpCombat "$MODS/CoOpCombat"'
+        result = subprocess.run(["bash", "-c", script, "-", COOP_MAC, mods], capture_output=True, text=True, env=self.env())
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertFalse(os.path.exists(old))
+        self.assertTrue(os.path.isfile(os.path.join(mods, "coop", "jars", "coop.jar")), "the target folder stays")
+        self.assertTrue(os.path.isdir(os.path.join(mods, "CoOpCombat")))
+        moved = os.path.join(self.builder_app, "coop-mac-moved")
+        kept = os.listdir(moved)
+        self.assertEqual(len(kept), 1)
+        self.assertTrue(kept[0].endswith("-Starsector Coop V1"))
+        self.assertTrue(os.path.isfile(os.path.join(moved, kept[0], "jars", "coop.jar")), "moved, never deleted")
+        self.assertIn("Moved aside:", result.stdout)
+        result, out = self.release()
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertIn("abc1234", result.stdout)
+
     def install(self, folder, app, **extra):
         return subprocess.run(["bash", os.path.join(folder, "Install Starsector Coop.command")],
                               capture_output=True, text=True, env=self.env(COOP_APP=app, **extra))
