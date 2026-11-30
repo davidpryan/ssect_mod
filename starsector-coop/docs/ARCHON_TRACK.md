@@ -998,6 +998,7 @@ Exploration sync (fork #15-#18). All EX checks below are **not run**. Use dispos
 | # | Check | Pass looks like |
 | --- | --- | --- |
 | EX1 | In hyperspace, the host jettisons cargo; the guest sees the pods; the host picks them all back up (fork #15) | host log `Coop salvage CONSUME reported entity=<host id>:...`; the guest's pods disappear; nothing can be taken twice. Repeat with the guest taking them first: the host's original disappears |
+| EX3 | In a system with a worldgen debris field, the guest uses Scavenge on it and takes the loot; then the host scavenges the same field (fork #17) | guest log `Coop reported DEBRIS_STATE entity=<id> density=0.xxx`, host log `Coop applied DEBRIS_STATE`; the host's salvage screen shows the lower density's smaller haul, not a full field; any special the guest found is not offered again |
 | EX2 | The host jettisons 100 metals and 10 heavy machinery in a system; the guest takes only the machinery and leaves; the host opens the pods (fork #16) | guest log `Coop reported POD_STATE`, host log `Coop applied POD_STATE`; the host's pods hold only the 100 metals. Then the host adds 5 food and the guest sees 100 metals + 5 food; the guest stabilizes the pods and the host's copy says stabilized for about 400 days |
 
 Abandoned-station storage (#111, [live-check #129](https://github.com/whryan/ssect_mod/issues/129)).
@@ -1310,6 +1311,7 @@ able to fly with no stray mirror (73), that `showInteractionDialog` docks right 
 | 75 | Same the other way round: the guest trades, the host waits | the host's options grey and come back when the guest steps away; neither wallet nor stock moves twice |
 | 76 | Both docked; both open Trade on the same frame (count down together) | one gets the shop; the other is sent back to the dock dialog, not out of it, with `... is using the shop at <name>` |
 | 77 | Both docked, one in Trade; the other presses the refit or fleet hotkey | that screen closes back to the dock dialog with the same line; a second hotkey press goes to the intel tab instead |
+| 77b | Fork #78: block the host's link for about 6 s while the guest docks at a shared station (wait for `market sync gate timed out`), restore it, then the host opens Trade, buys something and leaves the shop | the guest's Trade, ships and refit options stay greyed with `Syncing market inventory...` until the new snapshot arrives, and the guest then sees the host's purchase gone from the shelves |
 | 78 | One player docked; the other, not docked, opens the map, cargo, fleet, refit and character screens, then clicks the campaign map | each screen opens and works; the click does not move the fleet; feed `<name> is docked at <market>. Time is paused, but your own screens still work, and Teleport to Partner docks you there too.` |
 | 79 | One player in colony management, or at a hidden pirate base; the other presses Teleport to Partner | refused with `Your partner is in a dialog or menu`; nothing moves; the button is ready at once |
 | 80 | `Two players at one station` off on Coop Options; one docks, the other presses Teleport to Partner | refused as before; the waiting player's screens still open |
@@ -1769,6 +1771,7 @@ in a game.
 | ST7 | Kanta's protection lost on either game | the partner loses it too (`-> -`) |
 | ST8 | Save and reload both games after ST2-ST4, then reconnect | the outcomes are still on both games; reconnecting sends a baseline with no new writes |
 | ST9 | Play The Usurpers (Sindrian Diktat) through in co-op with both players | note every scene where the two games disagree; the `$sdtu` keys reach the partner once the mission ends |
+| ST10 | (#43) The guest finishes A Favor for Kanta (or any story mission that sets `$market.<prefix>` or `$person.<prefix>` keys); then the host opens that market's and that person's dialog | host log `Coop applied STORY_FLAG market.<marketId>:$affk_...` (or `person.<id>:$...`) once the mission has ended on the guest, never while it runs; the host's dialog there treats it as done; no `STORY_FLAG` for a market the host lacks |
 | ST10 | Cut the link (stay inside the reconnect grace); the guest gains Kanta's protection at Kanta's Den; restore the link (#20) | after the resume the host log applies `player.$kantaProtection b:false -> b:true` (or `- -> b:true`); the guest still has the protection; no `STORY_FLAG` is logged as sent while the link was down |
 | ST11 | ST5, with the link cut and restored inside the grace after the guest finishes and before the host does (#62) | when the host's run ends its log has `Coop STORY_FLAG unparked` for the guest's keys, applied or answered once |
 Every Coop Options setting in the settings file (issue #147). The host's session-rule changes on the
@@ -1800,6 +1803,15 @@ advances under its own screen once the pump unpauses it: if it does not, the hos
 | PM7 | Host: Coop Options, Partner menus and the pause, turn on Personal screens; the guest opens the map; the host turns it off while the guest's map is open; the guest closes and reopens the map | the guest's first map pauses both; the flip leaves that pause in place (`pending`); closing it unpauses; the reopened map does not pause |
 | PM8 | Host turns the master switch off and confirms; the guest opens a derelict's dialog, then docks at a market | the derelict leaves the host running; the market pauses both; the guest's page shows the section read-only with `(host setting)` and the switches that are on read `on (master switch is off)` |
 | PM9 | Set `"coop.pause.quickActions":true` in `saves/common/coop_options.json.data`, start a new co-op campaign, jump through a jump point | the jump dialog pauses both; Coop Options shows Quick actions `on (this campaign)` |
+The host's pausing screen is a level (fork issue #25). A host dialog, market or colony screen
+pauses both for as long as it is open, even when the host opened it while the world was already
+paused; the HUD names it. Compiled and unit-tested against the RC9 jars; not run in a game.
+
+| # | Check | Pass looks like |
+| --- | --- | --- |
+| HP1 | The guest presses pause; the host docks at a market; the guest presses pause again | both stay paused until the host leaves the market; guest HUD `paused by host's screen`, host HUD `paused by your screen`; the host's trade screen and its options work as usual (no blank option list) |
+| HP2 | The host fights an NPC fleet and wins | after the battle, through the salvage and loot screens, the guest's map stays paused; it runs again when the host closes the dialog |
+| HP3 | The host opens a planet's dialog with nothing else paused | guest HUD `paused by host's screen` (not `paused by host`); the guest's partner panel says the host is in a menu |
 The guest waits while the host saves or fights a Simulator battle (fork issue #10). A host
 `STALL_NOTICE` holds the guest's clock paused until the host's next snapshot; it lets go after 60 s
 with nothing. Compiled and unit-tested against the RC9 jars; not run in a game.
@@ -1915,6 +1927,15 @@ Which save to load on a Mac (fork issue #36, `coop-mac.sh saves`). All SV checks
 | --- | --- | --- |
 | SV1 | On a Mac with two co-op campaigns played, run `./archon-coop/mac/coop-mac.sh saves` | the first entry is the newest save of the campaign played last; its character, level and game date match the top matching row in Load Game |
 | SV2 | Host and guest each run it, then load what it names | the session starts with no "saves are from different points" message |
+
+State check over the commission and market conditions (fork issue #45). All SC checks below are
+**not run**.
+
+| # | Check | Pass looks like |
+| --- | --- | --- |
+| SC1 | The host holds a commission; play a few minutes with both connected | no `state check` repair or `left alone` line naming `cm` in the guest's log |
+| SC2 | On the guest, unset the mirrored commission (console: `$fcm_faction` off character memory), then let two minutes pass | guest log `repair requested for cm`; host log `Coop sending COMMISSION baseline faction=<id>`; the guest's military market opens again as for a commissioned player |
+| SC3 | Play ten minutes with both connected, then read both logs | either no `mc` line, or one `left alone, log only ... mc` line on the guest; if there is one, compare the two games' market screens for a condition or disrupted industry one game lacks and open an issue naming it |
 The credits block on Coop Options with a wallet in debt (fork issue #53). All WD checks are **not run**.
 
 | # | Check | Pass looks like |
@@ -1953,6 +1974,18 @@ outcomes are not forwarded yet; only the non-hostile reasons are.
 | B4-113-1 | A Luddic Path fleet stops the guest; the guest pays the tithe | guest log `Coop reported FLEET_TALK nh+\|tithe\|30.00\|<n> fleet=<id>`; host log `Coop FLEET_TALK nh+\|tithe... -> nh+`; on the host's map that fleet stops chasing the guest's mirror and does not engage the guest again over the next days |
 | B4-113-2 | A pirate fleet demands cargo; the guest hands it over | same lines with reason `pirateCargo` (or whatever rules.csv uses); the pirates do not catch the guest again |
 | B4-113-3 | Nexerelin or an old host without the fix | an old host logs `-> unknown` and nothing breaks |
+Raid damage on player colonies on both games (fork issue #52, `coop.colony.CoopColonyDamage`,
+`COLONY_MGMT` field `damage`; always in a session). Compiled and unit-tested against the RC9 game
+jars; all CD checks are **not run**. NPC raids, punitive expeditions and crisis attacks run only on the
+host's game; the host now sends each player colony's recent unrest and disrupted industries when they
+change, and the guest's copy takes them.
+
+| # | Check | Pass looks like |
+| --- | --- | --- |
+| CD1 | Let a pirate raid (or a crisis raid) hit a shared colony, with the guest connected | within a few seconds the guest's colony screen shows the same disrupted industries (same days left, give or take one) and the same stability as the host's; the guest log has `Coop colony <id> damage set to the host's: unrest=N disrupted=[...]` |
+| CD2 | Let the disruption run out | both games show the industry working again on the same day; no further damage line on the guest |
+| CD3 | Cut the link during CD1's disruption and resume, or reconnect from a save | the guest's copy shows the host's disruption again after the resume |
+| CD4 | Month end after CD1 | the guest's month-end colony net matches the host's (the drift log line shows no difference from the raid) |
 Ally partner mirror after a battle with losses (fork #79). Compiled and unit-tested against the RC9
 game jars; **not run in a game**.
 

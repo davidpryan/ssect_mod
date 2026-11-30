@@ -333,6 +333,8 @@ public record CoopPartnerStatus(String name,
             }
         } else if (localRole == CoopConnectionRole.GUEST && "host".equals(holder)) {
             return Activity.PAUSED;
+        } else if (localRole == CoopConnectionRole.GUEST && "host's screen".equals(holder)) {
+            return Activity.IN_MENU;
         }
         return Activity.NONE;
     }

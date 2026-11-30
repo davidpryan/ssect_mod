@@ -340,6 +340,7 @@ function holderOf({ host, guest }) {
   const h = host ?? {};
   const g = guest ?? {};
   if (h.hostIntent) return { instance: 'host', reason: 'hostIntent' };
+  if (h.hostScreenIntent) return { instance: 'host', reason: 'hostScreenIntent' };
   if (h.guestScreenIntent) return { instance: 'guest', reason: 'guestScreenIntent' };
   if (h.guestKeyIntent) return { instance: 'guest', reason: 'guestKeyIntent' };
   if (h.guestIntent) return { instance: 'guest', reason: 'guestIntent' };

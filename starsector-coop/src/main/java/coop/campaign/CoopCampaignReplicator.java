@@ -2,6 +2,8 @@ package coop.campaign;
 
 import com.fs.starfarer.api.Global;
 import com.fs.starfarer.api.campaign.CargoAPI;
+import com.fs.starfarer.api.impl.campaign.terrain.DebrisFieldTerrainPlugin;
+import com.fs.starfarer.api.campaign.CampaignTerrainAPI;
 import com.fs.starfarer.api.campaign.CargoStackAPI;
 import com.fs.starfarer.api.campaign.CommDirectoryAPI;
 import com.fs.starfarer.api.campaign.CommDirectoryEntryAPI;
@@ -64,6 +66,8 @@ import com.fs.starfarer.api.campaign.comm.IntelInfoPlugin;
 import com.fs.starfarer.api.campaign.comm.IntelManagerAPI;
 import coop.colony.CoopAdminShare;
 import coop.colony.CoopBlueprintShare;
+import coop.colony.CoopColonyDamage;
+import coop.colony.CoopColonyDamageLive;
 import coop.colony.CoopColonyGrowth;
 import coop.colony.CoopColonyGrowthLive;
 import coop.colony.CoopColonyIncome;
@@ -226,6 +230,12 @@ public final class CoopCampaignReplicator
      * pass and are player constructions worth replicating (see {@link #isReplicableConstruction}).
      */
     private final List<SectorEntityToken> constructionScratch = new ArrayList<>();
+    /**
+     * #17: the {@code $salvageSeed} last seen per debris field at the local player's location.
+     * Vanilla rerolls it on every salvage of the field and on nothing else, so a change is this
+     * player's salvage and never the field's own decay.
+     */
+    private final Map<String, String> debrisSeeds = new HashMap<>();
     /**
      * #16: the last {@link CoopPodState} encoding seen or applied per cargo pod (consume key), so the
      * salvage scan reports a pod whose contents or stabilization changed on this game.
@@ -423,6 +433,28 @@ public final class CoopCampaignReplicator
      * Fork issue #14: colony growth (temporary growth bonuses either way, size and population weight
      * host to guest) on the colony-management cadence. See CoopColonyGrowth.
      */
+    /**
+     * Fork issue #52: the host's recent unrest and industry disruption on player colonies (NPC raids
+     * and expeditions are host-only), on the guest's copy. See CoopColonyDamage.
+     */
+    private final CoopColonyDamage colonyDamage = new CoopColonyDamage(new CoopColonyDamageLive(),
+            new CoopColonyDamage.Link() {
+                @Override
+                public boolean canSend() {
+                    return isActive();
+                }
+
+                @Override
+                public boolean isHost() {
+                    return CoopCampaignReplicator.this.isHost();
+                }
+
+                @Override
+                public void send(String encoded) {
+                    CoopCampaignReplicator.this.send(CoopMessages.colonyDamage(session.sessionId(),
+                            service.nextSeq(), now(), encoded));
+                }
+            });
     private final CoopColonyGrowth colonyGrowth = new CoopColonyGrowth(new CoopColonyGrowthLive(),
             new CoopColonyGrowth.Link() {
                 @Override
@@ -720,6 +752,7 @@ public final class CoopCampaignReplicator
         colonyMgmtDiff.reset();
         colonyMgmtPoll.armBaseline();
         colonyGrowth.rearm();
+        colonyDamage.rearm();
         lastColonyMgmtPollMillis = 0L;
         resetExpeditionWarningStreams();
         resetBountyStreams();
@@ -798,6 +831,7 @@ public final class CoopCampaignReplicator
         colonyMgmtDiff.reset();
         colonyMgmtPoll.reset();
         colonyGrowth.clear();
+        colonyDamage.clear();
         lastColonyMgmtPollMillis = 0L;
         colonyMgmtLedger.clear();
         pendingIncomeBanners.clear();
@@ -901,6 +935,7 @@ public final class CoopCampaignReplicator
         salvageScanScratch.clear();
         salvageConsumedScratch.clear();
         constructionScratch.clear();
+        debrisSeeds.clear();
         podStates.clear();
         watchedLocationId = null;
         lastSalvageScanMillis = 0L;
@@ -1451,6 +1486,63 @@ public final class CoopCampaignReplicator
         putDigest(out, CoopStateDigest.Domain.FACTION, factionShare::checkDigest);
         putDigest(out, CoopStateDigest.Domain.MISSIONS,
                 () -> sharedMissions.checkDigest(isHost(), sharedMissionsEnabled()));
+        putDigest(out, CoopStateDigest.Domain.COMMISSION, CoopCampaignReplicator::commissionDigest);
+        putDigest(out, CoopStateDigest.Domain.MARKET_CONDITIONS, CoopCampaignReplicator::marketConditionDigest);
+    }
+
+    /** Fork issue #45: the commission this game reads, or null when character memory is not there. */
+    private static String commissionDigest() {
+        MemoryAPI memory = CoopCommissionSync.characterMemory();
+        if (memory == null) {
+            return null;
+        }
+        return CoopStateDigest.commissionValue(memory.getString(CoopCommissionSync.MEMORY_KEY));
+    }
+
+    /**
+     * Fork issue #45: every visible economy market's conditions and disrupted industries. Hidden
+     * markets (pirate and Pather bases) are left out: a mirrored base's market id is minted on each
+     * engine, so it could never match.
+     */
+    private static String marketConditionDigest() {
+        SectorAPI sector = Global.getSector();
+        if (sector == null || sector.getEconomy() == null) {
+            return null;
+        }
+        List<MarketAPI> markets = sector.getEconomy().getMarketsCopy();
+        if (markets == null || markets.isEmpty()) {
+            return null;
+        }
+        Map<String, List<String>> conditions = new java.util.TreeMap<>();
+        Map<String, List<String>> disrupted = new java.util.TreeMap<>();
+        for (MarketAPI market : markets) {
+            if (market == null || market.getId() == null || market.isHidden()) {
+                continue;
+            }
+            List<String> ids = new ArrayList<>();
+            List<MarketConditionAPI> marketConditions = market.getConditions();
+            if (marketConditions != null) {
+                for (MarketConditionAPI condition : marketConditions) {
+                    if (condition != null && condition.getId() != null) {
+                        ids.add(condition.getId());
+                    }
+                }
+            }
+            conditions.put(market.getId(), ids);
+            List<com.fs.starfarer.api.campaign.econ.Industry> industries = market.getIndustries();
+            if (industries != null) {
+                List<String> down = new ArrayList<>();
+                for (com.fs.starfarer.api.campaign.econ.Industry industry : industries) {
+                    if (industry != null && industry.getId() != null && industry.isDisrupted()) {
+                        down.add(industry.getId());
+                    }
+                }
+                if (!down.isEmpty()) {
+                    disrupted.put(market.getId(), down);
+                }
+            }
+        }
+        return CoopStateDigest.hashMarketConditions(conditions, disrupted);
     }
 
     private static void putDigest(Map<CoopStateDigest.Domain, String> out, CoopStateDigest.Domain domain,
@@ -1584,13 +1676,15 @@ public final class CoopCampaignReplicator
                     case STORY_POINTS -> lastStoryPointSyncMillis = 0L;
                     case MARKETS -> {
                         colonyGrowth.rearm();
+                        colonyDamage.rearm();
                         if (CoopNexCompat.enabled()) {
                             npcMarketSync.rearm(true);
                         }
                     }
                     case KNOWLEDGE -> knowledgeResend.run();
                     case MISSIONS -> sharedMissions.resend();
-                    // FACTION is never repaired (Domain.repairs() is false): a forced baseline would
+                    case COMMISSION -> commissionSync.reset(); // the next poll resends the baseline
+                    // FACTION and MARKET_CONDITIONS are never repaired (Domain.repairs() is false): a forced baseline would
                     // pick a winner between two edits of one order book or design without a word.
                     default -> {
                     }
@@ -2071,6 +2165,10 @@ public final class CoopCampaignReplicator
             }
             CoopLog.info(CoopCampaignReplicator.class, "Coop partner left the shop; asking for fresh"
                     + " stock market=" + market.getId());
+            // Fork #78: a new request gets a new window. An arming left from this dock (one that
+            // timed out with no snapshot) would make onOpenRequested a no-op, and the shop would open
+            // before the fresh stock lands. Repeat vanilla opens never get here (marketOpenRequestedFor).
+            marketSyncGate.onResolved(market.getId());
             requestGuestMarketSnapshot(market);
         } catch (RuntimeException | LinkageError ex) {
             CoopLog.warn(CoopCampaignReplicator.class, "Failed to refresh the market after the partner"
@@ -4948,6 +5046,11 @@ public final class CoopCampaignReplicator
         } catch (RuntimeException | LinkageError ex) {
             CoopLog.warn(CoopCampaignReplicator.class, "Failed to poll colony growth", ex);
         }
+        try {
+            colonyDamage.tick();
+        } catch (RuntimeException | LinkageError ex) {
+            CoopLog.warn(CoopCampaignReplicator.class, "Failed to poll colony damage", ex);
+        }
     }
 
     /**
@@ -5147,6 +5250,17 @@ public final class CoopCampaignReplicator
     }
 
     private void handleColonyMgmt(CoopMessages.Message message) {
+        // Fork issue #52: the host's raid damage on player colonies; not a colony edit, routed first.
+        String damage = CoopMessages.optionalPayloadString(message, CoopMessages.COLONY_DAMAGE_FIELD, null);
+        if (damage != null) {
+            replayGuard.begin();
+            try {
+                colonyDamage.receive(damage);
+            } finally {
+                replayGuard.end();
+            }
+            return;
+        }
         // Fork issue #14: a colony growth report is not a colony edit either; routed first.
         String growth = CoopMessages.optionalPayloadString(message, CoopMessages.COLONY_GROWTH_FIELD, null);
         if (growth != null) {
@@ -6212,6 +6326,10 @@ public final class CoopCampaignReplicator
                 applyStationKillToEngine(delta);
                 return;
             }
+            case DEBRIS_STATE -> {
+                applyDebrisStateToEngine(delta);
+                return;
+            }
             case POD_STATE -> {
                 applyPodStateToEngine(delta);
                 return;
@@ -6985,6 +7103,7 @@ public final class CoopCampaignReplicator
         nexActions.rearm();
         supportFleets.rearm();
         colonyGrowth.rearm();
+        colonyDamage.rearm();
         if (CoopNexCompat.enabled() && isActive()) {
             npcMarketSync.rearm(isHost());
         }
@@ -7281,6 +7400,7 @@ public final class CoopCampaignReplicator
                     }
                 }
             }
+            observeDebrisFields(location);
             // Entering a new location: re-seed the baseline silently (the old location's entities are
             // "gone" only because the player moved, not because they were salvaged).
             if (!Objects.equals(CoopLocations.keyOf(location), watchedLocationId)) {
@@ -7919,6 +8039,37 @@ public final class CoopCampaignReplicator
     }
 
     /**
+     * #17: report each debris field at the local player's location whose {@code $salvageSeed} changed
+     * since the last pass, with its density after the salvage. A field seen for the first time is
+     * only recorded. Vanilla's salvage ({@code SalvageEntity}, through the Scavenge ability) lowers
+     * the density and rerolls the seed together; the field's own decay changes only the density.
+     */
+    private void observeDebrisFields(LocationAPI location) {
+        List<SectorEntityToken> fields = location.getEntitiesWithTag(Tags.DEBRIS_FIELD);
+        if (fields == null) {
+            return;
+        }
+        for (SectorEntityToken field : fields) {
+            DebrisFieldTerrainPlugin plugin = debrisPlugin(field);
+            if (plugin == null || plugin.getParams() == null) {
+                continue;
+            }
+            MemoryAPI memory = field.getMemoryWithoutUpdate();
+            Object seed = memory == null ? null : memory.get(MemFlags.SALVAGE_SEED);
+            String key = coopIdOrEngineId(field);
+            String seedText = String.valueOf(seed);
+            String previous = debrisSeeds.put(key, seedText);
+            if (previous != null && !previous.equals(seedText)) {
+                String density = densityText(plugin.getParams().density);
+                if (emitWorldDelta(CoopWorldDelta.Kind.DEBRIS_STATE, key, density)) {
+                    CoopLog.info(CoopCampaignReplicator.class, "Coop reported DEBRIS_STATE entity="
+                            + key + " density=" + density);
+                }
+            }
+        }
+    }
+
+    /**
      * #16: report a cargo pod whose contents or stabilization changed on this game since this
      * watcher last saw it (or last applied the partner's state to it). A pod seen for the first time
      * is only recorded. While this player's dialog is open with the pod nothing is read, so a visit
@@ -8041,6 +8192,55 @@ public final class CoopCampaignReplicator
                 observePodState(entity, key);
             }
         }
+    }
+
+    private static DebrisFieldTerrainPlugin debrisPlugin(SectorEntityToken entity) {
+        return entity instanceof CampaignTerrainAPI terrain
+                && terrain.getPlugin() instanceof DebrisFieldTerrainPlugin plugin ? plugin : null;
+    }
+
+    /** Locale-independent, three decimals: the wire form of a debris field's density. */
+    static String densityText(float density) {
+        return String.format(java.util.Locale.ROOT, "%.3f", Math.max(0f, density));
+    }
+
+    /**
+     * #17: lower this game's copy of a salvaged debris field to the partner's density (min-wins, so
+     * a field is never refilled) and mark it scavenged. The field's salvage special goes too, as
+     * vanilla unsets it on every salvage so the same special is not found twice. The id has to name
+     * a debris field that keys the same here, so a runtime id meaning something else is ignored.
+     */
+    private void applyDebrisStateToEngine(CoopWorldDelta delta) {
+        SectorAPI sector = Global.getSector();
+        if (sector == null) {
+            return;
+        }
+        SectorEntityToken field = findEntityForDelta(sector, delta.entityId());
+        DebrisFieldTerrainPlugin plugin = debrisPlugin(field);
+        if (plugin == null || plugin.getParams() == null
+                || !delta.entityId().equals(coopIdOrEngineId(field))) {
+            CoopLog.info(CoopCampaignReplicator.class, "Coop DEBRIS_STATE ignored: no debris field "
+                    + delta.entityId() + " on this engine");
+            return;
+        }
+        float remote;
+        try {
+            remote = Float.parseFloat(delta.newStateJson().trim());
+        } catch (NumberFormatException ex) {
+            CoopLog.warn(CoopCampaignReplicator.class, "Coop DEBRIS_STATE with a bad density: "
+                    + delta.newStateJson());
+            return;
+        }
+        if (remote < plugin.getParams().density) {
+            plugin.getParams().density = Math.max(0f, remote);
+        }
+        plugin.setScavenged(true);
+        MemoryAPI memory = field.getMemoryWithoutUpdate();
+        if (memory != null) {
+            memory.unset(MemFlags.SALVAGE_SPECIAL_DATA);
+        }
+        CoopLog.info(CoopCampaignReplicator.class, "Coop applied DEBRIS_STATE entity="
+                + delta.entityId() + " density=" + densityText(plugin.getParams().density));
     }
 
     /** The coop id of a replicated cargo pod in hyperspace, or null for anything else. */

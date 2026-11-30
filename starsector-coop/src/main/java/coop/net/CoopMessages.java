@@ -1513,6 +1513,18 @@ public final class CoopMessages {
     public static final String COLONY_GROWTH_FIELD = "growth";
 
     /**
+     * Fork issue #52: a {@code coop.colony.CoopColonyDamage} report (the host's recent unrest and
+     * industry disruption on player colonies) on the reliable {@code COLONY_MGMT} channel.
+     */
+    public static Message colonyDamage(String sessionId, long seq, long sentAtMillis, String report) {
+        return new Message(Type.COLONY_MGMT, requireText(sessionId, "sessionId"), seq, sentAtMillis,
+                "{\"" + COLONY_DAMAGE_FIELD + "\":\"" + escapeJson(requireText(report, "report")) + "\"}");
+    }
+
+    /** The {@code COLONY_MGMT} payload field that carries a {@link #colonyDamage} report. */
+    public static final String COLONY_DAMAGE_FIELD = "damage";
+
+    /**
      * Phase 24 milestone 3: the host's canonical colony net for a finished economy month (reliable
      * TCP, host&rarr;guest). <b>Carries no money.</b> Credits are per-player local state and are never
      * transferred: both engines run the same replicated colonies, each pays its own player the full

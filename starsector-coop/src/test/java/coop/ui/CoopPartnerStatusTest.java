@@ -152,6 +152,8 @@ class CoopPartnerStatusTest {
                 CoopPartnerStatus.activityFromPauseHolder(CoopConnectionRole.GUEST, "host"));
         assertEquals(CoopPartnerStatus.Activity.NONE,
                 CoopPartnerStatus.activityFromPauseHolder(CoopConnectionRole.GUEST, "your screen"));
+        assertEquals(CoopPartnerStatus.Activity.IN_MENU,
+                CoopPartnerStatus.activityFromPauseHolder(CoopConnectionRole.GUEST, "host's screen"));
         assertEquals(CoopPartnerStatus.Activity.NONE,
                 CoopPartnerStatus.activityFromPauseHolder(CoopConnectionRole.GUEST, "combat"));
         assertEquals(CoopPartnerStatus.Activity.NONE,
