@@ -848,6 +848,90 @@ class CoopSkeletonMutationReplicatorTest {
         assertTrue(service.sent.isEmpty());
     }
 
+    // ---- #18: objective hack and factory reset --------------------------------------------------
+
+    @Test
+    void aHackMadeBeforeTheSessionItsResetAndItsExpiryAreEachReportedOnce() {
+        FakeSector sector = new FakeSector();
+        FakeEntity buoy = sector.addObjective("nav-1", "hegemony");
+        sector.addObjective("relay-1", "hegemony");
+        buoy.memory.set(CoopSkeletonMutationWatcher.OBJECTIVE_HACKED_FLAG, true);
+        Global.setSector(sector.proxy());
+        RecordingNetService service = new RecordingNetService(CoopConnectionRole.GUEST);
+        MutableClock clock = new MutableClock(1_000_000L);
+        CoopCampaignReplicator replicator = new CoopCampaignReplicator(service, activeGuestSession(), clock);
+
+        replicator.tickWorldDeltas();
+        clock.advance(CoopCampaignReplicator.SKELETON_POLL_INTERVAL_MILLIS);
+        replicator.tickWorldDeltas();
+        buoy.memory.set(CoopSkeletonMutationWatcher.OBJECTIVE_RESET_FLAG, true);
+        clock.advance(CoopCampaignReplicator.SKELETON_POLL_INTERVAL_MILLIS);
+        replicator.tickWorldDeltas();
+        buoy.memory.values.clear();
+        clock.advance(CoopCampaignReplicator.SKELETON_POLL_INTERVAL_MILLIS);
+        replicator.tickWorldDeltas();
+
+        assertEquals(List.of("true,false", "true,true", "false,false"),
+                payloadsOfKind(service.sent, "OBJECTIVE_STATE"), "the untouched relay says nothing");
+    }
+
+    @Test
+    void thePartnersHackAndResetLandHereAndTheEchoIsInert() {
+        FakeSector sector = new FakeSector();
+        FakeEntity buoy = sector.addObjective("nav-1", "hegemony");
+        buoy.tags.add(Tags.OBJECTIVE);
+        Global.setSector(sector.proxy());
+        RecordingNetService service = new RecordingNetService(CoopConnectionRole.HOST);
+        MutableClock clock = new MutableClock(1_000_000L);
+        CoopCampaignReplicator replicator = new CoopCampaignReplicator(service, activeHostSession(), clock);
+        replicator.tickWorldDeltas();
+
+        replicator.handle(objectiveStateMessage("nav-1", "true,true"));
+        assertTrue(buoy.memory.getBoolean(CoopSkeletonMutationWatcher.OBJECTIVE_HACKED_FLAG));
+        assertTrue(buoy.memory.getBoolean(CoopSkeletonMutationWatcher.OBJECTIVE_RESET_FLAG));
+        clock.advance(CoopCampaignReplicator.SKELETON_POLL_INTERVAL_MILLIS);
+        replicator.tickWorldDeltas();
+        assertEquals(List.of("true,true"), payloadsOfKind(service.sent, "OBJECTIVE_STATE"),
+                "one rebroadcast, and this game's own poll does not report it back");
+
+        replicator.handle(objectiveStateMessage("nav-1", "false,true"));
+        assertFalse(buoy.memory.getBoolean(CoopSkeletonMutationWatcher.OBJECTIVE_HACKED_FLAG));
+        assertTrue(buoy.memory.getBoolean(CoopSkeletonMutationWatcher.OBJECTIVE_RESET_FLAG));
+    }
+
+    @Test
+    void anObjectiveStateForSomethingThatIsNotAnObjectiveIsIgnored() {
+        FakeSector sector = new FakeSector();
+        FakeEntity gate = sector.addGate("gate-1");
+        Global.setSector(sector.proxy());
+        RecordingNetService service = new RecordingNetService(CoopConnectionRole.GUEST);
+        CoopCampaignReplicator replicator = new CoopCampaignReplicator(
+                service, activeGuestSession(), new MutableClock(1_000_000L));
+
+        assertDoesNotThrow(() -> replicator.handle(objectiveStateMessage("gate-1", "true,true")));
+        assertDoesNotThrow(() -> replicator.handle(objectiveStateMessage("nobody", "true,true")));
+        assertFalse(gate.memory.getBoolean(CoopSkeletonMutationWatcher.OBJECTIVE_HACKED_FLAG));
+    }
+
+    @Test
+    void takingABuoyForThePlayerClearsItsHackAsVanillaDoes() {
+        FakeSector sector = new FakeSector();
+        FakeEntity buoy = sector.addObjective("nav-1", "hegemony");
+        buoy.memory.set(CoopSkeletonMutationWatcher.OBJECTIVE_HACKED_FLAG, true);
+        Global.setSector(sector.proxy());
+        CoopCampaignReplicator replicator = new CoopCampaignReplicator(
+                new RecordingNetService(CoopConnectionRole.GUEST), activeGuestSession(), new MutableClock(1_000_000L));
+
+        replicator.handle(ownershipMessage("nav-1", "player"));
+
+        assertEquals("player", buoy.factionId);
+        assertFalse(buoy.memory.getBoolean(CoopSkeletonMutationWatcher.OBJECTIVE_HACKED_FLAG));
+    }
+
+    private static CoopMessages.Message objectiveStateMessage(String entityId, String state) {
+        return CoopMessages.worldDelta("session-a", 1L, 0L, entityId, "OBJECTIVE_STATE", false, state, "host");
+    }
+
     // ---- Helpers -------------------------------------------------------------------------------
 
     /**

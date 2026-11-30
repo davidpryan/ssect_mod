@@ -110,6 +110,7 @@ public final class CoopSkeletonMutationWatcher {
     private final Map<String, String> surveyLevels = new LinkedHashMap<>();
     private final Map<String, String> ruinsExplored = new LinkedHashMap<>();
     private final Map<String, String> siteStates = new LinkedHashMap<>();
+    private final Map<String, String> objectiveStates = new LinkedHashMap<>();
     private boolean objectivesSeeded;
     private boolean gatesSeeded;
     private boolean surveyLevelsSeeded;
@@ -173,6 +174,38 @@ public final class CoopSkeletonMutationWatcher {
     }
 
     /**
+     * #18: diffs {@code objectiveId -> } {@link #encodeObjectiveState} against the remembered map.
+     * The caller feeds every objective on every pass; one this watcher has not seen counts as
+     * default, so the first poll reports a hack or reset made before the session, and a hack that
+     * expires is reported as its return to default.
+     */
+    public List<Flip> diffObjectiveStates(Map<String, String> current) {
+        return diff(objectiveStates, current, false, DEFAULT_OBJECTIVE_STATE);
+    }
+
+    /** An objective's hack and factory-reset flags, the payload of {@code OBJECTIVE_STATE}. */
+    public record ObjectiveState(boolean hacked, boolean reset) {
+    }
+
+    /** Vanilla's objective-memory flags ({@code BaseCampaignObjectivePlugin.HACKED} / {@code RESET}). */
+    public static final String OBJECTIVE_HACKED_FLAG = "$cob_hacked";
+    public static final String OBJECTIVE_RESET_FLAG = "$cob_reset";
+
+    public static String encodeObjectiveState(boolean hacked, boolean reset) {
+        return hacked + "," + reset;
+    }
+
+    public static final String DEFAULT_OBJECTIVE_STATE = encodeObjectiveState(false, false);
+
+    public static ObjectiveState decodeObjectiveState(String payload) {
+        String[] parts = payload == null ? new String[0] : payload.trim().split(",", -1);
+        if (parts.length != 2) {
+            throw new IllegalArgumentException("Objective state needs 2 fields: " + payload);
+        }
+        return new ObjectiveState(Boolean.parseBoolean(parts[0]), Boolean.parseBoolean(parts[1]));
+    }
+
+    /**
      * @param seedBaseline the value a not-yet-seen entity is assumed to have held, or {@code null} to
      *                     treat every not-yet-seen entity as silently new.
      */
@@ -206,6 +239,7 @@ public final class CoopSkeletonMutationWatcher {
         surveyLevels.clear();
         ruinsExplored.clear();
         siteStates.clear();
+        objectiveStates.clear();
         objectivesSeeded = false;
         gatesSeeded = false;
         surveyLevelsSeeded = false;

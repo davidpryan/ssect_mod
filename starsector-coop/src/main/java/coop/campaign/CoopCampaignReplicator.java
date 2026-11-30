@@ -6047,6 +6047,10 @@ public final class CoopCampaignReplicator
                 applyGateStateToEngine(delta);
                 return;
             }
+            case OBJECTIVE_STATE -> {
+                applyObjectiveStateToEngine(delta);
+                return;
+            }
             case SURVEY -> {
                 applySurveyLevelToEngine(delta);
                 return;
@@ -6273,6 +6277,10 @@ public final class CoopCampaignReplicator
         MemoryAPI memory = objective.getMemoryWithoutUpdate();
         if (memory != null) {
             memory.unset(MemFlags.OBJECTIVE_NON_FUNCTIONAL);
+            // #18: what vanilla's Objectives.control does when a player takes a buoy or array.
+            if (Factions.PLAYER.equals(factionId) && !objective.hasTag(Tags.COMM_RELAY)) {
+                memory.unset(CoopSkeletonMutationWatcher.OBJECTIVE_HACKED_FLAG);
+            }
         }
         CoopLog.info(CoopCampaignReplicator.class, "Coop applied OBJECTIVE_OWNERSHIP entity="
                 + delta.entityId() + " faction=" + factionId);
@@ -6528,11 +6536,13 @@ public final class CoopCampaignReplicator
             Map<String, String> surveyLevels = new LinkedHashMap<>();
             Map<String, String> ruinsExplored = new LinkedHashMap<>();
             Map<String, String> siteStates = new LinkedHashMap<>();
+            Map<String, String> objectiveStates = new LinkedHashMap<>();
             for (LocationAPI location : sector.getAllLocations()) {
                 if (location == null) {
                     continue;
                 }
                 collectObjectiveOwners(location, objectiveOwners);
+                collectObjectiveStates(location, objectiveStates);
                 collectSurveyState(location, surveyLevels, ruinsExplored);
                 collectGateStates(location, gatesActive, canUseGates, canScanGates, gateStates);
                 collectSiteStates(location, siteStates);
@@ -6556,6 +6566,10 @@ public final class CoopCampaignReplicator
             for (CoopSkeletonMutationWatcher.Flip flip
                     : skeletonWatcher.diffSiteStates(siteStates)) {
                 emitSkeletonDelta(CoopWorldDelta.Kind.SITE_STATE, flip);
+            }
+            for (CoopSkeletonMutationWatcher.Flip flip
+                    : skeletonWatcher.diffObjectiveStates(objectiveStates)) {
+                emitSkeletonDelta(CoopWorldDelta.Kind.OBJECTIVE_STATE, flip);
             }
             if (CoopNexCompat.enabled()) {
                 npcMarketSync.poll(isHost());
@@ -6582,6 +6596,79 @@ public final class CoopCampaignReplicator
                 continue;
             }
             out.put(coopIdOrEngineId(objective), objective.getFaction().getId());
+        }
+    }
+
+    /** #18: every objective's hack and factory-reset flags, keyed like the owners. */
+    private void collectObjectiveStates(LocationAPI location, Map<String, String> out) {
+        List<SectorEntityToken> objectives = location.getEntitiesWithTag(Tags.OBJECTIVE);
+        if (objectives == null) {
+            return;
+        }
+        for (SectorEntityToken objective : objectives) {
+            if (objective == null || objective.getId() == null) {
+                continue;
+            }
+            MemoryAPI memory = objective.getMemoryWithoutUpdate();
+            if (memory == null) {
+                continue;
+            }
+            out.put(coopIdOrEngineId(objective), CoopSkeletonMutationWatcher.encodeObjectiveState(
+                    memory.getBoolean(CoopSkeletonMutationWatcher.OBJECTIVE_HACKED_FLAG),
+                    memory.getBoolean(CoopSkeletonMutationWatcher.OBJECTIVE_RESET_FLAG)));
+        }
+    }
+
+    /**
+     * Vanilla's longest roll for each timed flag ({@code BaseCampaignObjectivePlugin}: 90-135 days
+     * hacked, 30-45 days reset). The copy is set to last at least as long as the original, so the
+     * original's own expiry, sent as an unset, is what ends it on both games.
+     */
+    static final float OBJECTIVE_HACK_COPY_DAYS = 135f;
+    static final float OBJECTIVE_RESET_COPY_DAYS = 45f;
+
+    /**
+     * #18: copy the partner's hack and factory-reset flags onto this game's objective. A comm relay's
+     * hack is permanent, as vanilla's {@code CommRelayEntityPlugin.setHacked} makes it. The target has
+     * to be an objective that keys the same here.
+     */
+    private void applyObjectiveStateToEngine(CoopWorldDelta delta) {
+        SectorAPI sector = Global.getSector();
+        if (sector == null) {
+            return;
+        }
+        SectorEntityToken objective = findEntityForDelta(sector, delta.entityId());
+        if (objective == null || !objective.hasTag(Tags.OBJECTIVE)
+                || !delta.entityId().equals(coopIdOrEngineId(objective))) {
+            CoopLog.info(CoopCampaignReplicator.class, "Coop OBJECTIVE_STATE ignored: no objective "
+                    + delta.entityId() + " on this engine");
+            return;
+        }
+        MemoryAPI memory = objective.getMemoryWithoutUpdate();
+        if (memory == null) {
+            return;
+        }
+        CoopSkeletonMutationWatcher.ObjectiveState wanted =
+                CoopSkeletonMutationWatcher.decodeObjectiveState(delta.newStateJson());
+        boolean relay = objective.hasTag(Tags.COMM_RELAY);
+        applyTimedFlag(memory, CoopSkeletonMutationWatcher.OBJECTIVE_HACKED_FLAG, wanted.hacked(),
+                relay ? -1f : OBJECTIVE_HACK_COPY_DAYS);
+        applyTimedFlag(memory, CoopSkeletonMutationWatcher.OBJECTIVE_RESET_FLAG, wanted.reset(),
+                OBJECTIVE_RESET_COPY_DAYS);
+        CoopLog.info(CoopCampaignReplicator.class, "Coop applied OBJECTIVE_STATE entity="
+                + delta.entityId() + " " + wanted);
+    }
+
+    private static void applyTimedFlag(MemoryAPI memory, String key, boolean wanted, float days) {
+        boolean present = memory.getBoolean(key);
+        if (wanted && !present) {
+            if (days < 0f) {
+                memory.set(key, true);
+            } else {
+                memory.set(key, true, days);
+            }
+        } else if (!wanted && present) {
+            memory.unset(key);
         }
     }
 
