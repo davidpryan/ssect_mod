@@ -1823,3 +1823,12 @@ Which save to load on a Mac (fork issue #36, `coop-mac.sh saves`). All SV checks
 | --- | --- | --- |
 | SV1 | On a Mac with two co-op campaigns played, run `./archon-coop/mac/coop-mac.sh saves` | the first entry is the newest save of the campaign played last; its character, level and game date match the top matching row in Load Game |
 | SV2 | Host and guest each run it, then load what it names | the session starts with no "saves are from different points" message |
+
+Why there is no join prompt (fork issue davidpryan/ssect_mod#47). **Not run.** Compiled and
+unit-tested against the RC9 game jars.
+
+| # | Check | Pass looks like |
+| --- | --- | --- |
+| JN1 | Host clears Cooperative Combat's player 2 keys, then fights; guest stays on the map | the guest's feed shows once "Coop: you can't fly a ship in <host>'s battle: <host>'s Cooperative Combat has no player 2 keys set."; no join prompt; a second battle adds no second line |
+| JN2 | Guest sets `coop.joint.joinBattles=false` and repeats JN1 | no feed line and no prompt |
+| JN3 | With a normal setup, host fights while the link is slow (the test bridge's lag, or a busy join burst) | the join prompt still comes up once the first status lands, even past 10 s after the battle began |
