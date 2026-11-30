@@ -1931,3 +1931,11 @@ game jars; **not run in a game**.
 | --- | --- | --- |
 | B4-50-1 | Guest, diagnostics on: let a pirate fleet engage the guest so the host inflates it while the guest's encounter dialog opens; destroy two of its ships and stay in the salvage screen for 20 s | guest log `Coop mirror roster rebuild held while the player's dialog is open`, then `Coop mirror frozen pending host battle reconciliation`; no `released from post-battle freeze` line until the host's `BATTLE_RESULT applied`; the two ships never reappear on the guest's map |
 | B4-50-2 | Same, but destroy the whole fleet | the fleet does not reappear on the guest's map after the dialog closes; the mirror is disposed when the host's next set leaves it out |
+
+Ally partner mirror after a battle with losses (fork #79). Compiled and unit-tested against the RC9
+game jars; **not run in a game**.
+
+| # | Check | Pass looks like |
+| --- | --- | --- |
+| B4-79-1 | Fight Alongside on; the partner's mirror joins your battle and loses one ship; close the post-battle dialog and watch the partner's fleet on your map | your log has `Coop ally mirror kept its post-battle ships` and then one `roster refreshed` line once the partner's new roster arrives; the lost ship never shows on the mirror again |
+| B4-79-2 | Same battle with no losses | no `kept its post-battle ships` line; the mirror rebuilds from the partner's next roster at once |
