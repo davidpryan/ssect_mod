@@ -59,6 +59,17 @@ public final class CoopFleetTalk {
     public static final String UNDISTRESS = "undistress";
     public static final String CREW = "crew";
     public static final String UNRESPOND = "unrespond";
+    /**
+     * Fork #113: the guest's dialog made this fleet non-hostile for a reason ({@code nh+|reason|days},
+     * days {@code -1} for no expiry) or took that reason off again ({@code nh-|reason}). Vanilla's
+     * {@code MakeOtherFleetNonHostile} and {@code MakeNearbyFleetsNonHostile} write it, behind the
+     * Pather tithe, pirate tribute, bluffs and "comply" answers; the host's NPC AI honours it toward
+     * the guest's player-faction mirror ({@code TacticalModule.isHostileTo}).
+     */
+    public static final String NON_HOSTILE_SET = "nh+";
+    public static final String NON_HOSTILE_CLEAR = "nh-";
+    /** A re-set reason whose expiry grew by more than this many days is reported again. */
+    static final float NON_HOSTILE_EXTEND_DAYS = 0.5f;
 
     /** The copied flags. Each has a one-letter code on the wire. */
     public enum Flag {
@@ -239,6 +250,95 @@ public final class CoopFleetTalk {
 
         /** The four steps of {@code DistressResponse.unrespond}. */
         void unrespond();
+
+        /**
+         * Fork #113: {@code MakeOtherFleetNonHostile}'s memory steps on the real fleet: set or clear
+         * the reason, and on a set also clear the same reason's make-hostile flags.
+         */
+        default void setNonHostile(String reason, boolean value, float days) {
+        }
+    }
+
+    /** One non-hostile outcome on the wire (fork #113). */
+    public record NonHostile(boolean set, String reason, float days) {
+        public NonHostile {
+            reason = reason == null ? "" : reason.trim();
+            if (reason.isEmpty() || reason.indexOf('|') >= 0 || reason.indexOf('\n') >= 0) {
+                throw new IllegalArgumentException("bad non-hostile reason: " + reason);
+            }
+            if (!set || Float.isNaN(days) || days < 0f) {
+                days = -1f;
+            }
+        }
+
+        public String encode() {
+            if (!set) {
+                return NON_HOSTILE_CLEAR + "|" + reason;
+            }
+            return NON_HOSTILE_SET + "|" + reason + "|"
+                    + (days < 0f ? "-1" : String.format(java.util.Locale.ROOT, "%.2f", days));
+        }
+
+        /**
+         * The wire form with a report number on the end. {@code FLEET_TALK} is latest-wins on the
+         * payload, so the same tithe paid again later, at the same length, would otherwise read as
+         * a duplicate and be dropped.
+         */
+        public String encode(long reportNumber) {
+            return encode() + "|" + reportNumber;
+        }
+
+        /** Null for anything that is not a well-formed non-hostile outcome (older outcomes included). */
+        public static NonHostile decode(String outcome) {
+            if (outcome == null) {
+                return null;
+            }
+            String[] parts = outcome.split("\\|", -1);
+            try {
+                if ((parts.length == 2 || parts.length == 3) && NON_HOSTILE_CLEAR.equals(parts[0])) {
+                    return new NonHostile(false, parts[1], -1f);
+                }
+                if ((parts.length == 3 || parts.length == 4) && NON_HOSTILE_SET.equals(parts[0])) {
+                    return new NonHostile(true, parts[1], Float.parseFloat(parts[2]));
+                }
+            } catch (IllegalArgumentException ex) {
+                return null;
+            }
+            return null;
+        }
+    }
+
+    /**
+     * Fork #113, pure: what changed between two readings of a mirror's non-hostile reasons
+     * ({@code reason -> days left}, {@code -1} for none). A new reason, or one re-set with a longer
+     * life, is a set; a reason gone is a clear. The plain countdown of a standing reason is neither.
+     */
+    public static List<NonHostile> nonHostileChanges(Map<String, Float> before, Map<String, Float> after) {
+        Map<String, Float> was = before == null ? Map.of() : before;
+        Map<String, Float> now = after == null ? Map.of() : after;
+        List<NonHostile> changes = new ArrayList<>();
+        for (Map.Entry<String, Float> entry : new TreeMap<>(now).entrySet()) {
+            String reason = entry.getKey();
+            float days = entry.getValue() == null ? -1f : entry.getValue();
+            Float old = was.get(reason);
+            boolean changed = old == null
+                    || (days < 0f && old >= 0f)
+                    || (days >= 0f && old >= 0f && days > old + NON_HOSTILE_EXTEND_DAYS);
+            if (changed && validReason(reason)) {
+                changes.add(new NonHostile(true, reason, days));
+            }
+        }
+        for (String reason : new TreeMap<>(was).keySet()) {
+            if (!now.containsKey(reason) && validReason(reason)) {
+                changes.add(new NonHostile(false, reason, -1f));
+            }
+        }
+        return changes;
+    }
+
+    private static boolean validReason(String reason) {
+        return reason != null && !reason.trim().isEmpty() && reason.indexOf('|') < 0
+                && reason.indexOf('\n') < 0;
     }
 
     /**
@@ -248,6 +348,11 @@ public final class CoopFleetTalk {
     public static String applyOutcome(HostFleet fleet, String outcome) {
         Objects.requireNonNull(fleet, "fleet");
         String what = CoopDelimited.normalize(outcome).trim();
+        NonHostile nonHostile = NonHostile.decode(what);
+        if (nonHostile != null) {
+            fleet.setNonHostile(nonHostile.reason(), nonHostile.set(), nonHostile.days());
+            return nonHostile.set() ? NON_HOSTILE_SET : NON_HOSTILE_CLEAR;
+        }
         switch (what) {
             case UNDISTRESS -> {
                 if (!fleet.has(Flag.DISTRESS.key())) {
@@ -306,6 +411,23 @@ public final class CoopFleetTalk {
         }
 
         @Override
+        public void setNonHostile(String reason, boolean value, float days) {
+            MemoryAPI memory = fleet.getMemoryWithoutUpdate();
+            if (memory == null) {
+                return;
+            }
+            if (value) {
+                Misc.setFlagWithReason(memory, MemFlags.MEMORY_KEY_MAKE_HOSTILE, reason, false, days);
+                Misc.setFlagWithReason(memory, MemFlags.MEMORY_KEY_MAKE_HOSTILE_WHILE_TOFF, reason, false, days);
+            }
+            boolean stillSet = Misc.setFlagWithReason(memory, MemFlags.MEMORY_KEY_MAKE_NON_HOSTILE, reason,
+                    value, days);
+            if (stillSet && fleet.getAI() instanceof com.fs.starfarer.api.campaign.ai.ModularFleetAIAPI ai) {
+                ai.getTacticalModule().forceTargetReEval();
+            }
+        }
+
+        @Override
         public void unrespond() {
             Misc.clearTarget(fleet, true);
             Misc.makeUnimportant(fleet, "distressResponse");
@@ -326,6 +448,14 @@ public final class CoopFleetTalk {
         void set(String key, Object value);
 
         void unset(String key);
+
+        /**
+         * Fork #113: the reasons this mirror is non-hostile for, {@code reason -> days left}
+         * ({@code -1} for no expiry), as {@code Misc.setFlagWithReason} keeps them.
+         */
+        default Map<String, Float> nonHostileReasons() {
+            return Map.of();
+        }
     }
 
     /** Where the guest's outcomes go: a {@code WORLD_DELTA(FLEET_TALK)} to the host. */
@@ -339,6 +469,9 @@ public final class CoopFleetTalk {
     private final Set<String> reported = new HashSet<>();
     /** Mirrors whose crew was taken while they were still in distress (a take too small to end it). */
     private final Set<String> crewTakenWhileDistressed = new HashSet<>();
+    /** Fork #113: per mirror, the non-hostile reasons last read and reported. */
+    private final Map<String, Map<String, Float>> nonHostileSeen = new LinkedHashMap<>();
+    private long nonHostileReports;
 
     /**
      * Guest: brings each mirror's flags to the host's, and reports what the guest's own dialogs
@@ -359,6 +492,7 @@ public final class CoopFleetTalk {
             }
             String had = applied.getOrDefault(id, "");
             reportOutcomes(id, had, mirror, outbox);
+            reportNonHostile(id, mirror, outbox);
             String wanted = canonical(want.getOrDefault(id, ""));
             if (wanted.equals(had)) {
                 continue;
@@ -397,7 +531,38 @@ public final class CoopFleetTalk {
         applied.keySet().retainAll(seen);
         reported.removeIf(key -> !seen.contains(key.substring(0, key.lastIndexOf('|'))));
         crewTakenWhileDistressed.retainAll(seen);
+        nonHostileSeen.keySet().retainAll(seen);
         return changes;
+    }
+
+    /**
+     * Fork #113: nothing in {@code $cfai_*} reaches a mirror from the host, so every non-hostile
+     * reason a mirror carries was put there on this game, by this player's dialog with it (paying the
+     * tithe, handing over tribute, a bluff, complying). Each change goes to the host's real fleet,
+     * which otherwise stays hostile and catches the guest again.
+     */
+    private void reportNonHostile(String id, MirrorMemory mirror, Outbox outbox) {
+        Map<String, Float> now;
+        try {
+            now = mirror.nonHostileReasons();
+        } catch (RuntimeException | LinkageError ex) {
+            return;
+        }
+        Map<String, Float> current = now == null ? Map.of() : Map.copyOf(now);
+        Map<String, Float> before = nonHostileSeen.getOrDefault(id, Map.of());
+        if (current.equals(before)) {
+            return;
+        }
+        if (outbox != null) {
+            for (NonHostile change : nonHostileChanges(before, current)) {
+                outbox.report(id, change.encode(++nonHostileReports));
+            }
+        }
+        if (current.isEmpty()) {
+            nonHostileSeen.remove(id);
+        } else {
+            nonHostileSeen.put(id, current);
+        }
     }
 
     /**
@@ -433,6 +598,7 @@ public final class CoopFleetTalk {
         applied.clear();
         reported.clear();
         crewTakenWhileDistressed.clear();
+        nonHostileSeen.clear();
     }
 
     /** Diagnostics and tests: the codes last written on a mirror. */
@@ -470,6 +636,26 @@ public final class CoopFleetTalk {
             @Override
             public void unset(String key) {
                 memory.unset(key);
+            }
+
+            @Override
+            public Map<String, Float> nonHostileReasons() {
+                Map<String, Float> reasons = new TreeMap<>();
+                String key = MemFlags.MEMORY_KEY_MAKE_NON_HOSTILE;
+                Set<String> required = memory.getRequired(key);
+                if (required == null) {
+                    return reasons;
+                }
+                String prefix = key + "_";
+                for (String requiredKey : required) {
+                    if (requiredKey == null || !requiredKey.startsWith(prefix)
+                            || !memory.getBoolean(requiredKey)) {
+                        continue;
+                    }
+                    float left = memory.getExpire(requiredKey);
+                    reasons.put(requiredKey.substring(prefix.length()), left < 0f ? -1f : left);
+                }
+                return reasons;
             }
         };
     }

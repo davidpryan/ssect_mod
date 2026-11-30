@@ -1267,6 +1267,7 @@ campaign viewport's visible rectangle onto the UI's screen size), which check 68
 | 69 | Partner starts a battle, then opens a market | the partner line turns orange and reads `fighting <enemy> (5/6 vs 3/8)`, the arrow turns orange; at the market the line reads `at <market>` |
 | 70 | Intel (E), Coop, **Coop Partner** | the entry reads `Partner: <name>`; selecting it shows the map at their fleet with an arrow from yours, the Where / Doing / Fleet lines and a dated Recent list (jumps, battles, visits) |
 | 71 | Partner jumps into your system, then out; then switch each of the four Partner rows off on Coop Options | feed lines `Coop: <name> arrived in <system>.` and `... left <system>.`; each switch removes its helper within half a second and nothing else changes |
+| PA4 | Partner docks at a market, opens Trade, goes back to the dock, opens the comm directory and talks to an officer for hire, then leaves and opens colony management from the command screen (fork #60) | the partner line reads `at <market>`, then `shopping at <market>`, `at <market>`, `hiring at <market>`, then `managing colonies`; the Coop Partner entry's Doing line says the same in full sentences; the Recent list gets one `Visited <market>` for the whole dock and none for colony management |
 | PA1 | Partner fights an NPC fleet and wins, then fights another and retreats (fork #5) | the Coop Partner entry's Recent list reads `Won the battle with <enemy>`, then `Disengaged from <enemy>` (or `Lost the battle with <enemy>`), matching the feed banners `Coop: <name> won the battle ...`; no plain `Battle over` while the link stays up |
 | PA2 | Partner docks at one market, undocks, and docks there again twice more (fork #24) | the Coop Partner entry's Recent list shows one `Visited <market> (x3)` line dated at the last visit, and the older lines (jumps, battles) are still there |
 | PA3 | Partner jumps into your system, back out to hyperspace, and in again, all within a minute; then waits two minutes and leaves (fork #59) | the feed shows `Coop: <name> arrived in <system>.` and `... left <system>.` once each, not a second time for the bounce; the Coop Partner Recent list still has every move; after the two minutes the leave line shows again |
@@ -1821,6 +1822,15 @@ with nothing. Compiled and unit-tested against the RC9 jars; not run in a game.
 | HS1 | Both flying; the host saves (Esc, Save) on a late-game sector | the guest's map stops while the host writes, HUD `paused by host saving`; guest log `Coop host stall over; the guest clock follows the host again`; afterwards both dates agree within a few hours and there is no `Coop clock guest ahead` WARN |
 | HS2 | The host opens refit, starts the Simulator, fights 60 seconds, leaves | the guest's map stops for the whole Simulator battle, HUD `paused by host's Simulator battle`; it runs again within a second of the host returning to refit |
 | HS3 | The guest saves, then runs the Simulator | the host's map keeps running both times; the guest's date catches up afterwards (a `Coop clock unpaused snap` WARN is fine) |
+The partner's battle reaches two vanilla global listeners that are not intel (fork issue #112):
+the Tri-Tachyon commerce-raiding factor and the pirate base protection deal
+(`CoopMissionRules.GLOBAL_NON_INTEL_TOLD`). Compiled and unit-tested against the RC9 jars; not run
+in a game.
+
+| # | Check | Pass looks like |
+| --- | --- | --- |
+| GL1 | Tri-Tachyon commerce raiding active on the host's colony; the guest destroys a commerce raider | the host's Tri-Tachyon crisis intel shows the new "commerce raiders destroyed" points; the host log has no listener error for the partner battle |
+| GL2 | The host has a protection deal with a pirate base; the guest attacks one of that base's fleets in its system | the deal ends on the host (intel update "deal broken"), with the reputation hit, once, on both games |
 Guest join jerk and lag spikes with record mode (issue #139). Record mode's heavy jobs are paced
 (`CoopRecordPacing`), the timeline files are smaller, the per-packet stream lines are off, a join's
 inbound burst is spread over frames (8 ms a frame past the first 64 messages), and record mode logs
@@ -1972,6 +1982,15 @@ unit-tested against the RC9 game jars.
 | --- | --- | --- |
 | OX1 | Guest turns `coop_ally` on with one officered ship; host fights and wins with the guest's fleet in it | after the host's salvage screen closes, the guest's feed shows one "Coop: <officer> (<ship>) gained N XP fighting alongside <host>." and the officer's XP bar on the guest moved by N |
 | OX2 | Same with three or more officered guest ships | one feed line "Coop: K of your officers gained N XP fighting alongside <host> (...)", not one line per officer |
+Guest talks a host fleet into leaving it alone (fork #113). Compiled and unit-tested against the RC9
+game jars; **not run in a game**. Go-away assignments (`MakeOtherFleetGoAway`) and the other `$cfai_*`
+outcomes are not forwarded yet; only the non-hostile reasons are.
+
+| # | Check | Pass looks like |
+| --- | --- | --- |
+| B4-113-1 | A Luddic Path fleet stops the guest; the guest pays the tithe | guest log `Coop reported FLEET_TALK nh+\|tithe\|30.00\|<n> fleet=<id>`; host log `Coop FLEET_TALK nh+\|tithe... -> nh+`; on the host's map that fleet stops chasing the guest's mirror and does not engage the guest again over the next days |
+| B4-113-2 | A pirate fleet demands cargo; the guest hands it over | same lines with reason `pirateCargo` (or whatever rules.csv uses); the pirates do not catch the guest again |
+| B4-113-3 | Nexerelin or an old host without the fix | an old host logs `-> unknown` and nothing breaks |
 Raid damage on player colonies on both games (fork issue #52, `coop.colony.CoopColonyDamage`,
 `COLONY_MGMT` field `damage`; always in a session). Compiled and unit-tested against the RC9 game
 jars; all CD checks are **not run**. NPC raids, punitive expeditions and crisis attacks run only on the
