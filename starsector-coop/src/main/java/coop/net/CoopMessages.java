@@ -394,7 +394,8 @@ public final class CoopMessages {
         /**
          * Archon track, shared missions: one player's whole set of the missions, bounties and story
          * steps its own game holds, either direction, set-reconciled like {@code BOUNTY_SET}
-         * ({@code coop.missions.CoopSharedMission}).
+         * ({@code coop.missions.CoopSharedMission}). Its optional {@code intel} field carries the
+         * sender's shared intel ({@code coop.sharedIntel}, {@code coop.missions.CoopIntelShareRules}).
          */
         MISSION_SET,
         /**
@@ -1586,6 +1587,21 @@ public final class CoopMessages {
     public static Message missionSet(String sessionId, long seq, long sentAtMillis, String encodedSet) {
         return new Message(Type.MISSION_SET, requireText(sessionId, "sessionId"), seq, sentAtMillis,
                 "{\"missions\":\"" + escapeJson(encodedSet == null ? "" : encodedSet) + "\"}");
+    }
+
+    /**
+     * {@link #missionSet} with the sender's shared intel ({@code coop.sharedIntel}) as a second blob
+     * under the optional {@code intel} field; {@code null} leaves the field out, which a receiver
+     * reads as the empty set, as does a build from before the field.
+     */
+    public static Message missionSet(String sessionId, long seq, long sentAtMillis, String encodedSet,
+                                     String encodedIntel) {
+        if (encodedIntel == null) {
+            return missionSet(sessionId, seq, sentAtMillis, encodedSet);
+        }
+        return new Message(Type.MISSION_SET, requireText(sessionId, "sessionId"), seq, sentAtMillis,
+                "{\"missions\":\"" + escapeJson(encodedSet == null ? "" : encodedSet) + "\","
+                        + "\"intel\":\"" + escapeJson(encodedIntel) + "\"}");
     }
 
     public static Message abilityActivate(String sessionId, long seq, long sentAtMillis,

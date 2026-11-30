@@ -31,7 +31,8 @@ import java.util.Map;
  *   <tr><th>verb</th><th>args</th><th>what</th></tr>
  *   <tr><td>missions</td><td>{}</td><td>read only ({@link CoopBridgeAccess#TEST_VERBS}): this game's own
  *       missions as last sent in {@code MISSION_SET}, the partner's as last received, the partner
- *       entries on this intel screen, and how many partner battles the host has credited</td></tr>
+ *       entries on this intel screen, and how many partner battles the host has credited; also the
+ *       shared intel ({@code ownIntel}, {@code partnerIntel}, {@code intelAlreadyHere})</td></tr>
  *   <tr><td>missionseed</td><td>{action: add|end, marketId?}</td><td>{@code test,campaign} only
  *       ({@link CoopBridgeAccess#CAMPAIGN_VERBS}): {@code add} posts a vanilla system bounty at a
  *       market (the one named, else the nearest in this location that is not the player's), the same
@@ -60,15 +61,23 @@ public final class CoopTestMissions {
         CoopCampaignReplicator replicator = pump == null ? null : pump.campaignReplicatorForBridge();
         JSONObject out = new JSONObject();
         out.put("policy", coop.config.CoopArchonMode.on(coop.config.CoopOptionsRegistry.SHARED_MISSIONS));
+        out.put("intelPolicy", coop.config.CoopArchonMode.on(coop.config.CoopOptionsRegistry.SHARED_INTEL));
         if (replicator == null) {
             out.put("own", new JSONArray());
             out.put("partner", new JSONArray());
+            out.put("ownIntel", new JSONArray());
+            out.put("partnerIntel", new JSONArray());
         } else {
             CoopSharedMissions shared = replicator.sharedMissions();
             out.put("own", rows(shared.ownMissions()));
             out.put("partner", rows(shared.partnerMissions()));
             out.put("partnerReceived", shared.partnerReceived());
             out.put("credited", shared.credit().creditedCount());
+            // Shared intel (#140): what went out, what came in, and how many copies were left out
+            // because this game holds the same entry itself.
+            out.put("ownIntel", rows(shared.ownIntel()));
+            out.put("partnerIntel", rows(shared.partnerIntel()));
+            out.put("intelAlreadyHere", shared.intelDeduped());
         }
         JSONArray entries = new JSONArray();
         IntelManagerAPI intel = sector.getIntelManager();
@@ -108,6 +117,7 @@ public final class CoopTestMissions {
         row.put("spec", m.missionSpec());
         row.put("giver", m.giverName());
         row.put("daysLeft", m.daysLeft());
+        row.put("subject", m.subject());
         row.put("reward", m.reward());
         row.put("mapEntityId", m.mapEntityId());
         row.put("targets", new JSONArray(m.targetFleetIds()));

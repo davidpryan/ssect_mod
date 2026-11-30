@@ -1148,6 +1148,25 @@ a station mirror at all. Checked: the tree compiles against the RC9 jars, and th
 payout path above is what the design follows (`SystemBountyIntel.reportBattleOccurred`,
 `PirateBaseIntel.reportFleetDespawnedToListener`, `BaseCustomBounty`'s battle and despawn hooks).
 
+Shared intel (#140): `coop.sharedIntel`, one rule under Archon mode, on by default. Every intel entry
+that is not a job and that no other co-op path shares (reports, raids and expeditions on other
+factions, discoveries, survey data, deals, production reports, Nexerelin's entries) rides
+`MISSION_SET`'s optional `intel` field and shows on the partner's screen as a read-only copy in the
+owner's words, on the owner's tabs. Opt-outs and the once-each rule: `CoopIntelShareRules`. Missions,
+bounties and story steps never take this path. Unit-tested against the public 0.98a API with shims
+only; not yet compiled against the RC9 jars or run in a game.
+
+| # | Check | Pass looks like |
+| --- | --- | --- |
+| IN1 | The host discovers a derelict or a hypershunt (or gets a survey data entry) | within about 5 s the guest's intel screen shows it on the same tab, in the host's words, marked `From your partner's intel`, with a notice; host log `Coop sent MISSION_SET missions=N intel=M`; guest log `Coop reconciled the partner's intel added=1` |
+| IN2 | The guest gets a report the host does not have (a production report, a distress call) | the same on the host |
+| IN3 | An entry both games hold (Nexerelin's victory scoreboard, a hypershunt both found) | each intel screen lists it once; the `missions` verb shows `intelAlreadyHere` of at least 1 on each side |
+| IN4 | A pirate raid on another faction's market on the host; a punitive expedition at a player colony | the raid shows on the guest as a copy; the expedition shows on the guest once, as the expedition warning only |
+| IN5 | A host job and a host report at once | the job shows as `Your partner's mission` and not also as intel; the report pays nothing on the guest and its reward (if any) lands once |
+| IN6 | Connect to a long campaign with many entries | no burst of notices on connect (only entries the owner saw within the last day notify); no frame hitch (at most 12 entries drawn per 2 s poll) |
+| IN7 | Nexerelin on both: a diplomacy event and an invasion on the host | they show on the guest; the guest's own copies (if any) are not sent to the host |
+| IN8 | Shared intel turned off mid-session, then session end | the partner's intel copies go within about 3 s; after the session ends none are left on either game |
+
 Unverified until checks 19 to 24 run: that `ListenerManagerAPI.removeListenerOfClass` removes a
 listener registered as that exact class; that the guest's `NexFleetInteractionDialogPluginImpl` is the
 dialog plugin that pulls mirrors in (it is `ExerelinCampaignPlugin`'s pick at `MOD_GENERAL`); that

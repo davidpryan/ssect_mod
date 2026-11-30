@@ -186,6 +186,22 @@ public final class CoopExpeditionWarningSync {
         return warnings;
     }
 
+    /**
+     * Whether this host intel entry is one the guest already sees as an expedition warning (it
+     * threatens a player colony), so shared intel ({@code coop.missions.CoopIntelShareRules}) does
+     * not show it a second time. Never throws.
+     */
+    public static boolean warnsAboutPlayerColony(IntelInfoPlugin item) {
+        if (!(item instanceof RaidIntel) && !(item instanceof FleetGroupIntel)) {
+            return false;
+        }
+        try {
+            return !toWarnings(item).isEmpty();
+        } catch (RuntimeException | LinkageError ex) {
+            return false;
+        }
+    }
+
     /** One intel entry to zero or more warnings, one per threatened player colony. */
     private static List<CoopExpeditionWarning> toWarnings(IntelInfoPlugin item) {
         if (item instanceof PunitiveExpeditionIntel expedition) {

@@ -64,6 +64,10 @@ public final class CoopMissionCapture {
     private final Map<String, IntelInfoPlugin> lastById = new HashMap<>();
     private final Map<Class<?>, List<String>> chainCache = new HashMap<>();
     private final Set<String> warnedClasses = new LinkedHashSet<>();
+    /** Entries whose words this pass may still draw; negative is no limit (the missions' pass). */
+    private int drawsLeft = -1;
+    /** How old drawn words may get before they are drawn again. */
+    private long refreshMillis = TEXT_REFRESH_MILLIS;
 
     /** Drops every cached text; session edges. */
     public void reset() {
@@ -118,7 +122,7 @@ public final class CoopMissionCapture {
                 String base = CoopMissionRules.missionId(className, visibleAt, 0);
                 int ordinal = seenIds.merge(base, 1, Integer::sum) - 1;
                 String id = CoopMissionRules.missionId(className, visibleAt, ordinal);
-                records.add(read(item, id, ownerId, kind, fleets, nowMillis));
+                records.add(read(item, id, ownerId, kind, fleets, nowMillis, ""));
                 lastById.put(id, item);
             } catch (RuntimeException | LinkageError ex) {
                 String name = item.getClass().getName();
@@ -129,6 +133,107 @@ public final class CoopMissionCapture {
         }
         textCache.keySet().retainAll(live);
         return CoopSharedMission.fitToBudget(records, CoopSharedMission.MAX_SET_CHARS);
+    }
+
+    /**
+     * What one shared-intel pass read: this game's entries for the partner, and the
+     * {@link CoopIntelShareRules#subjectKey} of every entry this game itself shows, which is how a
+     * partner copy of an entry this game already holds is left out.
+     */
+    public record IntelCapture(List<CoopSharedMission> records, Set<String> localSubjects) {
+    }
+
+    /**
+     * Shared intel ({@code coop.sharedIntel}): this game's own intel entries that
+     * {@link CoopIntelShareRules#classify} shares, as {@link CoopSharedMission.Kind#INTEL} records,
+     * or {@code null} when the intel manager could not be read. At most
+     * {@link CoopIntelShareRules#MAX_DRAWS_PER_POLL} entries have their words drawn per pass; an
+     * entry not drawn yet waits for a later pass, one drawn before keeps its last words.
+     *
+     * @param coveredElsewhere true for an entry another co-op path already carries to the partner
+     */
+    public IntelCapture captureIntel(SectorAPI sector, String ownerId, boolean localIsHost, long nowMillis,
+                                     java.util.function.Predicate<IntelInfoPlugin> coveredElsewhere) {
+        List<IntelInfoPlugin> all;
+        try {
+            IntelManagerAPI intel = sector == null ? null : sector.getIntelManager();
+            all = intel == null ? null : intel.getIntel();
+        } catch (RuntimeException | LinkageError ex) {
+            all = null;
+        }
+        if (all == null) {
+            return null;
+        }
+        lastById.clear();
+        refreshMillis = CoopIntelShareRules.TEXT_REFRESH_MILLIS;
+        drawsLeft = CoopIntelShareRules.MAX_DRAWS_PER_POLL;
+        FleetIndex noFleets = new FleetIndex();
+        List<CoopSharedMission> records = new ArrayList<>();
+        Set<String> subjects = new LinkedHashSet<>();
+        Map<String, Integer> seenIds = new HashMap<>();
+        Set<IntelInfoPlugin> live = java.util.Collections.newSetFromMap(new IdentityHashMap<>());
+        try {
+            for (IntelInfoPlugin item : new ArrayList<>(all)) {
+                if (item == null || item.getClass().getName().startsWith("coop.")) {
+                    // The mod's own entries (a partner copy among them) are never sent and never
+                    // stand for an entry this game holds.
+                    continue;
+                }
+                try {
+                    CoopMissionRules.IntelFacts facts = facts(item);
+                    CoopIntelShareRules.Verdict verdict = CoopIntelShareRules.classify(facts, localIsHost, false);
+                    if (verdict == CoopIntelShareRules.Verdict.HIDDEN || verdict == CoopIntelShareRules.Verdict.MOD_OWN) {
+                        continue;
+                    }
+                    String subject = subjectOf(item);
+                    subjects.add(subject);
+                    if (!verdict.shares() || (coveredElsewhere != null && coveredElsewhere.test(item))) {
+                        continue;
+                    }
+                    live.add(item);
+                    String className = item.getClass().getName();
+                    long visibleAt = visibleAt(item);
+                    String base = CoopMissionRules.missionId(className, visibleAt, 0);
+                    int ordinal = seenIds.merge(base, 1, Integer::sum) - 1;
+                    String id = CoopMissionRules.missionId(className, visibleAt, ordinal);
+                    CoopSharedMission record = read(item, id, ownerId, CoopSharedMission.Kind.INTEL, noFleets,
+                            nowMillis, subject);
+                    if (record != null) {
+                        records.add(record);
+                        lastById.put(id, item);
+                    }
+                } catch (RuntimeException | LinkageError ex) {
+                    String name = item.getClass().getName();
+                    if (warnedClasses.add(name)) {
+                        CoopLog.warn(CoopMissionCapture.class, "Coop could not read one intel entry for sharing: " + name, ex);
+                    }
+                }
+            }
+        } finally {
+            drawsLeft = -1;
+            refreshMillis = TEXT_REFRESH_MILLIS;
+        }
+        textCache.keySet().retainAll(live);
+        return new IntelCapture(CoopSharedMission.fitToBudget(records, CoopIntelShareRules.MAX_SET_CHARS,
+                CoopIntelShareRules.MAX_RECORDS), java.util.Collections.unmodifiableSet(subjects));
+    }
+
+    /** {@link CoopIntelShareRules#subjectKey} of one live entry: class, title, marker entity. */
+    static String subjectOf(IntelInfoPlugin item) {
+        String title = "";
+        try {
+            title = text(item.getSmallDescriptionTitle());
+        } catch (RuntimeException | LinkageError ignored) {
+            // A title that cannot be read is the empty title on both games.
+        }
+        String entity = "";
+        try {
+            SectorEntityToken where = item.getMapLocation(null);
+            entity = where == null ? "" : text(where.getId());
+        } catch (RuntimeException | LinkageError ignored) {
+            // No marker.
+        }
+        return CoopIntelShareRules.subjectKey(item.getClass().getName(), title, entity);
     }
 
     /** The live entry the last capture read under {@code id}, or null. */
@@ -167,8 +272,9 @@ public final class CoopMissionCapture {
         return ts == null ? 0L : ts;
     }
 
+    /** One record, or null when its words have not been drawn yet and this pass may draw no more. */
     private CoopSharedMission read(IntelInfoPlugin item, String id, String ownerId, CoopSharedMission.Kind kind,
-                                   FleetIndex fleets, long nowMillis) {
+                                   FleetIndex fleets, long nowMillis, String subject) {
         CoopSharedMission.Stage stage = stage(item);
         String spec = "";
         String giverId = "";
@@ -184,6 +290,9 @@ public final class CoopMissionCapture {
             giverName = bounty.getPerson().getNameString();
         }
         CachedText words = text(item, stage, nowMillis);
+        if (words == null) {
+            return null;
+        }
         String factionId = "";
         try {
             FactionAPI faction = item.getFactionForUIColors();
@@ -250,7 +359,7 @@ public final class CoopMissionCapture {
         return new CoopSharedMission(id, ownerId, kind, stage, item.getClass().getName(), spec, giverId,
                 giverName, words.title(), icon, factionId, item.isImportant(), mapEntityId, mapLocationId,
                 daysLeft, ring, reward(item), tags, words.bullets(), words.description(), targets, hostile,
-                locked, lowRep, visibleAt(item));
+                locked, lowRep, visibleAt(item), subject);
     }
 
     // ---- Stage --------------------------------------------------------------------------------
@@ -273,9 +382,16 @@ public final class CoopMissionCapture {
 
     private CachedText text(IntelInfoPlugin item, CoopSharedMission.Stage stage, long nowMillis) {
         CachedText cached = textCache.get(item);
-        if (cached != null && cached.stage() == stage && nowMillis - cached.drawnAtMillis() < TEXT_REFRESH_MILLIS
+        if (cached != null && cached.stage() == stage && nowMillis - cached.drawnAtMillis() < refreshMillis
                 && nowMillis >= cached.drawnAtMillis()) {
             return cached;
+        }
+        if (drawsLeft == 0) {
+            // This pass has drawn its share: old words for now, or wait for a later pass.
+            return cached;
+        }
+        if (drawsLeft > 0) {
+            drawsLeft--;
         }
         String fallback = "";
         try {

@@ -101,6 +101,9 @@ class CoopSharedMissionsTest {
         final List<String> forwarded = new ArrayList<>();
         boolean active = true;
         boolean policy = true;
+        /** {@code coop.sharedIntel}; off by default so the mission tests see what they always did. */
+        boolean intelPolicy = false;
+        final List<String> sentIntel = new ArrayList<>();
         long now = 1_000L;
         CoopSharedMissions to;
 
@@ -134,6 +137,20 @@ class CoopSharedMissionsTest {
             if (to != null) {
                 to.handle(encodedSet);
             }
+        }
+
+        @Override
+        public void send(String encodedMissions, String encodedIntel) {
+            sent.add(encodedMissions);
+            sentIntel.add(encodedIntel);
+            if (to != null) {
+                to.handle(encodedMissions, encodedIntel);
+            }
+        }
+
+        @Override
+        public boolean intelPolicyOn() {
+            return intelPolicy;
         }
 
         @Override
@@ -340,5 +357,159 @@ class CoopSharedMissionsTest {
         assertFalse(guestSide.storyLocked(null, guestLink));
         assertFalse(guestSide.storyLocked("not a fleet", guestLink));
         assertTrue(guestLink.feed.isEmpty());
+    }
+
+    // ---- Shared intel (#140) -------------------------------------------------------------------
+
+    private List<CoopSharedMissionIntel> intelEntries(Game game) {
+        List<CoopSharedMissionIntel> found = new ArrayList<>();
+        for (CoopSharedMissionIntel entry : game.entries()) {
+            if (entry.record().kind() == CoopSharedMission.Kind.INTEL && !entry.isEnded()) {
+                found.add(entry);
+            }
+        }
+        return found;
+    }
+
+    private void intelOn() {
+        hostLink.intelPolicy = true;
+        guestLink.intelPolicy = true;
+    }
+
+    @Test
+    void aReportOneGameHoldsShowsOnceOnTheOtherInTheOwnersWords() {
+        intelOn();
+        wire();
+        testfixtures.missions.TestReport shunt = new testfixtures.missions.TestReport("Coronal hypershunt", 500L);
+        hostGame.intel.add(shunt);
+        step(0L);
+        step(CoopSharedMissionSync.RECONCILE_INTERVAL_MILLIS);
+        List<CoopSharedMissionIntel> shown = intelEntries(guestGame);
+        assertEquals(1, shown.size());
+        assertEquals("Coronal hypershunt", shown.get(0).record().title());
+        assertEquals("Found near Corvus.", shown.get(0).record().description().get(0).text());
+        assertTrue(intelEntries(hostGame).isEmpty(), "the owner shows its own entry, not a copy of it");
+        assertTrue(guestGame.entries().stream().noneMatch(e -> e.record().kind() != CoopSharedMission.Kind.INTEL),
+                "a report never shows as a mission");
+
+        for (int i = 0; i < 5; i++) {
+            step(CoopSharedMissionSync.RECONCILE_INTERVAL_MILLIS);
+        }
+        assertEquals(1, intelEntries(guestGame).size(), "applying the same set again adds nothing");
+        assertTrue(hostSide.partnerIntel().isEmpty(), "the guest's copy is never sent back to the host");
+
+        hostGame.intel.remove(shunt);
+        step(CoopSharedMissionSync.POLL_INTERVAL_MILLIS);
+        step(CoopSharedMissionSync.RECONCILE_INTERVAL_MILLIS);
+        assertTrue(intelEntries(guestGame).isEmpty(), "it leaves when the owner's does");
+    }
+
+    @Test
+    void anEntryBothGamesHoldShowsOnceOnEachAndNoCopyIsAdded() {
+        intelOn();
+        wire();
+        hostGame.intel.add(new testfixtures.missions.TestReport("Cryosleeper", 500L));
+        guestGame.intel.add(new testfixtures.missions.TestReport("Cryosleeper", 800L));
+        step(0L);
+        step(CoopSharedMissionSync.RECONCILE_INTERVAL_MILLIS);
+        assertTrue(intelEntries(hostGame).isEmpty(), "the host holds its own copy");
+        assertTrue(intelEntries(guestGame).isEmpty(), "and so does the guest");
+        assertEquals(1, guestSide.intelDeduped());
+        assertEquals(1, hostSide.intelDeduped());
+    }
+
+    @Test
+    void aPartnerCopyGoesWhenThisGameGetsItsOwn() {
+        intelOn();
+        wire();
+        hostGame.intel.add(new testfixtures.missions.TestReport("Distress call", 500L));
+        step(0L);
+        step(CoopSharedMissionSync.RECONCILE_INTERVAL_MILLIS);
+        assertEquals(1, intelEntries(guestGame).size());
+        guestGame.intel.add(new testfixtures.missions.TestReport("Distress call", 900L));
+        step(CoopSharedMissionSync.POLL_INTERVAL_MILLIS);
+        step(CoopSharedMissionSync.RECONCILE_INTERVAL_MILLIS);
+        assertTrue(intelEntries(guestGame).isEmpty(), "one entry on the guest's screen: its own");
+    }
+
+    @Test
+    void thePartnersCopyPaysNothingAndAMissionIsNeverCopiedAsIntel() {
+        intelOn();
+        wire();
+        testfixtures.missions.TestReport report = new testfixtures.missions.TestReport("Salvage cache", 500L);
+        hostGame.intel.add(report);
+        hostGame.intel.add(new TestJob(600L));
+        step(0L);
+        step(CoopSharedMissionSync.RECONCILE_INTERVAL_MILLIS);
+        assertEquals(1, intelEntries(guestGame).size());
+        long missions = guestGame.entries().stream()
+                .filter(e -> e.record().kind() != CoopSharedMission.Kind.INTEL).count();
+        assertEquals(1, missions, "the job rides the mission path only, once");
+        assertEquals(1, hostSide.ownIntel().size(), "the job is not in the intel set");
+        assertEquals(0, report.paid, "nothing on the partner's side runs the owner's entry");
+        CoopSharedMission copy = intelEntries(guestGame).get(0).record();
+        assertEquals(0, copy.reward());
+        assertTrue(copy.targetFleetIds().isEmpty() && copy.hostileFleetIds().isEmpty() && copy.lockedFleetIds().isEmpty(),
+                "a report styles no fleet and locks no fight");
+        assertFalse(CoopMissionRules.notifies(CoopMissionRules.ListenerScope.GLOBAL,
+                CoopSharedMissionIntel.class.getName(), true, true),
+                "the copy never hears a battle, so it cannot be paid for one");
+        assertTrue(CoopSharedMissionSync.styleOf(guestSide.partnerIntel()).isEmpty());
+    }
+
+    @Test
+    void wordsAreDrawnAFewEntriesAtATimeAndTheRestFollowOnLaterPolls() {
+        intelOn();
+        wire();
+        List<testfixtures.missions.TestReport> reports = new ArrayList<>();
+        for (int i = 0; i < CoopIntelShareRules.MAX_DRAWS_PER_POLL + 5; i++) {
+            testfixtures.missions.TestReport r = new testfixtures.missions.TestReport("Report " + i, 100L + i);
+            reports.add(r);
+            hostGame.intel.add(r);
+        }
+        step(0L);
+        assertEquals(CoopIntelShareRules.MAX_DRAWS_PER_POLL, hostSide.ownIntel().size());
+        step(CoopSharedMissionSync.POLL_INTERVAL_MILLIS);
+        assertEquals(reports.size(), hostSide.ownIntel().size());
+        int drawn = 0;
+        for (testfixtures.missions.TestReport r : reports) {
+            drawn += r.draws;
+        }
+        assertEquals(reports.size(), drawn, "each drawn once, not every poll");
+        step(CoopSharedMissionSync.RECONCILE_INTERVAL_MILLIS);
+        assertEquals(reports.size(), intelEntries(guestGame).size());
+    }
+
+    @Test
+    void withSharedIntelOffNoIntelIsSentAndTurningItOffClearsThePartnersCopies() {
+        wire();
+        hostGame.intel.add(new testfixtures.missions.TestReport("Hypershunt", 500L));
+        step(0L);
+        assertNull(hostLink.sentIntel.get(hostLink.sentIntel.size() - 1), "the field is left out");
+        assertTrue(guestSide.partnerIntel().isEmpty());
+
+        intelOn();
+        step(CoopSharedMissionSync.POLL_INTERVAL_MILLIS);
+        step(CoopSharedMissionSync.RECONCILE_INTERVAL_MILLIS);
+        assertEquals(1, intelEntries(guestGame).size());
+
+        hostLink.intelPolicy = false;
+        guestLink.intelPolicy = false;
+        step(CoopSharedMissionSync.POLL_INTERVAL_MILLIS);
+        step(CoopSharedMissionSync.RECONCILE_INTERVAL_MILLIS);
+        assertTrue(intelEntries(guestGame).isEmpty());
+    }
+
+    @Test
+    void sessionEndClearsThePartnersIntelCopiesToo() {
+        intelOn();
+        wire();
+        hostGame.intel.add(new testfixtures.missions.TestReport("Hypershunt", 500L));
+        step(0L);
+        step(CoopSharedMissionSync.RECONCILE_INTERVAL_MILLIS);
+        assertEquals(1, intelEntries(guestGame).size());
+        guestSide.dispose(guestGame.sector, "guest-1");
+        assertTrue(guestGame.entries().isEmpty());
+        assertTrue(guestSide.partnerIntel().isEmpty());
     }
 }
