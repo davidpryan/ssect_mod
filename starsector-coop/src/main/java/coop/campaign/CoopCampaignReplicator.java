@@ -64,6 +64,8 @@ import com.fs.starfarer.api.campaign.comm.IntelInfoPlugin;
 import com.fs.starfarer.api.campaign.comm.IntelManagerAPI;
 import coop.colony.CoopAdminShare;
 import coop.colony.CoopBlueprintShare;
+import coop.colony.CoopColonyDamage;
+import coop.colony.CoopColonyDamageLive;
 import coop.colony.CoopColonyGrowth;
 import coop.colony.CoopColonyGrowthLive;
 import coop.colony.CoopColonyIncome;
@@ -418,6 +420,28 @@ public final class CoopCampaignReplicator
      * Fork issue #14: colony growth (temporary growth bonuses either way, size and population weight
      * host to guest) on the colony-management cadence. See CoopColonyGrowth.
      */
+    /**
+     * Fork issue #52: the host's recent unrest and industry disruption on player colonies (NPC raids
+     * and expeditions are host-only), on the guest's copy. See CoopColonyDamage.
+     */
+    private final CoopColonyDamage colonyDamage = new CoopColonyDamage(new CoopColonyDamageLive(),
+            new CoopColonyDamage.Link() {
+                @Override
+                public boolean canSend() {
+                    return isActive();
+                }
+
+                @Override
+                public boolean isHost() {
+                    return CoopCampaignReplicator.this.isHost();
+                }
+
+                @Override
+                public void send(String encoded) {
+                    CoopCampaignReplicator.this.send(CoopMessages.colonyDamage(session.sessionId(),
+                            service.nextSeq(), now(), encoded));
+                }
+            });
     private final CoopColonyGrowth colonyGrowth = new CoopColonyGrowth(new CoopColonyGrowthLive(),
             new CoopColonyGrowth.Link() {
                 @Override
@@ -715,6 +739,7 @@ public final class CoopCampaignReplicator
         colonyMgmtDiff.reset();
         colonyMgmtPoll.armBaseline();
         colonyGrowth.rearm();
+        colonyDamage.rearm();
         lastColonyMgmtPollMillis = 0L;
         resetExpeditionWarningStreams();
         resetBountyStreams();
@@ -793,6 +818,7 @@ public final class CoopCampaignReplicator
         colonyMgmtDiff.reset();
         colonyMgmtPoll.reset();
         colonyGrowth.clear();
+        colonyDamage.clear();
         lastColonyMgmtPollMillis = 0L;
         colonyMgmtLedger.clear();
         pendingIncomeBanners.clear();
@@ -1576,6 +1602,7 @@ public final class CoopCampaignReplicator
                     case STORY_POINTS -> lastStoryPointSyncMillis = 0L;
                     case MARKETS -> {
                         colonyGrowth.rearm();
+                        colonyDamage.rearm();
                         if (CoopNexCompat.enabled()) {
                             npcMarketSync.rearm(true);
                         }
@@ -4940,6 +4967,11 @@ public final class CoopCampaignReplicator
         } catch (RuntimeException | LinkageError ex) {
             CoopLog.warn(CoopCampaignReplicator.class, "Failed to poll colony growth", ex);
         }
+        try {
+            colonyDamage.tick();
+        } catch (RuntimeException | LinkageError ex) {
+            CoopLog.warn(CoopCampaignReplicator.class, "Failed to poll colony damage", ex);
+        }
     }
 
     /**
@@ -5139,6 +5171,17 @@ public final class CoopCampaignReplicator
     }
 
     private void handleColonyMgmt(CoopMessages.Message message) {
+        // Fork issue #52: the host's raid damage on player colonies; not a colony edit, routed first.
+        String damage = CoopMessages.optionalPayloadString(message, CoopMessages.COLONY_DAMAGE_FIELD, null);
+        if (damage != null) {
+            replayGuard.begin();
+            try {
+                colonyDamage.receive(damage);
+            } finally {
+                replayGuard.end();
+            }
+            return;
+        }
         // Fork issue #14: a colony growth report is not a colony edit either; routed first.
         String growth = CoopMessages.optionalPayloadString(message, CoopMessages.COLONY_GROWTH_FIELD, null);
         if (growth != null) {
@@ -6969,6 +7012,7 @@ public final class CoopCampaignReplicator
         nexActions.rearm();
         supportFleets.rearm();
         colonyGrowth.rearm();
+        colonyDamage.rearm();
         if (CoopNexCompat.enabled() && isActive()) {
             npcMarketSync.rearm(isHost());
         }

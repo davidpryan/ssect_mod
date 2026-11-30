@@ -589,7 +589,7 @@ Owns: every wire type, since the enum lives here.
   kills); `CoopPartnerBattleAllyHold` + `CoopHeldFleetPinner` hold the host's real fleets in place
   until that result. Owns `BATTLE_BEGIN`, `BATTLE_STATUS`, `BATTLE_END`, `BATTLE_RESULT`,
   `ENGAGE_GUEST`, `DIALOG_BEGIN`, `ALLY_BATTLE_JOIN`, `ALLY_BATTLE_RESULT`.
-- **`coop.colony`** (21) - shared player faction. `CoopColonySync` (found/abandon),
+- **`coop.colony`** (23) - shared player faction. `CoopColonySync` (found/abandon),
   `CoopColonyManagement` (industries, construction queue, toggles), `CoopColonyIncome`,
   `CoopRaidOutcomeSync`, `CoopExpeditionWarning` + `Sync` + `Intel`, and `CoopCrisisMeter` + `Sync` +
   `Intel` (`coop.sharedCrisisMeter`: the host's colony crisis meter as a read-only guest page, riding
@@ -604,6 +604,8 @@ Owns: every wire type, since the enum lives here.
   `CoopConstructionRefunds` (an engine-aborted construction refund kept once between both games).
   `CoopColonyGrowth` + `Live` (#14: temporary growth bonuses copied both ways and the host's colony
   sizes and population weights on the guest, `COLONY_MGMT` field `growth`, routed before the decoder).
+  `CoopColonyDamage` + `Live` (#52: the host's recent unrest and industry disruption on player colonies,
+  from host-only NPC raids, on the guest's copy, `COLONY_MGMT` field `damage`).
   The faction share rides `COLONY_MGMT` under a `share` field, and forwarded Nexerelin actions under
   `nex` (`coop.compat.nex.CoopNexActions`), both routed before the colony decoder. Owns
   `COLONY_FOUNDED`, `COLONY_ABANDONED`, `COLONY_MGMT`, `COLONY_INCOME`, `EXPEDITION_WARNING`,

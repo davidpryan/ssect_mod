@@ -662,8 +662,10 @@ class CoopColonyMgmtReplicatorTest {
         List<CoopMessages.Message> found = new ArrayList<>();
         for (CoopMessages.Message message : service.sent) {
             // Fork issue #14: a colony growth report rides COLONY_MGMT too but is not a colony edit.
+            // Fork issue #52: so does a colony damage report.
             if (message.type() == type && !message.payloadJson().contains(
-                    "\"" + CoopMessages.COLONY_GROWTH_FIELD + "\"")) {
+                    "\"" + CoopMessages.COLONY_GROWTH_FIELD + "\"")
+                    && !message.payloadJson().contains("\"" + CoopMessages.COLONY_DAMAGE_FIELD + "\"")) {
                 found.add(message);
             }
         }
