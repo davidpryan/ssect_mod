@@ -37,6 +37,10 @@ import java.util.Objects;
  * <p>Wire shape is {@code CoopHostBounty}'s: records newline separated, fields {@code |} separated,
  * each through {@link CoopDelimited#field}. Lists and text lines nest one level down (see
  * {@link #list}). A record with more fields than this build knows is read and the extras ignored.
+ *
+ * <p>{@link #subject()} (the 26th field, optional on the wire) is what a shared intel entry is
+ * about ({@link CoopIntelShareRules#subjectKey}), so a game that holds the same entry itself shows
+ * its own and not the partner's. Empty for missions, and for a record from a build before it.
  */
 public record CoopSharedMission(String id, String ownerId, Kind kind, Stage stage, String className,
                                 String missionSpec, String giverId, String giverName, String title,
@@ -45,14 +49,20 @@ public record CoopSharedMission(String id, String ownerId, Kind kind, Stage stag
                                 List<String> tags, List<CoopMissionLine> bullets,
                                 List<CoopMissionLine> description, List<String> targetFleetIds,
                                 List<String> hostileFleetIds, List<String> lockedFleetIds,
-                                List<String> lowRepFleetIds, long acceptedAt) {
+                                List<String> lowRepFleetIds, long acceptedAt, String subject) {
 
     /** Which intel tab it belongs on, for the partner's filters and the bridge. */
     public enum Kind {
         MISSION,
         BOUNTY,
         STORY,
-        COMMISSION;
+        COMMISSION,
+        /**
+         * Shared intel ({@code coop.sharedIntel}, {@link CoopIntelShareRules}): a report, event,
+         * discovery or other entry that is not a job. Travels in {@code MISSION_SET}'s {@code intel}
+         * field, never in its {@code missions} field.
+         */
+        INTEL;
 
         static Kind parse(String raw) {
             try {
@@ -85,6 +95,7 @@ public record CoopSharedMission(String id, String ownerId, Kind kind, Stage stag
         }
     }
 
+    /** Fields every record carries; {@link #subject()} is one more, optional. */
     static final int FIELDS = 25;
     /** Characters one side's encoded set may use; a normal set is a few kilobytes. */
     public static final int MAX_SET_CHARS = 400_000;
@@ -120,6 +131,21 @@ public record CoopSharedMission(String id, String ownerId, Kind kind, Stage stag
         lockedFleetIds = cleanList(lockedFleetIds, MAX_FLEETS);
         lowRepFleetIds = cleanList(lowRepFleetIds, MAX_FLEETS);
         acceptedAt = Math.max(0L, acceptedAt);
+        subject = CoopDelimited.normalize(subject);
+    }
+
+    /** A record with no {@link #subject()}: every mission, and every record built before it existed. */
+    public CoopSharedMission(String id, String ownerId, Kind kind, Stage stage, String className,
+                             String missionSpec, String giverId, String giverName, String title,
+                             String icon, String factionId, boolean important, String mapEntityId,
+                             String mapLocationId, int daysLeft, int timeLeftPercent, int reward,
+                             List<String> tags, List<CoopMissionLine> bullets,
+                             List<CoopMissionLine> description, List<String> targetFleetIds,
+                             List<String> hostileFleetIds, List<String> lockedFleetIds,
+                             List<String> lowRepFleetIds, long acceptedAt) {
+        this(id, ownerId, kind, stage, className, missionSpec, giverId, giverName, title, icon, factionId,
+                important, mapEntityId, mapLocationId, daysLeft, timeLeftPercent, reward, tags, bullets,
+                description, targetFleetIds, hostileFleetIds, lockedFleetIds, lowRepFleetIds, acceptedAt, "");
     }
 
     public boolean isActive() {
@@ -131,7 +157,7 @@ public record CoopSharedMission(String id, String ownerId, Kind kind, Stage stag
         return new CoopSharedMission(id, ownerId, kind, next, className, missionSpec, giverId, giverName,
                 title, icon, factionId, important, mapEntityId, mapLocationId, daysLeft, timeLeftPercent,
                 reward, tags, bullets, description, targetFleetIds, hostileFleetIds, lockedFleetIds,
-                lowRepFleetIds, acceptedAt);
+                lowRepFleetIds, acceptedAt, subject);
     }
 
     /** The same record without its long description, for {@link #fitToBudget}. */
@@ -139,7 +165,7 @@ public record CoopSharedMission(String id, String ownerId, Kind kind, Stage stag
         return new CoopSharedMission(id, ownerId, kind, stage, className, missionSpec, giverId, giverName,
                 title, icon, factionId, important, mapEntityId, mapLocationId, daysLeft, timeLeftPercent,
                 reward, tags, bullets, List.of(), targetFleetIds, hostileFleetIds, lockedFleetIds,
-                lowRepFleetIds, acceptedAt);
+                lowRepFleetIds, acceptedAt, subject);
     }
 
     private static List<String> cleanList(List<String> values, int max) {
@@ -212,7 +238,8 @@ public record CoopSharedMission(String id, String ownerId, Kind kind, Stage stag
                 CoopDelimited.field(list(hostileFleetIds)),
                 CoopDelimited.field(list(lockedFleetIds)),
                 CoopDelimited.field(list(lowRepFleetIds)),
-                Long.toString(acceptedAt));
+                Long.toString(acceptedAt),
+                CoopDelimited.field(subject));
     }
 
     public static CoopSharedMission decode(String line) {
@@ -226,7 +253,7 @@ public record CoopSharedMission(String id, String ownerId, Kind kind, Stage stag
                 f.get(12), f.get(13), parseInt(f.get(14), "daysLeft"), parseInt(f.get(15), "timeLeftPercent"),
                 parseInt(f.get(16), "reward"), unlist(f.get(17)), CoopMissionLine.decodeAll(f.get(18)),
                 CoopMissionLine.decodeAll(f.get(19)), unlist(f.get(20)), unlist(f.get(21)), unlist(f.get(22)),
-                unlist(f.get(23)), parseLong(f.get(24), "acceptedAt"));
+                unlist(f.get(23)), parseLong(f.get(24), "acceptedAt"), f.size() > FIELDS ? f.get(FIELDS) : "");
     }
 
     private static int parseInt(String raw, String what) {
@@ -272,6 +299,12 @@ public record CoopSharedMission(String id, String ownerId, Kind kind, Stage stag
      * A record that travels always carries its title, bullets and fleet ids.
      */
     public static List<CoopSharedMission> fitToBudget(Collection<CoopSharedMission> records, int maxChars) {
+        return fitToBudget(records, maxChars, MAX_MISSIONS);
+    }
+
+    /** {@link #fitToBudget(Collection, int)} with its own record cap (the intel set's is larger). */
+    public static List<CoopSharedMission> fitToBudget(Collection<CoopSharedMission> records, int maxChars,
+                                                      int maxRecords) {
         List<CoopSharedMission> kept = new ArrayList<>();
         if (records != null) {
             for (CoopSharedMission r : records) {
@@ -286,8 +319,8 @@ public record CoopSharedMission(String id, String ownerId, Kind kind, Stage stag
             }
             return Long.compare(b.acceptedAt(), a.acceptedAt());
         });
-        if (kept.size() > MAX_MISSIONS) {
-            kept = new ArrayList<>(kept.subList(0, MAX_MISSIONS));
+        if (kept.size() > Math.max(0, maxRecords)) {
+            kept = new ArrayList<>(kept.subList(0, Math.max(0, maxRecords)));
         }
         int size = encodeSet(kept).length();
         for (int i = kept.size() - 1; i >= 0 && size > maxChars; i--) {

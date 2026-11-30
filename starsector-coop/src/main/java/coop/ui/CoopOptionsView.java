@@ -157,6 +157,7 @@ public record CoopOptionsView(List<Section> sections) {
         LABELS.put(CoopOptionsRegistry.JOINT_COMMAND, "Joint command in battle (experimental)");
         LABELS.put(CoopOptionsRegistry.NEXERELIN_COMPAT, "Nexerelin support (share market owners)");
         LABELS.put(CoopOptionsRegistry.SHARED_MISSIONS, "Shared missions and bounties");
+        LABELS.put(CoopOptionsRegistry.SHARED_INTEL, "Shared intel (reports, events, discoveries)");
         LABELS.put(CoopOptionsRegistry.GUEST_QUESTS, "Guest's own quests and bounties");
         LABELS.put(CoopOptionsRegistry.GUEST_FACTION_ACTIONS, "Guest's faction relation changes count");
         LABELS.put(CoopOptionsRegistry.SHARE_STATIONS, "Two players at one station");
@@ -422,6 +423,7 @@ public record CoopOptionsView(List<Section> sections) {
             CoopOptionsRegistry.SHARED_CRISIS_METER,
             CoopOptionsRegistry.JOINT_MODE,
             CoopOptionsRegistry.SHARED_MISSIONS,
+            CoopOptionsRegistry.SHARED_INTEL,
             CoopOptionsRegistry.GUEST_QUESTS,
             CoopOptionsRegistry.GUEST_FACTION_ACTIONS,
             CoopOptionsRegistry.SHARE_STATIONS,

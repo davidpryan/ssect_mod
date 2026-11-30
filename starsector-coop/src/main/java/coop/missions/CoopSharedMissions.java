@@ -35,6 +35,12 @@ import java.util.function.Supplier;
  *   <li><b>The partner's battles count</b> (host only): {@link CoopPartnerBattleCredit}.</li>
  *   <li><b>Story fights</b> (guest only): {@link #storyLocked} keeps the engagement shield up on a
  *       host story fleet so the host, whose game runs the scene after it, is the one who starts it.</li>
+ *   <li><b>Shared intel</b> ({@code coop.sharedIntel}, issue #140): every other intel entry this game
+ *       holds that no other co-op path shares ({@link CoopIntelShareRules}) rides the same
+ *       {@code MISSION_SET} in its optional {@code intel} field, and the partner shows each as a
+ *       read-only {@link CoopSharedMission.Kind#INTEL} entry, except one it already holds itself.
+ *       The two halves share one message because {@code MISSION_SET} is coalesced (latest wins), so
+ *       two messages of it would overwrite each other.</li>
  * </ul>
  */
 public final class CoopSharedMissions {
@@ -67,9 +73,45 @@ public final class CoopSharedMissions {
 
         /** Runs an intel change that the replicator must not read back as a local event. */
         void guarded(Runnable change);
+
+        /** {@code coop.sharedIntel} in force. Off unless a link says otherwise. */
+        default boolean intelPolicyOn() {
+            return false;
+        }
+
+        /**
+         * Sends this side's missions and, when {@code encodedIntel} is not null, its shared intel in
+         * the same message. A link without shared intel sends the missions alone.
+         */
+        default void send(String encodedMissions, String encodedIntel) {
+            send(encodedMissions);
+        }
+
+        /** In-game days since an owner timestamp on the shared clock; -1 when unknown. */
+        default float elapsedDaysSince(long timestamp) {
+            return -1f;
+        }
+
+        /**
+         * Whether another co-op path already carries this very entry to the partner (on the host, a
+         * raid on a player colony is the guest's expedition warning). None unless a link says so.
+         */
+        default boolean coveredElsewhere(IntelInfoPlugin item) {
+            return false;
+        }
     }
 
     private final CoopMissionCapture capture = new CoopMissionCapture();
+    /** Its own capture, so the two passes keep separate text caches. */
+    private final CoopMissionCapture intelCapture = new CoopMissionCapture();
+    private List<CoopSharedMission> ownIntelSent = List.of();
+    private List<CoopSharedMission> partnerIntel = List.of();
+    /** {@link CoopIntelShareRules#subjectKey} of this game's own entries, as of the last intel pass. */
+    private java.util.Set<String> localSubjects = java.util.Set.of();
+    /** Whether this session has read its own intel once; until then no partner copy is shown. */
+    private boolean intelCaptured;
+    /** How many partner copies the last reconcile left out because this game holds them itself. */
+    private int intelDeduped;
     private final CoopPartnerBattleCredit credit = new CoopPartnerBattleCredit();
     private long nextPollAtMillis;
     private long nextReconcileAtMillis;
@@ -90,6 +132,8 @@ public final class CoopSharedMissions {
         nextStyleAtMillis = 0L;
         lastSentHash = "";
         capture.reset();
+        intelCapture.reset();
+        intelCaptured = false;
         lockNoticeShown.clear();
         guestCleanupDone = false;
     }
@@ -114,6 +158,10 @@ public final class CoopSharedMissions {
         partner = List.of();
         partnerReceived = false;
         ownSent = List.of();
+        ownIntelSent = List.of();
+        partnerIntel = List.of();
+        localSubjects = java.util.Set.of();
+        intelDeduped = 0;
         style = CoopSharedMissionSync.TargetStyle.NONE;
         handedBack.clear();
     }
@@ -147,35 +195,68 @@ public final class CoopSharedMissions {
     }
 
     private void poll(Link link, SectorAPI sector, long now) {
-        if (!link.policyOn()) {
+        boolean missionsOn = link.policyOn();
+        boolean intelOn = link.intelPolicyOn();
+        if (!missionsOn && !intelOn) {
+            localSubjects = java.util.Set.of();
+            intelCaptured = false;
             if (lastSentHash.isEmpty()) {
                 return;
             }
             // Turned off mid-session: one empty set clears what the partner shows.
             lastSentHash = "";
             ownSent = List.of();
-            link.send("");
-            CoopLog.info(CoopSharedMissions.class, "Coop sent an empty MISSION_SET: shared missions are off");
+            ownIntelSent = List.of();
+            link.send("", "");
+            CoopLog.info(CoopSharedMissions.class, "Coop sent an empty MISSION_SET: shared missions and intel are off");
             return;
         }
-        if (!link.isHost() && !guestCleanupDone) {
-            guestCleanupDone = true;
-            endGuestSystemBounties(sector);
+        List<CoopSharedMission> mine = List.of();
+        if (missionsOn) {
+            if (!link.isHost() && !guestCleanupDone) {
+                guestCleanupDone = true;
+                endGuestSystemBounties(sector);
+            }
+            mine = capture.capture(sector, link.localPlayerId(), link.isHost() && link.bountiesShared(), now);
+            if (mine == null) {
+                return;
+            }
+            mine = handBackDuplicates(link, mine);
         }
-        List<CoopSharedMission> mine = capture.capture(sector, link.localPlayerId(),
-                link.isHost() && link.bountiesShared(), now);
-        if (mine == null) {
-            return;
+        List<CoopSharedMission> intel = List.of();
+        if (intelOn) {
+            CoopMissionCapture.IntelCapture read = intelCapture.captureIntel(sector, link.localPlayerId(),
+                    link.isHost(), now, link::coveredElsewhere);
+            if (read == null) {
+                return;
+            }
+            intel = read.records();
+            localSubjects = read.localSubjects();
+            if (!intelCaptured) {
+                intelCaptured = true;
+                nextReconcileAtMillis = 0L;
+            }
+        } else {
+            localSubjects = java.util.Set.of();
+            intelCaptured = false;
         }
-        mine = handBackDuplicates(link, mine);
-        String hash = CoopSharedMission.setHash(mine);
+        String hash = sendHash(mine, intel, intelOn);
         if (hash.equals(lastSentHash)) {
             return;
         }
         lastSentHash = hash;
         ownSent = List.copyOf(mine);
-        link.send(CoopSharedMission.encodeSet(mine));
-        CoopLog.info(CoopSharedMissions.class, "Coop sent MISSION_SET missions=" + mine.size());
+        ownIntelSent = List.copyOf(intel);
+        // With shared intel off the field is left out: an absent field is the empty set.
+        link.send(CoopSharedMission.encodeSet(mine), intelOn ? CoopSharedMission.encodeSet(intel) : null);
+        CoopLog.info(CoopSharedMissions.class, "Coop sent MISSION_SET missions=" + mine.size()
+                + (intelOn ? " intel=" + intel.size() : ""));
+    }
+
+    /** One hash for both halves of what goes out; the missions-only hash is unchanged without intel. */
+    static String sendHash(List<CoopSharedMission> missions, List<CoopSharedMission> intel, boolean intelOn) {
+        String hash = CoopSharedMission.setHash(missions);
+        return intelOn ? hash + "+" + CoopSharedMission.setHash(intel) : hash;
     }
 
     private void reconcile(Link link, SectorAPI sector) {
@@ -184,11 +265,23 @@ public final class CoopSharedMissions {
             return;
         }
         List<CoopSharedMission> desired = partner;
+        // Until this game has read its own intel once it cannot tell which partner entries it holds
+        // itself, so it shows none rather than a duplicate that goes a moment later.
+        List<CoopSharedMission> desiredIntel = link.intelPolicyOn() && intelCaptured
+                ? CoopIntelShareRules.visibleHere(partnerIntel, localSubjects) : List.of();
+        intelDeduped = Math.max(0, partnerIntel.size() - desiredIntel.size());
         link.guarded(() -> {
             CoopSharedMissionSync.Summary summary = CoopSharedMissionSync.apply(
                     new CoopSharedMissionSync.SectorMissionWorld(intel, link.localPlayerId(), link.isHost()), desired);
             if (!summary.isNoOp()) {
                 CoopLog.info(CoopSharedMissions.class, "Coop reconciled the partner's missions " + summary);
+            }
+            CoopSharedMissionSync.Summary intelSummary = CoopSharedMissionSync.apply(
+                    new CoopSharedMissionSync.SectorMissionWorld(intel, link.localPlayerId(), link.isHost(), true,
+                            link::elapsedDaysSince), desiredIntel);
+            if (!intelSummary.isNoOp()) {
+                CoopLog.info(CoopSharedMissions.class, "Coop reconciled the partner's intel " + intelSummary
+                        + " alreadyHere=" + intelDeduped);
             }
         });
     }
@@ -208,12 +301,27 @@ public final class CoopSharedMissions {
 
     /** Stores the partner's set; the reconcile runs on the next tick. Throws on a malformed set. */
     public void handle(String encodedSet) {
-        partner = List.copyOf(CoopSharedMission.decodeSet(Objects.requireNonNull(encodedSet, "encodedSet")));
+        handle(encodedSet, "");
+    }
+
+    /**
+     * Stores the partner's missions and shared intel (the empty string, or null from a build
+     * without the field, is the empty set). Each half keeps only its own kind. Throws on a malformed
+     * set, before anything is stored.
+     */
+    public void handle(String encodedSet, String encodedIntel) {
+        List<CoopSharedMission> missions = CoopIntelShareRules.onlyMissions(
+                CoopSharedMission.decodeSet(Objects.requireNonNull(encodedSet, "encodedSet")));
+        List<CoopSharedMission> intel = CoopIntelShareRules.visibleHere(
+                CoopSharedMission.decodeSet(encodedIntel == null ? "" : encodedIntel), java.util.Set.of());
+        partner = List.copyOf(missions);
+        partnerIntel = List.copyOf(intel);
         partnerReceived = true;
         style = CoopSharedMissionSync.styleOf(partner);
         nextReconcileAtMillis = 0L;
         nextStyleAtMillis = 0L;
-        CoopLog.info(CoopSharedMissions.class, "Coop received MISSION_SET missions=" + partner.size());
+        CoopLog.info(CoopSharedMissions.class, "Coop received MISSION_SET missions=" + partner.size()
+                + " intel=" + partnerIntel.size());
     }
 
     // ---- One contract, one holder --------------------------------------------------------------
@@ -392,6 +500,21 @@ public final class CoopSharedMissions {
     private static String shortHash(List<CoopSharedMission> records) {
         String hash = CoopSharedMission.setHash(records);
         return hash.length() > 16 ? hash.substring(0, 16) : hash;
+    }
+
+    /** The partner's shared intel as last received (before leaving out what this game holds). */
+    public List<CoopSharedMission> partnerIntel() {
+        return partnerIntel;
+    }
+
+    /** This side's shared intel as last sent. */
+    public List<CoopSharedMission> ownIntel() {
+        return ownIntelSent;
+    }
+
+    /** Partner intel entries the last reconcile left out because this game holds its own copy. */
+    public int intelDeduped() {
+        return intelDeduped;
     }
 
     /** The partner's set as last received. */

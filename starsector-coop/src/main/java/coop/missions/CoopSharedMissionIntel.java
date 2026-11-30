@@ -34,6 +34,10 @@ import java.util.Set;
  * and what the partner can do for it (fight its targets, which the host credits) is described in its
  * last line.
  *
+ * <p>The same class shows the partner's shared intel ({@link CoopSharedMission.Kind#INTEL},
+ * {@code coop.sharedIntel}): a report, event or discovery in the owner's words, on the owner's
+ * tabs, with no mission tags, no result notice and no buttons. It pays and changes nothing.
+ *
  * <p><b>Save shape</b> is {@code CoopPersonBountyIntel}'s: primitive and {@code String} fields only
  * (the whole record is kept as its one-line encoding), and a {@link #STALE_DAYS} self-expire so an
  * entry left in a save that is loaded solo goes away by itself. Session teardown removes it outright.
@@ -72,7 +76,7 @@ public class CoopSharedMissionIntel extends BaseIntelPlugin implements CoopIntel
         }
         CoopSharedMission.Stage before = record().stage();
         assign(next);
-        if (announcesResult(before, next.stage())) {
+        if (next.kind() != CoopSharedMission.Kind.INTEL && announcesResult(before, next.stage())) {
             announce();
         }
     }
@@ -149,6 +153,7 @@ public class CoopSharedMissionIntel extends BaseIntelPlugin implements CoopIntel
         facts.put("targets", String.join(",", r.targetFleetIds()));
         facts.put("locked", String.join(",", r.lockedFleetIds()));
         facts.put("lines", r.bullets().size() + r.description().size());
+        facts.put("subject", r.subject());
         return facts;
     }
 
@@ -208,6 +213,9 @@ public class CoopSharedMissionIntel extends BaseIntelPlugin implements CoopIntel
     /** What the line under the title says about who holds it and where it stands. */
     static String ownerLine(CoopSharedMission.Kind kind, CoopSharedMission.Stage stage) {
         String noun = noun(kind);
+        if (kind == CoopSharedMission.Kind.INTEL) {
+            return stage == CoopSharedMission.Stage.ACTIVE ? "From your partner's intel" : "Over on your partner's game";
+        }
         return switch (stage) {
             case ACTIVE -> "Your partner's " + noun;
             case COMPLETED -> "Completed by your partner";
@@ -223,6 +231,7 @@ public class CoopSharedMissionIntel extends BaseIntelPlugin implements CoopIntel
             case STORY -> "story mission";
             case COMMISSION -> "commission";
             case MISSION -> "mission";
+            case INTEL -> "entry";
         };
     }
 
@@ -276,6 +285,12 @@ public class CoopSharedMissionIntel extends BaseIntelPlugin implements CoopIntel
      */
     static String footer(CoopSharedMission r, boolean localIsHost) {
         String noun = noun(r.kind());
+        if (r.kind() == CoopSharedMission.Kind.INTEL) {
+            return r.stage().isOver()
+                    ? "A copy of your partner's intel. It is over on their game too."
+                    : "A copy of your partner's intel. It runs on their game, so anything it pays or changes"
+                    + " happens once, there.";
+        }
         if (r.stage().isOver()) {
             return "This " + noun + " ran on your partner's game, and it is over there too.";
         }
@@ -361,6 +376,14 @@ public class CoopSharedMissionIntel extends BaseIntelPlugin implements CoopIntel
             case MISSION -> {
                 tags.add(Tags.INTEL_MISSIONS);
                 tags.add(Tags.INTEL_ACCEPTED);
+            }
+            case INTEL -> {
+                // The owner's own tabs (copied above) are where it belongs; never a mission tab.
+                tags.remove(Tags.INTEL_MISSIONS);
+                tags.remove(Tags.INTEL_ACCEPTED);
+                tags.remove(Tags.INTEL_BOUNTY);
+                tags.remove(Tags.INTEL_STORY);
+                tags.remove(Tags.INTEL_COMMISSION);
             }
         }
         tags.add(coop.ui.CoopSessionIntel.TAG_COOP);

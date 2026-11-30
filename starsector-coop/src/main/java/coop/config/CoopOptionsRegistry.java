@@ -297,6 +297,13 @@ public final class CoopOptionsRegistry {
      */
     public static final String SHARED_MISSIONS = "coop.sharedMissions";
     /**
+     * Archon track, issue #140: shared intel. Every other intel entry a player's game holds (reports,
+     * events, discoveries, deals, Nexerelin's entries) shows on the partner's intel screen as a
+     * read-only copy, once, riding {@code MISSION_SET}'s {@code intel} field
+     * ({@code coop.missions.CoopIntelShareRules}).
+     */
+    public static final String SHARED_INTEL = "coop.sharedIntel";
+    /**
      * Archon track: quests and bounties for the guest. The guest keeps the fleets its own missions
      * spawn instead of sweeping them, and the host shows them as mirrors
      * ({@code coop.compat.quests.CoopGuestQuestFleetSync}). The host also shares its vanilla person
@@ -660,6 +667,14 @@ public final class CoopOptionsRegistry {
                         + " market (suspended when that would go over the other's contact limit)."
                         + " Priority and suspension stay each player's own, and so does losing a contact."
                         + " false keeps separate contacts."
+                        + " In force only while Archon mode (coop.archonMode) is on."));
+        options.add(boolOption(SHARED_INTEL, Tier.POLICY, "true", "Archon track",
+                "within a few seconds", ApplyBoundary.IMMEDIATE,
+                "true shows each player the other's intel entries that are not missions: reports and"
+                        + " news, raids and expeditions, discoveries and survey data, deals, production"
+                        + " reports and Nexerelin's entries. Each shows once: an entry both games hold is"
+                        + " not shown twice. The copy is read-only; whatever the entry pays or changes"
+                        + " happens once, on the game that holds it. false shows only your own."
                         + " In force only while Archon mode (coop.archonMode) is on."));
         options.add(boolOption(SHARED_CRISIS_METER, Tier.POLICY, "true", "Archon track",
                 "within a few seconds", ApplyBoundary.IMMEDIATE,

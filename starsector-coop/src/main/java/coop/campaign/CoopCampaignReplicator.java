@@ -5528,6 +5528,19 @@ public final class CoopCampaignReplicator
         }
     }
 
+    /**
+     * {@code coop.sharedIntel} under Archon mode (issue #140): every other intel entry rides
+     * {@code MISSION_SET}'s {@code intel} field. Both sides read it; the guest follows the host.
+     */
+    private static boolean sharedIntelEnabled() {
+        try {
+            return coop.config.CoopArchonMode.on(coop.config.CoopOptionsPolicy.active(),
+                    coop.config.CoopOptionsRegistry.SHARED_INTEL);
+        } catch (RuntimeException | LinkageError ex) {
+            return false;
+        }
+    }
+
     /** Sends this side's missions when they changed, and shows the partner's. Never throws. */
     public void tickSharedMissions() {
         sharedMissions.tick(missionLink, Global.getSector());
@@ -5556,7 +5569,8 @@ public final class CoopCampaignReplicator
 
     /** Stores an inbound set from either side; the reconcile runs on the next tick. */
     private void handleMissionSet(CoopMessages.Message message) {
-        sharedMissions.handle(CoopMessages.requiredPayloadString(message, "missions"));
+        CoopMessages.Payload payload = CoopMessages.payload(message);
+        sharedMissions.handle(payload.requiredString("missions"), payload.optionalString("intel", ""));
     }
 
     /** What the shared missions need from this session. */
@@ -5585,6 +5599,34 @@ public final class CoopCampaignReplicator
         public void send(String encodedSet) {
             CoopCampaignReplicator.this.send(CoopMessages.missionSet(session.sessionId(), service.nextSeq(), now(),
                     encodedSet));
+        }
+
+        @Override
+        public void send(String encodedMissions, String encodedIntel) {
+            CoopCampaignReplicator.this.send(CoopMessages.missionSet(session.sessionId(), service.nextSeq(), now(),
+                    encodedMissions, encodedIntel));
+        }
+
+        @Override
+        public boolean intelPolicyOn() {
+            return sharedIntelEnabled();
+        }
+
+        @Override
+        public float elapsedDaysSince(long timestamp) {
+            try {
+                com.fs.starfarer.api.campaign.SectorAPI sector = Global.getSector();
+                return sector == null || sector.getClock() == null ? -1f
+                        : sector.getClock().getElapsedDaysSince(timestamp);
+            } catch (RuntimeException | LinkageError ex) {
+                return -1f;
+            }
+        }
+
+        @Override
+        public boolean coveredElsewhere(IntelInfoPlugin item) {
+            return CoopCampaignReplicator.this.isHost()
+                    && coop.colony.CoopExpeditionWarningSync.warnsAboutPlayerColony(item);
         }
 
         @Override

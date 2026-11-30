@@ -137,19 +137,38 @@ public final class CoopSharedMissionSync {
         return new Summary(added, updated, removed);
     }
 
-    /** The partner's entries in this game's intel manager, read fresh on every call. */
+    /**
+     * The partner's entries in this game's intel manager, read fresh on every call. One world holds
+     * the partner's missions, another its shared intel ({@link CoopSharedMission.Kind#INTEL}); each
+     * sees only its own kind, so reconciling one set never removes the other's entries.
+     */
     public static final class SectorMissionWorld implements MissionWorld {
         private final IntelManagerAPI intel;
         private final String localPlayerId;
         private final boolean localIsHost;
+        private final boolean intelEntries;
+        private final java.util.function.LongToDoubleFunction elapsedDaysSince;
 
         public SectorMissionWorld(IntelManagerAPI intel, String localPlayerId, boolean localIsHost) {
+            this(intel, localPlayerId, localIsHost, false, null);
+        }
+
+        /**
+         * @param intelEntries true for the shared-intel world
+         * @param elapsedDaysSince this game's clock: in-game days since an owner timestamp (the two
+         *                         clocks are the shared clock), or null when unknown; for which
+         *                         arrivals are news
+         */
+        public SectorMissionWorld(IntelManagerAPI intel, String localPlayerId, boolean localIsHost,
+                                  boolean intelEntries, java.util.function.LongToDoubleFunction elapsedDaysSince) {
             this.intel = Objects.requireNonNull(intel, "intel");
             this.localPlayerId = localPlayerId == null ? "" : localPlayerId;
             this.localIsHost = localIsHost;
+            this.intelEntries = intelEntries;
+            this.elapsedDaysSince = elapsedDaysSince;
         }
 
-        private List<CoopSharedMissionIntel> all() {
+        private List<CoopSharedMissionIntel> everyKind() {
             List<CoopSharedMissionIntel> found = new ArrayList<>();
             List<IntelInfoPlugin> items = intel.getIntel(CoopSharedMissionIntel.class);
             if (items == null) {
@@ -157,6 +176,16 @@ public final class CoopSharedMissionSync {
             }
             for (IntelInfoPlugin item : items) {
                 if (item instanceof CoopSharedMissionIntel entry && !entry.isEnded()) {
+                    found.add(entry);
+                }
+            }
+            return found;
+        }
+
+        private List<CoopSharedMissionIntel> all() {
+            List<CoopSharedMissionIntel> found = new ArrayList<>();
+            for (CoopSharedMissionIntel entry : everyKind()) {
+                if ((entry.record().kind() == CoopSharedMission.Kind.INTEL) == intelEntries) {
                     found.add(entry);
                 }
             }
@@ -192,8 +221,13 @@ public final class CoopSharedMissionSync {
                 }
             }
             // A new partner mission is news, the same notification vanilla gives an accepted one; one
-            // that is already over when it first arrives (a reconnect) is not.
-            intel.addIntel(new CoopSharedMissionIntel(record, localPlayerId, localIsHost), !record.isActive());
+            // that is already over when it first arrives (a reconnect) is not. Shared intel is news
+            // only when its owner saw it within the last day, so a session start does not pop one
+            // line per old report.
+            boolean quiet = intelEntries
+                    ? !CoopIntelShareRules.announcesOnAdd(record.isActive(), daysSince(record.acceptedAt()))
+                    : !record.isActive();
+            intel.addIntel(new CoopSharedMissionIntel(record, localPlayerId, localIsHost), quiet);
         }
 
         @Override
@@ -209,8 +243,26 @@ public final class CoopSharedMissionSync {
         public void remove(CoopSharedMission record) {
             for (CoopSharedMissionIntel entry : live()) {
                 if (entry.missionId().equals(record.id())) {
-                    entry.markGone();
+                    if (intelEntries) {
+                        // The owner's entry went, or this game now holds its own copy: the partner's
+                        // goes without a notice, as an ended vanilla entry leaves the list.
+                        entry.endImmediately();
+                        intel.removeIntel(entry);
+                    } else {
+                        entry.markGone();
+                    }
                 }
+            }
+        }
+
+        private float daysSince(long ownerVisibleAt) {
+            if (elapsedDaysSince == null || ownerVisibleAt <= 0L) {
+                return -1f;
+            }
+            try {
+                return (float) elapsedDaysSince.applyAsDouble(ownerVisibleAt);
+            } catch (RuntimeException | LinkageError ex) {
+                return -1f;
             }
         }
 
@@ -221,10 +273,10 @@ public final class CoopSharedMissionSync {
             }
         }
 
-        /** Session teardown: no partner mission survives into a solo load. */
+        /** Session teardown: no partner mission or intel copy, of either kind, survives into a solo load. */
         public int clearAll() {
             int cleared = 0;
-            for (CoopSharedMissionIntel entry : all()) {
+            for (CoopSharedMissionIntel entry : everyKind()) {
                 entry.endImmediately();
                 intel.removeIntel(entry);
                 cleared++;
