@@ -183,6 +183,8 @@ public final class CoopNpcFleetReplicator {
      *                        over-budget TCP escalation. There is exactly one correct sink and the
      *                        pump owns it, so it is now passed rather than defaulted.
      */
+    private java.util.function.BooleanSupplier motionHold = () -> false;
+
     public CoopNpcFleetReplicator(CoopNetService service, CoopSessionState sessionState,
                                   LongSupplier clockMillis, coop.net.CoopStreamClock streamClock,
                                   coop.net.CoopStateStreamSink stateStreamSink) {
@@ -201,6 +203,16 @@ public final class CoopNpcFleetReplicator {
      */
     public void setMotionIntervalMillis(long intervalMillis) {
         motionCadence.setIntervalMillis(intervalMillis);
+    }
+
+    /**
+     * While this answers true the {@code NPC_FLEET_MOTION} stream is held (#87): the pump holds it
+     * while the guest is in a battle of its own, because the guest's campaign pump is stopped and
+     * every sample sent meanwhile is read in one stale burst on its first frame back. The structural
+     * {@code NPC_FLEET_SET} keeps its own change-driven schedule.
+     */
+    public void setMotionHold(java.util.function.BooleanSupplier hold) {
+        this.motionHold = Objects.requireNonNull(hold, "hold");
     }
 
     /**
@@ -272,7 +284,8 @@ public final class CoopNpcFleetReplicator {
                 CoopFrameProfiler.sectionRecord(SECTION_SEND_SET, setStart);
             }
         }
-        if (motionCadence.shouldSend(streamClock.gameTimeMillis(), now, streamClock.isFrozen())) {
+        if (!motionHold.getAsBoolean()
+                && motionCadence.shouldSend(streamClock.gameTimeMillis(), now, streamClock.isFrozen())) {
             long motionStart = CoopFrameProfiler.sectionStart();
             try {
                 sendMotion(sector, now);

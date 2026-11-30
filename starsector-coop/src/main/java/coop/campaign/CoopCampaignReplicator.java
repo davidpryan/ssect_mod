@@ -228,6 +228,8 @@ public final class CoopCampaignReplicator
     // small clock-drift offset that makes shared systems' planets/jumps appear at different angles.
     static final long ORBIT_SYNC_INTERVAL_MILLIS = 1000L;
     private long lastOrbitSyncMillis;
+    /** Rate limit for the guest's diagnostics-only orbit apply line (#87). */
+    private final CoopOrbitLogGate orbitLogGate = new CoopOrbitLogGate();
     private int lastOrbitBodyCount = -1;
 
     // S4-F (2026-09-14): the two player locations are not enough. A jump point whose orbit was
@@ -7476,9 +7478,13 @@ public final class CoopCampaignReplicator
             // 1 Hz, and the concat ran whether or not anything would read it (perf audit #18). It
             // earned its keep in the orbit-desync smoke tests, so it stays — behind the same
             // diagnostics gate as the orbit dump it is read alongside.
+            // Rate-limited per location (#87): logged on a change of counts or once a minute.
             if (CoopDebug.diagnosticsEnabled()) {
-                CoopLog.info(CoopCampaignReplicator.class, "Coop ORBIT_SNAPSHOT applied loc=" + locationId
-                        + " entries=" + entries.size() + " snapped=" + snapped);
+                String suffix = orbitLogGate.admit(locationId, entries.size(), snapped, now());
+                if (suffix != null) {
+                    CoopLog.info(CoopCampaignReplicator.class, "Coop ORBIT_SNAPSHOT applied loc=" + locationId
+                            + " entries=" + entries.size() + " snapped=" + snapped + suffix);
+                }
             }
         } catch (RuntimeException | LinkageError ex) {
             CoopLog.warn(CoopCampaignReplicator.class, "Failed to apply ORBIT_SNAPSHOT", ex);

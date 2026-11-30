@@ -36,6 +36,22 @@ class CoopSlipstreamAuthorityTest {
     }
 
     @Test
+    void idlePollMintsNoSequenceNumbers() {
+        // #87: seqs are minted only for messages that are sent, manifest first.
+        Fixture f = new Fixture();
+        f.world.host = List.of(stream("a", false), stream("b", false));
+        f.authority.tickHost();
+        assertTrue(f.net.sent.get(0).seq() < f.net.sent.get(1).seq());
+        assertTrue(f.net.sent.get(1).seq() < f.net.sent.get(2).seq());
+        long before = f.net.nextSeq();
+        f.net.sent.clear();
+        f.now.set(250);
+        f.authority.tickHost();
+        assertTrue(f.net.sent.isEmpty());
+        assertEquals(before + 1, f.net.nextSeq(), "an idle poll must not consume sequence numbers");
+    }
+
+    @Test
     void pollsEvery250msRefreshesActiveFadesAndKeepsMatureStreamsQuiet() {
         Fixture f = new Fixture();
         f.world.host = List.of(stream("a", false));

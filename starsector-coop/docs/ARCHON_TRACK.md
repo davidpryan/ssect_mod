@@ -1033,6 +1033,17 @@ with the OS (not Quit) to stand in for a crash; let the host's reconnect window 
 | GR3 | Normal rejoin: both quit through the menu after a co-op save, relaunch, rejoin | no dialog; guest log `is not newer than the loaded save` or `plan: ... ` with nothing to restore; host log `answered outcome=not_newer` (or `nothing_to_restore`) |
 | GR4 | GR1 with the shared wallet off | the guest's credits also return to what the host last saw |
 | GR5 | During GR1, the host saves while the guest's dialog is open | host log `guest snapshot held back`; the host save's `coop.guestFleetSnapshot` still holds the pre-crash fleet |
+Networking leftovers (#87): timeline target ramp and half-width dead zone, state streams held during
+the partner's battle, wreck/slipstream sequence numbers, orbit log rate limit. Compiled and
+unit-tested on their own classes only (no RC9 jars in that container); **not run in a game**.
+
+| # | Check | Pass looks like |
+| --- | --- | --- |
+| N87-1 | Both games on one Mac, diagnostics on: the guest burns in a straight line for a minute, then the host's window goes to the background and back | the guest's icon on the host's map glides with no stop-and-go; burst traces (`tl.driftEma`) stay within about ±50 ms at 10 Hz (±25 ms at 20 Hz) once settled, not ±100 ms; no `tl.cursor` past `tl.latest` |
+| N87-2 | The host fights an NPC battle for a minute while the guest sits on the campaign map | guest log `Coop holding the state streams while the partner is in a battle` at the start and `Coop resumed the state streams: the partner's battle is over` at the end; after the battle the host's `Coop interpolation delay ->` does not jump up, the guest's icon glides at once, and no `Coop state stream switching to TCP fallback` line appears on either side |
+| N87-3 | Same with the roles swapped (the guest fights) | the host logs the same two lines; NPC fleets on the guest's map move again within a second of the battle ending |
+| N87-4 | Guest with diagnostics on, ten minutes in one system | `Coop ORBIT_SNAPSHOT applied` lines appear about once a minute per system (plus one at once whenever `snapped` changes), each with `(+N unchanged)`, not four a second |
+| N87-5 | Salvage a hyperspace wreck and ride a slipstream with both players present | the wreck goes from both maps once; slipstreams agree on both maps; no `Wreck exceeds TCP frame cap` or `Skipping stream above TCP frame cap` warning |
 
 | # | Check | Pass looks like |
 | --- | --- | --- |
