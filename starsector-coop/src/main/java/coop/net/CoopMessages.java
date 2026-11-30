@@ -459,7 +459,16 @@ public final class CoopMessages {
          * the partner's look-only view, either direction. Whole state, latest wins: coalesced, resent
          * on change and every half minute by its producer, so not reliable.
          */
-        CARGO_VIEW
+        CARGO_VIEW,
+        /**
+         * Issue #114, host &rarr; guest, once per rejoin: "my copy of your fleet is newer than the
+         * save you loaded" ({@code coop.save.CoopGuestRestore}). Carries {@code offerId},
+         * {@code snapshotClock} (the host's campaign clock when the copy arrived) and {@code body}
+         * ({@link coop.save.CoopGuestSnapshot#encodeBody()}). Reliable: no producer sends it again,
+         * and a lost one is a crash whose gains stay lost. The guest ignores a replay by
+         * {@code offerId} and answers on its next {@code GUEST_SNAPSHOT}.
+         */
+        GUEST_RESTORE_OFFER
     }
 
     /**
@@ -521,7 +530,9 @@ public final class CoopMessages {
                  // player's ships. Nothing re-sends it and nothing else carries the same facts.
                  ALLY_BATTLE_RESULT,
                  // Archon track: the giver already removed the ship or cargo.
-                 COOP_GIFT -> true;
+                 COOP_GIFT,
+                 // Issue #114: sent once per rejoin; nothing would ever send it again.
+                 GUEST_RESTORE_OFFER -> true;
             case LOBBY_HELLO, LOBBY_CHALLENGE, LOBBY_ACCEPT, LOBBY_REJECT, LOBBY_STATUS,
                  HANDSHAKE_MANIFEST, HANDSHAKE_RESULT,
                  SEED_LOCK_REQUEST, SEED_LOCK_ACK, SEED_LOCK_REJECT,
@@ -2264,8 +2275,33 @@ public final class CoopMessages {
      * a dropped copy is a stale recovery artifact rather than a dropped animation frame.
      */
     public static Message guestSnapshot(String sessionId, long seq, long sentAtMillis, String body) {
+        return guestSnapshot(sessionId, seq, sentAtMillis, body, "", "");
+    }
+
+    /**
+     * Issue #114: the same snapshot, naming the restore offer this guest answered and how
+     * ({@code coop.save.CoopGuestRestore#FIELD_ANSWER_OFFER}); both empty when it answered none.
+     */
+    public static Message guestSnapshot(String sessionId, long seq, long sentAtMillis, String body,
+                                        String answerOfferId, String answerOutcome) {
+        String offer = answerOfferId == null ? "" : answerOfferId;
+        String outcome = answerOutcome == null ? "" : answerOutcome;
         return new Message(Type.GUEST_SNAPSHOT, requireText(sessionId, "sessionId"), seq, sentAtMillis,
-                "{\"body\":\"" + escapeJson(body == null ? "" : body) + "\"}");
+                "{\"body\":\"" + escapeJson(body == null ? "" : body) + "\""
+                        + (offer.isEmpty() ? "" : ",\"" + coop.save.CoopGuestRestore.FIELD_ANSWER_OFFER
+                                + "\":\"" + escapeJson(offer) + "\",\""
+                                + coop.save.CoopGuestRestore.FIELD_ANSWER_OUTCOME + "\":\""
+                                + escapeJson(outcome) + "\"")
+                        + "}");
+    }
+
+    /** Issue #114, host &rarr; guest: the restore offer; see {@link Type#GUEST_RESTORE_OFFER}. */
+    public static Message guestRestoreOffer(String sessionId, long seq, long sentAtMillis, String offerId,
+                                            long snapshotClock, String body) {
+        return new Message(Type.GUEST_RESTORE_OFFER, requireText(sessionId, "sessionId"), seq, sentAtMillis,
+                "{\"offerId\":\"" + escapeJson(requireText(offerId, "offerId")) + "\","
+                        + "\"snapshotClock\":" + snapshotClock + ","
+                        + "\"body\":\"" + escapeJson(body == null ? "" : body) + "\"}");
     }
 
     /** Host &rarr; guest: one state-check digest ({@code coop.campaign.CoopStateDigest#encode}). */

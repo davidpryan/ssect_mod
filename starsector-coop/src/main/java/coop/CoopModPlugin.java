@@ -817,6 +817,9 @@ public class CoopModPlugin extends BaseModPlugin {
         CoopFullFidelitySystemDriver.beginSave();
         CoopSensorGhostManager.beforeSave(Global.getSector());
         CoopGuestSnapshotStore.writeIntoCurrentSector();
+        // Issue #114: when this save was written, by this machine's clock, so a guest that loads it
+        // after a crash can tell whether the host's copy of its fleet is newer.
+        CoopGuestSnapshotStore.stampSaveTimeIntoCurrentSector();
         // Phase 21: the tally goes in, the two intel pages come out. Both pages are transient by
         // design (see CoopSessionIntel) -- nothing of either class may reach XStream -- while the
         // counters they render are plain data and are exactly what has to survive.

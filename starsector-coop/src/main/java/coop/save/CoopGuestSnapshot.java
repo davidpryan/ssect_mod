@@ -13,9 +13,18 @@ import java.util.Objects;
  * That is enough for the supported resume flow, but it leaves one hole: a guest who loses their save
  * cannot be put back together, because a fresh same-seed re-roll fails the Phase 6b fingerprint check
  * once host campaign state has drifted. So every host save embeds the guest's fleet, cargo, credits
- * and officers under {@link CoopGuestSnapshotStore#PERSISTENT_KEY}. It is
- * <b>deliberately write-only in v1</b> — disaster-recovery raw material, not live state. Nothing
- * reads it back, and that is a decision (2026-06-10), not an oversight.
+ * and officers under {@link CoopGuestSnapshotStore#PERSISTENT_KEY}. The copy in the save is still
+ * write-only (the 2026-06-10 decision): nothing reads a saved snapshot back.
+ *
+ * <p><b>Issue #114: the host's live copy is read back once, with the guest's consent.</b> When a
+ * guest's game crashes, it rejoins from its newest save while the host kept running, so the guest's
+ * fleet and cargo go back to the save and the shared wallet does not. The host's in-memory snapshot
+ * (never one loaded from a save) is offered to the returning guest, who chooses to restore it or keep
+ * the save's fleet: {@link CoopGuestRestore}. Two fields exist for that and nothing else:
+ * {@link #getCampaignClock()} (the host's campaign clock when the snapshot arrived, set by the host,
+ * never on the wire) and {@link Ship#getDetail()} (the ship's full refit as a
+ * {@code coop.campaign.CoopShipDetail} blob, so a restored ship comes back with its weapons and
+ * D-mods instead of as a stock hull).
  *
  * <p><b>Why it is a hand-written POJO.</b> It is serialized by Starsector's bundled XStream 1.4.10,
  * through the sector's persistent-data map, so: no records (1.4.10 predates them), a public no-arg
@@ -30,11 +39,14 @@ import java.util.Objects;
 public class CoopGuestSnapshot {
 
     /** Bumped whenever the field set changes, so a future reader can tell the shapes apart. */
-    public static final int FORMAT_VERSION = 1;
+    public static final int FORMAT_VERSION = 2;
 
     private static final int HEADER_FIELD_COUNT = 13;
     private static final int CARGO_FIELD_COUNT = 3;
-    private static final int SHIP_FIELD_COUNT = 10;
+    /** Format 1 ship line: no detail blob. Still accepted on decode. */
+    private static final int SHIP_FIELD_COUNT_V1 = 10;
+    /** Format 2 ship line: the {@code CoopShipDetail} blob as an eleventh field (issue #114). */
+    private static final int SHIP_FIELD_COUNT = 11;
     private static final int OFFICER_FIELD_COUNT = 4;
 
     private int formatVersion = FORMAT_VERSION;
@@ -48,6 +60,11 @@ public class CoopGuestSnapshot {
     private String locationId = "";
     private String factionId = "";
     private double credits;
+    /**
+     * Host only, never on the wire: the host's campaign clock (game timestamp) when this snapshot
+     * arrived. 0 when unknown, which {@link CoopGuestRestore} treats as "too old to offer".
+     */
+    private long campaignClock;
     private List<CargoStack> cargo = new ArrayList<>();
     private List<Ship> ships = new ArrayList<>();
     private List<Officer> officers = new ArrayList<>();
@@ -111,6 +128,8 @@ public class CoopGuestSnapshot {
         private String dmodIds = "";
         private String sModIds = "";
         private String sModdedBuiltInIds = "";
+        /** The encoded {@code coop.campaign.CoopShipDetail}, or {@code ""} when it could not be read. */
+        private String detail = "";
 
         public Ship() {
         }
@@ -128,6 +147,22 @@ public class CoopGuestSnapshot {
             this.dmodIds = normalize(dmodIds);
             this.sModIds = normalize(sModIds);
             this.sModdedBuiltInIds = normalize(sModdedBuiltInIds);
+        }
+
+        public Ship(String fleetMemberId, String hullId, String variantId, String shipName,
+                    String captainName, float cr, float hullFraction, String dmodIds,
+                    String sModIds, String sModdedBuiltInIds, String detail) {
+            this(fleetMemberId, hullId, variantId, shipName, captainName, cr, hullFraction, dmodIds,
+                    sModIds, sModdedBuiltInIds);
+            this.detail = normalize(detail);
+        }
+
+        public String getDetail() {
+            return detail == null ? "" : detail;
+        }
+
+        public void setDetail(String detail) {
+            this.detail = normalize(detail);
         }
 
         public String getFleetMemberId() {
@@ -345,6 +380,14 @@ public class CoopGuestSnapshot {
         this.credits = credits;
     }
 
+    public long getCampaignClock() {
+        return campaignClock;
+    }
+
+    public void setCampaignClock(long campaignClock) {
+        this.campaignClock = campaignClock;
+    }
+
     public List<CargoStack> getCargo() {
         return cargo;
     }
@@ -418,7 +461,8 @@ public class CoopGuestSnapshot {
                     .append('|').append(ship.getHullFraction())
                     .append('|').append(CoopDelimited.field(ship.getDmodIds()))
                     .append('|').append(CoopDelimited.field(ship.getSModIds()))
-                    .append('|').append(CoopDelimited.field(ship.getSModdedBuiltInIds()));
+                    .append('|').append(CoopDelimited.field(ship.getSModdedBuiltInIds()))
+                    .append('|').append(CoopDelimited.field(ship.getDetail()));
         }
         for (Officer officer : officers) {
             out.append('\n')
@@ -467,11 +511,15 @@ public class CoopGuestSnapshot {
                     Double.parseDouble(fields.get(2).trim())));
         }
         for (int i = 0; i < shipCount; i++, line++) {
-            List<String> fields = requireFields(lines[line], SHIP_FIELD_COUNT, "ship");
+            List<String> fields = CoopDelimited.split(lines[line]);
+            if (fields.size() != SHIP_FIELD_COUNT && fields.size() != SHIP_FIELD_COUNT_V1) {
+                throw new IllegalArgumentException("Expected " + SHIP_FIELD_COUNT
+                        + " guest snapshot ship fields, got " + fields.size());
+            }
             snapshot.ships.add(new Ship(fields.get(0), fields.get(1), fields.get(2), fields.get(3),
                     fields.get(4), Float.parseFloat(fields.get(5).trim()),
                     Float.parseFloat(fields.get(6).trim()), fields.get(7), fields.get(8),
-                    fields.get(9)));
+                    fields.get(9), fields.size() > SHIP_FIELD_COUNT_V1 ? fields.get(10) : ""));
         }
         for (int i = 0; i < officerCount; i++, line++) {
             List<String> fields = requireFields(lines[line], OFFICER_FIELD_COUNT, "officer");
