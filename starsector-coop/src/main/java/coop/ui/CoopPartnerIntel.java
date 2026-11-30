@@ -18,6 +18,7 @@ import coop.campaign.CoopPartnerInventory;
 import coop.campaign.CoopPartnerInventoryLive;
 import coop.campaign.CoopSharedTreasury;
 import coop.campaign.CoopWalletLedger;
+import coop.campaign.CoopRequestText;
 import coop.util.CoopLog;
 
 import java.awt.Color;
@@ -361,6 +362,7 @@ public class CoopPartnerIntel extends BaseIntelPlugin {
                 if (!cargo.isEmpty()) {
                     info.showCargo(cargo, PAGE_CARGO_ICONS, true, 5f);
                 }
+                renderStorage(info, status, view.hold());
             }
             CampaignFleetAPI partner = CoopPartnerWatch.currentFleet();
             List<FleetMemberAPI> ships = partner == null || partner.getFleetData() == null ? List.of()
@@ -369,11 +371,55 @@ public class CoopPartnerIntel extends BaseIntelPlugin {
                 info.addSectionHeading("Ships", Alignment.MID, 12f);
                 info.showShips(ships, PAGE_SHIP_ICONS, true, 5f);
             }
+            if (view != null) {
+                renderOfficers(info, status, view.hold());
+            }
             info.addPara("Partner Exchange on your ability bar shows all of "
-                    + CoopExchangeText.possessive(status.name()) + " ships and cargo in the game's own screens."
-                    + " Looking never moves anything.", gray, 5f);
+                    + CoopExchangeText.possessive(status.name()) + " ships and cargo in the game's own screens,"
+                    + " and from the cargo screen you can ask " + CoopExchangeText.partner(status.name())
+                    + " for an item. Looking never moves anything.", gray, 5f);
         } catch (RuntimeException | LinkageError ex) {
             logRenderFailureOnce(ex);
+        }
+    }
+
+    /** How many storage lockers the page draws with icons; the rest get a line each. */
+    static final int PAGE_LOCKER_ICONS = 5;
+    static final int PAGE_LOCKER_ICONS_EACH = 20;
+
+    /**
+     * #84: the partner's storage lockers, from their last picture, beside their fleet cargo. Look
+     * only, as the cargo above: each locker is drawn from a new cargo object attached to nothing.
+     */
+    private void renderStorage(TooltipMakerAPI info, CoopPartnerStatus status, CoopPartnerInventory.Hold hold) {
+        Color gray = Misc.getGrayColor();
+        List<CoopPartnerInventory.Locker> lockers = hold.storage();
+        info.addSectionHeading(CoopRequestText.storageHeading(), Alignment.MID, 12f);
+        info.addPara(CoopRequestText.storageIntro(status.name(), lockers.size()), gray, 5f);
+        for (int i = 0; i < lockers.size(); i++) {
+            CoopPartnerInventory.Locker locker = lockers.get(i);
+            info.addPara(CoopPartnerInventory.lockerLine(locker, CoopPartnerInventoryLive::displayName), 5f);
+            if (i < PAGE_LOCKER_ICONS && !locker.stacks().isEmpty()) {
+                CargoAPI cargo = CoopPartnerInventoryLive.viewCargo(locker.stacks());
+                if (!cargo.isEmpty()) {
+                    info.showCargo(cargo, PAGE_LOCKER_ICONS_EACH, true, 3f);
+                }
+            }
+        }
+    }
+
+    /** #84: the partner's officers with no ship, with level and skills, under the Ships section. */
+    private void renderOfficers(TooltipMakerAPI info, CoopPartnerStatus status, CoopPartnerInventory.Hold hold) {
+        List<CoopPartnerInventory.Officer> officers = hold.officers();
+        info.addPara(CoopRequestText.officersHeading(), Misc.getBasePlayerColor(), 8f);
+        if (officers.isEmpty()) {
+            info.addPara(CoopRequestText.officersNone(status.name()), Misc.getGrayColor(), 3f);
+            return;
+        }
+        float pad = 3f;
+        for (CoopPartnerInventory.Officer officer : officers) {
+            info.addPara(CoopPartnerInventory.officerLine(officer), pad);
+            pad = 1f;
         }
     }
 

@@ -11618,6 +11618,8 @@ public class CoopNetPump implements EveryFrameScript {
     private void receivePartnerInventory(String body) {
         try {
             partnerInventory.receive(body, clockMillis.getAsLong(), sessionState.sessionId());
+            // #84: a new request from the partner, or their answer to one of ours, in the feed.
+            coop.campaign.CoopPartnerInventoryLive.postNotices(partnerInventory.requests().drainNotices());
         } catch (RuntimeException | LinkageError ex) {
             CoopLog.warn(CoopNetPump.class, "Failed to read a coop CARGO_VIEW", ex);
         }

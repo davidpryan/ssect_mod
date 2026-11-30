@@ -216,10 +216,12 @@ hovers over; and a very long conversation shows only its last 80 paragraphs.
 **You can look at your partner's cargo and ships, but not take from them.** The Coop Partner intel
 entry lists their fuel, supplies, crew, marines and cargo space and shows their cargo and ships, and
 Partner Exchange has View partner's ships and View partner's cargo. These are copies: to move
-something, its owner sends it with Partner Exchange. The cargo list is at most a few seconds old
-(the intel entry says how old) and at most 400 stacks long; officers without a ship, and what your
-partner keeps in station storage, are not shown. The host can turn this off with `See your
-partner's cargo and ships` on Coop Options.
+something, its owner sends it with Partner Exchange. You can ask for an item by picking it in your
+partner's cargo screen; your partner chooses to send it or say no, and nothing moves until they do.
+The cargo list is at most a few seconds old (the intel entry says how old) and at most 400 stacks
+long. Their officers without a ship and their station storage show too, as their game last saw
+them (storage up to half a minute old); storage at abandoned stations does not show. The host can
+turn this off with `See your partner's cargo and ships` on Coop Options.
 
 ---
 
