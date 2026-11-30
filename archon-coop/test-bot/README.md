@@ -20,6 +20,7 @@ from this folder as `sh coopbot.sh <command>`.
 | `logs` | Problem lines (desyncs, refusals, coop exceptions) in both logs |
 | `runs` | Lists the recordings each copy has |
 | `collect` | Copies both copies' recordings and logs into one folder, to zip and send back |
+| `review` | Reads the two `coop-mac.sh logs` zips of a two-Mac record-mode session and prints one findings block per open issue (build, matching lines with times, the nearest screenshot on each side). See `../research/PLAYTEST_LOG_REVIEW_CHECKLIST.md` |
 | `drive` | The semi-automated test run through both games' test bridges (`../TEST_RUN.md`). Says `YOUR TURN in the HOST/GUEST window` when only you can act, in the Terminal and in that game's window; both games screenshot their own window at every step; motion bursts record every frame for a few seconds while a fleet flies and in the battle view (`bursts/`, measured for jerkiness); the shared, trade and save steps (`coopbot/campaign.py`) move a little of each shared thing in one game and check the other follows: wallet, story points, experience, Partner Exchange supplies and a ship, a faction standing, bounties and missions, a weapon blueprint, a saved ship design, a custom production order (each undone again, and then both games' shared-faction digests compared), a trade at a market in each game (with the host listening in on the guest's market dialog) and a co-op save; the report folder is zipped at the end |
 | `burst` | One motion burst now, in both games: every frame for 4 s plus 15 pictures a second, saved with its measurements and a playback page. Set up the motion first (fly, follow, battle view), then run it |
 | `bridge` | Sends one test verb to one game's bridge and prints the answer, for looking at a game by hand |
@@ -94,6 +95,18 @@ the lines that fail a row (an order refused, a market owner refused, a fingerpri
 A check that the recording cannot judge says **not seen** (Follow Partner never on, no battle) rather
 than passing.
 
+## 4b. Reviewing a two-Mac record-mode session
+
+`sh coopbot.sh review <mac-A zip> <mac-B zip> [--at 21:40,21:55] [--out FOLDER]` reads both zips
+(either order; the role comes from the logs, since each Mac's zip keeps its own game in `host/`),
+turns each log's launch-relative milliseconds into Mac clock times, lines the guest Mac's clock up
+with the host's at the shared handshake, and prints: the build each side ran, then per issue (#136,
+#132, #139, #141, #142, #140) every line that bears on a suspect with its time and the nearest record
+shot on each side, plus derived checks (lag spikes against the shot and digest timers, Follow Partner
+stops from the state timeline, pauses that held both players). It only reads, and unpacks into a
+temporary folder. What each line means and what goes in each issue comment:
+`../research/PLAYTEST_LOG_REVIEW_CHECKLIST.md`. Never commit the zips or the output.
+
 ## 5. What stays with you
 
 | Plan row | What | How the bot helps |
@@ -141,7 +154,7 @@ than passing.
 
 ## Tests
 
-`python3 -m unittest discover -s tests -t .` runs 131 tests: made-up healthy and broken sessions
+`python3 -m unittest discover -s tests -t .` runs 166 tests: made-up healthy and broken sessions
 (lost purchase, double XP, stuck rules, a guest that falls behind, no allies, stock fit, wrong market
 owner, lost supplies, failed step, early quit, story point counted twice), the checklist with scripted
 answers, the doctor on fake app bundles, the commands end to end, and cases from the first real Mac
@@ -166,3 +179,8 @@ fills, a suggestion that never lands, a copy Stop listening leaves open).
 `tests/test_burst.py` checks the jerk measurements on made-up frames: steady motion, one frame off its
 path, a slow frame at steady speed, a camera that follows, the frame after a picture, clamped frames
 and the timeline's cursor rate.
+`tests/test_review.py` runs `review` on two made-up `coop-mac.sh logs` zips (`tests/playtest_zips.py`,
+no real log): roles from the logs in either order, Mac local time and the guest clock lined up, lag
+spikes after the shots or after the digests, Follow Partner switched off, elsewhere and far, a pause
+that held both, REC1-REC4 with a broken picture, a crash on a bare `Nex_` command, a build stamp from
+a report, rolled logs, entries outside the zip's folder, noted times, and the command end to end.

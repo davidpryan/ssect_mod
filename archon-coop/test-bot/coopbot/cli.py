@@ -9,6 +9,7 @@
   coopbot logs       problem lines in both logs
   coopbot runs       the self-test recordings each copy has
   coopbot collect    copy both copies' recordings and logs into one folder to send back
+  coopbot review     per-issue findings from the two `coop-mac.sh logs` zips of a two-Mac session
 """
 
 import argparse
@@ -19,7 +20,7 @@ import shutil
 import sys
 import time
 
-from coopbot import __version__, analyze, bridge, buildcheck, checklist, doctor, drive, logscan, report, selftest
+from coopbot import __version__, analyze, bridge, buildcheck, checklist, doctor, drive, logscan, report, review, selftest
 from coopbot.util import BotError, say, stamp
 
 RUN_MARKER = " on: writing saves/common/coop_selftest_"
@@ -271,6 +272,21 @@ def cmd_collect(args):
     return 0 if copied else 1
 
 
+def cmd_review(args):
+    try:
+        text, data = review.review(args.zips, at=args.at, zone=args.utc_offset, show=args.show)
+    except (ValueError, OSError) as ex:
+        raise BotError(str(ex))
+    say(text)
+    if args.out:
+        os.makedirs(args.out, exist_ok=True)
+        with open(os.path.join(args.out, "review.txt"), "w", encoding="utf-8") as handle:
+            handle.write(text + "\n")
+        review.write_json(os.path.join(args.out, "review.json"), data)
+        say(f"Wrote review.txt and review.json into {args.out} (keep them out of the checkout: they quote the logs)")
+    return 0 if data["sides"] else 1
+
+
 def _drive_collector(directory, args):
     """For the run's last step: copy both logs next to the report and count each log's problem lines."""
     def collect():
@@ -453,6 +469,16 @@ def parser():
     _add_copies(p)
     p.add_argument("--out", help="folder (default ./coopbot-reports)")
     p.set_defaults(fn=cmd_collect)
+
+    p = sub.add_parser("review", help="per-issue findings from the two coop-mac.sh logs zips (issue #144)")
+    p.add_argument("zips", nargs="+", help="the coop-mac.sh logs zip from each Mac (or the folders they unzip to)")
+    p.add_argument("--at", action="append", help="a time william noted, HH:MM or HH:MM:SS Mac time "
+                   "(repeat, or comma-separate): lines and pictures within 2 minutes of it")
+    p.add_argument("--utc-offset", type=lambda v: int(round(float(v) * 60)), dest="utc_offset",
+                   help="the Macs' zone in hours, e.g. -8 (default: worked out from the zip's file times)")
+    p.add_argument("--show", type=int, default=5, help="matches shown per pattern (default 5, 0 for all)")
+    p.add_argument("--out", help="also write review.txt and review.json into this folder")
+    p.set_defaults(fn=cmd_review)
     return top
 
 

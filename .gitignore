@@ -4,3 +4,5 @@ __pycache__/
 # and the other computer then refuses the connect.
 .DS_Store
 coopbot-reports/
+# Playtest zips and their review output (issue #144): game data, never committed.
+playtest-logs/

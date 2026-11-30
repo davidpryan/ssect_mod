@@ -94,7 +94,9 @@ Quit the game, then:
 
 It zips the log (and older rolled logs), the state timeline, the options and the screenshots (as
 `.jpg` files in `record-shots/`) onto the Desktop and shows the zip in Finder. Send both zips, one
-from each Mac, with your notes and times.
+from each Mac, with your notes and times. The reviewer reads them with
+`sh archon-coop/test-bot/coopbot.sh review <zip A> <zip B> --at <your times>`
+(`archon-coop/research/PLAYTEST_LOG_REVIEW_CHECKLIST.md`).
 
 ## 6. Turning it off
 
