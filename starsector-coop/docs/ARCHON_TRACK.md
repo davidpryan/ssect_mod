@@ -1834,3 +1834,8 @@ Which save to load on a Mac (fork issue #36, `coop-mac.sh saves`). All SV checks
 | --- | --- | --- |
 | SV1 | On a Mac with two co-op campaigns played, run `./archon-coop/mac/coop-mac.sh saves` | the first entry is the newest save of the campaign played last; its character, level and game date match the top matching row in Load Game |
 | SV2 | Host and guest each run it, then load what it names | the session starts with no "saves are from different points" message |
+The credits block on Coop Options with a wallet in debt (fork issue #53). All WD checks are **not run**.
+
+| # | Check | Pass looks like |
+| --- | --- | --- |
+| WD1 | With separate wallets, end a month unable to pay upkeep so the wallet goes negative, then open Coop Options | the credits block shows the negative balance and "Your wallet is in debt; there are no credits to send.", Send is disabled; never "Your wallet could not be read" |
