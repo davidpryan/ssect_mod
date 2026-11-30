@@ -2,6 +2,7 @@ package coop.campaign;
 
 import com.fs.starfarer.api.campaign.BaseCampaignEventListener;
 import com.fs.starfarer.api.campaign.BattleAPI;
+import com.fs.starfarer.api.campaign.CampaignEventListener.FleetDespawnReason;
 import com.fs.starfarer.api.campaign.CampaignFleetAPI;
 import com.fs.starfarer.api.campaign.InteractionDialogAPI;
 import com.fs.starfarer.api.campaign.PlayerMarketTransaction;
@@ -74,6 +75,13 @@ public final class CoopCampaignEventListener extends BaseCampaignEventListener
 
         /** Same, from {@code reportPlayerEngagement}: the engagement ran through to a result. */
         void onPlayerEngagement(boolean playerWon, boolean playerOutBeforeEnd);
+
+        /**
+         * A fleet despawned on this game (#94 reads station fleets destroyed in battle from it).
+         * Default no-op so a test sink need not care.
+         */
+        default void onFleetDespawned(CampaignFleetAPI fleet, FleetDespawnReason reason, Object param) {
+        }
     }
 
     private final Sink sink;
@@ -150,6 +158,14 @@ public final class CoopCampaignEventListener extends BaseCampaignEventListener
             return;
         }
         sink.onPlayerEngagement(result.didPlayerWin(), result.isPlayerOutBeforeEnd());
+    }
+
+    @Override
+    public void reportFleetDespawned(CampaignFleetAPI fleet, FleetDespawnReason reason, Object param) {
+        if (fleet == null || !fleet.isStationMode()) {
+            return;
+        }
+        sink.onFleetDespawned(fleet, reason, param);
     }
 
     // ---- CargoScreenListener (Phase 12d) --------------------------------------------------------
