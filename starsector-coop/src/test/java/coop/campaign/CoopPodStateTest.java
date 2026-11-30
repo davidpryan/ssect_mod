@@ -93,6 +93,25 @@ class CoopPodStateTest {
     }
 
     @Test
+    void aPartialTakeInHyperspaceIsReportedToo() {
+        FakeExploreWorld.Thing pod = world.addCustom(world.hyperspace, "engine-5", Entities.CARGO_PODS);
+        pod.memory.put(CoopWorldEntitySpawn.COOP_ENTITY_TAG, "host-player:p5");
+        Map<String, Float> commodities = new LinkedHashMap<>(Map.of("fuel", 50f));
+        CargoAPI cargo = cargo(commodities);
+        pod.extra = m -> m.getName().equals("getCargo") ? cargo : FakeExploreWorld.NO_ANSWER;
+        world.putPlayerIn(world.hyperspace);
+        RecordingNetService service = new RecordingNetService(CoopConnectionRole.GUEST);
+        CoopCampaignReplicator replicator = new CoopCampaignReplicator(service, activeGuestSession(), clock::get);
+        tick(replicator);
+
+        commodities.put("fuel", 20f);
+        tick(replicator);
+
+        assertEquals(List.of(new CoopPodState(Map.of("COMMODITY:fuel", 20), false, 0).encode()),
+                podStates(service));
+    }
+
+    @Test
     void stabilizingIsCarried() {
         podWith("host-player:p3", Map.of("metals", 10f));
         FakeExploreWorld.Thing pod = world.find(world.system, "engine-1");
