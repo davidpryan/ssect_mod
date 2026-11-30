@@ -224,7 +224,9 @@ while their Fight Alongside is off. Cargo had no live copy anywhere (the guest's
 uses. Since #84 the header is `INV2` (same eight fields) and every line after it starts with a
 tag: `C` a cargo stack, `L|market id|market name|cut` a storage locker followed by its `l` stacks and
 `s|ship (hull)` stored ships, `O|name|level|personality|skills` an officer with no ship (skills are
-one nested field, each `+name` elite or `-name`), and the request lines `R` and `A` below. A line
+one nested field, each `+name` elite or `-name`), `F|supplies a day|fuel a light-year|crew needed|repairing`
+the sender's own fleet logistics (fork #41; the summary then says how many days the supplies and how many
+light-years the fuel last, the crew the fleet needs and `Ships repairing.`), and the request lines `R` and `A` below. A line
 with an unknown tag is skipped; an `INV1` body (bare stack lines) is still read. The hold is read every 5 s; the picture goes out when it changed, every 30 s anyway and at
 once after a session start or resume. Counts are rounded to whole units first, so fuel burning off in
 hyperspace changes the picture only when a whole unit goes. At most 400 stacks go out.
@@ -1250,6 +1252,7 @@ campaign viewport's visible rectangle onto the UI's screen size), which check 68
 | 70 | Intel (E), Coop, **Coop Partner** | the entry reads `Partner: <name>`; selecting it shows the map at their fleet with an arrow from yours, the Where / Doing / Fleet lines and a dated Recent list (jumps, battles, visits) |
 | 71 | Partner jumps into your system, then out; then switch each of the four Partner rows off on Coop Options | feed lines `Coop: <name> arrived in <system>.` and `... left <system>.`; each switch removes its helper within half a second and nothing else changes |
 | PA1 | Partner fights an NPC fleet and wins, then fights another and retreats (fork #5) | the Coop Partner entry's Recent list reads `Won the battle with <enemy>`, then `Disengaged from <enemy>` (or `Lost the battle with <enemy>`), matching the feed banners `Coop: <name> won the battle ...`; no plain `Battle over` while the link stays up |
+| PA2 | Partner docks at one market, undocks, and docks there again twice more (fork #24) | the Coop Partner entry's Recent list shows one `Visited <market> (x3)` line dated at the last visit, and the older lines (jumps, battles) are still there |
 
 The partner's fleet on your map (fork issues #8 and later): what the partner's own game shows on
 their fleet, shown on their mirror too. Compiled and unit-tested against the RC9 game jars; **not
@@ -1802,6 +1805,20 @@ true; F51-1 is the check that settles it.
 | F51-6 | Leave the option off and repeat F51-1 | no `may join` line; the patrol only watches, as before #51 |
 | F51-7 | A hostile host fleet engages the guest (ENGAGE_GUEST handoff) next to a friendly patrol | the patrol joins on the guest's side as in F51-1; a nearby fleet hostile to the player is never opened (no `may join` line for it); with Nexerelin, no `put mirror ... back out` line for the joined patrol |
 | F51-8 | Host saves during F51-3's hold, quits and reloads that save | the patrol moves again after at most one in-game day (`$coopHeldForPartnerBattle` expires) |
+
+Colony growth on both games (fork issue #14, `coop.colony.CoopColonyGrowth`, `COLONY_MGMT` field
+`growth`; always in a session). Compiled and unit-tested against the RC9 game jars; all CG checks are
+**not run**. Temporary growth bonuses on a player colony (vanilla's `AddPopGrowth`: the "lost miners /
+marooned pirates / Luddic heretics rescued" colony reports) are copied to the other game once, and the
+host sends each colony's size and population weight when they change, so the guest's copy grows with
+the host's even with Nexerelin off.
+
+| # | Check | Pass looks like |
+| --- | --- | --- |
+| CG1 | With Nexerelin off, both players in one session with a shared colony; let a month pass | the colony's "total growth" bar reads the same on both games; on a size step both show the new size within a few seconds (guest log `Coop colony <id> size set to the host's N` only when its own growth had not got there first) |
+| CG2 | Guest docks at the colony and gets one of the "rescued" colony reports | the host's log has `Coop colony growth bonus from partner: <market> +N/month for 90 days`; both games' growth tooltips list the bonus once; the guest's log has no such line for it |
+| CG3 | Repeat CG2 with the host docking | the guest's log has the bonus line; both tooltips list it once |
+| CG4 | After CG2, save both, quit, reload and reconnect | the reconnect is accepted (no fingerprint mismatch); the bonus is listed once on each game, not twice |
 Partner left: what the dialog says about saves (fork issue #12). All PL checks are **not run**.
 
 | # | Check | Pass looks like |
@@ -1838,18 +1855,34 @@ unit-tested against the RC9 game jars; not yet run in a game. All PF checks are 
 | # | Check | Pass looks like |
 | --- | --- | --- |
 | PF1 | With `coop.partnerInventory` on, refit a ship's weapons; the partner quits their game, relaunches, loads and rejoins (resume or new session); within 10 s the partner opens Partner Exchange, View partner's ships (fork #4) | the refitted ship shows your weapons, not the stock variant; your log has `Coop FLEET_REFIT sent` within a few seconds of the rejoin, not a minute later |
+| PF2 | With `coop.partnerInventory` on, the host's fleet holds supplies and fuel; the guest opens Intel, Coop, Partner: `<host>` (fork #41) | the Cargo line reads `Fuel <n> of <max> (about <n> light-years), supplies <n> (about <n> days), crew <n> (<n> needed)`, and the days and light-years match what the host's own fleet tooltip (supplies a day, fuel a light-year) gives; after a battle with damaged ships it ends `Ships repairing.` until the host's ships are repaired |
+
 Update check and support link (fork issue #3). All LK checks are **not run**.
 
 | # | Check | Pass looks like |
 | --- | --- | --- |
 | LK1 | Refuse a session on purpose (for example a guest with a different seed), then press `Open support thread` on the dialog | the browser opens `https://github.com/whryan/ssect_mod/issues`; the dialog stays up |
 | LK2 | Windows: open the Coop Launcher while `whryan/ssect_mod` has no release | the install check reads `Update check: unavailable (no release published yet)`, never an upstream `Update available` |
+
+Nexerelin autonomous-colony income split (fork issue #54). All NA checks are **not run**.
+
+| # | Check | Pass looks like |
+| --- | --- | --- |
+| NA1 | Nexerelin on, shared wallet on, one autonomous colony (granted autonomy) and one governed colony; let a month end | both logs `Coop colony income split ... colonies=2`; the wallet rises once by the host's report total (colony net plus the autonomous tax), not by the tax twice |
+| NA2 | Same with the shared wallet off | each player keeps half of the autonomous tax (banner `kept X of Y`) |
 Which save to load on a Mac (fork issue #36, `coop-mac.sh saves`). All SV checks are **not run**.
 
 | # | Check | Pass looks like |
 | --- | --- | --- |
 | SV1 | On a Mac with two co-op campaigns played, run `./archon-coop/mac/coop-mac.sh saves` | the first entry is the newest save of the campaign played last; its character, level and game date match the top matching row in Load Game |
 | SV2 | Host and guest each run it, then load what it names | the session starts with no "saves are from different points" message |
+
+Guest agent salaries with Nexerelin (fork issue #55). All NS checks are **not run**.
+
+| # | Check | Pass looks like |
+| --- | --- | --- |
+| NS1 | Nexerelin on; the guest hires one agent; let a month end | the guest's month-end report lists the agent's salary under Agents; with the shared wallet on, the wallet drops by the host's and the guest's agent salaries once each |
+| NS2 | Load a guest save made before this fix and connect | guest log `Coop guest registered 1 Nexerelin listener(s) again (agent salaries)` once; NS1 passes in that campaign |
 Guest mirror freeze after a held dialog rebuild (fork #50). Compiled and unit-tested against the RC9
 game jars; **not run in a game**.
 
