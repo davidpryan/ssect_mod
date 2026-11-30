@@ -226,11 +226,20 @@ public final class CoopAgentBridge implements EveryFrameScript {
         if (bridge == null) {
             return;
         }
-        bridge.pumpingFromCombat = true;
+        bridge.whilePumpingFromCombat(() -> bridge.advance(amount));
+    }
+
+    /**
+     * Runs one frame step with {@link #pumpingFromCombat} set, so only
+     * {@link CoopBridgeAccess#COMBAT_VERBS} answer. The one place the flag is raised, shared by
+     * {@link #advanceFromCombat} and the test seams so they cannot drift apart.
+     */
+    private void whilePumpingFromCombat(Runnable step) {
+        pumpingFromCombat = true;
         try {
-            bridge.advance(amount);
+            step.run();
         } finally {
-            bridge.pumpingFromCombat = false;
+            pumpingFromCombat = false;
         }
     }
 
@@ -609,14 +618,26 @@ public final class CoopAgentBridge implements EveryFrameScript {
         advance(1f / 60f);
     }
 
-    /** One frame pumped the way a battle pumps it (only the combat verbs answer). */
+    /**
+     * One frame pumped the way a battle pumps it (only the combat verbs answer). Like
+     * {@link #advanceForTesting} this binds the real loopback listener first, and a frame whose bind
+     * fails dispatches nothing; use {@link #dispatchFromCombatForTesting} for socketless sessions.
+     */
     void advanceFromCombatForTesting() {
-        pumpingFromCombat = true;
-        try {
-            advance(1f / 60f);
-        } finally {
-            pumpingFromCombat = false;
-        }
+        whilePumpingFromCombat(this::advanceForTesting);
+    }
+
+    /**
+     * Dispatches the buffered requests of socketless sessions as a battle frame would, without
+     * binding a listener, so the result does not depend on whether this machine lets the test bind
+     * the bridge's port (a sandboxed or already-taken port made the frame dispatch nothing).
+     *
+     * @return how many commands were dispatched
+     */
+    int dispatchFromCombatForTesting() {
+        int[] dispatched = new int[1];
+        whilePumpingFromCombat(() -> dispatched[0] = dispatchBuffered());
+        return dispatched[0];
     }
 
     /**
