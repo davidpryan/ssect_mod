@@ -221,6 +221,24 @@ public final class CoopMissionRules {
         GLOBAL
     }
 
+    /**
+     * Fork issue #112: vanilla global battle listeners that are not intel but carry crisis or deal
+     * logic, and are safe to tell about the partner's battle. Each returns at once unless
+     * {@code battle.isPlayerInvolved()}, then reads only {@code getNonPlayerSideSnapshot()} and the
+     * snapshot losses, which {@code CoopPartnerBattle} provides for the partner's fight. The guest
+     * has no copy of either (the colony crisis and the protection deal are the host's), so the
+     * partner's battle would otherwise count nowhere.
+     * <ul>
+     *   <li>{@code TriTachyonHostileActivityFactor}: destroying Tri-Tachyon commerce raiders and
+     *       traders serving a Tri-Tachyon colony adds progress toward ending the commerce raiding.</li>
+     *   <li>{@code HA_CMD$StationKingScript}: attacking the fleets of a pirate base the faction pays
+     *       for protection ends the deal (with a null dialog it only skips the text panel).</li>
+     * </ul>
+     */
+    public static final Set<String> GLOBAL_NON_INTEL_TOLD = Set.of(
+            "com.fs.starfarer.api.impl.campaign.intel.events.TriTachyonHostileActivityFactor",
+            "com.fs.starfarer.api.impl.campaign.rulecmd.HA_CMD$StationKingScript");
+
     /** Nexerelin's story-point milestones; see {@link #notifies}. */
     public static final String NEX_MILESTONES = "exerelin.campaign.intel.MilestoneTracker";
 
@@ -235,7 +253,8 @@ public final class CoopMissionRules {
      * Nexerelin's milestone tracker ({@link #NEX_MILESTONES}): it is an intel that awards story
      * points for "first battle", "first capital kill" and the like, the partner's own tracker already
      * awards them for the partner's battle, and story points are shared, so the host's copy hearing
-     * the same battle would pay the same milestone twice.
+     * the same battle would pay the same milestone twice. A short list of vanilla global listeners
+     * that are not intel is told as well ({@link #GLOBAL_NON_INTEL_TOLD}, fork issue #112).
      */
     public static boolean notifies(ListenerScope scope, String className, boolean isIntel,
                                    boolean fleetMissionImportant) {
@@ -249,6 +268,9 @@ public final class CoopMissionRules {
             return false;
         }
         if (isIntel) {
+            return true;
+        }
+        if (scope == ListenerScope.GLOBAL && GLOBAL_NON_INTEL_TOLD.contains(name)) {
             return true;
         }
         return scope == ListenerScope.ON_FLEET && fleetMissionImportant;

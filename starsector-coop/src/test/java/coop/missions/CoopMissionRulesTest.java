@@ -186,6 +186,36 @@ class CoopMissionRulesTest {
     }
 
     @Test
+    void theVanillaCrisisAndDealListenersHearThePartnersBattle() {
+        CoopMissionRules.ListenerScope fleet = CoopMissionRules.ListenerScope.ON_FLEET;
+        CoopMissionRules.ListenerScope global = CoopMissionRules.ListenerScope.GLOBAL;
+        String tt = "com.fs.starfarer.api.impl.campaign.intel.events.TriTachyonHostileActivityFactor";
+        String king = "com.fs.starfarer.api.impl.campaign.rulecmd.HA_CMD$StationKingScript";
+        assertTrue(CoopMissionRules.notifies(global, tt, false, false),
+                "fork issue #112: Tri-Tachyon raider and trader kills count toward the counter-raid");
+        assertTrue(CoopMissionRules.notifies(global, king, false, false),
+                "fork issue #112: attacking a protected pirate base's fleets ends the deal");
+        assertFalse(CoopMissionRules.notifies(fleet, tt, false, false),
+                "the list is for the global listeners; on a fleet the usual rule stands");
+        assertFalse(CoopMissionRules.notifies(global,
+                "com.fs.starfarer.api.impl.campaign.intel.events.PerseanLeagueHostileActivityFactor", false, false),
+                "other non-intel globals still are not told");
+        assertFalse(CoopMissionRules.notifies(global, "some.mod.TriTachyonHostileActivityFactor", false, false),
+                "the full class name, not the simple one");
+    }
+
+    @Test
+    void theAllowListNamesRealRc9Classes() throws Exception {
+        for (String name : CoopMissionRules.GLOBAL_NON_INTEL_TOLD) {
+            Class<?> type = Class.forName(name, false, getClass().getClassLoader());
+            assertTrue(com.fs.starfarer.api.campaign.listeners.FleetEventListener.class.isAssignableFrom(type),
+                    name + " is a fleet event listener");
+            assertFalse(com.fs.starfarer.api.campaign.comm.IntelInfoPlugin.class.isAssignableFrom(type),
+                    name + " is not intel (intel is told anyway)");
+        }
+    }
+
+    @Test
     void onlyARealDefeatTriggerLocksAFleet() {
         assertFalse(CoopMissionRules.storyLocked(null));
         assertFalse(CoopMissionRules.storyLocked(List.of()));
