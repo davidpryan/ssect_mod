@@ -277,6 +277,13 @@ class CoopStoryOutcomeSyncTest {
         pair.hostMemory.put(Scope.PLAYER, "$kantaProtection", false, 0f);
         pair.guestMemory.put(Scope.PLAYER, "$kantaProtection", false, 0f);
         pair.run(3);
+        // The guest gains and loses it once while connected, so its ledger's last word on the key
+        // is its own change and the host's baseline below is not absorbed there.
+        pair.guestMemory.put(Scope.PLAYER, "$kantaProtection", true, 0f);
+        pair.run(3);
+        pair.guestMemory.put(Scope.PLAYER, "$kantaProtection", false, 0f);
+        pair.run(3);
+        assertEquals(false, pair.hostMemory.get(Scope.PLAYER, "$kantaProtection"));
 
         pair.guestMemory.put(Scope.PLAYER, "$kantaProtection", true, 0f);
         pair.now += 10 * STEP;
