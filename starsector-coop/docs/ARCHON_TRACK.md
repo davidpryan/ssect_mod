@@ -228,7 +228,7 @@ one nested field, each `+name` elite or `-name`), `F|supplies a day|fuel a light
 the sender's own fleet logistics (fork #41; the summary then says how many days the supplies and how many
 light-years the fuel last, the crew the fleet needs and `Ships repairing.`), and the request lines `R` and `A` below. A line
 with an unknown tag is skipped; an `INV1` body (bare stack lines) is still read. The hold is read every 5 s; the picture goes out when it changed, every 30 s anyway and at
-once after a session start or resume. Counts are rounded to whole units first, so fuel burning off in
+once after a session start or resume, a request, a withdrawal, an answer, or a gift leaving or landing (fork #75). Counts are rounded to whole units first, so fuel burning off in
 hyperspace changes the picture only when a whole unit goes. At most 400 stacks go out.
 
 `CARGO_VIEW` is coalesced whole state, kept across the drop edge, not reliable (its producer resends
@@ -1841,6 +1841,7 @@ unit-tested against the RC9 game jars; not yet run in a game. All PF checks are 
 | --- | --- | --- |
 | PF1 | With `coop.partnerInventory` on, refit a ship's weapons; the partner quits their game, relaunches, loads and rejoins (resume or new session); within 10 s the partner opens Partner Exchange, View partner's ships (fork #4) | the refitted ship shows your weapons, not the stock variant; your log has `Coop FLEET_REFIT sent` within a few seconds of the rejoin, not a minute later |
 | PF2 | With `coop.partnerInventory` on, the host's fleet holds supplies and fuel; the guest opens Intel, Coop, Partner: `<host>` (fork #41) | the Cargo line reads `Fuel <n> of <max> (about <n> light-years), supplies <n> (about <n> days), crew <n> (<n> needed)`, and the days and light-years match what the host's own fleet tooltip (supplies a day, fuel a light-year) gives; after a battle with damaged ships it ends `Ships repairing.` until the host's ships are repaired |
+| PF3 | With `coop.partnerInventory` on, the guest picks 50 fuel in `View <host>'s cargo` and presses `Ask for these`; the host answers it in Partner Exchange; then the host sends the guest 100 supplies (fork #75) | the host's feed line about the request appears within about a second of the click, not up to 5 s later; the guest's answer line likewise; right after the gift the guest's Coop Partner entry shows the host's supplies 100 lower with `Updated just now` |
 
 Update check and support link (fork issue #3). All LK checks are **not run**.
 

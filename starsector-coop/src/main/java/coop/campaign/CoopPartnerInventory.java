@@ -393,6 +393,7 @@ public final class CoopPartnerInventory {
     private String sessionId;
     private boolean rearmed = true;
     private int sentCount;
+    private int requestChangesPolled;
     private volatile Received received;
     private final CoopPartnerRequests requests = new CoopPartnerRequests();
 
@@ -432,6 +433,17 @@ public final class CoopPartnerInventory {
         return inventory != null && inventory.ruleOn();
     }
 
+    /**
+     * The live instance's next tick reads the hold without waiting out {@link #POLL_MILLIS}, and
+     * sends it if it changed: a gift just left or landed (fork #75). Never fails.
+     */
+    public static void refreshSoon() {
+        CoopPartnerInventory inventory = active;
+        if (inventory != null) {
+            inventory.lastPollAt = Long.MIN_VALUE;
+        }
+    }
+
     /** The next poll sends the whole picture whatever it holds: a session started or resumed. */
     public void rearm() {
         rearmed = true;
@@ -458,9 +470,12 @@ public final class CoopPartnerInventory {
             lastSentBody = null;
             rearm();
         }
-        if (lastPollAt != Long.MIN_VALUE && nowMillis - lastPollAt < POLL_MILLIS) {
+        // A request, a withdrawal or an answer goes out at once rather than with the next poll (fork #75).
+        boolean requestsMoved = requests.changeCount() != requestChangesPolled;
+        if (!requestsMoved && lastPollAt != Long.MIN_VALUE && nowMillis - lastPollAt < POLL_MILLIS) {
             return null;
         }
+        requestChangesPolled = requests.changeCount();
         lastPollAt = nowMillis;
         if (!engine.ruleOn()) {
             // Off: send nothing, and owe the partner a fresh picture the moment it comes back on.
