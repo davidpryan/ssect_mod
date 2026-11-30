@@ -10,42 +10,63 @@
       "key": "built",
       "icon": "✓",
       "label": "Built",
-      "note": "RC9 Archon features are built; in-game acceptance remains tracked in #52."
+      "note": "Every Archon feature on main is built and unit-tested; its in-game checks are issues under #52."
     },
     {
       "key": "partial",
       "icon": "◐",
       "label": "In progress",
-      "note": "Combat reconnect is implemented; current-build live acceptance remains open in #130."
+      "note": "P26 ambient hyperspace is the one partial phase; its native visual checks stay open."
     },
     {
       "key": "next",
       "icon": "▶",
       "label": "Next up",
-      "note": "Run the owed Simulator and combat reconnect checks on matching current builds."
+      "note": "Run #52's live checks on a freshly installed current build."
     },
     {
       "key": "queued",
       "icon": "◆",
       "label": "Queued for V1",
-      "note": "Open follow-ups and owner decisions are tracked in GitHub issues."
+      "note": "Follow-ups and owner decisions are GitHub issues, not roadmap rows."
     },
     {
       "key": "postv1",
       "icon": "◌",
       "label": "Post-V1",
-      "note": "Remaining features and native visual checks stay open until evidence is recorded."
+      "note": "Post-V1 phases stay unbuilt until an issue picks them up."
     }
   ],
-  "hereHead": "You are here: RC9 Archon build; current-build live checks remain.",
-  "here": "<b>Archon targets Starsector 0.98.5a-RC9.</b> Shared campaign features are built, with live acceptance tracked in #52. Simulator keepalive and combat reconnect are implemented in the #99/#119 branch; checks SIM1–SIM4 and CR-B1–CR-B2 remain unrun in #130. Mac unit-suite failures are tracked in #128.",
+  "hereHead": "You are here: 0.2.2 on RC9, Archon track on main; live checks owed.",
+  "here": "<b>Everything on main targets Starsector 0.98.5a-RC9 and passes its unit tests; almost none of it has run in a two-player game.</b> Next: install a current build on both games and run the live checks under #52 with the Mac test guides, combat reconnect (#130) and abandoned-station storage (#129) first. Then the expanded test runner (#59) and crash recovery (#107).",
   "attention": [
     {
       "sev": "scope",
       "sevLabel": "Combat reconnect",
       "head": "Verify Simulator keepalive and mid-battle resume",
-      "state": "compiled and regression-tested; not run in game",
-      "body": "Run SIM1–SIM4 and CR-B1–CR-B2 in #130. Pass: either Simulator stays connected, a twenty-second link outage resumes the same session during combat, and queued campaign actions apply once after combat. The handoff is archon-coop/RECONNECT_HANDOFF.md; existing Mac suite failures are #128."
+      "state": "merged on main; never run in a game",
+      "body": "Run SIM1–SIM4 and CR-B1–CR-B2 in <a href=\"https://github.com/whryan/ssect_mod/issues/130\">#130</a>. Pass: the refit Simulator keeps the link, a twenty-second outage mid-battle resumes the same session, and campaign actions queued during combat apply once afterwards."
+    },
+    {
+      "sev": "scope",
+      "sevLabel": "Archon track",
+      "head": "Live-check the partner's cargo and ships view",
+      "state": "built and unit-tested; never run in a game",
+      "body": "Open the Coop Partner intel entry and Partner Exchange's two View options on each game, then buy 100 supplies on one. Pass: the other game shows the same cargo and ships within about 10 s, nothing can be taken from the look-only cargo screen, and the view returns within 5 s of a resume. Steps: INV1 to INV8 in <a href=\"https://github.com/whryan/ssect_mod/issues/56\">#56</a>."
+    },
+    {
+      "sev": "scope",
+      "sevLabel": "Archon track",
+      "head": "Live-check battle silence, fast-forward restore and pilot drop",
+      "state": "built and unit-tested; never run in a game",
+      "body": "Minimize the fighting game for two minutes; load another save after a session with a changed fast-forward speed; cut the Wi-Fi of a partner flying a ship. Pass: the waiting map stays held, the player's own speed returns, and the battle pauses once with a lost-connection line. Steps: OC1 to OC6 in <a href=\"https://github.com/whryan/ssect_mod/issues/55\">#55</a>."
+    },
+    {
+      "sev": "scope",
+      "sevLabel": "guest gaps",
+      "head": "Live-check abandoned-station storage",
+      "state": "merged on main; never run in a game",
+      "body": "Deposit supplies at Corvus's abandoned station on the guest, take some on the host, then repeat across a link resume and at the other abandoned stations. Pass: each action changes the host's stock once and both games agree on the next dock. Back up guest saves first. Steps: AS1 to AS7 in <a href=\"https://github.com/whryan/ssect_mod/issues/129\">#129</a>."
     },
     {
       "sev": "scope",
@@ -59,42 +80,42 @@
       "sevLabel": "Archon track",
       "head": "Live-check shared docks and the waiting player's screens",
       "state": "built and unit-tested; never run in a game",
-      "body": "Dock one player, then press Teleport to Partner on the other, in the same system and from another. Pass: both share the dialog, the shop serves one at a time, the joiner flies normally after leaving, and the waiting player's own screens open while map clicks stay held. Steps: <code>ARCHON_TRACK.md</code> checks 72 to 80."
+      "body": "Dock one player, then press Teleport to Partner on the other, in the same system and from another. Pass: both share the dialog, the shop serves one at a time, the joiner flies normally after leaving, and the waiting player's own screens open while map clicks stay held. Steps: 72 to 80 in <a href=\"https://github.com/whryan/ssect_mod/issues/66\">#66</a>."
     },
     {
       "sev": "scope",
       "sevLabel": "Archon track",
       "head": "Live-check Listen in on partner conversations",
       "state": "built and unit-tested; never run in a game",
-      "body": "One player talks at a market, bar or fleet; the other presses L. Pass: the copy shows the same text, portrait and options, the partner's pick flashes and moves on, a suggestion flashes on the talker's screen, and the copy closes on the end, a battle or Stop listening. Steps: <code>ARCHON_TRACK.md</code> checks LI1 to LI14."
+      "body": "One player talks at a market, bar or fleet; the other presses L. Pass: the copy shows the same text, portrait and options, the partner's pick flashes and moves on, a suggestion flashes on the talker's screen, and the copy closes on the end, a battle or Stop listening. Steps: LI1 to LI14 in <a href=\"https://github.com/whryan/ssect_mod/issues/61\">#61</a>."
     },
     {
       "sev": "scope",
       "sevLabel": "Archon track",
       "head": "Live-check Nexerelin with two players",
       "state": "built and unit-tested; never run in a game",
-      "body": "Start a new co-op game on each computer with Nexerelin's screens and connect. On the guest, form an alliance, accept a commission, request a fleet and have an agent sabotage a market. Pass: a refused connect names the differing settings, and each guest action happens once, on both games. Steps: <code>ARCHON_TRACK.md</code> checks NX1 to NX15."
+      "body": "Start a new co-op game on each computer with Nexerelin's screens and connect. On the guest, form an alliance, accept a commission, request a fleet and have an agent sabotage a market. Pass: a refused connect names the differing settings, and each guest action happens once, on both games. Steps: NX1 to NX15 in <a href=\"https://github.com/whryan/ssect_mod/issues/58\">#58</a>."
     },
     {
       "sev": "scope",
       "sevLabel": "Archon track",
       "head": "Live-check the weak-spot fixes",
       "state": "built and unit-tested; never run in a game",
-      "body": "Hold Shift on each game, then tap it with the toggle setting on. Pass: both speed up and stop together. Send the guest alone into a Remnant system. Pass: its patrols meet the guest. Let a war, Pather cells and an incident happen. Pass: the guest's intel, stability and disruption match the host's. Steps: <code>ARCHON_TRACK.md</code> checks WS1 to WS13."
+      "body": "Hold Shift on each game, then tap it with the toggle setting on. Pass: both speed up and stop together. Send the guest alone into a Remnant system. Pass: its patrols meet the guest. Let a war, Pather cells and an incident happen. Pass: the guest's intel, stability and disruption match the host's. Steps: WS1 to WS13 in <a href=\"https://github.com/whryan/ssect_mod/issues/54\">#54</a>."
     },
     {
       "sev": "scope",
       "sevLabel": "Archon track",
       "head": "Live-check salvage sites and fleet talks on the guest",
       "state": "built and unit-tested; never run in a game",
-      "body": "Beat a site's guardians or repair the hypershunt on one game, then open it on the other. Pass: no guardians and no second repair. Have the guest talk to a ship in distress, a distress-call responder and a scavenger. Pass: the same offers as the host gets, and the host's ship stops asking. Steps: <code>ARCHON_TRACK.md</code> checks GS1 to GS7."
+      "body": "Beat a site's guardians or repair the hypershunt on one game, then open it on the other. Pass: no guardians and no second repair. Have the guest talk to a ship in distress, a distress-call responder and a scavenger. Pass: the same offers as the host gets, and the host's ship stops asking. Steps: GS1 to GS7 in <a href=\"https://github.com/whryan/ssect_mod/issues/96\">#96</a>."
     },
     {
       "sev": "scope",
       "sevLabel": "Archon track",
       "head": "Live-check hidden bases and guest support fleets",
       "state": "built and unit-tested; never run in a game",
-      "body": "Open a pirate or Pather base's system on both games. Pass: same spot, same name. The guest calls a resupply fleet and a task force. Pass: one fleet on the host, shown on both intel screens, that follows, resupplies and takes orders from either player. Steps: <code>ARCHON_TRACK.md</code> checks HB1 to HB4 and SF1 to SF11."
+      "body": "Open a pirate or Pather base's system on both games. Pass: same spot, same name. The guest calls a resupply fleet and a task force. Pass: one fleet on the host, shown on both intel screens, that follows, resupplies and takes orders from either player. Steps: HB1 to HB4 and SF1 to SF11 in <a href=\"https://github.com/whryan/ssect_mod/issues/100\">#100</a>."
     },
     {
       "sev": "scope",
@@ -134,7 +155,7 @@
     {
       "sev": "risk",
       "sevLabel": "maintenance",
-      "head": "Vanilla classpath forks are pinned to 0.98.5a-RC5",
+      "head": "Vanilla classpath forks are pinned to 0.98.5a-RC9",
       "state": "guarded, re-fork on game update",
       "body": "On an engine update, re-extract every fork and reapply its <code>COOP FORK</code> hunks, then update the pinned version. Pass: version guards, fork-marker checks and native-hook smoke tests succeed on the updated engine. Follow <code>starsector-runtime-limitations.md</code>, Classpath forks; current fork scope is listed in the codebase map."
     },
@@ -143,7 +164,7 @@
       "sevLabel": "saves and drift",
       "head": "Live-check save pairing and the state check",
       "state": "built and unit-tested; never run in a game",
-      "body": "Resume once from the newest co-op pair, once with the guest one save behind. Pass: the first is silent and the second tells both players which save is older and which to load. Then play twenty minutes together. Pass: no <code>still differing</code> or <code>left alone</code> line in either log. Steps: <code>ARCHON_TRACK.md</code> checks 81 to 84 and SD1 to SD3."
+      "body": "Resume once from the newest co-op pair, once with the guest one save behind. Pass: the first is silent and the second tells both players which save is older and which to load. Then play twenty minutes together. Pass: no <code>still differing</code> or <code>left alone</code> line in either log. Steps: 81 to 84 and SD1 to SD3 in <a href=\"https://github.com/whryan/ssect_mod/issues/64\">#64</a>."
     }
   ],
   "phases": [
@@ -832,8 +853,8 @@
       "title": "Bounties for the Guest",
       "theme": "campaign",
       "track": "post-v1",
-      "status": "not-built",
-      "summary": "Replicates the host's person and system bounties to the guest as coop intel and pays the guest from its reconciled battle result, before the reconciler's despawn ends the vanilla intel as collected by someone else.",
+      "status": "built",
+      "summary": "Shows the host's person bounties to the guest as coop intel and pays a partner's kill on the host before the battle result's reconcile, behind host policy coop.guestQuests.",
       "introduces": [
         "CoopBountyAuthority + BOUNTY_SET",
         "CoopPersonBountyIntel / CoopSystemBountyIntel on the guest",
@@ -842,12 +863,8 @@
         "SystemBountyManager suppressed on the guest"
       ],
       "residue": [
-        "suppression + local system-bounty cleanup",
-        "host capture + guest intel + bridge bounty table + smoke",
-        "pre-reconcile payout + CREDITS_GRANT + resend-safety smoke",
-        "system bounty per-FP payout + smoke",
-        "docs: retire the no-person-bounties entries",
-        "commit"
+        "system bounties and the guest SystemBountyManager suppression",
+        "live checks in #76"
       ],
       "note": "Specced 2026-09-05 from the post-release limitations review: the guest has no person bounties (manager suppressed) and, undocumented until then, runs its own divergent SystemBountyManager. Engine facts: PersonBountyIntel pays only on local player involvement and its despawn listener ends the intel as END_OTHER, which the reconciler's vanilla despawn would trigger first, so the payout is decided before the reconciler runs and result is set through MethodHandles. Post-V1, order not yet decided by the user; full payout to the killer recommended (no split, matching Phase 33)."
     },

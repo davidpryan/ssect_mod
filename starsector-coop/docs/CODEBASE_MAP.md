@@ -1,13 +1,15 @@
 # Codebase Map
 
-Orientation map for the Starsector co-op mod. Last checked against the tree on 2026-11-29, including #111 entity-attached market lookup (0.2.2 RC9 port plus the Archon-track branch, through `archon/shared-bounties`, Follow Partner smoothing, the usability pass, Teleport to Partner, remote pilot, the battle view, the battle stream, the view-lag pass, the background-run fix, the test bridge's token, allow-list and drive verbs, the test run's notices, moveaway, one-time unpause and in-game screenshots, its motion bursts, its campaign checks' dock and trade verbs, two players at one station with Join partner at station, and shared knowledge over `KNOWLEDGE_SET`, and its campaign checks' dock and trade verbs, and the save pairing check plus the periodic state check, and the shared faction: blueprints, saved designs, custom production and administrators, and shared missions with the `missions` and `missionseed` verbs, and Listen in on the partner's conversations, and the state check over shared knowledge, the faction share and shared missions, and the guest's read-only colony crisis meter, and the Nexerelin two-player pass: the guest's commission, every Nexerelin action from either player (carried out on the host's game over `COLONY_MGMT` field `nex`, with the `CoopNexAction` rules command) and the Nexerelin new-game record, and the weak-spot pass: the `SeededFleetManager` presence fork, either player's fast-forward key in tap or hold, and the host's NPC war entries and Luddic Path cells, their incidents included, on the guest, and the shared `settings.json` rules in the handshake, and the guest-gaps pass: salvage sites' beaten guardians and repairs on `SITE_STATE`, and NPC fleet conversations on the guest through `CoopFleetTalk`, and the other-co-op-mods follow-ups: hidden bases under the host's name and orbit through `CoopBasePlace`, and support fleets for both players over `COLONY_MGMT` field `sfleet`).
+Orientation map for the Starsector co-op mod. Last checked against `main` at `903047d` on 2026-11-29:
+version 0.2.2 for 0.98.5a-RC9 with the Archon track, through PR #137 (the `CoopNexAction nex`
+rules rows).
 
 P26 remains PARTIAL. M1/M2, shared wrecks and M3 are accepted within their recorded scope. M4/M5 have bounded MCP execution, lifecycle and travel evidence; native visual acceptance remains open. Guest-proximity encounter triggering remains unbuilt. Decisions and deferred gates live in [the plan](COOP_MP_IMPLEMENTATION_PLAN_V1.md#phase-26-hyperspace-ambient-world-replication-post-v1--slipstreams--abyssal-encounters); dated M3, M4 and M4/M5 acceptance reports retain the run history.
 
 ## Stack
 
 - Java 17 toolchain (`build.gradle`: `JavaLanguageVersion.of(17)`), Gradle wrapper (`gradlew`)
-- Compiles against Starsector 0.98.5a-RC5's `starsector-core` jars, including `starfarer.api.jar`,
+- Compiles against Starsector 0.98.5a-RC9's `starsector-core` jars (`mod_info.json` `gameVersion`), including `starfarer.api.jar`,
   `xstream-1.4.10.jar`, `log4j-1.2.9.jar`, `json.jar`, `lwjgl.jar` and `lwjgl_util.jar`.
   Set `-PstarsectorCore` or `STARSECTOR_CORE` when `../../starsector-core` points at another install.
 - Three jars out of one build: `jars/coop.jar` (mod classloader), `jars/coop-forks.jar` (system
@@ -26,7 +28,7 @@ P26 remains PARTIAL. M1/M2, shared wrecks and M3 are accepted within their recor
 
 ```text
 K:\Starsector\mods\coop
-|-- src/main/java/coop/   the mod: 28 packages + CoopModPlugin
+|-- src/main/java/coop/   the mod: 29 packages + CoopModPlugin
 |-- src/launcher/java/    coop.launcher, the FlatLaf desktop launcher (no Starsector API on its classpath)
 |-- src/test/java/coop/   JUnit 5 suite, mirrors the main packages + coop/launcher + coop/testing
 |-- forks/                pinned vanilla classpath-shadow copies -> coop-forks.jar
@@ -63,22 +65,29 @@ Startup and load:
 CoopModPlugin.onApplicationLoad()
   -> publishLauncherProperties()     coop_options.json.data -D-only keys -> System properties
   -> publishStormRole()              resolved role -> system-loader bridge, before native readResolve
+  -> keepCoopLaunchRunningInBackground()   CoopBackgroundRun, so an unfocused game keeps pumping
   -> checkGameVersion()              CoopGameVersionCheck
+  -> warnAboutTestTools()            CoopTestTools: every test-only -D flag in force, logged
   -> publishSeedForTheForks()        when -Dcoop.newGameSeed is set; rebinds CoopRandom
 
 CoopModPlugin.onGameLoad(newGame)
   -> beginGameSession()              clear old handlers; retain/reassert launch storm role
   -> CoopSaveCheckpoint.notifySessionEnding() + sendSessionLeaveInline() + netService.shutdown()
-  -> tearDownPreviousPump(), CoopGuestSnapshotStore/CoopSessionStatsStore/CoopLocations clear
-  -> ensureAllyAbility(sector)       Phase 33: grants coop_ally + a bar slot, idempotent
+  -> tearDownPreviousPump()          port mapper, leave watchdog, restoreFastForwardDefaults()
+  -> CoopGuestSnapshotStore/CoopSessionStatsStore clear, CoopLocations/CoopGuestMirrorHandle reset
+  -> ensureAllyAbility + ensureCoopAbility   coop_ally, Follow, Exchange, Teleport; idempotent
+  -> CoopSessionTips.install()
   -> new CoopNetService()
-  -> CoopMirrorOrphanSweeper.sweep()
+  -> CoopMirrorOrphanSweeper.sweep(), prepareAmbientWorld()
   -> CoopSystemDriveFrameHook.install()
   -> CoopNetPumpInstaller.install(sector, netService)    the per-frame pump
-  -> CoopLinkHud.install()
-  -> CoopSessionIntel / CoopSessionStatsIntel / CoopOptionsPage .ensureRegistered()
+  -> CoopLinkHud / CoopPartnerWatch / CoopPartnerArrow .install()
+  -> CoopSessionIntel / CoopSessionStatsIntel / CoopOptionsPage / CoopPartnerIntel .ensureRegistered()
   -> CoopAgentBridge.install()       dormant without -Dcoop.debug.bridge=<port>
+  -> CoopTestHelpQuiet.onLoad()      help popups off only while the test bridge is installed
   -> CoopSelfTest.install()          dormant without -Dcoop.selftest=record|script
+  -> CoopRecordMode.onGameLoad()     dormant without -Dcoop.record=1
+  -> JointViewCheck.onGameLoad()     dormant without -Dcoop.viewcheck=1
   -> CoopSeedSync.storeCurrentSectorFingerprint()
   -> installExpectedCampaignNotice()
 ```
@@ -107,23 +116,32 @@ section):
 service.beginFrame() -> CoopDebug.pollFrame / CoopWiretap.pollFrame -> streamClock.advance
   -> linkQuality.noteFrame -> maybeRefuseForGameVersion -> start-from-properties / memory-flags
   -> service.flushOutbound -> resendSnapshotsDroppedByQueueOverflow -> detectPeerDisconnect
-  -> tickReconnect -> tickPortMapper -> syncGuestInputBlocker
+  -> syncLinkSupervisionArming -> tickReconnect -> tickPortMapper -> syncGuestInputBlocker
   -> maybeSendSessionResumeRequest / maybeSendLobbyHello
   -> drainInbound -> flushReliableAcks -> drainDelayedGuestMessages
   -> assertMirrorEngagementShields -> maybeSendHandshakeManifest -> maybeSendSeedLockRequest
-  -> tickDesyncDialog -> tickLobby -> tickMarkDialog -> jointMap.tick -> tickSessionStats -> tickOptionsPolicy
+  -> tickDesyncDialog -> tickLobby -> tickMarkDialog -> joinBattle.tick -> jointMap.tick -> tickConvo
+  -> tickSessionStats -> tickOptionsPolicy
   -> maybeHoldPausedUntilSessionReady -> tickBattleBridge -> tickAllyBattle -> syncSharedPause
-  -> syncFastForwardLock
-  -> maybeApplyTimeSnapshot -> tickClockReconciler -> maybeSendTimeSnapshot
+  -> maybeSendOptionsApplied -> syncFastForwardLock -> tickFastForwardKeys
+  -> maybeApplyTimeSnapshot -> tickClockReconciler -> tickSlipstreamFadeControl -> maybeSendTimeSnapshot
   -> syncFleetMirror -> drainFleetDatagrams -> advanceMirrorMotion -> maybeSendFleetSnapshot
   -> tickRespawnNotifier -> maybeSendGuestSnapshot -> tickSaveCheckpoint
   -> tickSessionLeaveWatchdog -> tickNetFault
   -> syncEncounterReplication -> syncSlipstreamReplication -> syncNpcReplication -> syncWreckReplication
   -> syncLightReplication -> syncStormReplication
-  -> tickNpcThreatWatcher -> syncBaseReplication -> syncBarGeneration
-  -> syncInteractionGate -> syncCampaignReplicator -> campaignReplicator.tick*(...)
+  -> tickNpcThreatWatcher -> tickNexCompat -> tickGuestQuestFleets -> syncBaseReplication -> syncBarGeneration
+  -> syncInteractionGate -> syncCampaignReplicator
+  -> campaignReplicator.tickWorldDeltas ... tickSharedBounties -> tickSharedKnowledge -> tickPartnerInventory
+     -> campaignReplicator.tickSharedMissions -> campaignReplicator.tickMarketSyncGate
   -> maybeSendPing -> tickLinkSupervision -> service.flushOutbound -> tickTerminalStop
 ```
+
+During a battle the campaign frame does not run. `CoopBattleBridge.onCombatFrame` calls
+`CoopNetPump.drainJointOrdersMidCombat` (and, in a refit Simulator battle, which never enters the
+battle lifecycle, `pumpSimulatorNetwork`); both go through `pumpCombatNetwork`, which handles orders
+and connection control (including a session resume) at once and parks campaign messages in
+`deferredInbound` for `drainInbound` after the battle.
 
 Guest-side counterpart to host authority:
 
@@ -155,7 +173,7 @@ toggle too).
   and the Phase 20.4 abuse limits.
 - `CoopNetPump` - the `EveryFrameScript` that drives everything: ~9.5k lines, the frame order above.
 - `CoopNetPumpInstaller` - installs it as a transient script.
-- `CoopMessages` - the `Type` enum (108 constants), the envelope codec, datagram header parse,
+- `CoopMessages` - the `Type` enum (111 constants), the envelope codec, datagram header parse,
   `isReliableOneShot`, `wireToken`, `MAX_DATAGRAM_CHUNKS`.
 - `CoopPeerLink` - everything known about one peer: TCP channel, half-written frame, inbound
   assembly, validated send address, watermarks.
@@ -393,6 +411,8 @@ Owns: every wire type, since the enum lives here.
     With the test bridge on and the partner on this computer (`JointHooks.partnerSameComputer`, read
     once per battle) it also writes `coop.remotePilot.testAiWhenAway`, so in a test run the fork's AI
     flies a ship whose remote pilot sent nothing for 3 s (never in a normal game).
+    `JointPilotDropWatch` (in `JointCommandCombatPlugin`) pauses the battle once when a partner
+    flying a ship has sent nothing over TCP for 6 s, says so, and posts a line when they are back.
   - the battle view: `JointViewCapture` on the fighting machine reads the engine into a
     `JointViewFrame` (`JOINT_VIEW`, about 20 Hz while `JointViewWatch` says the partner is looking;
     `JointViewDefSchedule` decides which sprite definitions ride along); on the partner's machine
@@ -464,7 +484,8 @@ Owns: every wire type, since the enum lives here.
   core, owned and ticked by `CoopCampaignReplicator.tickNexActions`) carries every other Nexerelin
   action from the guest to the host's game: the guest-only rows in section (6) of
   `data/campaign/rules.csv` call the rules command `CoopNexAction` (the one class outside `coop.*`,
-  in `com.fs.starfarer.api.impl.campaign.rulecmd`, where the engine looks), which
+  in `com.fs.starfarer.api.impl.campaign.rulecmd`, where the engine looks; Nexerelin's own commands
+  are called through `CoopNexAction nex <Name>` so the rows load without Nexerelin), which
   `CoopNexDialogRequests` turns into a `CoopNexActionRecord`; it rides `COLONY_MGMT` under a `nex`
   field. `CoopNexHostLive` carries it out once with Nexerelin's own calls and answers;
   `CoopNexLive` is the guest side (feed line, cost, applying the host's `CoopNexState`: alliances,
@@ -495,10 +516,14 @@ Owns: every wire type, since the enum lives here.
   `GUEST_REP_DELTA` target type `FACTION_PAIR`, ticked by `CoopCampaignReplicator.tickGuestRelations`).
 - **`coop.time`** (5) - shared clock. `CoopTimeLock` captures the host clock for `TIME_SNAPSHOT` and
   installs the input listeners; `CoopSharedPauseCoordinator` computes the effective pause;
-  `CoopFastForwardLock` owns every `MethodHandles` touch of the engine's fast-forward state;
+  `CoopFastForwardLock` owns every `MethodHandles` touch of the engine's fast-forward state and
+  remembers the player's own toggle setting and speed multiplier, which
+  `CoopNetPump.restoreFastForwardDefaults` puts back when another save loads;
   `CoopFastForwardKeys` turns either player's fast-forward key (tap or hold) into a speed request;
   `CoopClockReconciler` converges the guest's clock. Owns `TIME_SNAPSHOT`, `PAUSE_INTENT`.
-- **`coop.combat`** (18) - own-fleet battles plus the Phase 33 AI ally. `CoopBattleBridge`;
+- **`coop.combat`** (19) - own-fleet battles plus the Phase 33 AI ally. `CoopBattleBridge` (the
+  waiting side gives up on a silent battle after 30 s only once the link is down, 10 minutes while it
+  is up; it also carries the combat-frame network calls above);
   `CoopBattleStatus` + `CoopBattleStatusCombatPlugin`; `CoopPartnerPilot` +
   `CoopPartnerPilotCombatPlugin` (Archon track: tags the partner's ships for the Cooperative Combat
   fork and deploys the partner's flagship; inert unless `CoOpCombat` is enabled or
@@ -542,9 +567,9 @@ Owns: every wire type, since the enum lives here.
 - **`coop.session`** (6) - `CoopSessionState`, `CoopPlayerInfo`, `CoopLobbyState`, `CoopLobbyRoster`,
   `CoopJoinPhase` (the five named join steps), `CoopIronModeGuard`. Owns `READY_STATE`,
   `LOBBY_STATUS`, `SESSION_LEAVE`.
-- **`coop.handshake`** (4) - `CoopHandshakeManifest` captures game version, `coopBuildVersion`,
+- **`coop.handshake`** (5) - `CoopHandshakeManifest` captures game version, `coopBuildVersion`,
   `coopGitCommit`, the enabled-mod list and a SHA-256 of `mod_info.json`; `CoopHandshakeDiff.compare`
-  rejects on any difference; `CoopGameVersionCheck` asks locally; `CoopChecksum`. Owns `LOBBY_*`,
+  rejects on any difference; `CoopContentFingerprint`; `CoopGameVersionCheck` asks locally; `CoopChecksum`. Owns `LOBBY_*`,
   `HANDSHAKE_MANIFEST`, `HANDSHAKE_RESULT`.
 - **`coop.seed`** (3) - `CoopSeedSync` holds `coop.seedLong`, `coop.seedString`,
   `coop.sectorFingerprint`, `coop.campaignId`, `coop.localPlayerId`; `CoopSectorFingerprint` and
@@ -555,11 +580,11 @@ Owns: every wire type, since the enum lives here.
   `CoopRejectTracker` (force-close a rejected dialog, or send a lost shop race back to the dock),
   `CoopClaimWaitTracker`. Owns `INTERACTION_CLAIM` / `_ACCEPT` (optional `"shared":"true"`) /
   `_REJECT` / `_RELEASE`.
-- **`coop.config`** (3) - `CoopOptionsRegistry`, the one typed schema for every `coop.*` setting,
+- **`coop.config`** (4) - `CoopOptionsRegistry`, the one typed schema for every `coop.*` setting,
   tiered `LAUNCH` / `POLICY` / `CLIENT`; `CoopOptionsStore`, the precedence stack (`-D` beats the
   settings file beats the install default); `CoopOptionsPolicy`, the host-authoritative POLICY values
-  with a pending/applied split so nothing applies retroactively. Owns `OPTIONS_SNAPSHOT`,
-  `OPTIONS_APPLIED`.
+  with a pending/applied split so nothing applies retroactively; `CoopArchonMode`, the Archon switch.
+  Owns `OPTIONS_SNAPSHOT`, `OPTIONS_APPLIED`.
 - **`coop.input`** (3) - `CoopCampaignInputBlocker` (guest time keys; while the partner holds a claim,
   map clicks in `processCampaignInputPreFleetControl` and nothing else, so the guest's own screens
   open; `setSuspended` while a blocking screen owns input), `CoopHostPauseInputListener`,
@@ -571,9 +596,11 @@ Owns: every wire type, since the enum lives here.
   the campaign day count (cycle times 360 plus the day into the cycle). Owns `MARK`.
 - **`coop.newgame`** (3) - `CoopNewGameDialogPlugin` (guest-aware New Game dialog),
   `CoopNewGameChoices`, `CoopWorldSettings` (the two settings a sector cannot be asked for later).
-- **`coop.debug`** (22) - `CoopAgentBridge` (dormant localhost TCP listener), `CoopAgentCommands`
+- **`coop.debug`** (29) - `CoopAgentBridge` (dormant localhost TCP listener), `CoopAgentCommands`
   (verb -> handler registry + JSON codec), `CoopBridgeAccess` (launch-line token and verb
-  allow-list), `CoopOwnFleetProbe`, `CoopDebugClockAlignment`
+  allow-list), `CoopTestTools` (every test-only switch in force, logged at launch and named in the
+  session tips), `CoopOwnFleetProbe`, `CoopCourseDiagnostics` (`course`), `CoopLightGrantFault` /
+  `CoopLightMessageHold` (the light fault probes), `CoopDebugClockAlignment`
   (paused, forward-only clock alignment for paired QA samples), `CoopTestHarness` (Archon test
   verbs), `CoopTestDrive` (the semi-automated run's `hello`/`connect`/`press`/`combat`/`notice`/
   `moveaway`/`screenshot`/`screenshotget`/`burst`/`burstget`), `CoopTestCampaign` (the run's trade check:
@@ -591,12 +618,18 @@ Owns: every wire type, since the enum lives here.
   stream's `JointScreenGrab` from the topmost campaign layer or a battle's last-added plugin, JPEG in
   Base64 over the bridge), `CoopTestCombatScript` + `CoopTestHarnessCombatPlugin` (armed battle
   script, census, the one-time unpause after deployment, and the bridge's pump during a battle),
-  `CoopSelfTest` + `CoopSelfTestPlan` (in-game recorder and scripted steps).
+  `CoopSelfTest` + `CoopSelfTestPlan` (in-game recorder and scripted steps), `CoopTestSeed`
+  (`testcampaign` marks a campaign as a test campaign, `seed` grants credits, cargo and ships on one
+  only), `CoopTestAutoDeploy` (`battle autoDeploy=true`: the RC9 engine's pre-deploy switch, so no
+  deployment screen opens), `CoopTestHelpQuiet` (help popups off while the bridge is installed,
+  bracketed around saves so the file keeps the player's setting), and `CoopRecordMode` +
+  `CoopRecordCombatPlugin` (`-Dcoop.record=1`, not a test tool: debug logging, the self-test
+  recorder's timeline and an in-mod screenshot every 60 s on the map and 20 s in battle).
 - **`coop.util`** (5) - `CoopLog`, `CoopDebug` (diagnostics opt-in), `CoopText`, `CoopFrameProfiler`,
   `CoopIntelFacts`.
 - **`coop.rewards`** (1) - `CoopRewardSplitter`, the co-op share policy as pure arithmetic.
-- **`coop.storm`** (4) - system-loader-only `CoopStormBridge`, `CoopStormGrid`,
-  `CoopStormSnapshot` and `CoopStormControl`. Forks and mod adapters share one parent-loader copy.
+- **`coop.storm`** (5) - system-loader-only `CoopStormBridge`, `CoopStormGrid`,
+  `CoopStormSnapshot`, `CoopStormControl` and the opt-in `CoopStormExecutionProbe`. Forks and mod adapters share one parent-loader copy.
   The bridge references native/JDK types, not campaign/network/config classes. Runtime handlers and
   windows stay transient; native objects save primitive M4 metadata under their existing class names.
 - **`coop.rng`** (1) and **`coop.presence`** (2) - system classloader only. `CoopRandom` is the
@@ -715,7 +748,8 @@ Everything the mod writes into persistent sector data, and who reads it back, is
 `README_DEV.md` ("Save-Visible State"). The keys: `coop.seedLong`, `coop.seedString`,
 `coop.sectorFingerprint`, `coop.campaignId`, `coop.localPlayerId`, `coop.guestFleetSnapshot`,
 `coop.sessionStats`, `coop.options.<key>`, `coop.optionsPolicyVersion`, `coop.pairTag`,
-`coop.pairTagClock`. Renaming a class named there
+`coop.pairTagClock`, and on a marked test campaign only `coop.testCampaign` and
+`coop.testCampaign.seeded` (`CoopTestSeed`). Renaming a class named there
 needs an XStream alias in `CoopModPlugin.configureXStream`;
 `coop.colony.CoopExpeditionWarningIntel` and `coop.colony.CoopCrisisMeterIntel` reach a save under
 their own class names with **no alias**.
@@ -798,14 +832,17 @@ src/launcher/java/coop/launcher/   22 classes
   commands per frame on the campaign thread. `-Dcoop.debug.bridge.token=<secret>` makes every
   request carry the token and `-Dcoop.debug.bridge.verbs=test|all|a,b` limits the verbs
   (`CoopBridgeAccess`; `campaign` in the list adds `CAMPAIGN_VERBS`, the shared-campaign checks'
-  bounded edits); `coop-mac.sh bridge both on` sets all three for `coopbot drive` with
-  `verbs=test,campaign`, `bridge both basic` with `verbs=test`. During a battle
-  the harness combat plugin pumps it and only `CoopBridgeAccess.COMBAT_VERBS` answer. 37 verbs in `CoopAgentCommands`: `status`, `fleets`,
-  `cargo`, `market`, `markets`, `barpool`, `survey`, `visibility`, `ownfleet`, `colonizable`,
-  `hirable`, `landmarks`, `entities`, `intel`, `feed`, `screen`, `streams`, `wrecks` read; `teleport`, `pause`,
-  `clockalign`, `ability`,
-  `setcr`, `give`, `addship`, `objective`, `surveyset`, `expedition`, `rep`, `netfault`, `save`,
-  `mark`, `memory`, `streamadd`, `streamdespawn`, `wreckspawn`, `wreckconsume` act. Stream
+  bounded edits, and `full` adds `FULL_VERBS`, the expanded run's `testcampaign`, `seed`, `option`
+  and `refit`); `coop-mac.sh bridge both on` sets all three for `coopbot drive` with
+  `verbs=test,campaign`, `bridge both basic` with `verbs=test`; no script writes `full` yet (#59).
+  During a battle the harness combat plugin pumps it and only `CoopBridgeAccess.COMBAT_VERBS` answer.
+  48 verbs in `CoopAgentCommands`: `status`, `fleets`, `cargo`, `market`, `markets`, `barpool`,
+  `survey`, `visibility`, `ownfleet`, `colonizable`, `hirable`, `landmarks`, `entities`, `intel`,
+  `feed`, `screen`, `streams`, `ghosts`, `wrecks`, `encounters`, `lights`, `storms` read; `teleport`,
+  `pause`, `clockalign`, `ability`, `setcr`, `give`, `addship`, `objective`, `surveyset`,
+  `expedition`, `rep`, `netfault`, `save`, `mark`, `memory`, `course`, `viewcheck`, `streamadd`,
+  `streamdespawn`, `wreckspawn`, `wreckconsume`, `encounterspawn`, `lightspawn`, `ghostspawn`,
+  `lightgrantfault`, `lightmessagehold` act. Stream
   creation/despawn and native wreck spawning are host-only. `wreckspawn` tries the native roll at
   most 20 times near a host or guest anchor; `wreckconsume` starts native fading on a managed wreck
   to test disappearance propagation. It does not exercise the loot UI.
@@ -822,12 +859,12 @@ src/launcher/java/coop/launcher/   22 classes
   `CampaignUIAPI.showInteractionDialog`, which fires the same open callbacks a click does, and `trade`
   fires the same `reportPlayerMarketTransaction` the trade screen fires, so the co-op listeners under
   test still run; what they skip is the screen itself.
-- **Archon test verbs.** `CoopTestHarness` registers 14 more bridge verbs (`harness`, `archon` (with
-  the player's standing per intel-screen faction),
-  `option`, `wallet`, `xp`, `storypoints`, `ships`, `refit`, `gift`, `lobby`, `dialog`, `battle`,
-  `combatscript`, `cleanup`). `battle` arms `CoopTestHarnessCombatPlugin` (settings.json
+- **Archon test verbs.** `CoopTestHarness` registers 15 more bridge verbs (`harness`, `archon` (with
+  the player's standing per intel-screen faction), `option`, `wallet`, `xp`, `storypoints`, `ships`,
+  `refit`, `gift`, `lobby`, `dialog`, `battle`, `combatscript`, `cleanup`, `convo`); `CoopTestDrive`,
+  `CoopTestCampaign`, `CoopTestFactionShare`, `CoopTestMissions` and `CoopTestSeed` add the rest. `battle` arms `CoopTestHarnessCombatPlugin` (settings.json
   `coopTestHarnessPlugin`), inert until armed; `unpause=true` lifts the pause the battle opens with
-  once, within 3 s of the deployment screen closing. `CoopTestDrive`'s `notice` puts the runner's
+  once, within 3 s of the deployment screen closing; `autoDeploy=true` skips that screen. `CoopTestDrive`'s `notice` puts the runner's
   line in `coop.ui.CoopTestRunNotice`, drawn as its own `CoopLinkHud` row (even with the HUD hidden)
   and posted as a battle message; `screenshot`, `screenshotget`, `burst` and `burstget` also answer
   during a battle. A burst's trace notes come from where the values live: `CoopNetPump` (timeline
@@ -945,6 +982,8 @@ Most important first.
 | A new hotkey or HUD line | `coop/input/CoopMarkInputListener.java` (the pattern); `CoopTimeLock.syncMarkInputListener`; `coop/ui/CoopLinkHud.java`; `coop/ui/CoopHudState.java` + `CoopHudNotice.java`; `coop/ui/CoopBitmapFont.java` for anything drawn rather than written |
 | Handshake or connection refusal | `coop/handshake/CoopHandshakeManifest.java`; `coop/handshake/CoopHandshakeDiff.java`; `coop/net/CoopNetService.java` (lobby round, abuse limits, token filter); `coop/net/CoopConnectionDoctor.java` + `CoopPortMapper.java`; `coop/ui/CoopDesyncReason.java` + `CoopDesyncDialog.java` |
 | Save or rejoin | `coop/save/CoopSaveCheckpoint.java`; `coop/save/CoopSaveIndex.java`; `coop/save/CoopCampaignGuard.java`; `coop/seed/CoopSeedSync.java`; `coop/net/CoopReconnectCoordinator.java`; `coop/CoopModPlugin.java` (`configureXStream`, `beforeGameSave`, `afterGameSave`); `README_DEV.md` "Save-Visible State" |
+| Battles over a weak link: silence, pilot drop, Simulator, resume mid-battle | `coop/combat/CoopBattleBridge.java` (`onCombatFrame`, the silence timeouts); `coop/net/CoopNetPump.java` (`drainJointOrdersMidCombat`, `pumpCombatNetwork`, `deferredInbound`); `coop/joint/JointPilotDropWatch.java` + `JointCommandCombatPlugin.java`; `src/test/java/coop/net/CoopMidCombatDrainTest.java`; `archon-coop/RECONNECT_HANDOFF.md` |
+| Test tools, the expanded run's verbs, record mode | `coop/debug/CoopBridgeAccess.java` (the `test`, `campaign` and `full` lists); `coop/debug/CoopTestTools.java` (add every new test switch here); `coop/debug/CoopTestSeed.java`; `coop/debug/CoopTestAutoDeploy.java`; `coop/debug/CoopRecordMode.java`; `archon-coop/mac/coop-mac.sh` (`bridge`, `record`); `archon-coop/test-bot/coopbot/` |
 | Adding a bridge verb | `coop/debug/CoopAgentCommands.java`; `coop/debug/CoopAgentBridge.java`; `tools/starsector-mcp/lib/tools.js` + `lib/bridge-client.js`; `src/test/java/coop/debug/CoopAgentBridgeTest.java` (dormancy is pinned there); `README_DEV.md` "Agent Bridge And Starsector MCP" |
 | A release | `README_DEV.md` "Release Checklist" (seven steps, in order); `mod_info.json` and `coop.version` (both bumped, cross-checked by the packager); `CHANGELOG.md` and `docs/player/`; `scripts/build.ps1` then `scripts/package-release.ps1` |
 
@@ -993,5 +1032,9 @@ Things that compile, pass the suite, and fail in-game.
   install. (`README_DEV.md`, "Release Checklist".)
 - **`coop/rng/`, `coop/presence/`, `coop/ambient/` or `coop/storm/` entries inside `coop.jar` break the forks.** Check with
   `jar -tf` before shipping; `package-release.ps1` refuses a broken split.
+- **Every command named in `rules.csv` is resolved when the game loads.** A row that calls a
+  Nexerelin `Nex_*` command directly crashes the launch when Nexerelin is off, even if the row never
+  fires; call it as `CoopNexAction nex <Name>`. (`CoopNexAction` javadoc;
+  `src/test/java/coop/campaign/CoopNexForwardRowsTest.java`.)
 - **Every repo file is LF.** `.gitattributes` (`* text=auto eol=lf`) and `.editorconfig`
   (`end_of_line = lf`) are committed; do not write CRLF.
