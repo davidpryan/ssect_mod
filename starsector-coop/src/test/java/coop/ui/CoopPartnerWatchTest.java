@@ -87,6 +87,20 @@ class CoopPartnerWatchTest {
         assertEquals(0, json.getInt("logSize"));
     }
 
+    /** #58: the arrow and the intel entry read this on every load, pump or not. */
+    @Test
+    void aGameLoadDropsThePreviousGamesReading() {
+        CoopPartnerStatus status = new CoopPartnerStatus("Alice", true, "corvus", "Corvus", false, true,
+                3_100f, 45f, CoopPartnerStatus.Activity.NONE, "", "", 14, 182);
+        CoopPartnerWatch.setReadingForTest(status, null);
+        assertNotNull(CoopPartnerWatch.current());
+
+        CoopPartnerWatch.clearForGameLoad();
+
+        assertNull(CoopPartnerWatch.current());
+        assertNull(CoopPartnerWatch.currentFleet());
+    }
+
     @Test
     void theHudRowIsThePartnerLine() {
         CoopPartnerStatus status = new CoopPartnerStatus("Alice", true, "corvus", "Corvus", false, true,
