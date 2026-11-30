@@ -181,7 +181,9 @@ class CoopCampaignReplicatorCreditsTest {
                 "no balance sync queued to arrive stale after the resume");
         pot.credits += 1_000L;
         treasury.tick();
-        org.junit.jupiter.api.Assertions.assertNull(service.lastOfType(CoopMessages.Type.CREDITS_GRANT));
+        // lastOfType throws when nothing of the type was sent, so "nothing queued" reads the list.
+        assertTrue(service.sent.stream().noneMatch(m -> m.type() == CoopMessages.Type.CREDITS_GRANT),
+                "the held change is kept, not queued behind the gate: " + service.sent);
 
         service.setOutboundWriteGate(null);
         treasury.tick();

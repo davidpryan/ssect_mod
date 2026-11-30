@@ -39,7 +39,8 @@
 # Every command:
 #   coop-mac.sh check   [APP]          show what the script finds in the app, change nothing
 #   coop-mac.sh install [APP]          build both mods, install them, patch the classpath, enable mods,
-#                                      and bring an existing guest copy's mods up to date
+#                                      and bring an existing guest copy's mods up to date. Another
+#                                      folder holding either mod is moved to <game>/coop-mac-moved
 #   coop-mac.sh setup   [APP]          install, then make the guest copy if there is none, then set the
 #                                      host and guest roles
 #   coop-mac.sh selftest APP record|script|off   the test bot's recorder flag (see archon-coop/test-bot)
@@ -95,6 +96,8 @@
 #   coop-mac.sh password APP PASSWORD|off [NAME]   the session password and player name, in
 #                                      <saves>/common/coop_options.json.data (same password on both)
 #   coop-mac.sh address                this Mac's addresses: Tailscale, then the same network
+#   coop-mac.sh saves   [APP]          which save to load to carry on or rejoin: each co-op campaign's
+#                                      newest save on this copy, from the game's own save index
 #   coop-mac.sh logs    [HOST_APP] [GUEST_APP]   collect both logs, the recordings and the newest test
 #                                      run's report folder (report.md, screenshots, bursts) into one zip
 #   coop-mac.sh help                   this list
@@ -134,11 +137,13 @@ resolve_app() {
   JAVA_BIN="$(find "$APP" -path '*/bin/java' -type f 2>/dev/null | head -1 || true)"
 }
 
-# The folder holding the mod with this id (from its mod_info.json), or nothing.
+# The folder holding the mod with this id (from its mod_info.json), or nothing. With "all" as the
+# second argument: every folder holding it, one per line.
 mod_dir() {
-  python3 - "$MODS" "$1" <<'PY'
+  python3 - "$MODS" "$1" "${2:-}" <<'PY'
 import os, re, sys
 mods, want = sys.argv[1], sys.argv[2].lower()
+every = len(sys.argv) > 3 and sys.argv[3] == "all"
 for d in sorted(os.listdir(mods)):
     p = os.path.join(mods, d, "mod_info.json")
     try: s = open(p, encoding="utf-8", errors="replace").read()
@@ -146,8 +151,25 @@ for d in sorted(os.listdir(mods)):
     s = re.sub(r'"dependencies"\s*:\s*\[.*?\]', '', s, flags=re.S)   # a dependency's id is not the mod's
     m = re.search(r'"id"\s*:\s*"([^"]+)"', s)
     if m and m.group(1).lower() == want:
-        print(os.path.join(mods, d)); break
+        print(os.path.join(mods, d))
+        if not every: break
 PY
+}
+
+# Moves every folder in the mods folder that holds the mod with id $1, other than $2, out of the
+# mods folder into <game>/coop-mac-moved (never deletes it). Two folders with one id clash in the
+# game, and check, pack and release would pick whichever sorts first, the stale one included.
+move_aside_same_id() {
+  local id="$1" keep="$2" other aside
+  while IFS= read -r other; do
+    [ -n "$other" ] && [ "$other" != "$keep" ] || continue
+    aside="$(dirname "$MODS")/coop-mac-moved/$(date +%Y%m%d-%H%M%S)-$(basename "$other")"
+    mkdir -p "$(dirname "$aside")"
+    mv "$other" "$aside" || die "could not move $other out of the way. Move it out of $MODS by hand, then run install again"
+    say "Moved aside:  $other (also id $id; now $aside)"
+  done <<EOF_DIRS
+$(mod_dir "$id" all)
+EOF_DIRS
 }
 
 # Mods the stack needs: LunaLib (Cooperative Combat's settings) and LazyLib (LunaLib's Kotlin
@@ -179,6 +201,11 @@ show() {
   say "Game jars:    $CORE"
   say "Mods folder:  $MODS"
   bash "$BOT" buildcheck --installed "$(mod_dir coop)" --copy "$APP"
+  local dup; dup="$(mod_dir coop all | sed -n '2,$p')"
+  if [ -n "$dup" ]; then
+    say "Co-op mod:    WARNING: more than one folder holds it: $(mod_dir coop all | tr '\n' ' ')"
+    say "              Run coop-mac.sh install (it moves the extra one aside), or move it out of $MODS"
+  fi
   say "Launch file:  ${LAUNCH:-NOT FOUND}"
   if ! launch_head_ok; then
     say "Launch file:  BROKEN: its first line does not start with #!, so macOS will not open the game"
@@ -674,6 +701,7 @@ build_coop() {
   say "== Building starsector-coop"
   (cd "$COOP_SRC" && sh ./gradlew clean build -x test -PstarsectorCore="$CORE") \
     || die "starsector-coop did not build; send the errors above"
+  move_aside_same_id coop "$MODS/coop"
   mkdir -p "$MODS/coop"
   rsync -a --delete --exclude .git --exclude build --exclude .gradle --exclude tmp_ff_analysis \
     "$COOP_SRC/" "$MODS/coop/"
@@ -688,9 +716,19 @@ build_cc() {
   local out; out="$(mktemp -d)"
   # Every game jar, because the mod touches two engine classes (combat Ship, util Pair) outside the API.
   local cp; cp="$(find "$CORE" -maxdepth 1 -name '*.jar' | tr '\n' ':')$luna"
+  # One array entry per source file, so a checkout path with a space stays one argument (bash 3.2:
+  # no mapfile, and an empty array is "unbound" under set -u, so it is counted by hand).
+  local srcs=() src n=0
+  while IFS= read -r src; do
+    [ -z "$src" ] || { srcs[n]="$src"; n=$((n + 1)); }
+  done <<EOF_SRCS
+$(find "$CC_SRC/src" -name '*.java')
+EOF_SRCS
+  [ "$n" -gt 0 ] || die "no Cooperative Combat sources under $CC_SRC/src. Run git pull"
   "$JAVA_HOME/bin/javac" -nowarn --release 17 -encoding UTF-8 -cp "$cp" -d "$out" \
-    $(find "$CC_SRC/src" -name '*.java') || die "Cooperative Combat did not compile; send the errors above"
+    "${srcs[@]}" || die "Cooperative Combat did not compile; send the errors above"
   local dest="$MODS/CoOpCombat"
+  move_aside_same_id CoOpCombat "$dest"
   rm -rf "$dest"; mkdir -p "$dest/jars"
   cp -R "$CC_SRC/data" "$CC_SRC/graphics" "$dest/"
   cp "$CC_SRC"/text/* "$dest/"
@@ -825,6 +863,71 @@ print("Saved in:     " + path)
 PY
 }
 
+# Which save to load (issue #36): the game's own co-op save index, saves/common/coop_saves.json.data
+# next to the mods folder, newest campaign first, each campaign's newest save whose folder is still
+# there. The Windows launcher reads the same file (CoopSaveIndexReader). Reads only.
+show_saves() {
+  python3 - "$(dirname "$MODS")/saves" <<'PY'
+import json, os, sys, time
+saves = sys.argv[1]
+index = os.path.join(saves, "common", "coop_saves.json.data")
+def out(line=""): print(line)
+if not os.path.isfile(index):
+    out("No co-op saves yet: " + index + " is not there. The game writes it the first time a co-op")
+    out("game saves. To carry on a campaign from before, use Load Game and pick it by its character.")
+    sys.exit(0)
+try:
+    data = json.load(open(index, encoding="utf-8"))
+    rows = data.get("saves", [])
+    if not isinstance(rows, list): raise ValueError("no saves list")
+except Exception as ex:
+    out("Could not read " + index + " (" + str(ex).splitlines()[0][:80] + "). Nothing was changed.")
+    out("Use Load Game and pick your newest co-op save by its character and date.")
+    sys.exit(0)
+def num(v):
+    try: return int(v)
+    except Exception: return 0
+def text(v): return str(v).strip() if v is not None else ""
+newest = {}
+for r in rows:
+    if not isinstance(r, dict): continue
+    cid = text(r.get("campaignId"))
+    folder = text(r.get("saveDirName"))
+    if not cid: continue
+    if folder and not os.path.isdir(os.path.join(saves, folder)): continue
+    if cid not in newest or num(r.get("savedAtMillis")) > num(newest[cid].get("savedAtMillis")):
+        newest[cid] = r
+if not newest:
+    out("No co-op save in " + index + " is still in the saves folder.")
+    out("Use Load Game and pick your newest co-op save by its character and date.")
+    sys.exit(0)
+order = sorted(newest.values(), key=lambda r: num(r.get("savedAtMillis")), reverse=True)
+def describe(r):
+    when = num(r.get("savedAtMillis"))
+    saved = time.strftime("%Y-%m-%d %H:%M", time.localtime(when / 1000.0)) if when > 0 else "at an unknown time"
+    who = text(r.get("characterName")) or "(no name)"
+    date = text(r.get("gameDate")) or "an unknown game date"
+    role = text(r.get("role")).lower() or "none"
+    if role == "none": role = "no role"
+    seed = text(r.get("seedString"))
+    folder = text(r.get("saveDirName"))
+    lines = ["  %s, level %d, %s, saved %s" % (who, num(r.get("level")), date, saved),
+             "  played as %s%s%s" % (role, ", seed " + seed if seed else "",
+                                     ", folder saves/" + folder if folder else "")]
+    return lines
+out("To carry on your latest co-op campaign, use Load Game and pick:")
+for line in describe(order[0]): out(line)
+if len(order) > 1:
+    out("")
+    out("Older co-op campaigns on this copy, newest save of each:")
+    for r in order[1:]:
+        for line in describe(r): out(line)
+out("")
+out("Your partner loads their newest co-op save of the same campaign. If the two saves are from")
+out("different points, the game says which one to load when the session starts.")
+PY
+}
+
 # This Mac's IPv4 addresses, Tailscale's 100.64.0.0/10 range first, then the same network.
 show_addresses() {
   local ip kind lines=""
@@ -869,6 +972,19 @@ def mod_folders(mods):
                 folders[i.lower()] = d
     return folders
 
+def same_id_folders(mods, ids):
+    """Stops when two folders in mods hold one of these mod ids: the zip would carry whichever sorts first."""
+    seen = {}
+    for d in sorted(os.listdir(mods)):
+        if os.path.isdir(os.path.join(mods, d)):
+            i = mod_id(os.path.join(mods, d))
+            if i and i.lower() in [x.lower() for x in ids]:
+                seen.setdefault(i.lower(), []).append(d)
+    for i, ds in sorted(seen.items()):
+        if len(ds) > 1:
+            sys.exit("STOP: " + " and ".join(ds) + " in " + mods + " both hold the mod with id " + i
+                     + ". Keep one (coop-mac.sh install moves the other aside), then try again")
+
 def mod_files(mods, folder):
     for base, dirs, files in os.walk(os.path.join(mods, folder)):
         dirs[:] = sorted(d for d in dirs if d not in (".git", "__MACOSX"))
@@ -910,6 +1026,7 @@ try:
 except Exception:
     sys.exit("STOP: could not read " + os.path.join(mods, "enabled_mods.json") + ". Run: coop-mac.sh enable")
 packed = [(str(e), folders[str(e).lower()]) for e in enabled if str(e).lower() in folders]
+same_id_folders(mods, [e for e, _ in packed])
 for e in enabled:
     if str(e).lower() not in folders:
         print("Not packed:   " + str(e) + " is ticked but no folder in " + mods + " has that id")
@@ -967,6 +1084,7 @@ exec(sys.argv[6])
 
 WANT = ["coop", "CoOpCombat"]
 folders = mod_folders(mods)
+same_id_folders(mods, WANT)
 for want in WANT:
     if want.lower() not in folders:
         sys.exit("STOP: no mod with id " + want + " in " + mods + ". Run: coop-mac.sh install")
@@ -1163,6 +1281,7 @@ case "$cmd" in
   release) resolve_app "${1:-}"; make_release "${2:-}" ;;
   password) resolve_app "${1:-}"; set_password "${2:-}" "${3:-}" ;;
   address) show_addresses ;;
+  saves)   resolve_app "${1:-}"; show_saves ;;
   help|-h|--help) usage ;;
   *) die "unknown command '$cmd'. Run: coop-mac.sh help" ;;
 esac
