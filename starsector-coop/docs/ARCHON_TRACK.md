@@ -997,6 +997,7 @@ Exploration sync (fork #15-#18). All EX checks below are **not run**. Use dispos
 | # | Check | Pass looks like |
 | --- | --- | --- |
 | EX1 | In hyperspace, the host jettisons cargo; the guest sees the pods; the host picks them all back up (fork #15) | host log `Coop salvage CONSUME reported entity=<host id>:...`; the guest's pods disappear; nothing can be taken twice. Repeat with the guest taking them first: the host's original disappears |
+| EX4 | In a system with an enemy-held nav buoy, the guest hacks it, then runs its factory reset (fork #18) | guest log `Coop captured OBJECTIVE_STATE ... state=true,false` then `true,true`; host log `Coop applied OBJECTIVE_STATE`; the host's tooltip for the buoy reads Hacked and Disrupted by factory reset; host-side NPC fleets of the owner lose the burn bonus; once it wears off on the guest, the host's tooltip clears too |
 
 Abandoned-station storage (#111, [live-check #129](https://github.com/whryan/ssect_mod/issues/129)).
 All AS checks below are **not run**. Ask william before installation/setup or driving shared games;
