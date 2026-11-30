@@ -147,7 +147,7 @@ with a Mac host needs no build: it installs the Mac's pack (`WINDOWS_QUICKSTART.
 | NX7 | Guest buys an NPC colony, then grants autonomy to one of the player's colonies | Credits leave once; both games show the bought colony as governed and the other as autonomous | Paid twice, or the games differ |
 | NX8 | Guest requests a raid fleet from its own colony | Guest feed `... a raid fleet of N points is organizing at ...`; the host's game launches it once and the guest sees it on the map; credits leave once | Two fleets, or none |
 | NX9 | Guest buys a stabilization package at its own colony | Stability rises on both games' copy of the colony; credits leave once | It rises on one game only |
-| NX10 | Guest opens Nexerelin's task group screen | *Create new* is greyed with `Co-op: only the host can create a task group for now...` | It can be created on the guest |
+| NX10 | Guest creates a task group at a military base with two ships, then disbands it from its intel entry | One group on both intel screens; after Disband its ships are back in the guest's fleet once | Two groups, none, or ships lost or doubled |
 
 If something fails, send back `starsector-core/starsector.log` from both machines. Search it for
 `shared treasury`, `shared XP`, `shared story points`, `free respec`, `gift`, `FLEET_REFIT`,
@@ -171,8 +171,7 @@ The joint-command probe answers nine engine questions in one battle. Turn it on 
 - With Nexerelin, use the same new-game settings on both computers. Nexerelin remembers each
   computer's last choices, so check them (random sector or Corvus, number of systems, factions,
   starting faction, hard mode, quest skips) before the first session. Either player can take every
-  Nexerelin action; the guest's is carried out on the host's game, so its intel shows there. Only
-  creating a task group is host-only.
+  Nexerelin action; the guest's is carried out on the host's game, so its intel shows there.
 - Cooperative Combat's shared-screen limits still apply: one camera on the fighting player,
   forward-only aiming and AI-aimed shields.
 
