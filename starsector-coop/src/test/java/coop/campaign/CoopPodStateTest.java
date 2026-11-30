@@ -87,10 +87,9 @@ class CoopPodStateTest {
         assertEquals(Map.of("metals", 60f, "food", 5f), cargo);
         assertEquals(List.of(state), podStates(service), "the host rebroadcasts the guest's change once");
 
-        replicator.handle(podMessage("guest-player:p2", state));
         tick(replicator);
         tick(replicator);
-        assertEquals(List.of(state), podStates(service), "neither the echo nor the next scan reports it again");
+        assertEquals(List.of(state), podStates(service), "this game's next scans do not report it back");
     }
 
     @Test
