@@ -275,7 +275,8 @@ Three failures are named on the screen rather than left spinning:
 - `The host turned this connection down.` then the host's reason text. The line above it depends on
   whether the refusal can change without a relaunch: `The host's own words are below. This keeps
   retrying every 5 seconds; Cancel to stop.` when it can, and `The host's own words are below.
-  Nothing here retries on its own - fix it and relaunch.` when it cannot.
+  Nothing here retries on its own. Quit the game, set the host's password (...), then start the game
+  again.` when it cannot (only a wrong password stops the retries; see "Password rejects").
 - `The host's port answered but the session never started.` after 30 seconds with no answer from the
   lobby, then `Nothing arrived in 30 seconds. This keeps waiting for the host; Cancel to stop. Check
   that the host is on the lobby screen. With both games on one computer, click once in the host's
@@ -659,11 +660,19 @@ updates now travel over TCP.` Nothing is lost when this happens; movement gets l
 On the guest, three words plus what to do about them:
 
 ```text
-Coop lobby rejected: the host's lobby password did not match. Not retrying; relaunch this client with -Dcoop.password=<the host's password>.
+Coop lobby rejected: the host's lobby password did not match. Not retrying. Quit the game, set the host's password (on Windows paste the host's invite into the Coop Launcher again; on a Mac run coop-mac.sh password; or set coop.password in saves/common/coop_options.json.data), then start the game again. (Developers: -Dcoop.password=...)
 ```
 
-The guest stops retrying after that, because the password is read once at startup and no amount of
-retrying can change it. Fix the property and relaunch. A guest with no password set at all against a
+The feed says the same. The guest stops retrying after that, because the password is read once at
+startup and no amount of retrying can change it. To fix it:
+
+- **Windows launcher:** paste the host's invite again (its `pw=` part carries the password), or set it
+  with the **Edit connection** pencil.
+- **Mac:** `coop-mac.sh password <app> <password>` (the same password on both computers).
+- **Any install:** set `"coop.password"` in `saves/common/coop_options.json.data`.
+- **Developers:** `-Dcoop.password=<password>` on the launch line outranks the file.
+
+Then start the game again. A guest with no password set at all against a
 host that has one is turned down the same way rather than left knocking.
 
 On the host, one line per cooldown rather than one per attempt:

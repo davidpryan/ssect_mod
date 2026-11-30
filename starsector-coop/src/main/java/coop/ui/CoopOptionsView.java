@@ -614,8 +614,8 @@ public record CoopOptionsView(List<Section> sections) {
         }
         if (CoopOptionsRegistry.PASSWORD.equals(key)) {
             return "Clear the session password?\n\nAnyone who can reach your host port will be able"
-                    + " to join. Set a new one in saves/common/coop_options.json.data or with"
-                    + " -Dcoop.password=... before you host again.";
+                    + " to join. To set a new one before you host again: "
+                    + CoopConnectingDialog.PASSWORD_WHERE + ".";
         }
         // coop.reconnectGraceSeconds used to have a prompt here. It no longer has a control (see
         // LAUNCH_READ_POLICY_KEYS in control()), so there is nothing left to confirm.

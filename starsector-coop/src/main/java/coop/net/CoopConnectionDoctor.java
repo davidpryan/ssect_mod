@@ -75,7 +75,8 @@ public final class CoopConnectionDoctor {
         // most common "why won't my partner connect" answers: the gate is on and they do not know
         // the password, or the slot is already taken.
         line(report, "password", passwordRequired
-                ? "required (guests must launch with -Dcoop.password=<same value>)"
+                ? "required (guests set the same one: launcher invite, coop-mac.sh password,"
+                        + " or coop.password in saves/common/coop_options.json.data)"
                 : "none - anyone who reaches this port may join");
         line(report, "peer capacity", peerCapacity + (peerCapacity == 1
                 ? " guest (v1; extra connections are rejected)"

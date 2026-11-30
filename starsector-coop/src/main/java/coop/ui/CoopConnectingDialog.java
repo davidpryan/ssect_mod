@@ -241,13 +241,27 @@ public final class CoopConnectingDialog implements InteractionDialogPlugin, Coop
         };
     }
 
+    /**
+     * Where a player actually sets the session password (fork #126). The password is read once at
+     * startup, so every wrong-password text says to quit, set it in one of these, and start again.
+     * Each route ends in {@code coop.password} in the shared options file.
+     */
+    public static final String PASSWORD_WHERE = "on Windows paste the host's invite into the Coop"
+            + " Launcher again; on a Mac run coop-mac.sh password; or set coop.password in"
+            + " saves/common/coop_options.json.data";
+
+    /** The guest's whole remedy for a wrong password, for the feed and this screen. */
+    public static final String PASSWORD_FIX = "Quit the game, set the host's password (" + PASSWORD_WHERE
+            + "), then start the game again.";
+
     static String failureRemedy(Failure failure, boolean retrying) {
         return switch (failure) {
             case VERSION_MISMATCH -> "Match the host's game version and mod list, then reconnect.";
             case HOST_REFUSED -> retrying
                     ? "The host's own words are below. This keeps retrying every 5 seconds; Cancel to stop."
-                    : "The host's own words are below. Nothing here retries on its own -"
-                            + " fix it and relaunch.";
+                    // Only a wrong password stops the retries (see View), so this is its remedy.
+                    : "The host's own words are below. Nothing here retries on its own. "
+                            + PASSWORD_FIX;
             // Still connected, and an answer that lands later still gets in: telling the player to
             // "try again" is what made them Cancel the one connection the host was about to answer.
             case TIMED_OUT -> "Nothing arrived in " + (CONNECT_TIMEOUT_MILLIS / 1000L)

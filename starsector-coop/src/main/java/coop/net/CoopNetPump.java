@@ -744,7 +744,7 @@ public class CoopNetPump implements EveryFrameScript {
      * player can actually do about it, because the password is fixed at launch.
      */
     static final String LOBBY_REJECT_PASSWORD_HELP =
-            LOBBY_REJECT_PASSWORD + ", relaunch with the host's password";
+            LOBBY_REJECT_PASSWORD + ", quit and set the host's password, then start again";
     /**
      * The configured lobby password, "" for none. Read once per pump: it is a launch-time setting,
      * and re-reading it mid-session would let a property change split the two ends of a live lobby.
@@ -6553,10 +6553,10 @@ public class CoopNetPump implements EveryFrameScript {
             sessionState.guestRejectLobby(LOBBY_REJECT_PASSWORD_HELP, true);
             service.stopReconnecting(LOBBY_REJECT_PASSWORD);
             CoopLog.warn(CoopNetPump.class, "Coop lobby rejected: the host's lobby password did not"
-                    + " match. Not retrying; relaunch this client with -D"
-                    + CoopNetStartupConfig.PASSWORD_PROPERTY + "=<the host's password>.");
-            coop.ui.CoopFeed.post("Co-op: wrong lobby password - relaunch with the host's password.",
-                    FEED_WARN_COLOR);
+                    + " match. Not retrying. " + coop.ui.CoopConnectingDialog.PASSWORD_FIX
+                    + " (Developers: -D" + CoopNetStartupConfig.PASSWORD_PROPERTY + "=...)");
+            coop.ui.CoopFeed.post("Co-op: the host's password did not match. "
+                    + coop.ui.CoopConnectingDialog.PASSWORD_FIX, FEED_WARN_COLOR);
             intelFeed.noteEvent("lobby rejected: " + LOBBY_REJECT_PASSWORD_HELP);
             return;
         }
