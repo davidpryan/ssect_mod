@@ -94,6 +94,14 @@ public final class CoopSharedKnowledge {
     static final String IDENTITY_SEEN = "coop.sharedFactionIdentity.seen";
     static final String DOCTRINE_VERSION = "coop.sharedFleetDoctrine.version";
     static final String DOCTRINE_SEEN = "coop.sharedFleetDoctrine.seen";
+    /** #117: the contacts developed here at the last poll, to notice one removed or lost. */
+    static final String CONTACTS_SEEN = "coop.sharedContacts.seen";
+    /**
+     * #117: contacts removed or lost here that the partner may still hold. Each one travels as an
+     * {@code X} line and stops the partner's copy from adding it back, until a state from the
+     * partner no longer lists it (the partner has ended its copy); then it is settled and leaves.
+     */
+    static final String CONTACTS_DROPPED = "coop.sharedContacts.dropped";
 
     // ---- the state -------------------------------------------------------------------------------
 
@@ -246,8 +254,18 @@ public final class CoopSharedKnowledge {
      */
     public record State(Set<String> abilities, Set<String> systems, Map<String, String> discovered,
                         Topography topography, Versioned<Identity> identity,
-                        Versioned<Doctrine> doctrine, Map<String, Contact> contacts) {
+                        Versioned<Doctrine> doctrine, Map<String, Contact> contacts,
+                        Set<String> droppedContacts) {
+        /** A state with no dropped contacts (#117), the shape every caller before it built. */
+        public State(Set<String> abilities, Set<String> systems, Map<String, String> discovered,
+                     Topography topography, Versioned<Identity> identity,
+                     Versioned<Doctrine> doctrine, Map<String, Contact> contacts) {
+            this(abilities, systems, discovered, topography, identity, doctrine, contacts, null);
+        }
+
         public State {
+            droppedContacts = Collections.unmodifiableSet(
+                    new TreeSet<>(droppedContacts == null ? Set.of() : droppedContacts));
             abilities = Collections.unmodifiableSet(new TreeSet<>(abilities == null ? Set.of() : abilities));
             systems = Collections.unmodifiableSet(new TreeSet<>(systems == null ? Set.of() : systems));
             discovered = Collections.unmodifiableMap(new TreeMap<>(discovered == null ? Map.of() : discovered));
@@ -289,6 +307,9 @@ public final class CoopSharedKnowledge {
             for (Contact contact : contacts.values()) {
                 line(out, "C", contact.fields());
             }
+            for (String id : droppedContacts) {
+                line(out, "X", List.of(id));
+            }
             return out.toString();
         }
 
@@ -313,6 +334,7 @@ public final class CoopSharedKnowledge {
             Versioned<Identity> identity = null;
             Versioned<Doctrine> doctrine = null;
             Map<String, Contact> contacts = new LinkedHashMap<>();
+            Set<String> dropped = new LinkedHashSet<>();
             for (int i = 1; i < lines.length; i++) {
                 String line = lines[i];
                 if (line.isEmpty()) {
@@ -322,6 +344,7 @@ public final class CoopSharedKnowledge {
                     List<String> f = CoopDelimited.split(line);
                     switch (f.get(0)) {
                         case "A" -> addId(abilities, f.get(1));
+                        case "X" -> addId(dropped, f.get(1));
                         case "S" -> addId(systems, f.get(1));
                         case "D" -> {
                             if (!f.get(1).isEmpty()) {
@@ -363,7 +386,8 @@ public final class CoopSharedKnowledge {
                     // One malformed record; the rest of the body still counts.
                 }
             }
-            return new State(abilities, systems, discovered, topography, identity, doctrine, contacts);
+            return new State(abilities, systems, discovered, topography, identity, doctrine, contacts,
+                    dropped);
         }
 
         private static void addId(Set<String> into, String id) {
@@ -466,6 +490,17 @@ public final class CoopSharedKnowledge {
          * @param personId the id the contact is listed under in {@link #developedContacts()}
          */
         void updateContact(String personId, List<String> addTags, float rel);
+
+        /**
+         * #117: ends this game's copy of a contact the partner removed or lost, quietly, as the intel
+         * screen's Remove button does.
+         *
+         * @param personId the id the contact is listed under in {@link #developedContacts()}
+         * @return true when a developed contact was ended
+         */
+        default boolean dropContact(String personId) {
+            return false;
+        }
 
         /** A value from the save's persistent data, or null. */
         String stored(String key);
@@ -575,9 +610,63 @@ public final class CoopSharedKnowledge {
                 ? noteIdentity() : null;
         Versioned<Doctrine> doctrine = engine.ruleOn(CoopOptionsRegistry.SHARED_FLEET_DOCTRINE)
                 ? noteDoctrine() : null;
-        Map<String, Contact> contacts = engine.ruleOn(CoopOptionsRegistry.SHARED_CONTACTS)
-                ? engine.developedContacts() : Map.of();
-        return new State(abilities, systems, discovered, topography, identity, doctrine, contacts);
+        boolean shareContacts = engine.ruleOn(CoopOptionsRegistry.SHARED_CONTACTS);
+        Map<String, Contact> contacts = shareContacts ? engine.developedContacts() : Map.of();
+        Set<String> dropped = shareContacts ? noteDroppedContacts(contacts.keySet()) : Set.of();
+        return new State(abilities, systems, discovered, topography, identity, doctrine, contacts, dropped);
+    }
+
+    /**
+     * #117: a contact developed here at the last poll and not now was removed or lost here; it joins
+     * the dropped list. One developed again (a new mission) leaves it. Both lists are saved, so a
+     * removal made while the partner was away still counts.
+     */
+    private Set<String> noteDroppedContacts(Set<String> developedNow) {
+        String seenText = engine.stored(CONTACTS_SEEN);
+        Set<String> dropped = readIds(engine.stored(CONTACTS_DROPPED));
+        boolean changed = false;
+        if (seenText != null) {
+            for (String id : readIds(seenText)) {
+                if (!developedNow.contains(id) && dropped.add(id)) {
+                    changed = true;
+                }
+            }
+        }
+        if (dropped.removeAll(developedNow)) {
+            changed = true;
+        }
+        String nowText = writeIds(developedNow);
+        if (!nowText.equals(seenText)) {
+            engine.store(CONTACTS_SEEN, nowText);
+        }
+        if (changed) {
+            engine.store(CONTACTS_DROPPED, writeIds(dropped));
+        }
+        return dropped;
+    }
+
+    static Set<String> readIds(String text) {
+        Set<String> ids = new TreeSet<>();
+        if (text == null || text.isEmpty()) {
+            return ids;
+        }
+        for (String id : CoopDelimited.split(text)) {
+            if (id != null && !id.isBlank()) {
+                ids.add(id);
+            }
+        }
+        return ids;
+    }
+
+    static String writeIds(Set<String> ids) {
+        StringBuilder out = new StringBuilder();
+        for (String id : new TreeSet<>(ids)) {
+            if (out.length() > 0) {
+                out.append('|');
+            }
+            out.append(CoopDelimited.field(id));
+        }
+        return out.toString();
     }
 
     /** Merges the partner's state into this engine. */
@@ -634,9 +723,19 @@ public final class CoopSharedKnowledge {
         if (engine.ruleOn(CoopOptionsRegistry.SHARED_FLEET_DOCTRINE) && partner.doctrine() != null) {
             doctrine = mergeDoctrine(partner.doctrine());
         }
-        if (engine.ruleOn(CoopOptionsRegistry.SHARED_CONTACTS) && !partner.contacts().isEmpty()) {
+        if (engine.ruleOn(CoopOptionsRegistry.SHARED_CONTACTS)) {
             Map<String, Contact> mine = engine.developedContacts();
+            Set<String> droppedHere = settleDroppedContacts(partner);
+            for (String id : partner.droppedContacts()) {
+                if (mine.containsKey(id)) {
+                    engine.dropContact(id);
+                }
+            }
             for (Contact contact : partner.contacts().values()) {
+                if (droppedHere.contains(contact.personId())
+                        || partner.droppedContacts().contains(contact.personId())) {
+                    continue;
+                }
                 Contact local = mine.get(contact.personId());
                 if (local == null) {
                     if (engine.addContact(contact)) {
@@ -653,6 +752,21 @@ public final class CoopSharedKnowledge {
             engine.notice(line);
         }
         return applied;
+    }
+
+    /**
+     * #117: the contacts dropped here that the partner's state still lists, which stay dropped; a
+     * dropped one the partner no longer lists has been ended there and is settled.
+     */
+    private Set<String> settleDroppedContacts(State partner) {
+        Set<String> dropped = readIds(engine.stored(CONTACTS_DROPPED));
+        if (dropped.isEmpty()) {
+            return dropped;
+        }
+        if (dropped.retainAll(partner.contacts().keySet())) {
+            engine.store(CONTACTS_DROPPED, writeIds(dropped));
+        }
+        return dropped;
     }
 
     /**

@@ -456,6 +456,26 @@ public final class CoopSharedKnowledgeLive implements CoopSharedKnowledge.Engine
         }
     }
 
+    @Override
+    public boolean dropContact(String personId) {
+        try {
+            PersonAPI person = CoopContactPeople.find(sector(), personId);
+            ContactIntel intel = person == null ? null : ContactIntel.getContactIntel(person);
+            if (intel == null || intel.isEnding() || intel.isEnded()) {
+                return false;
+            }
+            // Quietly, as the intel screen's Remove button does: loseContact would tell this
+            // player the contact was lost, which is the partner's story, not theirs.
+            intel.endImmediately();
+            CoopLog.info(CoopSharedKnowledgeLive.class, "Coop ended contact " + personId
+                    + ": the partner removed or lost it");
+            return true;
+        } catch (RuntimeException | LinkageError ex) {
+            CoopLog.warn(CoopSharedKnowledgeLive.class, "Coop could not end contact " + personId, ex);
+            return false;
+        }
+    }
+
     /** The partner's contact types (added, never removed) and, unless NaN, its relationship (#7). */
     private static void takeTypeAndRel(PersonAPI person, List<String> tags, float rel) {
         for (String tag : tags) {

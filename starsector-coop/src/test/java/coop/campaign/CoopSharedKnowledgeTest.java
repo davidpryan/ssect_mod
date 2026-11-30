@@ -355,6 +355,95 @@ class CoopSharedKnowledgeTest {
         assertTrue(me.notices.get(0).contains("Ana Bell is now your contact too"), me.notices.toString());
     }
 
+    // ---- #117: a contact removed or lost on one game ---------------------------------------------
+
+    private static CoopSharedKnowledge.Contact ana() {
+        return new CoopSharedKnowledge.Contact("p9", "jangala", "Ana", "Bell", "FEMALE", "", "hegemony",
+                "", "", "MEDIUM");
+    }
+
+    @Test
+    void aContactRemovedOnOneGameIsEndedOnTheOtherAndNeverComesBack() {
+        FakeEngine host = new FakeEngine(true);
+        FakeEngine guest = new FakeEngine(false);
+        CoopSharedKnowledge h = new CoopSharedKnowledge(host);
+        CoopSharedKnowledge g = new CoopSharedKnowledge(guest);
+        host.contacts.put("p9", ana());
+        exchange(h, g);
+        exchange(h, g);
+        assertTrue(guest.contacts.containsKey("p9"), "shared first");
+
+        host.contacts.remove("p9");
+        String staleFromGuest = g.localState().encode();
+        exchange(h, g);
+        h.receive(staleFromGuest);
+
+        assertFalse(host.contacts.containsKey("p9"), "the partner's copy, even a stale one, does not bring it back");
+        assertFalse(guest.contacts.containsKey("p9"), "the partner ends its copy");
+        assertEquals(List.of("p9"), guest.dropCalls);
+
+        exchange(h, g);
+        exchange(h, g);
+        assertFalse(host.contacts.containsKey("p9"));
+        assertFalse(guest.contacts.containsKey("p9"));
+        assertTrue(CoopSharedKnowledge.readIds(host.saved.get(CoopSharedKnowledge.CONTACTS_DROPPED)).isEmpty(),
+                "settled once neither game holds it");
+        assertTrue(CoopSharedKnowledge.readIds(guest.saved.get(CoopSharedKnowledge.CONTACTS_DROPPED)).isEmpty());
+    }
+
+    @Test
+    void aContactDevelopedAgainLaterIsSharedAgain() {
+        FakeEngine host = new FakeEngine(true);
+        FakeEngine guest = new FakeEngine(false);
+        CoopSharedKnowledge h = new CoopSharedKnowledge(host);
+        CoopSharedKnowledge g = new CoopSharedKnowledge(guest);
+        host.contacts.put("p9", ana());
+        exchange(h, g);
+        exchange(h, g);
+        guest.contacts.remove("p9");
+        for (int i = 0; i < 3; i++) {
+            exchange(h, g);
+        }
+        assertFalse(host.contacts.containsKey("p9"));
+
+        guest.contacts.put("p9", ana());
+        exchange(h, g);
+        exchange(h, g);
+
+        assertTrue(host.contacts.containsKey("p9"), "a new mission's contact is a new contact");
+        assertTrue(guest.contacts.containsKey("p9"));
+    }
+
+    @Test
+    void aRemovalMadeWhileThePartnerWasAwayStillCountsAndAnOldPeersBodyStillMerges() {
+        FakeEngine me = new FakeEngine(true);
+        CoopSharedKnowledge sync = new CoopSharedKnowledge(me);
+        me.contacts.put("p9", ana());
+        sync.localState();
+        me.contacts.remove("p9");
+        CoopSharedKnowledge fresh = new CoopSharedKnowledge(me);
+
+        assertEquals(java.util.Set.of("p9"), fresh.localState().droppedContacts(), "the seen list is saved");
+        String oldPeerBody = new CoopSharedKnowledge.State(null, null, null, null, null, null,
+                Map.of("p9", ana())).encode();
+        assertFalse(oldPeerBody.contains("\nX|"));
+        fresh.receive(oldPeerBody);
+        assertFalse(me.contacts.containsKey("p9"), "still dropped while the partner lists it");
+
+        CoopSharedKnowledge.Contact other = new CoopSharedKnowledge.Contact("p3", "jangala", "Cy", "Dee",
+                "MALE", "", "hegemony", "", "", "MEDIUM");
+        fresh.receive(new CoopSharedKnowledge.State(null, null, null, null, null, null,
+                Map.of("p3", other)).encode());
+        assertTrue(me.contacts.containsKey("p3"), "other contacts merge as before");
+    }
+
+    @Test
+    void droppedContactsRoundTripOnTheWire() {
+        CoopSharedKnowledge.State state = new CoopSharedKnowledge.State(null, null, null, null, null, null,
+                Map.of(), java.util.Set.of("p9", "a|b"));
+        assertEquals(state.droppedContacts(), CoopSharedKnowledge.State.decode(state.encode()).droppedContacts());
+    }
+
     @Test
     void aContactCarriesItsTypeTagsAndRelationshipAndAnOldLineStillReads() {
         CoopSharedKnowledge.Contact contact = new CoopSharedKnowledge.Contact("p9", "jangala", "Ana", "Bell",
@@ -663,6 +752,14 @@ class CoopSharedKnowledgeTest {
         @Override
         public void updateContact(String personId, List<String> addTags, float rel) {
             updateCalls.add(personId + " " + addTags + " " + rel);
+        }
+
+        final List<String> dropCalls = new ArrayList<>();
+
+        @Override
+        public boolean dropContact(String personId) {
+            dropCalls.add(personId);
+            return contacts.remove(personId) != null;
         }
 
         @Override public String stored(String key) { return saved.get(key); }
