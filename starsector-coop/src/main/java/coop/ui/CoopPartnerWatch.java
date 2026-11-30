@@ -133,11 +133,27 @@ public final class CoopPartnerWatch implements EveryFrameScript {
             out.put("distance", status.distance());
             out.put("bearing", status.bearingDegrees());
             out.put("activity", status.activity().name());
+            out.put("travel", status.travel());
             out.put("hudLine", status.hudLine(CoopHudState.SEPARATOR_PIPE));
             out.put("arrowLabel", status.arrowLabel(CoopHudState.SEPARATOR_PIPE));
         }
         out.put("logSize", LOG.entries().size());
         return out;
+    }
+
+    /**
+     * Game load (#58): the reading belongs to the game that just ended. {@link #install} resets it
+     * too, but only runs when the new load's pump starts, while the partner arrow and the partner
+     * intel entry are installed on every load and read this. Never throws.
+     */
+    public static void clearForGameLoad() {
+        resetShared();
+    }
+
+    /** Test seam: a reading as a tick would leave it. */
+    static void setReadingForTest(CoopPartnerStatus status, CampaignFleetAPI fleet) {
+        current = status;
+        currentFleet = fleet;
     }
 
     static void resetShared() {
@@ -285,7 +301,7 @@ public final class CoopPartnerWatch implements EveryFrameScript {
         points = partner.getFleetPoints();
         return new CoopPartnerStatus(name, true, String.valueOf(CoopLocations.keyOf(theirs)),
                 locationName(theirs), theirs.isHyperspace(), same, distance, bearing, activity, detail,
-                score, ships, points);
+                score, ships, points, coop.fleet.CoopPartnerTravel.describe(signals.travel()));
     }
 
     /** How the partner's last battle ended, as the bridge words it, or "". */
