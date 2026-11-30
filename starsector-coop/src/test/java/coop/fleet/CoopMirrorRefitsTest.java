@@ -64,6 +64,40 @@ class CoopMirrorRefitsTest {
     }
 
     @Test
+    void aNewSessionSendsTheUnchangedSetAtOnce() {
+        CoopMirrorRefits refits = new CoopMirrorRefits();
+        Map<String, String> a = fleet("m1", "x");
+        assertTrue(refits.noteSession("session-a"));
+        assertTrue(refits.dueForCheck(0L));
+        assertNotNull(refits.bodyToSend(a, "m1", 0L));
+        assertFalse(refits.noteSession("session-a"), "the same session changes nothing");
+        assertNull(refits.bodyToSend(a, "m1", 1_000L));
+
+        assertTrue(refits.noteSession("session-b"));
+        assertTrue(refits.dueForCheck(1_500L), "the next frame checks, not five seconds later");
+        assertNotNull(refits.bodyToSend(a, "m1", 1_500L),
+                "the new session's partner holds none of the loadouts, so the same set goes out");
+    }
+
+    @Test
+    void aResumeResetSendsTheUnchangedSetOnTheNextFrame() {
+        CoopMirrorRefits refits = new CoopMirrorRefits();
+        refits.noteSession("session-a");
+        Map<String, String> a = fleet("m1", "x");
+        assertTrue(refits.dueForCheck(0L));
+        assertNotNull(refits.bodyToSend(a, "m1", 0L));
+        assertFalse(refits.dueForCheck(1_000L));
+
+        refits.reset();
+
+        assertFalse(refits.noteSession("session-a"), "a resume keeps its session id");
+        assertTrue(refits.dueForCheck(1_000L));
+        String body = refits.bodyToSend(a, "m1", 1_000L);
+        assertNotNull(body);
+        assertEquals("m1", CoopMirrorRefits.flagshipOf(body), "the flagship line rides along again");
+    }
+
+    @Test
     void theFlagshipRidesAlongAndStaysOutOfTheLoadouts() {
         Map<String, String> in = fleet("m1", "x", "m2", "y");
         String body = CoopMirrorRefits.encode(in, "m2");
