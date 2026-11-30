@@ -322,6 +322,78 @@ class CoopNetPumpTest {
                 CoopMessages.requiredPayloadString(reject, "reason"));
     }
 
+    /** Issue #138: the guest takes the host's seed for its next New Game instead of a command line. */
+    @Test
+    void guestTakesTheHostsSeedForItsNextNewGameWhenTheSeedsDiffer() {
+        RecordingNetService service = new RecordingNetService(CoopConnectionRole.GUEST);
+        CoopSessionState session = new CoopSessionState(() -> "guest-player");
+        session.startGuest("Guest");
+        session.guestAcceptLobby("lobby-a", new CoopPlayerInfo("host-player", "Host"));
+        session.guestAcceptHandshake("session-a");
+        service.inbound.add(CoopMessages.seedLockRequest(
+                "session-a", 4L, 13000L, 123456789L, "MN-4242", "fingerprint-host", "campaign-1", true,
+                null, null, "MN-4242"));
+        CoopNetPump pump = new CoopNetPump(service, session, () -> 14000L,
+                () -> emptyManifest("0.98a-RC8", "commit-a"), () -> false,
+                () -> new CoopSeedSync.SeedData(1L, "unused", "unused"),
+                () -> "fingerprint-host",
+                () -> "MN-1");
+        List<String> written = new ArrayList<>();
+        pump.adoptedSeedWriter = seed -> written.add(seed);
+
+        pump.advance(0f);
+
+        assertEquals(List.of("MN-4242"), written);
+        assertEquals(CoopLobbyState.REJECTED, session.connectionState());
+        CoopMessages.Message reject = service.sent.get(0);
+        assertEquals(CoopMessages.Type.SEED_LOCK_REJECT, reject.type());
+        assertEquals("seedString: host=MN-4242 guest=MN-1\nseedAdopted: MN-4242",
+                CoopMessages.requiredPayloadString(reject, "reason"));
+    }
+
+    @Test
+    void guestTakesNoSeedFromAHostCampaignThatAlreadyHadASession() {
+        RecordingNetService service = new RecordingNetService(CoopConnectionRole.GUEST);
+        CoopSessionState session = new CoopSessionState(() -> "guest-player");
+        session.startGuest("Guest");
+        session.guestAcceptLobby("lobby-a", new CoopPlayerInfo("host-player", "Host"));
+        session.guestAcceptHandshake("session-a");
+        service.inbound.add(CoopMessages.seedLockRequest(
+                "session-a", 4L, 13000L, 123456789L, "MN-4242", "fingerprint-host", "campaign-1", false,
+                null, null, "MN-4242"));
+        CoopNetPump pump = new CoopNetPump(service, session, () -> 14000L,
+                () -> emptyManifest("0.98a-RC8", "commit-a"), () -> false,
+                () -> new CoopSeedSync.SeedData(1L, "unused", "unused"),
+                () -> "fingerprint-host",
+                () -> "MN-1");
+        List<String> written = new ArrayList<>();
+        pump.adoptedSeedWriter = seed -> written.add(seed);
+
+        pump.advance(0f);
+
+        assertTrue(written.isEmpty());
+    }
+
+    @Test
+    void hostPutsItsConfiguredSeedOnTheSeedLockRequest() {
+        RecordingNetService service = new RecordingNetService(CoopConnectionRole.HOST);
+        CoopSessionState session = new CoopSessionState(new SequencedIds("lobby-a", "host-player", "session-a"));
+        session.startHost("Host");
+        session.hostAcceptGuest(new CoopPlayerInfo("guest-player", "Guest"));
+        CoopHandshakeManifest manifest = emptyManifest("0.98a-RC8", "commit-a");
+        service.inbound.add(CoopMessages.handshakeManifest(2L, 9000L, manifest, false));
+        CoopSeedSync.SeedData seed = new CoopSeedSync.SeedData(123456789L, "MN-4242", "fingerprint-host");
+        CoopNetPump pump = new CoopNetPump(service, session, () -> 10000L, () -> manifest, () -> false,
+                () -> seed, () -> "fingerprint-host");
+        pump.hostNewGameSeedSupplier = () -> "MN-4242";
+
+        pump.advance(0f);
+
+        CoopMessages.Message request = sentWithoutCommissionBaseline(service).get(1);
+        assertEquals(CoopMessages.Type.SEED_LOCK_REQUEST, request.type());
+        assertEquals("MN-4242", CoopMessages.hostNewGameSeed(request));
+    }
+
     @Test
     void hostRejectsMismatchedHandshakeBeforeSessionAllocation() {
         RecordingNetService service = new RecordingNetService(CoopConnectionRole.HOST);

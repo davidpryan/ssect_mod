@@ -418,6 +418,14 @@ public final class CoopDesyncReason {
         return guestSeed;
     }
 
+    /**
+     * Issue #138: the host's seed the guest wrote for its next New Game ({@code seedAdopted: ...} in
+     * the reason, {@code coop.seed.CoopSeedHandover}), or {@code ""} when it took none.
+     */
+    public String adoptedSeed() {
+        return kind == Kind.SEED ? coop.seed.CoopSeedHandover.adoptedSeedIn(rawReason) : "";
+    }
+
     public String hostFingerprint() {
         return hostFingerprint;
     }

@@ -77,6 +77,10 @@
 #   coop-mac.sh pack    [APP] [DIR]    every mod ticked in APP, as installed there, plus
 #                                      archon-coop/windows/ (coop-win.bat), in one zip (default DIR:
 #                                      ~/Desktop). The partner unzips it and runs coop-win.bat
+#   coop-mac.sh release [APP] [DIR]    the prebuilt Mac release zip (default DIR: ~/Desktop): the co-op
+#                                      mod and Cooperative Combat as installed in APP, the double-click
+#                                      installer and uninstaller, and the player guides. LazyLib and
+#                                      LunaLib are fetched by the installer; no game file goes in it
 #   coop-mac.sh password APP PASSWORD|off [NAME]   the session password and player name, in
 #                                      <saves>/common/coop_options.json.data (same password on both)
 #   coop-mac.sh address                this Mac's addresses: Tailscale, then the same network
@@ -784,6 +788,44 @@ show_addresses() {
   say "The first time this Mac hosts, macOS asks whether java may accept incoming connections. Allow it."
 }
 
+# Python that pack and release share: which folder in a mods folder holds which mod, and which of a
+# mod folder's files go into a zip (never .git, Finder litter or AppleDouble files).
+MODS_PY='
+def mod_id(folder):
+    try: s = open(os.path.join(folder, "mod_info.json"), encoding="utf-8", errors="replace").read()
+    except OSError: return None
+    s = re.sub(r"\"dependencies\"\s*:\s*\[.*?\]", "", s, flags=re.S)   # a dependency id is not the mod id
+    m = re.search(r"\"id\"\s*:\s*\"([^\"]+)\"", s)
+    return m.group(1) if m else None
+
+def mod_folders(mods):
+    folders = {}
+    for d in sorted(os.listdir(mods)):
+        if os.path.isdir(os.path.join(mods, d)):
+            i = mod_id(os.path.join(mods, d))
+            if i and i.lower() not in folders:
+                folders[i.lower()] = d
+    return folders
+
+def mod_files(mods, folder):
+    for base, dirs, files in os.walk(os.path.join(mods, folder)):
+        dirs[:] = sorted(d for d in dirs if d not in (".git", "__MACOSX"))
+        for f in sorted(files):
+            if f in (".DS_Store", "Thumbs.db") or f.startswith("._"):
+                continue
+            full = os.path.join(base, f)
+            yield full, "mods/" + os.path.relpath(full, mods).replace(os.sep, "/")
+
+def coop_build(coop_dir):
+    try:
+        with zipfile.ZipFile(os.path.join(coop_dir, "jars", "coop.jar")) as jar:
+            m = re.search(r"^Coop-Git-Commit:\s*(\S+)", jar.read("META-INF/MANIFEST.MF").decode("utf-8", "replace"), re.M)
+            if m: return m.group(1)
+    except Exception:
+        pass
+    return "unknown"
+'
+
 # One zip for a partner's PC: every mod ticked in this copy, exactly as installed here (the connect
 # check compares the two mod lists, versions and folder names), plus archon-coop/windows/, whose
 # coop-win.bat installs them on Windows. pack.json records the ticked list, the co-op build and this
@@ -795,23 +837,12 @@ make_pack() {
     || die "the Windows scripts are missing from this checkout ($win). Run git pull"
   [ -f "$MODS/enabled_mods.json" ] || die "no $MODS/enabled_mods.json yet. Run: coop-mac.sh install"
   mkdir -p "$out_dir"
-  python3 - "$MODS" "$win" "$out_dir" "$seed" <<'PY'
+  python3 - "$MODS" "$win" "$out_dir" "$seed" "$MODS_PY" <<'PY'
 import json, os, re, sys, time, zipfile
 mods, win, out_dir, seed = sys.argv[1:5]
+exec(sys.argv[5])
 
-def mod_id(folder):
-    try: s = open(os.path.join(folder, "mod_info.json"), encoding="utf-8", errors="replace").read()
-    except OSError: return None
-    s = re.sub(r'"dependencies"\s*:\s*\[.*?\]', '', s, flags=re.S)   # a dependency's id is not the mod's
-    m = re.search(r'"id"\s*:\s*"([^"]+)"', s)
-    return m.group(1) if m else None
-
-folders = {}
-for d in sorted(os.listdir(mods)):
-    if os.path.isdir(os.path.join(mods, d)):
-        i = mod_id(os.path.join(mods, d))
-        if i and i.lower() not in folders:
-            folders[i.lower()] = d
+folders = mod_folders(mods)
 try:
     enabled = json.load(open(os.path.join(mods, "enabled_mods.json"))).get("enabledMods", [])
 except Exception:
@@ -826,26 +857,15 @@ coop_dir = os.path.join(mods, folders["coop"])
 if not os.path.isfile(os.path.join(coop_dir, "jars", "coop-forks.jar")):
     sys.exit("STOP: " + coop_dir + " has no jars/coop-forks.jar. Run: coop-mac.sh install")
 
-build = "unknown"
-try:
-    with zipfile.ZipFile(os.path.join(coop_dir, "jars", "coop.jar")) as jar:
-        m = re.search(r"^Coop-Git-Commit:\s*(\S+)", jar.read("META-INF/MANIFEST.MF").decode("utf-8", "replace"), re.M)
-        if m: build = m.group(1)
-except Exception:
-    pass
+build = coop_build(coop_dir)
 
 out = os.path.join(out_dir, "coop-pack-%s-%s.zip" % (build, time.strftime("%Y%m%d-%H%M")))
 count = 0
 with zipfile.ZipFile(out + ".part", "w", zipfile.ZIP_DEFLATED) as z:
     for mid, folder in packed:
-        for base, dirs, files in os.walk(os.path.join(mods, folder)):
-            dirs[:] = sorted(d for d in dirs if d not in (".git", "__MACOSX"))
-            for f in sorted(files):
-                if f in (".DS_Store", "Thumbs.db") or f.startswith("._"):
-                    continue
-                full = os.path.join(base, f)
-                z.write(full, "mods/" + os.path.relpath(full, mods).replace(os.sep, "/"))
-                count += 1
+        for full, arc in mod_files(mods, folder):
+            z.write(full, arc)
+            count += 1
     # cmd.exe and Windows PowerShell want Windows line endings in the scripts.
     for f in ("coop-win.bat", "coop-win.ps1", "README.txt"):
         data = open(os.path.join(win, f), "rb").read().replace(b"\r\n", b"\n").replace(b"\n", b"\r\n")
@@ -862,6 +882,109 @@ print("Zip:          %s (%.1f MB)" % (out, os.path.getsize(out) / 1e6))
 PY
   say "Send that zip to your partner. On Windows they unzip it (Extract All) and double-click coop-win.bat."
   say "Make a new pack after every install here, so the two games stay the same."
+}
+
+# The prebuilt release zip for players without git, Java or Terminal (issue #148). It holds the
+# co-op mod and Cooperative Combat exactly as installed in this copy (the same file walk as pack),
+# the double-click installer and uninstaller from archon-coop/mac/release/, this script (the
+# installer sources it for resolve_app and friends), and the player guides. LazyLib and LunaLib are
+# not in it: the installer fetches them from their own GitHub homes. Nothing from the game goes in:
+# a file whose name or contents match a file in the game's jar folder stops the build.
+make_release() {
+  local out_dir="${1:-$HOME/Desktop}" rel="$REPO/archon-coop/mac/release"
+  local f
+  for f in "Install Starsector Coop.command" "Uninstall Starsector Coop.command" coop-install.js \
+           libraries.json README.md PLAYING.md FIRST-SESSION.md; do
+    [ -f "$rel/$f" ] || die "$rel/$f is missing from this checkout. Run git pull"
+  done
+  mkdir -p "$out_dir"
+  python3 - "$MODS" "$CORE" "$rel" "$REPO/archon-coop/mac/coop-mac.sh" "$out_dir" "$MODS_PY" <<'PY'
+import hashlib, json, os, re, sys, time, zipfile
+mods, core, rel, coop_mac, out_dir = sys.argv[1:6]
+exec(sys.argv[6])
+
+WANT = ["coop", "CoOpCombat"]
+folders = mod_folders(mods)
+for want in WANT:
+    if want.lower() not in folders:
+        sys.exit("STOP: no mod with id " + want + " in " + mods + ". Run: coop-mac.sh install")
+coop_dir = os.path.join(mods, folders["coop"])
+for jar in ("coop.jar", "coop-forks.jar"):
+    if not os.path.isfile(os.path.join(coop_dir, "jars", jar)):
+        sys.exit("STOP: " + coop_dir + " has no jars/" + jar + ". Run: coop-mac.sh install")
+if not os.path.isfile(os.path.join(mods, folders["coopcombat"], "jars", "StarSectorCoOpCombat.jar")):
+    sys.exit("STOP: Cooperative Combat in " + mods + " has no jars/StarSectorCoOpCombat.jar. Run: coop-mac.sh install")
+
+def sha(path):
+    h = hashlib.sha256()
+    with open(path, "rb") as fh:
+        for block in iter(lambda: fh.read(1 << 20), b""):
+            h.update(block)
+    return h.hexdigest()
+
+# Every file in the game's own jar folder, by name and by content. The mods are built against these
+# jars and must never carry one; the guard is by content too, so a renamed copy is caught as well.
+game_names, game_hashes = set(), {}
+for name in os.listdir(core):
+    full = os.path.join(core, name)
+    if os.path.isfile(full):
+        game_names.add(name.lower())
+        game_hashes[sha(full)] = name
+
+def guard(full, arc):
+    base = os.path.basename(full).lower()
+    if base in game_names and base.endswith((".jar", ".dylib", ".so", ".dll", ".jnilib")):
+        sys.exit("STOP: " + full + " has the name of the game file " + base + "; the release never carries game files")
+    if "starsector-core/" in arc.lower() or "/saves/" in arc.lower():
+        sys.exit("STOP: " + arc + " looks like game data or a save; the release never carries those")
+    h = sha(full)
+    if h in game_hashes:
+        sys.exit("STOP: " + full + " is a copy of the game file " + game_hashes[h] + "; the release never carries game files")
+
+info_text = open(os.path.join(coop_dir, "mod_info.json"), encoding="utf-8", errors="replace").read()
+game_version = (re.search(r'"gameVersion"\s*:\s*"([^"]+)"', info_text) or [None, ""])[1]
+coop_version = (re.search(r'"version"\s*:\s*"([^"]+)"', info_text) or [None, ""])[1]
+build = coop_build(coop_dir)
+top = "Starsector Coop"
+out = os.path.join(out_dir, "starsector-coop-mac-%s-%s.zip" % (build, time.strftime("%Y%m%d-%H%M")))
+
+def add(z, full, arc, mode=0o644):
+    zi = zipfile.ZipInfo(top + "/" + arc, time.localtime(os.path.getmtime(full))[:6])
+    zi.compress_type = zipfile.ZIP_DEFLATED
+    zi.external_attr = (0o100000 | mode) << 16
+    with open(full, "rb") as fh:
+        z.writestr(zi, fh.read())
+
+count = 0
+with zipfile.ZipFile(out + ".part", "w", zipfile.ZIP_DEFLATED) as z:
+    for name in ("Install Starsector Coop.command", "Uninstall Starsector Coop.command"):
+        add(z, os.path.join(rel, name), name, 0o755)
+    for name in ("README.md", "PLAYING.md", "FIRST-SESSION.md"):
+        add(z, os.path.join(rel, name), name)
+    add(z, os.path.join(rel, "coop-install.js"), "payload/lib/coop-install.js")
+    add(z, coop_mac, "payload/lib/coop-mac.sh", 0o755)
+    add(z, os.path.join(rel, "libraries.json"), "payload/libraries.json")
+    packed = []
+    for want in WANT:
+        folder = folders[want.lower()]
+        packed.append({"id": want, "folder": folder})
+        for full, arc in mod_files(mods, folder):
+            guard(full, arc)
+            add(z, full, "payload/" + arc, 0o755 if os.access(full, os.X_OK) else 0o644)
+            count += 1
+    release = {"made": time.strftime("%Y-%m-%d %H:%M %z"), "coopBuild": build, "coopVersion": coop_version,
+               "gameVersion": game_version, "mods": packed}
+    zi = zipfile.ZipInfo(top + "/payload/release.json", time.localtime()[:6])
+    zi.external_attr = (0o100644) << 16
+    z.writestr(zi, json.dumps(release, indent=2) + "\n")
+os.replace(out + ".part", out)
+print("Release:      " + ", ".join("%s (%s)" % (p["folder"], p["id"]) for p in packed) + " - %d files" % count)
+print("Co-op build:  " + build + " for Starsector " + (game_version or "?"))
+print("Checked:      no file matches the %d files in %s" % (len(game_hashes), core))
+print("Zip:          %s (%.1f MB)" % (out, os.path.getsize(out) / 1e6))
+PY
+  say "Attach that zip to a GitHub release. Players unzip it and double-click Install Starsector Coop.command;"
+  say "README.md in the zip walks them through it. The zip is unsigned (see the README's Gatekeeper section)."
 }
 
 # The newest test run's report folder (coop-mac.sh drive writes ./coopbot-reports/drive-<time>), or nothing.
@@ -916,6 +1039,10 @@ usage() {
   sed -n '2,/^set -euo pipefail/p' "$0" | sed -e '/^set -euo pipefail/d' -e 's/^# \{0,1\}//'
 }
 
+# The release installer (archon-coop/mac/release/) sources this file for resolve_app, launch_head_ok,
+# flag_value, plays_as and show_addresses, and runs no command.
+[ "${COOP_MAC_SOURCED:-}" = 1 ] && return 0
+
 cmd="${1:-check}"; shift || true
 case "$cmd" in
   check)   resolve_app "${1:-}"; show ;;
@@ -968,6 +1095,7 @@ case "$cmd" in
            sh "$BOT" doctor --host "$HOST_APP" --guest "$GUEST_APP" "$@" ;;
   logs)    collect_logs "${1:-}" "${2:-}" ;;
   pack)    resolve_app "${1:-}"; make_pack "${2:-}" ;;
+  release) resolve_app "${1:-}"; make_release "${2:-}" ;;
   password) resolve_app "${1:-}"; set_password "${2:-}" "${3:-}" ;;
   address) show_addresses ;;
   help|-h|--help) usage ;;

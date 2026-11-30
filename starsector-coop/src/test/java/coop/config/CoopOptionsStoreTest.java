@@ -385,6 +385,35 @@ class CoopOptionsStoreTest {
     }
 
     @Test
+    void theHostsSeedIsWrittenForTheNextNewGameAndEverythingElseSurvives() {
+        FakeSource source = new FakeSource();
+        source.common = json(Map.of(
+                "coop.newGameSeed", "MN-1",
+                "coop.connectHost", "100.64.0.7",
+                "coop.hudCorner", "BL"));
+        CoopOptionsStore store = new CoopOptionsStore(source, props());
+        assertEquals("MN-1", store.rawOneShot("coop.newGameSeed"));
+
+        assertTrue(store.writeAdoptedNewGameSeed(" MN-4242 "));
+
+        assertEquals("MN-4242", store.rawOneShot("coop.newGameSeed"));
+        assertEquals("100.64.0.7", store.raw("coop.connectHost"));
+        assertEquals("BL", store.raw("coop.hudCorner"));
+        assertEquals(1, source.writes);
+        assertFalse(store.writeAdoptedNewGameSeed("  "), "a blank seed writes nothing");
+        assertEquals(1, source.writes);
+    }
+
+    @Test
+    void anAdoptedSeedNeverOverwritesAFileThatWillNotParse() {
+        BrokenCommonSource source = new BrokenCommonSource();
+        CoopOptionsStore store = new CoopOptionsStore(source, props());
+
+        assertFalse(store.writeAdoptedNewGameSeed("MN-4242"));
+        assertEquals(0, source.writes);
+    }
+
+    @Test
     void onlyAOneShotKeyMayBeConsumed() {
         CoopOptionsStore store = new CoopOptionsStore(new FakeSource(), props());
 

@@ -518,7 +518,10 @@ you can search the log for. There are four codes.
 **`COOP-SEED` means the two of you are not in the same sector, or not in the same campaign.** The
 sector version opens with "Your sector and the host's sector are not the same." and gives each side
 the instruction that side can act on: the host is told to read its seed out, the guest is told to
-start a new campaign and type that seed into the seed field on the New Game screen. Below the remedy
+start a new campaign and type that seed into the seed field on the New Game screen. When the host's
+campaign is brand new and was built from the host's configured seed, the guest's game takes that seed
+by itself: its dialog says "This game has taken the host's seed", and the guest only quits Starsector,
+starts it again and starts a New Game, while the host keeps its game running. Below the remedy
 sit both seeds and the first 8 characters of each sector fingerprint, side by side, worded as "yours"
 and "the host's", so you can read them to each other and confirm you are looking at the same
 difference. The campaign version opens with "This save is not from the host's co-op campaign.",
