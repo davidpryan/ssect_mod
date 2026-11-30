@@ -348,6 +348,12 @@ class ReleaseRoundTripTest(unittest.TestCase):
         return subprocess.run(["bash", os.path.join(folder, "Uninstall Starsector Coop.command")],
                               capture_output=True, text=True, env=self.env(**extra))
 
+    def assert_executable(self, path):
+        # The classpath edit writes a new file in place of the launch script (an atomic write); macOS
+        # cannot start an app whose executable script lost its x bit (fork issue #21).
+        mode = stat.S_IMODE(os.stat(path).st_mode)
+        self.assertTrue(mode & 0o100, "%s lost its executable bit: %o" % (path, mode))
+
     def test_install_as_host_then_uninstall_puts_everything_back(self):
         out, zip_name, folder = self.unpacked_release()
         player = os.path.join(self.tmp, "player")
@@ -364,6 +370,7 @@ class ReleaseRoundTripTest(unittest.TestCase):
         launch = read(os.path.join(app, "Contents", "MacOS", "starsector_mac.sh"))
         self.assertIn("-classpath ../../../mods/coop/jars/coop-forks.jar:../../Resources/Java/janino.jar", launch)
         self.assertTrue(launch.startswith("#!"))
+        self.assert_executable(os.path.join(app, "Contents", "MacOS", "starsector_mac.sh"))
         options = load(os.path.join(app, "saves", "common", "coop_options.json.data"))
         self.assertEqual(options, {"coop.hostPort": "7777", "coop.newGameSeed": "MN-424242"})
         log = read(os.path.join(folder, "install-log.txt"))
@@ -401,6 +408,7 @@ class ReleaseRoundTripTest(unittest.TestCase):
         self.assertEqual(options["coop.hudCorner"], "BL")
         launch = read(os.path.join(app, "Contents", "MacOS", "starsector_mac.sh"))
         self.assertEqual(launch.count("coop-forks.jar"), 1)
+        self.assert_executable(os.path.join(app, "Contents", "MacOS", "starsector_mac.sh"))
 
         os.remove(os.path.join(folder, "install-log.txt"))
         result = self.uninstall(folder, COOP_APP=app)
