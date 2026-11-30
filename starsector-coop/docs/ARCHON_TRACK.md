@@ -1791,3 +1791,9 @@ true; F51-1 is the check that settles it.
 | F51-6 | Leave the option off and repeat F51-1 | no `may join` line; the patrol only watches, as before #51 |
 | F51-7 | A hostile host fleet engages the guest (ENGAGE_GUEST handoff) next to a friendly patrol | the patrol joins on the guest's side as in F51-1; a nearby fleet hostile to the player is never opened (no `may join` line for it); with Nexerelin, no `put mirror ... back out` line for the joined patrol |
 | F51-8 | Host saves during F51-3's hold, quits and reloads that save | the patrol moves again after at most one in-game day (`$coopHeldForPartnerBattle` expires) |
+Partner left: what the dialog says about saves (fork issue #12). All PL checks are **not run**.
+
+| # | Check | Pass looks like |
+| --- | --- | --- |
+| PL1 | In a session, the guest quits to the main menu | the host's dialog reads `The guest left the game.`, then `Starsector does not save when a game quits. The guest's newest save is the last co-op save ...` and `You can keep playing alone, but what you do from now on is not in the guest's save. ...`; no `nothing was lost` |
+| PL2 | In a session, the host quits to the main menu | the guest's dialog reads `The host left the game.`, `The host's newest save is the last co-op save ...` and `The host's game is the campaign, so this game cannot carry the session on alone. ...` |

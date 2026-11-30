@@ -444,7 +444,13 @@ rather than rebuilding them.
 
 All of that is for a link that died. A partner who quits to the menu or closes the game says so on
 the way out, so there is no countdown to sit through: the session ends at once and the dialog says
-`the host left the game.` or `the guest left the game.`
+`The host left the game.` or `The guest left the game.` Starsector does not save when a game quits,
+so the dialog also says that the partner's newest save is the last co-op save (or one they made by
+hand). The host can keep playing alone, but what it does from then on is not in the guest's save;
+the guest's game cannot carry the session on without the host. Next time, both load your newest
+co-op saves, and if they are from different points a message at the start of the session says whose
+is older. To lose nothing, have the host save by hand before either of you quits: every host save
+also writes the guest's matching copy.
 
 You do not have to sit the window out. If the game on the dropped side went down rather than just
 the connection, load the co-op save from that campaign and let it reconnect. Which save that is, the
