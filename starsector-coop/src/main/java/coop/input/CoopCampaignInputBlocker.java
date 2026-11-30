@@ -4,6 +4,7 @@ import com.fs.starfarer.api.campaign.listeners.CampaignInputListener;
 import com.fs.starfarer.api.input.InputEventAPI;
 import coop.time.CoopFastForwardKeys;
 import coop.time.CoopSharedPauseCoordinator;
+import coop.util.CoopGuard;
 
 import java.util.List;
 import java.util.Set;
@@ -89,10 +90,28 @@ public class CoopCampaignInputBlocker implements CampaignInputListener {
             // can navigate and dismiss it (otherwise spacebar/ESC/number keys are eaten).
             return;
         }
+        if (events == null) {
+            return;
+        }
         for (InputEventAPI event : events) {
-            if (event.isConsumed() || !shouldConsume(event)) {
-                continue;
-            }
+            CoopGuard.run(CoopCampaignInputBlocker.class, "guest pause/fast-forward key capture",
+                    () -> handlePreCore(event));
+        }
+    }
+
+    /**
+     * Issue #110: one event, behind {@link CoopGuard} in the caller.
+     *
+     * <p><b>On a failure the key is still swallowed.</b> A locked control is consumed in a
+     * {@code finally}, so a coordinator or fast-forward record that throws costs the guest that one
+     * press (it never reaches the host) but never lets vanilla pause or speed up the guest's own
+     * clock, which would put it out of step with the host's. The guest presses again.
+     */
+    private void handlePreCore(InputEventAPI event) {
+        if (event == null || event.isConsumed() || !shouldConsume(event)) {
+            return;
+        }
+        try {
             // On the press edge of GENERAL_PAUSE, record a guest pause-key press; the pump forwards it
             // to the host next frame (resolved against the observed pause state). Consume on all edges
             // so vanilla never pauses the guest's clock locally.
@@ -101,6 +120,7 @@ public class CoopCampaignInputBlocker implements CampaignInputListener {
             } else if (fastForwardKeys != null && matchesControlDown(event, FAST_FORWARD)) {
                 fastForwardKeys.recordPress(event.getEventValue());
             }
+        } finally {
             event.consume();
         }
     }
@@ -124,13 +144,19 @@ public class CoopCampaignInputBlocker implements CampaignInputListener {
 
     @Override
     public void processCampaignInputPreFleetControl(List<InputEventAPI> events) {
-        if (suspended || !interactionBlocked) {
+        if (suspended || !interactionBlocked || events == null) {
             return;
         }
         for (InputEventAPI event : events) {
-            if (!event.isConsumed() && isMapClick(event)) {
-                event.consume();
-            }
+            // Issue #110: per event behind CoopGuard. An event that cannot be read is left alone, not
+            // swallowed: with no telling what it is, it may not be a map click at all, and this gate
+            // only ever takes map clicks. The worst case is one map order the gate did not hold back
+            // while the partner holds an interaction; the clock is paused then anyway.
+            CoopGuard.run(CoopCampaignInputBlocker.class, "interaction map-click gate", () -> {
+                if (event != null && !event.isConsumed() && isMapClick(event)) {
+                    event.consume();
+                }
+            });
         }
     }
 

@@ -592,8 +592,8 @@ Owns: every wire type, since the enum lives here.
   Base64 over the bridge), `CoopTestCombatScript` + `CoopTestHarnessCombatPlugin` (armed battle
   script, census, the one-time unpause after deployment, and the bridge's pump during a battle),
   `CoopSelfTest` + `CoopSelfTestPlan` (in-game recorder and scripted steps).
-- **`coop.util`** (5) - `CoopLog`, `CoopDebug` (diagnostics opt-in), `CoopText`, `CoopFrameProfiler`,
-  `CoopIntelFacts`.
+- **`coop.util`** (6) - `CoopLog`, `CoopGuard` (the guard every bare engine callback goes through,
+  rate-limited WARN), `CoopDebug` (diagnostics opt-in), `CoopText`, `CoopFrameProfiler`, `CoopIntelFacts`.
 - **`coop.rewards`** (1) - `CoopRewardSplitter`, the co-op share policy as pure arithmetic.
 - **`coop.storm`** (4) - system-loader-only `CoopStormBridge`, `CoopStormGrid`,
   `CoopStormSnapshot` and `CoopStormControl`. Forks and mod adapters share one parent-loader copy.
@@ -964,6 +964,9 @@ Things that compile, pass the suite, and fail in-game.
 - **A mirror's captains are not officers.** The mirror only calls `setCaptain`, so vanilla's battle
   record files the partner's officers under `getFleetMemberDeploymentData` with `person` null, and
   `getOfficerData` never holds them. (`CoopCampaignReplicator.partnerOfficersIn`.)
+- **An exception out of an engine callback ends the game.** Listeners, input listeners, a bare
+  `advance()` and every `CoopModPlugin` hook step go through `CoopGuard` (#110), so a co-op bug costs a
+  `Coop <step> failed` WARN and that step. New callbacks must do the same.
 - **A static outlives the save.** A JVM static filled in one campaign is still there after loading
   another; clear it in `CoopModPlugin.clearPreviousGameStatics` (the recovery offer once leaked
   across saves this way).

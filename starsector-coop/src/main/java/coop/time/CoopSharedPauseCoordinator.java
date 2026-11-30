@@ -38,8 +38,11 @@ package coop.time;
  * <p>All methods are synchronized: the guest pause-key press arrives from the campaign input listener
  * while the rest is driven from the campaign pump; the two run on the campaign thread but may
  * interleave around input dispatch.
+ *
+ * <p>Not {@code final} only so the input-listener tests can stand in one that throws (issue #110);
+ * nothing in the mod subclasses it.
  */
-public final class CoopSharedPauseCoordinator {
+public class CoopSharedPauseCoordinator {
     // ---- Host authority state (also the guest's view of its own reported intents) ----
     private boolean hostPauseIntent;
     private boolean guestKeyPauseIntent;     // guest manual pause — host MAY override

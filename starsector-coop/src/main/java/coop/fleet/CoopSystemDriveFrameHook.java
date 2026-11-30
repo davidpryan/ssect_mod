@@ -2,6 +2,7 @@ package coop.fleet;
 
 import com.fs.starfarer.api.EveryFrameScript;
 import com.fs.starfarer.api.campaign.SectorAPI;
+import coop.util.CoopGuard;
 
 import java.util.Objects;
 
@@ -50,10 +51,15 @@ public final class CoopSystemDriveFrameHook implements EveryFrameScript {
 
     @Override
     public void advance(float amount) {
-        CoopFullFidelitySystemDriver.frameBoundary(amount);
+        // Issue #110: a bare engine callback. The two jobs are guarded apart, so a failure in the
+        // drive's boundary still lets the presence slot be released this frame, and neither reaches
+        // the engine.
+        CoopGuard.run(CoopSystemDriveFrameHook.class, "system drive frame boundary",
+                () -> CoopFullFidelitySystemDriver.frameBoundary(amount));
         // Same always-on-observer job for the guest-presence registration: nothing else would notice
         // a session ending, and a stale presence entity would keep the forked RouteManager spawning
         // fleets around a mirror that no longer belongs to anyone.
-        CoopGuestPresence.frameBoundary();
+        CoopGuard.run(CoopSystemDriveFrameHook.class, "guest presence frame boundary",
+                () -> CoopGuestPresence.frameBoundary());
     }
 }

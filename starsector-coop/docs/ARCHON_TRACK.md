@@ -897,6 +897,15 @@ both games must use the same current build. Use disposable save copies for recov
 | AS6 | Copies of an old pair with known guest-only supplies and a refitted stored ship; recover while disconnected before the patched connection, as described above | recovered cargo/ship stays in the guest fleet; host baseline does not sum duplicate stock; redeposit arrives once with the refit intact; untouched backup retains the original locker |
 | AS7 | On a fresh current host before docking, inspect the Corvus station's entity market and economy lookup | entity has `corvus_abandoned_station_market`, economy lookup is null; record both build identities and evidence; this confirms the code-inspection diagnosis in game |
 
+Guarded engine callbacks (#110). **Not run.** A co-op error in a listener, input listener, bare
+`advance()` or plugin load/save hook now costs one rate-limited `Coop <step> failed ... skipped it,
+the game carries on` warning (`coop.util.CoopGuard`) instead of the game. This check is a
+regression check: with nothing broken, the guards must change nothing.
+
+| # | Check | Pass looks like |
+| --- | --- | --- |
+| CG1 | In a normal session, buy and sell at a market, use pause and fast-forward as host and as guest, then save and load | nothing visibly changes and neither `starsector.log` gains a new `Coop ... failed` warning |
+
 | # | Check | Pass looks like |
 | --- | --- | --- |
 | 1 | Full `gradlew clean test build` on a machine with the game | green, including the two new test classes |

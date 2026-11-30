@@ -43,6 +43,7 @@ import coop.ui.CoopSessionIntel;
 import coop.config.CoopOptionsPolicy;
 import coop.ui.CoopOptionsPage;
 import coop.ui.CoopSessionStatsIntel;
+import coop.util.CoopGuard;
 import coop.util.CoopLog;
 
 public class CoopModPlugin extends BaseModPlugin {
@@ -368,15 +369,18 @@ public class CoopModPlugin extends BaseModPlugin {
             // the current game when you load another one. The guest therefore does NOT autosave on a
             // "session end" checkpoint (CoopSaveCheckpoint.onCheckpointReceived): doing so would put
             // its save ahead of the host's last real one, and the guest rejoins by loading that file.
-            CoopSaveCheckpoint.notifySessionEnding();
+            step("load: session-end checkpoint", () -> CoopSaveCheckpoint.notifySessionEnding());
             // 0.1.1, after the checkpoint and before the shutdown, so the existing order is
             // untouched and the last thing the partner reads is why the silence is about to start.
             // The watchdog latches, so if it already spoke (a quit to the title screen on the way
             // here) this is a no-op rather than a second leave.
-            if (netPump != null) {
-                netPump.sendSessionLeaveInline(coop.net.CoopMessages.LEAVE_REASON_MENU);
+            CoopNetPump leaving = netPump;
+            if (leaving != null) {
+                step("load: session leave notice",
+                        () -> leaving.sendSessionLeaveInline(coop.net.CoopMessages.LEAVE_REASON_MENU));
             }
-            netService.shutdown();
+            CoopNetService ending = netService;
+            step("load: previous link shutdown", () -> ending.shutdown());
         }
         if (netPump != null) {
             tearDownPreviousPump(netPump);
@@ -384,94 +388,175 @@ public class CoopModPlugin extends BaseModPlugin {
         }
         // The held guest snapshot belongs to the session that just ended; the copy already written
         // into the previous save is untouched, which is the point of it.
-        CoopGuestSnapshotStore.clear();
+        step("load: guest snapshot clear", () -> CoopGuestSnapshotStore.clear());
         // Same shape: the previous session's tally belongs to the game that just ended. The copy
         // already written into that save is untouched; the new pump reads its own back.
-        CoopSessionStatsStore.clear();
+        step("load: session stats clear", () -> CoopSessionStatsStore.clear());
         // Process-wide caches keyed to the game that just ended: the location id map (ids are only
         // unique within a campaign) and the handle on the previous session's mirror fleet.
-        CoopLocations.invalidate();
-        CoopGuestMirrorHandle.clear();
+        step("load: location cache clear", () -> CoopLocations.invalidate());
+        step("load: mirror handle clear", () -> CoopGuestMirrorHandle.clear());
         // Phase 33: both players carry the ally toggle from the first co-op load, whether the save
         // predates 0.1.4 or not. Idempotent, and the toggle's own state persists with the fleet, so
         // this only ever adds the ability and never resets the player's answer.
-        ensureAllyAbility(Global.getSector());
-        ensureCoopAbility(Global.getSector(), coop.campaign.CoopFollowPartnerAbility.ABILITY_ID,
-                "Follow Partner");
-        ensureCoopAbility(Global.getSector(), coop.campaign.CoopExchangeAbility.ABILITY_ID,
-                "Partner Exchange");
-        ensureCoopAbility(Global.getSector(), coop.campaign.CoopTeleportAbility.ABILITY_ID,
-                "Teleport to Partner");
+        step("load: Fight Alongside ability", () -> ensureAllyAbility(Global.getSector()));
+        step("load: Follow Partner ability", () -> ensureCoopAbility(Global.getSector(),
+                coop.campaign.CoopFollowPartnerAbility.ABILITY_ID, "Follow Partner"));
+        step("load: Partner Exchange ability", () -> ensureCoopAbility(Global.getSector(),
+                coop.campaign.CoopExchangeAbility.ABILITY_ID, "Partner Exchange"));
+        step("load: Teleport to Partner ability", () -> ensureCoopAbility(Global.getSector(),
+                coop.campaign.CoopTeleportAbility.ABILITY_ID, "Teleport to Partner"));
         // Archon track: once this load's session goes live, a few feed lines say where the co-op
         // abilities and the shared rules are. A load that never goes live shows nothing.
-        coop.ui.CoopSessionTips.install(Global.getSector());
-        netService = new CoopNetService();
+        step("load: session tips", () -> coop.ui.CoopSessionTips.install(Global.getSector()));
+        netService = null;
+        step("load: link service", () -> netService = new CoopNetService());
         // Before the pump installs: no session can be active yet, so this only ever sees mirrors
         // orphaned by a previous session's save (see CoopMirrorOrphanSweeper).
-        CoopMirrorOrphanSweeper.sweep(Global.getSector());
+        step("load: orphan mirror sweep", () -> CoopMirrorOrphanSweeper.sweep(Global.getSector()));
         // Tag saved native trail owners before replacing Guest's world-affecting ghost manager.
-        prepareAmbientWorld(Global.getSector());
+        Throwable forksFailure = prepareAmbientWorld(Global.getSector());
         // Before the pump, so it sits earlier in the transient script list and runs first each frame:
         // it captures the engine's per-frame delta for the full-fidelity guest-system drive and is the
         // always-on observer that releases the drive when the pump stops ticking it.
-        CoopSystemDriveFrameHook.install(Global.getSector());
-        CoopNetPump pump = CoopNetPumpInstaller.install(Global.getSector(), netService);
-        netPump = pump;
-        // Phase 20.6 milestone 0: the always-on link status line. Cosmetic and self-disabling, so it
-        // goes in right after the pump it reads from and before anything that could fail on its own.
-        CoopLinkHud.install(Global.getSector(), pump);
-        // Archon track: the partner helpers (HUD line, off-screen arrow, intel entry, arrival
-        // notices). The watch reads the partner; the arrow and the HUD only draw what it read.
-        coop.ui.CoopPartnerWatch.install(Global.getSector(), pump);
-        coop.ui.CoopPartnerArrow.install(Global.getSector());
+        step("load: system drive frame hook", () -> CoopSystemDriveFrameHook.install(Global.getSector()));
+        // Issue #110: the two failures that mean no co-op this load. A wrong or missing coop-forks.jar
+        // was a deliberate IllegalStateException that used to end the load; now the pump is simply
+        // not installed, the player gets one message saying why, and the game carries on solo.
+        Throwable startFailure = forksFailure;
+        if (startFailure == null) {
+            startFailure = stepFailure("load: co-op pump", () -> {
+                if (netService == null) {
+                    throw new IllegalStateException("the co-op link service could not be created");
+                }
+                netPump = CoopNetPumpInstaller.install(Global.getSector(), netService);
+            });
+        }
+        CoopNetPump pump = netPump;
+        if (pump == null) {
+            showCouldNotStart(startFailure, forksFailure != null);
+        } else {
+            // Phase 20.6 milestone 0: the always-on link status line. Cosmetic and self-disabling, so
+            // it goes in right after the pump it reads from and before anything that could fail on its
+            // own.
+            step("load: link HUD", () -> CoopLinkHud.install(Global.getSector(), pump));
+            // Archon track: the partner helpers (HUD line, off-screen arrow, intel entry, arrival
+            // notices). The watch reads the partner; the arrow and the HUD only draw what it read.
+            step("load: partner watch", () -> coop.ui.CoopPartnerWatch.install(Global.getSector(), pump));
+        }
+        step("load: partner arrow", () -> coop.ui.CoopPartnerArrow.install(Global.getSector()));
         // Phase 20.6: the "Coop Session" intel page. Registered after the pump because the pump's
         // constructor installs the feed the page reads. Transient since Phase 21: removed before
         // every save and recreated here and after one, so no instance of it ever reaches XStream and
         // a solo load of a coop save has nothing to hide.
-        CoopSessionIntel.ensureRegistered(Global.getSector());
+        step("load: session intel page", () -> CoopSessionIntel.ensureRegistered(Global.getSector()));
         // Phase 21: the "Coop Stats" page, on the same transient lifecycle. The counters themselves
         // live in the save under CoopSessionStats.PERSISTENT_KEY; only the page is recreated.
-        CoopSessionStatsIntel.ensureRegistered(Global.getSector());
+        step("load: stats intel page", () -> CoopSessionStatsIntel.ensureRegistered(Global.getSector()));
         // Phase 28 milestone 3: the "Coop Options" page, same transient lifecycle again. The values
         // it edits live in the campaign's persistent data (policy) and in saves/common (local
         // preferences); the page itself is pure UI and holds nothing.
-        CoopOptionsPage.ensureRegistered(Global.getSector());
+        step("load: options intel page", () -> CoopOptionsPage.ensureRegistered(Global.getSector()));
         // Archon track: the "Coop Partner" entry, on the same transient lifecycle as the three pages.
-        coop.ui.CoopPartnerIntel.ensureRegistered(Global.getSector());
+        step("load: partner intel page", () -> coop.ui.CoopPartnerIntel.ensureRegistered(Global.getSector()));
         // Phase 30 dev tooling, dormant unless -Dcoop.debug.bridge=<port> is set: no socket, no log
         // line and no script when it is absent. Installed here rather than inside the pump because it
         // has to answer before and without a coop session, and always as a TRANSIENT script — it owns
         // live channels and XStream must never walk it into a save. Installed after the pump so the
         // scan that finds the pump's capture code has something to find on the first bridged frame.
-        CoopAgentBridge.install(Global.getSector());
+        step("load: agent bridge", () -> CoopAgentBridge.install(Global.getSector()));
         // Test runs only (the bridge is installed): hold the campaign's help popups back, since no bridge
         // verb can close one and it blocks the run. Saves are bracketed below, so the file keeps them on.
-        coop.debug.CoopTestHelpQuiet.onLoad(Global.getSector());
+        step("load: test help quiet", () -> coop.debug.CoopTestHelpQuiet.onLoad(Global.getSector()));
         // archon-coop/test-bot: dormant unless -Dcoop.selftest=record|script; a transient recorder that
         // writes this copy's state timeline into saves/common for the offline analyzer.
-        coop.debug.CoopSelfTest.install(Global.getSector());
+        step("load: self test", () -> coop.debug.CoopSelfTest.install(Global.getSector()));
         // Issue #132: record mode for real play (-Dcoop.record=1): debug logging, the state timeline and
         // a screenshot now and then into saves/common. Checks, drives and changes nothing; dormant when off.
-        coop.debug.CoopRecordMode.onGameLoad(Global.getSector());
+        step("load: record mode", () -> coop.debug.CoopRecordMode.onGameLoad(Global.getSector()));
         // Archon track: the battle view's content check over every weapon, hull, wing and system.
         // Dormant unless -Dcoop.viewcheck=1; writes saves/common/coop_viewcheck.json once per launch.
-        coop.joint.JointViewCheck.onGameLoad();
-        CoopSeedSync.storeCurrentSectorFingerprint();
+        step("load: battle view check", () -> coop.joint.JointViewCheck.onGameLoad());
+        step("load: sector fingerprint", () -> CoopSeedSync.storeCurrentSectorFingerprint());
         // Phase 31: "is this the save the invite is for?", answered here rather than at the seed lock
         // minutes later. Warns and proceeds - the check itself decides nothing, and the seed lock on
         // connect still has the final say. Last in the method because it is advisory: nothing below
         // depends on it, and it must not stand between a load and a working session.
-        installExpectedCampaignNotice(newGame);
-        CoopLog.info(CoopModPlugin.class, "CoopNetPump registered");
+        step("load: expected campaign notice", () -> installExpectedCampaignNotice(newGame));
+        if (pump != null) {
+            CoopLog.info(CoopModPlugin.class, "CoopNetPump registered");
+        }
     }
 
-    static void prepareAmbientWorld(com.fs.starfarer.api.campaign.SectorAPI sector) {
-        if (sector == null) return;
-        CoopSlipstreamFadeBridge.markExistingNativeTrails(sector);
-        boolean guest = CoopNetStartupConfig.fromSystemProperties().role() == coop.net.CoopConnectionRole.GUEST;
-        CoopSensorGhostManager.install(sector, guest);
+    /**
+     * @return null, or what the {@code coop-forks.jar} check threw: the one failure in here that means
+     *         co-op cannot run on this load. The other two steps are guarded on their own and only
+     *         logged.
+     */
+    static Throwable prepareAmbientWorld(com.fs.starfarer.api.campaign.SectorAPI sector) {
+        if (sector == null) return null;
+        // Throws IllegalStateException on purpose when coop-forks.jar is missing or from another build.
+        Throwable forks = stepFailure("load: native trail marking (coop-forks.jar check)",
+                () -> CoopSlipstreamFadeBridge.markExistingNativeTrails(sector));
+        step("load: sensor ghost manager", () -> {
+            boolean guest = CoopNetStartupConfig.fromSystemProperties().role() == coop.net.CoopConnectionRole.GUEST;
+            CoopSensorGhostManager.install(sector, guest);
+        });
         // Recreate transient terrain control before the first native or background terrain frame.
-        CoopSlipstreamWorld.prepareLoad(sector);
+        step("load: slipstream world", () -> CoopSlipstreamWorld.prepareLoad(sector));
+        return forks;
+    }
+
+    // ---- Issue #110: every engine hook here runs step by step ----------------------------------
+
+    /** Test seam: sees every guarded step by name as it starts, and may throw to fail it. */
+    interface StepProbe {
+        void enter(String step);
+    }
+
+    static volatile StepProbe stepProbeForTest;
+
+    /**
+     * One step of an engine hook, behind {@link CoopGuard}: a failure costs that step and one
+     * rate-limited WARN ("Coop load: ... failed"), and the hook goes on with the next step. A hook
+     * that throws ends the load or blocks the save, and none of these steps is worth that.
+     *
+     * <p>Always a lambda, never a method reference ({@code X::y}): a method reference is linked where
+     * it is written, outside the guard, so a class that will not load (coop-forks.jar missing) would
+     * throw straight past it.
+     *
+     * @return true when the step finished
+     */
+    private static boolean step(String name, Runnable body) {
+        return stepFailure(name, body) == null;
+    }
+
+    /** {@link #step} that hands back what failed, or null. */
+    private static Throwable stepFailure(String name, Runnable body) {
+        return CoopGuard.attempt(CoopModPlugin.class, name, () -> {
+            StepProbe probe = stepProbeForTest;
+            if (probe != null) {
+                probe.enter(name);
+            }
+            body.run();
+        });
+    }
+
+    /** The one message a load that cannot run co-op shows; package-private for the test. */
+    static String couldNotStartMessage(boolean forks) {
+        return forks
+                ? "Co-op could not start for this load: coop-forks.jar is missing from the game's"
+                        + " classpath or is from another version of the co-op mod. The Coop Launcher's"
+                        + " checks offer a Fix for it. You can keep playing solo. Your save is fine."
+                : "Co-op could not start for this load: the co-op link could not be set up"
+                        + " (starsector.log has the details). You can keep playing solo. Your save is fine.";
+    }
+
+    private static void showCouldNotStart(Throwable failure, boolean forks) {
+        CoopLog.warn(CoopModPlugin.class, "Coop could not start for this load; the game carries on solo",
+                failure);
+        step("load: could-not-start notice",
+                () -> CoopCampaignNotice.install(Global.getSector(), couldNotStartMessage(forks)));
     }
 
     /**
@@ -686,12 +771,12 @@ public class CoopModPlugin extends BaseModPlugin {
      */
     static void beginGameSession() {
         clearPreviousGameStatics();
-        publishStormRole();
-        CoopStoryChainGate.publish(Global.getSector());
-        CoopWreckBridge.setGuestMode(Global.getSector() != null && Global.getSector().getMemoryWithoutUpdate()
-                .getBoolean(CoopStoryChainGate.GUEST_MEMORY_FLAG));
-        CoopLightBridge.setGuestMode(Global.getSector() != null && Global.getSector().getMemoryWithoutUpdate()
-                .getBoolean(CoopStoryChainGate.GUEST_MEMORY_FLAG));
+        step("load: storm role", () -> CoopModPlugin.publishStormRole());
+        step("load: story chain flag", () -> CoopStoryChainGate.publish(Global.getSector()));
+        step("load: wreck guest mode", () -> CoopWreckBridge.setGuestMode(Global.getSector() != null
+                && Global.getSector().getMemoryWithoutUpdate().getBoolean(CoopStoryChainGate.GUEST_MEMORY_FLAG)));
+        step("load: light guest mode", () -> CoopLightBridge.setGuestMode(Global.getSector() != null
+                && Global.getSector().getMemoryWithoutUpdate().getBoolean(CoopStoryChainGate.GUEST_MEMORY_FLAG)));
     }
 
     /**
@@ -707,15 +792,15 @@ public class CoopModPlugin extends BaseModPlugin {
      * clears, and a failed save must not carry it into the next campaign.
      */
     static void clearPreviousGameStatics() {
-        CoopSlipstreamWorld.releaseControlled();
-        CoopWreckBridge.clear();
-        coop.compat.nex.CoopNexActions.clearOutbox();
-        CoopLightBridge.clear();
-        CoopEncounterReplayBridge.clear();
-        CoopStormBridge.clear();
-        CoopGuestPresence.clearForGameLoad();
-        CoopFullFidelitySystemDriver.reset();
-        coop.combat.CoopPartnerRecovery.clearForGameLoad();
+        step("load: slipstream control release", () -> CoopSlipstreamWorld.releaseControlled());
+        step("load: wreck bridge clear", () -> CoopWreckBridge.clear());
+        step("load: Nexerelin outbox clear", () -> coop.compat.nex.CoopNexActions.clearOutbox());
+        step("load: light bridge clear", () -> CoopLightBridge.clear());
+        step("load: encounter replay clear", () -> CoopEncounterReplayBridge.clear());
+        step("load: storm bridge clear", () -> CoopStormBridge.clear());
+        step("load: guest presence clear", () -> CoopGuestPresence.clearForGameLoad());
+        step("load: system drive reset", () -> CoopFullFidelitySystemDriver.reset());
+        step("load: partner recovery clear", () -> coop.combat.CoopPartnerRecovery.clearForGameLoad());
     }
 
     /**
@@ -729,53 +814,54 @@ public class CoopModPlugin extends BaseModPlugin {
         if (previous != null) {
             // Releasing the router mapping for a port we are about to re-open would undo the new
             // session's own mapping (Phase 20.3), so this must run before the new pump is built.
-            previous.shutdownPortMapper();
+            step("load: port mapper release", () -> previous.shutdownPortMapper());
             // 0.1.1: the outgoing pump's watchdog thread. Its work is done - onGameLoad has already
             // sent the leave - and a per-game-load thread leak is not a thing to ship.
-            previous.shutdownSessionLeaveWatchdog();
+            step("load: leave watchdog stop", () -> previous.shutdownSessionLeaveWatchdog());
             // The outgoing session forced toggle fast-forward and the shared speed; nothing else
             // gives them back once another game is loaded (another co-op mod lists the same leak).
-            previous.restoreFastForwardDefaults();
+            step("load: fast-forward defaults", () -> previous.restoreFastForwardDefaults());
         }
         // Red-team B6: the intel page's feed handle is installed by every pump and was never taken
         // down, so the page kept rendering the previous game's session - role, partner name, RTT and
         // all - over a save that has no coop session in it at all. The new pump installs its own
         // feed; this is the window between the two.
-        CoopSessionIntelFeed.uninstall();
+        step("load: intel feed uninstall", () -> CoopSessionIntelFeed.uninstall());
         // Phase 32 addition B: same window, same argument, and money makes it sharper — the options
         // page's Send button must not be live against the outgoing pump's session, and the pending
         // amount must not carry into the next campaign.
-        coop.campaign.CoopCreditTransfer.uninstall();
+        step("load: credit transfer uninstall", () -> coop.campaign.CoopCreditTransfer.uninstall());
         // Same window, different failure: CoopStorageUnlock caches a MethodHandle onto vanilla's
         // private StoragePlugin.playerPaidToUnlock in a JVM-lifetime static, and a single failed
         // resolve (a classloader not ready during an early load) would otherwise pin every later
         // read to "not paid" for the rest of the process, warning about it exactly once. Between two
         // campaigns is the right place to let it try again.
-        coop.campaign.CoopStorageUnlock.resetHandlesForReload();
+        step("load: storage unlock reset", () -> coop.campaign.CoopStorageUnlock.resetHandlesForReload());
         // Phase 28: same window, same argument. The policy belongs to the campaign the outgoing pump
         // was playing, and the options page must not edit it into the next one.
-        CoopOptionsPolicy.uninstall();
+        step("load: options policy uninstall", () -> CoopOptionsPolicy.uninstall());
         // Phase 21, same argument for the stats page: its source is a lambda closed over the outgoing
         // pump's tally, and leaving it installed would render the previous game's counters over a
         // save that has no coop session in it.
-        CoopSessionStatsIntel.clearSource();
+        step("load: stats source clear", () -> CoopSessionStatsIntel.clearSource());
         // Same shape for the stall hook: with no pump there is nothing to route beforeGameSave to.
-        CoopStallNotice.setActive(null);
+        step("load: stall notice clear", () -> CoopStallNotice.setActive(null));
         // Listen in: the L key and the agent bridge reach the session's conversation share through
         // this static. The new pump installs its own on its first frame; until then the outgoing
         // pump's must not answer a key press with the previous game's partner.
-        coop.convo.CoopConvo.install(null);
+        step("load: conversation share clear", () -> coop.convo.CoopConvo.install(null));
     }
 
     @Override
     public void onNewGameAfterProcGen() {
-        CoopSeedSync.storeCurrentSectorFingerprint();
+        step("new game: sector fingerprint", () -> CoopSeedSync.storeCurrentSectorFingerprint());
         // Sector size and star age have no getter on a generated sector, so the pair the new-game
         // dialog pinned is written down here or lost. Nothing pending means nothing recorded.
-        CoopWorldSettings.storePendingIntoCurrentSector();
+        step("new game: world settings", () -> CoopWorldSettings.storePendingIntoCurrentSector());
         // Nexerelin keeps this game's new-game choices only in a static until the next new game, and
         // the seed lock needs them to explain a mismatch. Nothing without Nexerelin.
-        coop.compat.nex.CoopNexSetupRecord.captureIntoSector(Global.getSector());
+        step("new game: Nexerelin setup record",
+                () -> coop.compat.nex.CoopNexSetupRecord.captureIntoSector(Global.getSector()));
     }
 
     /**
@@ -806,30 +892,33 @@ public class CoopModPlugin extends BaseModPlugin {
      *
      * <p>Also the moment the guest's snapshot is folded into the host save (Phase 16) — write-only
      * disaster-recovery material, see {@link CoopGuestSnapshotStore}.
+     *
+     * <p>Issue #110: every step is guarded on its own, so no co-op failure ever blocks a save. A step
+     * that fails is logged and skipped; the rest still run, and the save goes ahead.
      */
     @Override
     public void beforeGameSave() {
         // First, and cheap: a test session's held-back help popups go into the save as the player set them.
-        coop.debug.CoopTestHelpQuiet.beforeSave();
+        step("save: test help popups", () -> coop.debug.CoopTestHelpQuiet.beforeSave());
         // The host's save pair tag goes in first, so it is inside the file this save writes; the
         // checkpoint that afterGameSave sends carries the same tag to the guest's autosave.
-        CoopSaveCheckpoint.notifyBeforeLocalSave();
-        CoopFullFidelitySystemDriver.beginSave();
-        CoopSensorGhostManager.beforeSave(Global.getSector());
-        CoopGuestSnapshotStore.writeIntoCurrentSector();
+        step("save: pair tag", () -> CoopSaveCheckpoint.notifyBeforeLocalSave());
+        step("save: system drive fence", () -> CoopFullFidelitySystemDriver.beginSave());
+        step("save: sensor ghosts", () -> CoopSensorGhostManager.beforeSave(Global.getSector()));
+        step("save: guest snapshot", () -> CoopGuestSnapshotStore.writeIntoCurrentSector());
         // Phase 21: the tally goes in, the two intel pages come out. Both pages are transient by
         // design (see CoopSessionIntel) -- nothing of either class may reach XStream -- while the
         // counters they render are plain data and are exactly what has to survive.
-        CoopSessionStatsStore.writeIntoCurrentSector();
-        CoopSessionIntel.remove(Global.getSector());
-        CoopSessionStatsIntel.remove(Global.getSector());
-        CoopOptionsPage.remove(Global.getSector());
-        coop.ui.CoopPartnerIntel.remove(Global.getSector());
+        step("save: session stats", () -> CoopSessionStatsStore.writeIntoCurrentSector());
+        step("save: session intel page out", () -> CoopSessionIntel.remove(Global.getSector()));
+        step("save: stats intel page out", () -> CoopSessionStatsIntel.remove(Global.getSector()));
+        step("save: options intel page out", () -> CoopOptionsPage.remove(Global.getSector()));
+        step("save: partner intel page out", () -> coop.ui.CoopPartnerIntel.remove(Global.getSector()));
         // Red-team B4: both roles announce the stall a save is about to cause, flushed inline, so
         // the partner's link-death rule does not read a guest's manual save as a dead link. Last,
         // because the two calls above are what make the save correct and this one is courtesy.
-        CoopStallNotice.notifyLocalStall(CoopStallNotice.REASON_LOCAL_SAVE,
-                CoopStallNotice.SAVE_EXPECTED_MILLIS);
+        step("save: stall notice", () -> CoopStallNotice.notifyLocalStall(CoopStallNotice.REASON_LOCAL_SAVE,
+                CoopStallNotice.SAVE_EXPECTED_MILLIS));
     }
 
     /**
@@ -847,34 +936,42 @@ public class CoopModPlugin extends BaseModPlugin {
      */
     @Override
     public void onGameSaveFailed() {
-        coop.debug.CoopTestHelpQuiet.afterSave();
-        CoopFullFidelitySystemDriver.endSave();
-        CoopSensorGhostManager.afterSave(Global.getSector());
-        CoopSessionIntel.ensureRegistered(Global.getSector());
-        CoopSessionStatsIntel.ensureRegistered(Global.getSector());
-        CoopOptionsPage.ensureRegistered(Global.getSector());
-        coop.ui.CoopPartnerIntel.ensureRegistered(Global.getSector());
+        restoreAfterSave("failed save");
         CoopLog.warn(CoopModPlugin.class, "The game reported a failed save; the coop intel pages and"
                 + " the full-fidelity guest-system drive have been put back");
     }
 
     @Override
     public void afterGameSave() {
-        coop.debug.CoopTestHelpQuiet.afterSave();
-        CoopFullFidelitySystemDriver.endSave();
-        CoopSensorGhostManager.afterSave(Global.getSector());
-        // Phase 21: put the transient pages back, before anything else. The save is written; from
-        // here the player is back in the campaign and expects the intel screen intact.
-        CoopSessionIntel.ensureRegistered(Global.getSector());
-        CoopSessionStatsIntel.ensureRegistered(Global.getSector());
-        CoopOptionsPage.ensureRegistered(Global.getSector());
-        coop.ui.CoopPartnerIntel.ensureRegistered(Global.getSector());
+        // Phase 21: the transient pages go back in here, before anything else. The save is written;
+        // from here the player is back in the campaign and expects the intel screen intact.
+        restoreAfterSave("save");
         // Phase 31: the row that lets the launcher name this save for a co-op invite. Here rather than
         // in beforeGameSave because the folder exists by now, and because a save that threw took
         // onGameSaveFailed instead - no row ever claims a save that did not land. The folder name is
         // read inside this call and never cached: the engine has swapped CampaignEngine.saveDirName
         // to the folder being written and restores it as soon as the save routine returns.
-        CoopSaveIndex.recordCurrentSave();
-        CoopSaveCheckpoint.notifyLocalGameSaved(CoopSaveCheckpoint.REASON_HOST_SAVE);
+        //
+        // Issue #110: both guarded on their own, after the restore steps, so neither a failed restore
+        // step nor a failed index row can cost the guest its SAVE_CHECKPOINT.
+        step("after save: save index row", () -> CoopSaveIndex.recordCurrentSave());
+        step("after save: checkpoint to the partner",
+                () -> CoopSaveCheckpoint.notifyLocalGameSaved(CoopSaveCheckpoint.REASON_HOST_SAVE));
+    }
+
+    /**
+     * What {@code afterGameSave} and {@code onGameSaveFailed} share: undo every step of
+     * {@link #beforeGameSave()}. Each step on its own guard, so the intel pages always come back even
+     * when the drive or the ghost manager throws.
+     */
+    private static void restoreAfterSave(String which) {
+        step("after " + which + ": test help popups", () -> coop.debug.CoopTestHelpQuiet.afterSave());
+        step("after " + which + ": system drive fence", () -> CoopFullFidelitySystemDriver.endSave());
+        step("after " + which + ": sensor ghosts", () -> CoopSensorGhostManager.afterSave(Global.getSector()));
+        step("after " + which + ": session intel page", () -> CoopSessionIntel.ensureRegistered(Global.getSector()));
+        step("after " + which + ": stats intel page", () -> CoopSessionStatsIntel.ensureRegistered(Global.getSector()));
+        step("after " + which + ": options intel page", () -> CoopOptionsPage.ensureRegistered(Global.getSector()));
+        step("after " + which + ": partner intel page",
+                () -> coop.ui.CoopPartnerIntel.ensureRegistered(Global.getSector()));
     }
 }

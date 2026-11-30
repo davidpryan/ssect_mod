@@ -16,6 +16,7 @@ import com.fs.starfarer.api.ui.TooltipMakerAPI;
 import com.fs.starfarer.api.util.Misc;
 import coop.ui.CoopSessionIntelFeed;
 import coop.ui.CoopSessionIntelModel;
+import coop.util.CoopGuard;
 import coop.util.CoopLog;
 
 import java.util.ArrayList;
@@ -51,8 +52,12 @@ public class CoopExchangeAbility extends BaseDurationAbility {
 
     @Override
     public boolean isUsable() {
-        CoopGift gift = CoopGift.active();
-        return super.isUsable() && gift != null && gift.canSend();
+        // Issue #110: asked every frame by the ability bar; a gift model that throws reads as "not
+        // now" for that frame, with one rate-limited WARN, never as a crash.
+        return super.isUsable() && CoopGuard.test(CoopExchangeAbility.class, "exchange usable check", () -> {
+            CoopGift gift = CoopGift.active();
+            return gift != null && gift.canSend();
+        }, false);
     }
 
     @Override
@@ -216,9 +221,29 @@ public class CoopExchangeAbility extends BaseDurationAbility {
         @Override
         public void init(InteractionDialogAPI dialog) {
             this.dialog = dialog;
-            dialog.getTextPanel().addPara(CoopPartnerInventory.viewOn()
-                    ? CoopExchangeText.introWithViews(partnerName()) : CoopExchangeText.intro(partnerName()));
-            options();
+            // Issue #110: an engine callback. A dialog whose options never went up has no way out, so
+            // a failure here closes it again; the player is back on the map, nothing was given.
+            boolean opened = CoopGuard.run(CoopExchangeAbility.class, "exchange dialog open", () -> {
+                dialog.getTextPanel().addPara(CoopPartnerInventory.viewOn()
+                        ? CoopExchangeText.introWithViews(partnerName()) : CoopExchangeText.intro(partnerName()));
+                options();
+            });
+            if (!opened) {
+                CoopGuard.run(CoopExchangeAbility.class, "exchange dialog close after a failed open",
+                        () -> dialog.dismiss());
+            }
+        }
+
+        /**
+         * Issue #110: the pickers call back straight from the engine. A failure is logged and said in
+         * the dialog, the same way {@link #optionSelected} reports one.
+         */
+        private void guardedPick(String step, Runnable body) {
+            if (!CoopGuard.run(CoopExchangeAbility.class, step, body)) {
+                CoopGuard.run(CoopExchangeAbility.class, "exchange failure line", () ->
+                        dialog.getTextPanel().addPara("Something went wrong, so the exchange stopped. Check"
+                                + " your fleet and cargo before trying again; starsector.log has the details."));
+            }
         }
 
         private void options() {
@@ -278,7 +303,7 @@ public class CoopExchangeAbility extends BaseDurationAbility {
                             if (members == null || members.isEmpty()) {
                                 return;
                             }
-                            giveShips(fleet, members);
+                            guardedPick("exchange ship gift", () -> giveShips(fleet, members));
                         }
 
                         @Override
@@ -343,7 +368,7 @@ public class CoopExchangeAbility extends BaseDurationAbility {
                             if (picked == null || picked.isEmpty()) {
                                 return;
                             }
-                            sendCargo(fleet, picked);
+                            guardedPick("exchange cargo gift", () -> sendCargo(fleet, picked));
                         }
 
                         @Override

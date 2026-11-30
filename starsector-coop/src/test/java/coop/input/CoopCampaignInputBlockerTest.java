@@ -212,6 +212,54 @@ class CoopCampaignInputBlockerTest {
         assertTrue(fastForwardDown.consumed);
     }
 
+    // ---- Issue #110: a co-op failure never leaves the engine callback --------------------------
+
+    @Test
+    void aThrowingCoordinatorStillSwallowsTheGuestPauseKeyAndTheNextEventIsHandled() {
+        CoopSharedPauseCoordinator coordinator = new CoopSharedPauseCoordinator() {
+            @Override
+            public synchronized void recordGuestPauseKeyPress() {
+                throw new IllegalStateException("test: coordinator failure");
+            }
+        };
+        CoopCampaignInputBlocker blocker = new CoopCampaignInputBlocker(coordinator);
+        RecordingInputEvent pauseDown = new RecordingInputEvent(
+                "GENERAL_PAUSE", true, true, false, Set.of("GENERAL_PAUSE", "FAST_FORWARD"));
+        RecordingInputEvent fastForwardHeld = new RecordingInputEvent(
+                "FAST_FORWARD", true, false, false, Set.of("GENERAL_PAUSE", "FAST_FORWARD"));
+        coop.util.CoopGuard.resetForTest();
+
+        blocker.processCampaignInputPreCore(List.of(pauseDown.proxy(), fastForwardHeld.proxy()));
+
+        // Swallowed even though the record threw: vanilla must never pause the guest's own clock.
+        assertTrue(pauseDown.consumed);
+        assertTrue(fastForwardHeld.consumed, "the rest of the list is still handled");
+        assertEquals(1L, coop.util.CoopGuard.failureCount(CoopCampaignInputBlocker.class));
+        coop.util.CoopGuard.resetForTest();
+    }
+
+    @Test
+    void anUnreadableEventInTheMapClickGateIsLeftAloneAndTheNextClickIsStillTaken() {
+        CoopCampaignInputBlocker blocker = new CoopCampaignInputBlocker(new CoopSharedPauseCoordinator());
+        blocker.setInteractionBlocked(true);
+        InputEventAPI broken = (InputEventAPI) Proxy.newProxyInstance(
+                InputEventAPI.class.getClassLoader(), new Class<?>[]{InputEventAPI.class},
+                (proxy, method, args) -> {
+                    if (method.getName().equals("isConsumed")) {
+                        return false;
+                    }
+                    throw new IllegalStateException("test: unreadable event");
+                });
+        RecordingInputEvent click = RecordingInputEvent.mouseClick();
+        coop.util.CoopGuard.resetForTest();
+
+        blocker.processCampaignInputPreFleetControl(List.of(broken, click.proxy()));
+
+        assertTrue(click.consumed);
+        assertEquals(1L, coop.util.CoopGuard.failureCount(CoopCampaignInputBlocker.class));
+        coop.util.CoopGuard.resetForTest();
+    }
+
     private static final class RecordingInputEvent {
         private final String controlName;
         private final boolean activated;

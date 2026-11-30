@@ -64,6 +64,9 @@ public final class CoOpEveryFrameCombatPlugin extends BaseEveryFrameCombatPlugin
     /** Read once per battle: whether a flying player's keys are hidden from the game (KeyGuard). */
     private boolean _hideKeysFromGame = true;
     private boolean _hideKeysFailureLogged;
+    /** starsector-coop issue #110: rate limit for {@link #advance} failures. */
+    private long _advanceFailures;
+    private long _nextAdvanceFailureLogAt;
 
     /**
      * Hides every key bound by a player who is flying a ship from the game's own controls and the
@@ -143,8 +146,26 @@ public final class CoOpEveryFrameCombatPlugin extends BaseEveryFrameCombatPlugin
         _frameCount++;
     }
 
+    /**
+     * starsector-coop issue #110: a bare engine callback, so nothing may leave it. A failure skips
+     * this scan (the next one runs a quarter second later) and is logged at most once a minute.
+     */
     @Override
     public void advance(float amount, List<InputEventAPI> events) {
+        try {
+            advanceUnguarded(amount);
+        } catch (RuntimeException | LinkageError ex) {
+            _advanceFailures++;
+            long now = System.currentTimeMillis();
+            if (now >= _nextAdvanceFailureLogAt) {
+                _nextAdvanceFailureLogAt = now + 60_000L;
+                log.warn("Coop combat frame scan failed (" + _advanceFailures + " so far); skipped it,"
+                        + " the battle carries on", ex);
+            }
+        }
+    }
+
+    private void advanceUnguarded(float amount) {
         if (engine == null) return;
         if (engine.isPaused()) return;
 

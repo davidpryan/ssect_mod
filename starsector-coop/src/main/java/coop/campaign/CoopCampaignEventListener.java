@@ -12,6 +12,7 @@ import com.fs.starfarer.api.campaign.listeners.CargoScreenListener;
 import com.fs.starfarer.api.characters.AbilityPlugin;
 import com.fs.starfarer.api.characters.PersonAPI;
 import com.fs.starfarer.api.combat.EngagementResultAPI;
+import coop.util.CoopGuard;
 
 import java.util.Objects;
 
@@ -22,8 +23,12 @@ import java.util.Objects;
  * forwards the events Phase 12 replicates — player reputation changes (faction + person), market
  * open / cargo update, market transactions, ability activation, and economy ticks — to the supplied
  * {@link Sink}. It carries no policy of its own: role gating and the replay guard live in the
- * replicator, so this class stays a thin, engine-facing adapter (untested directly; the decision
- * logic it feeds is covered by the model unit tests).
+ * replicator, so this class stays a thin, engine-facing adapter.
+ *
+ * <p>Every callback goes through {@link CoopGuard} (issue #110): these are bare engine callbacks, and
+ * an exception out of the sink would otherwise reach the engine and end the game. A failing sink
+ * costs one rate-limited WARN and that one event; the vanilla action it reports (the trade, the
+ * reputation change) has already happened and is untouched.
  */
 public final class CoopCampaignEventListener extends BaseCampaignEventListener
         implements CargoScreenListener {
@@ -85,17 +90,20 @@ public final class CoopCampaignEventListener extends BaseCampaignEventListener
 
     @Override
     public void reportPlayerReputationChange(String faction, float delta) {
-        sink.onPlayerReputationChange(faction, delta);
+        CoopGuard.run(CoopCampaignEventListener.class, "campaign listener faction reputation change",
+                () -> sink.onPlayerReputationChange(faction, delta));
     }
 
     @Override
     public void reportPlayerReputationChange(PersonAPI person, float delta) {
-        sink.onPlayerReputationChange(person, delta);
+        CoopGuard.run(CoopCampaignEventListener.class, "campaign listener person reputation change",
+                () -> sink.onPlayerReputationChange(person, delta));
     }
 
     @Override
     public void reportPlayerOpenedMarket(MarketAPI market) {
-        sink.onPlayerOpenedMarket(market, false);
+        CoopGuard.run(CoopCampaignEventListener.class, "campaign listener market opened",
+                () -> sink.onPlayerOpenedMarket(market, false));
     }
 
     /**
@@ -105,43 +113,50 @@ public final class CoopCampaignEventListener extends BaseCampaignEventListener
      */
     @Override
     public void reportPlayerOpenedMarketAndCargoUpdated(MarketAPI market) {
-        sink.onPlayerOpenedMarket(market, true);
+        CoopGuard.run(CoopCampaignEventListener.class, "campaign listener market restocked",
+                () -> sink.onPlayerOpenedMarket(market, true));
     }
 
     @Override
     public void reportPlayerClosedMarket(MarketAPI market) {
-        sink.onPlayerClosedMarket(market);
+        CoopGuard.run(CoopCampaignEventListener.class, "campaign listener market closed",
+                () -> sink.onPlayerClosedMarket(market));
     }
 
     @Override
     public void reportPlayerMarketTransaction(PlayerMarketTransaction transaction) {
-        sink.onPlayerMarketTransaction(transaction);
+        CoopGuard.run(CoopCampaignEventListener.class, "campaign listener market transaction",
+                () -> sink.onPlayerMarketTransaction(transaction));
     }
 
     @Override
     public void reportPlayerActivatedAbility(AbilityPlugin ability, Object param) {
-        sink.onPlayerActivatedAbility(ability, param);
+        CoopGuard.run(CoopCampaignEventListener.class, "campaign listener ability activated",
+                () -> sink.onPlayerActivatedAbility(ability, param));
     }
 
     @Override
     public void reportEconomyTick(int iterIndex) {
-        sink.onEconomyTick(iterIndex);
+        CoopGuard.run(CoopCampaignEventListener.class, "campaign listener economy tick",
+                () -> sink.onEconomyTick(iterIndex));
     }
 
     // ---- Battle lifecycle enrichment (Phase 14) -------------------------------------------------
 
     @Override
     public void reportBattleOccurred(CampaignFleetAPI primaryWinner, BattleAPI battle) {
-        if (battle == null || !battle.isPlayerInvolved()) {
-            return;
-        }
-        boolean playerWon;
-        try {
-            playerWon = primaryWinner != null && battle.isPlayerSide(battle.getSideFor(primaryWinner));
-        } catch (RuntimeException | LinkageError ex) {
-            playerWon = false;
-        }
-        sink.onBattleOccurred(playerWon);
+        CoopGuard.run(CoopCampaignEventListener.class, "campaign listener battle occurred", () -> {
+            if (battle == null || !battle.isPlayerInvolved()) {
+                return;
+            }
+            boolean playerWon;
+            try {
+                playerWon = primaryWinner != null && battle.isPlayerSide(battle.getSideFor(primaryWinner));
+            } catch (RuntimeException | LinkageError ex) {
+                playerWon = false;
+            }
+            sink.onBattleOccurred(playerWon);
+        });
     }
 
     @Override
@@ -149,14 +164,16 @@ public final class CoopCampaignEventListener extends BaseCampaignEventListener
         if (result == null) {
             return;
         }
-        sink.onPlayerEngagement(result.didPlayerWin(), result.isPlayerOutBeforeEnd());
+        CoopGuard.run(CoopCampaignEventListener.class, "campaign listener player engagement",
+                () -> sink.onPlayerEngagement(result.didPlayerWin(), result.isPlayerOutBeforeEnd()));
     }
 
     // ---- CargoScreenListener (Phase 12d) --------------------------------------------------------
 
     @Override
     public void reportPlayerLeftCargoPods(SectorEntityToken entity) {
-        sink.onPlayerLeftCargoPods(entity);
+        CoopGuard.run(CoopCampaignEventListener.class, "campaign listener cargo pods left",
+                () -> sink.onPlayerLeftCargoPods(entity));
     }
 
     @Override
