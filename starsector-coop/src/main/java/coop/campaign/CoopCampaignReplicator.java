@@ -2071,6 +2071,10 @@ public final class CoopCampaignReplicator
             }
             CoopLog.info(CoopCampaignReplicator.class, "Coop partner left the shop; asking for fresh"
                     + " stock market=" + market.getId());
+            // Fork #78: a new request gets a new window. An arming left from this dock (one that
+            // timed out with no snapshot) would make onOpenRequested a no-op, and the shop would open
+            // before the fresh stock lands. Repeat vanilla opens never get here (marketOpenRequestedFor).
+            marketSyncGate.onResolved(market.getId());
             requestGuestMarketSnapshot(market);
         } catch (RuntimeException | LinkageError ex) {
             CoopLog.warn(CoopCampaignReplicator.class, "Failed to refresh the market after the partner"
