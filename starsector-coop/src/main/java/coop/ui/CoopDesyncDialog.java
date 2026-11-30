@@ -170,7 +170,9 @@ public abstract class CoopDesyncDialog implements InteractionDialogPlugin, CoopD
             // 0.1.1: the one session ending that is not a failure to resume anything, and the feed
             // banner beside the dialog must not call a deliberate quit one.
             case SESSION -> value.sessionCause() == CoopDesyncReason.SessionCause.PARTNER_LEFT
-                    ? "partner left the game" : "session not resumed";
+                    ? "partner left the game"
+                    : value.sessionCause() == CoopDesyncReason.SessionCause.HOST_RESTARTED
+                    ? "host restarted" : "session not resumed";
             case UNMAPPED -> "session ended";
         };
     }
@@ -733,6 +735,9 @@ public abstract class CoopDesyncDialog implements InteractionDialogPlugin, CoopD
                         + " dropped.";
                 case ENDED_BY_PLAYER -> "The co-op session was ended by hand.";
                 case PARTNER_LEFT -> partner() + " left the game.";
+                case HOST_RESTARTED -> role == CoopConnectionRole.HOST
+                        ? "The guest asked to resume a session this game no longer holds."
+                        : "The host's game restarted, so the old co-op session is gone.";
                 case OTHER -> "The co-op session ended.";
             };
         }
@@ -748,10 +753,9 @@ public abstract class CoopDesyncDialog implements InteractionDialogPlugin, CoopD
                             + " the session was released."
                             : "Co-op held the world open waiting for the connection to come back. The"
                             + " window ran out before it returned, so the session was released.");
-                    body.add("Start a fresh session: whoever dropped loads their co-op save and"
-                            + " connects again; the other side's lobby is already waiting. Both saves"
-                            + " carry the same campaign, so the progress up to the last co-op save is"
-                            + " still there.");
+                    body.add(whatNextAfterTheWindow());
+                    body.add("Both saves carry the same campaign, so the progress up to the last co-op"
+                            + " save is still there.");
                 }
                 case DIFFERENT_CAMPAIGN -> {
                     body.add("That usually means " + partner() + " restarted, or loaded a different"
@@ -786,13 +790,48 @@ public abstract class CoopDesyncDialog implements InteractionDialogPlugin, CoopD
                             + " whenever you are both ready: load your co-op saves and connect"
                             + " again.");
                 }
+                case HOST_RESTARTED -> {
+                    if (role == CoopConnectionRole.HOST) {
+                        body.add("This game restarted, or loaded a save, while the guest was away, so"
+                                + " there was no session left to give back. The guest joins this game's"
+                                + " new lobby instead.");
+                        body.add("If the guest's game kept running, it is probably ahead of this one."
+                                + " When the session starts, a message says which save they should"
+                                + " load before you unpause.");
+                    } else {
+                        body.add("The host's game came back without the session it was holding - it"
+                                + " probably crashed and was started again. The connection is fine:"
+                                + " this game is joining the host's new lobby on its own.");
+                        body.add("The host is now at its last save. When the session starts, a"
+                                + " message says which of your saves matches it, if this game is ahead.");
+                    }
+                }
                 case OTHER -> {
                     body.add("The link is down and the session was released.");
-                    body.add("Start a fresh session: whoever dropped loads their co-op save and"
-                            + " connects again; the other side's lobby is already waiting.");
+                    body.add(whatNextAfterTheWindow());
                 }
             }
             return body;
+        }
+
+        /**
+         * Issue #112: what each side does once the window has closed, by role. The host's window
+         * was for the guest, so the guest is the one who went away; and the other way round.
+         */
+        private String whatNextAfterTheWindow() {
+            if (role == CoopConnectionRole.HOST) {
+                return "If the guest's game crashed, they start it again and load their newest co-op"
+                        + " save; it connects to this game by itself, and this game's lobby is already"
+                        + " waiting. You have nothing to do but keep the game running.";
+            }
+            if (role == CoopConnectionRole.GUEST) {
+                return "If the host's game crashed, keep this game running: once the host's game is"
+                        + " running again, this game connects to it by itself. The host will be at its"
+                        + " last save; if this game is a day or more ahead of it, a message at the"
+                        + " start of the session names your save from the same date to load.";
+            }
+            return "Start a fresh session: whoever dropped loads their co-op save and connects again;"
+                    + " the other side's lobby is already waiting.";
         }
 
         @Override

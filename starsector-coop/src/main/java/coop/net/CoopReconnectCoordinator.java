@@ -94,6 +94,11 @@ public final class CoopReconnectCoordinator {
     /** Terminal reason (guest): the host answered the resume request with a reject. */
     public static final String REASON_HOST_REJECTED = "host rejected the resume";
     /**
+     * The host's reject text when it holds no session at all: its game restarted (or loaded a save)
+     * inside the guest's window. Issue #112 gives it its own dialog cause.
+     */
+    public static final String REJECT_NO_SESSION = "no session to resume";
+    /**
      * Terminal reason: the partner came back as a fresh process and asked for an ordinary lobby
      * round. Not a failure — the held session is cleared so the returning guest can be admitted on
      * this frame, and the pump deliberately skips the desync dialog and the {@code [COOP-DOCTOR]}

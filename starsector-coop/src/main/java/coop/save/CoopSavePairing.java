@@ -301,6 +301,55 @@ public final class CoopSavePairing {
     }
 
     /**
+     * Issue #112: the host's game restarted (a crash, a force quit) and loaded its last save, while
+     * the guest's game kept running. The tags still match, because both games last saved together, so
+     * {@link #compare} says {@link Verdict#MATCHED} (or {@link Verdict#UNKNOWN} for tagless saves); the
+     * only sign is that the guest's clock now leads the host's by a day or more. Without this the
+     * two games sat at different points with nothing but a feed line about it.
+     */
+    public static boolean hostRestartedBehindGuest(Verdict verdict, Stamp host, Stamp guest) {
+        if (verdict == null || verdict.mismatched() || host == null || guest == null) {
+            return false;
+        }
+        return -clockGapMillis(host, guest) >= NOTABLE_GAP_MILLIS;
+    }
+
+    /**
+     * The notice for {@link #hostRestartedBehindGuest}, or {@code ""} when that is not the case. Warns,
+     * never blocks, like {@link #notice}.
+     *
+     * @param pairedSave on the guest, a description of its save from the host's date (see
+     *                   {@link #pairedSave} with the host's current clock); else {@code ""}
+     */
+    public static String hostRestartedNotice(Verdict verdict, Stamp host, Stamp guest, boolean forHost,
+                                             String partner, Dates dates, String pairedSave) {
+        if (!hostRestartedBehindGuest(verdict, host, guest)) {
+            return "";
+        }
+        long days = days(clockGapMillis(host, guest));
+        String ahead = days + (days == 1L ? " day" : " days") + " ahead";
+        String hostDate = date(dates, host.clockNow());
+        String paired = pairedSave == null ? "" : pairedSave.trim();
+        if (forHost) {
+            String other = partner == null || partner.trim().isEmpty() ? "your partner" : partner.trim();
+            return "Co-op: " + other + "'s game is " + ahead + " of yours. Your game is at its save from "
+                    + hostDate + " (it probably restarted after a crash), while theirs kept running. Before"
+                    + " you unpause, ask them to quit to the main menu and load their co-op save from "
+                    + hostDate + ", so both games start from the same point. If they carry on instead,"
+                    + " the shared world, wallet and standings follow your save, while their own fleet"
+                    + " keeps what it has now.";
+        }
+        String other = partner == null || partner.trim().isEmpty() ? "The host" : partner.trim();
+        return "Co-op: " + other + "'s game restarted from its save from " + hostDate + " (probably"
+                + " after a crash), and this game is " + ahead + ". To match the host, quit to the main"
+                + " menu and load "
+                + (paired.isEmpty() ? "your co-op save from " + hostDate : "your save " + paired)
+                + "; co-op connects again once it has loaded. If you carry on instead, the shared"
+                + " world, wallet and standings follow the host's save, while your own fleet keeps the"
+                + " ships and goods it has now, and your clock runs slow until the host's catches up.";
+    }
+
+    /**
      * One feed line about the clock gap at connect, or {@code ""}. For a matched or unknown pair
      * only; a mismatch has its own notice, which already says where the clock goes.
      */

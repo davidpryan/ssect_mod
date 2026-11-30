@@ -110,6 +110,13 @@ public final class CoopDesyncReason {
          * would have the reader checking their router over somebody else's deliberate choice.
          */
         PARTNER_LEFT,
+        /**
+         * Issue #112: the host answered the resume with "no session to resume". Its game restarted
+         * (a crash or a force quit) inside the window and holds no session any more, so the old
+         * session is gone while the link itself is fine: this game is already on its way into the
+         * host's new lobby. {@link #OTHER}'s "the link is down" would be wrong on both counts.
+         */
+        HOST_RESTARTED,
         /** Session-shaped but not one of the above. */
         OTHER
     }
@@ -716,7 +723,10 @@ public final class CoopDesyncReason {
     private static boolean parseSession(Builder builder, String raw) {
         String lower = raw.toLowerCase(Locale.ROOT);
         SessionCause cause = null;
-        if (lower.contains("session in reconnect grace")) {
+        if (lower.contains("no session to resume")) {
+            // CoopNetPump.handleSessionResumeRequest's reject, carried in REASON_HOST_REJECTED.
+            cause = SessionCause.HOST_RESTARTED;
+        } else if (lower.contains("session in reconnect grace")) {
             cause = SessionCause.HOST_IN_GRACE;
         } else if (lower.contains("reconnect grace expired")
                 || lower.contains("no reconnect grace window is open")) {

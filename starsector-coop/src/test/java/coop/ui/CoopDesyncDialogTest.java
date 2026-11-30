@@ -333,7 +333,9 @@ class CoopDesyncDialogTest {
                         CoopReconnectCoordinator.ResumeDecision.REJECT_PLAYER_MISMATCH),
                 CoopReconnectCoordinator.LOBBY_REJECT_IN_GRACE,
                 CoopReconnectCoordinator.REASON_ENDED_BY_PLAYER,
-                CoopReconnectCoordinator.REASON_PARTNER_LEFT)) {
+                CoopReconnectCoordinator.REASON_PARTNER_LEFT,
+                CoopReconnectCoordinator.REASON_HOST_REJECTED + ": "
+                        + CoopReconnectCoordinator.REJECT_NO_SESSION)) {
             RecordingDialog panel = show(dialogFor(
                     CoopDesyncReason.classify(raw, CoopDesyncReason.Source.SESSION_RESUME)));
             titles.add(panel.text.paragraphs.get(0));
@@ -360,6 +362,48 @@ class CoopDesyncDialogTest {
         String body = String.join("\n", show(dialogFor(reason)).text.paragraphs);
         assertTrue(body.contains("left the game"), body);
         assertTrue(body.contains("Nothing went wrong"), body);
+    }
+
+    /**
+     * Issue #112, CR-D: a host that crashed and came back inside the window answers "no session to
+     * resume". The link is up, so the guest must not read "The link is down and the session was
+     * released"; it reads that the host restarted and that it is joining the new lobby.
+     */
+    @Test
+    void aHostRestartIsExplainedAsThatAndNeverAsADeadLink() {
+        CoopDesyncReason reason = hostRestartedReason();
+        assertEquals("host restarted", CoopDesyncDialog.shortCause(reason));
+
+        String guest = bodyFor(reason, CoopConnectionRole.GUEST);
+        assertFalse(guest.contains("The link is down"), guest);
+        assertTrue(guest.contains("The host's game restarted, so the old co-op session is gone."), guest);
+        assertTrue(guest.contains("this game is joining the host's new lobby on its own"), guest);
+
+        String host = bodyFor(reason, CoopConnectionRole.HOST);
+        assertFalse(host.contains("The link is down"), host);
+        assertTrue(host.contains("The guest joins this game's new lobby instead"), host);
+        assertTrue(host.contains("which save they should load before you unpause"), host);
+    }
+
+    /** Issue #112: a window that ran out says what each side does next, by role. */
+    @Test
+    void anExpiredWindowTellsEachRoleWhatToDoNext() {
+        for (CoopDesyncReason reason : List.of(graceReason(), otherSessionReason())) {
+            String guest = bodyFor(reason, CoopConnectionRole.GUEST);
+            assertTrue(guest.contains("If the host's game crashed, keep this game running: once the host's"
+                    + " game is running again, this game connects to it by itself."), guest);
+            assertTrue(guest.contains("The host will be at its last save"), guest);
+            assertFalse(guest.contains("whoever dropped"), guest);
+
+            String host = bodyFor(reason, CoopConnectionRole.HOST);
+            assertTrue(host.contains("If the guest's game crashed, they start it again and load their"
+                    + " newest co-op save; it connects to this game by itself"), host);
+            assertFalse(host.contains("whoever dropped"), host);
+        }
+        assertTrue(bodyFor(graceReason(), CoopConnectionRole.GUEST).contains("progress up to the last co-op"
+                + " save is still there"));
+        assertTrue(bodyFor(otherSessionReason(), CoopConnectionRole.GUEST)
+                .contains("The link is down and the session was released."));
     }
 
     @Test
@@ -606,6 +650,7 @@ class CoopDesyncDialogTest {
                 graceReason(),
                 CoopDesyncReason.classify(CoopReconnectCoordinator.LOBBY_REJECT_IN_GRACE,
                         CoopDesyncReason.Source.SESSION_RESUME),
+                hostRestartedReason(), otherSessionReason(),
                 unmappedReason());
     }
 
@@ -647,6 +692,20 @@ class CoopDesyncDialogTest {
     private static CoopDesyncReason graceReason() {
         return CoopDesyncReason.classify(CoopReconnectCoordinator.REASON_GRACE_EXPIRED,
                 CoopDesyncReason.Source.SESSION_RESUME);
+    }
+
+    private static CoopDesyncReason hostRestartedReason() {
+        return CoopDesyncReason.classify(CoopReconnectCoordinator.REASON_HOST_REJECTED + ": "
+                + CoopReconnectCoordinator.REJECT_NO_SESSION, CoopDesyncReason.Source.SESSION_RESUME);
+    }
+
+    private static CoopDesyncReason otherSessionReason() {
+        return CoopDesyncReason.classify("something odd", CoopDesyncReason.Source.SESSION_RESUME);
+    }
+
+    private static String bodyFor(CoopDesyncReason reason, CoopConnectionRole role) {
+        return String.join("\n", show(CoopDesyncDialog.forReason(reason, role, () -> { }, null))
+                .text.paragraphs);
     }
 
     private static CoopDesyncReason unmappedReason() {

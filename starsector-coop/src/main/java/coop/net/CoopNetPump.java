@@ -4793,12 +4793,13 @@ public class CoopNetPump implements EveryFrameScript {
         // side has none - the exact divergence the second-drop bug produced.
         if (sessionState.sessionId() == null) {
             CoopMessages.Message reject = CoopMessages.sessionResumeReject(
-                    null, service.nextSeq(), clockMillis.getAsLong(), "no session to resume");
+                    null, service.nextSeq(), clockMillis.getAsLong(),
+                    CoopReconnectCoordinator.REJECT_NO_SESSION);
             service.sendTo(message.senderId(), reject);
             log("outbound", reject);
             CoopLog.warn(CoopNetPump.class, "Coop rejected SESSION_RESUME_REQUEST: this side holds"
                     + " no session id, so there is nothing to give back");
-            noteDesyncMarkerOnly("no session to resume",
+            noteDesyncMarkerOnly(CoopReconnectCoordinator.REJECT_NO_SESSION,
                     coop.ui.CoopDesyncReason.Source.SESSION_RESUME, desyncCorrelationId());
             return;
         }
@@ -6893,8 +6894,9 @@ public class CoopNetPump implements EveryFrameScript {
 
     /**
      * After a seed lock both sides accepted: says, on this side's screen, whether the two saves are a
-     * pair ({@code coop.save.CoopSavePairing}). A mismatch is a message dialog plus a feed line; a
-     * matched pair with a clock gap of a day or more is a feed line; anything else is one log line.
+     * pair ({@code coop.save.CoopSavePairing}). A mismatch is a message dialog plus a feed line, and
+     * so is a matched pair whose guest clock leads by a day or more (issue #112: the host restarted
+     * from its last save); a host ahead by a day or more is a feed line; anything else is one log line.
      * Warns, never blocks: the lobby is still paused, so a player who loaded the wrong save can quit
      * and load the right one before anything has moved. Never throws.
      */
@@ -6905,20 +6907,30 @@ public class CoopNetPump implements EveryFrameScript {
             lastSavePairingVerdict = verdict;
             String logLine = coop.save.CoopSavePairing.logLine(verdict, host, guest);
             String partner = remoteDisplayName();
+            // Issue #112: a host that restarted from its last save while the guest kept running.
+            boolean hostRestarted = coop.save.CoopSavePairing.hostRestartedBehindGuest(verdict, host, guest);
             String paired = "";
-            if (!forHost && verdict == coop.save.CoopSavePairing.Verdict.GUEST_OLDER) {
+            if (!forHost && (verdict == coop.save.CoopSavePairing.Verdict.GUEST_OLDER || hostRestarted)) {
                 coop.save.CoopSaveIndexSchema.Row row = coop.save.CoopSavePairing.pairedSave(
-                        coop.save.CoopSaveIndex.readRows(), storedCampaignIdSupplier.get(), host.tagClock());
+                        coop.save.CoopSaveIndex.readRows(), storedCampaignIdSupplier.get(),
+                        hostRestarted ? host.clockNow() : host.tagClock());
                 paired = row == null ? "" : coop.save.CoopCampaignGuard.describe(row);
             }
-            String notice = coop.save.CoopSavePairing.notice(verdict, host, guest, forHost, partner,
-                    coop.save.CoopSavePairingStore::formatDate, paired);
+            String notice = hostRestarted
+                    ? coop.save.CoopSavePairing.hostRestartedNotice(verdict, host, guest, forHost, partner,
+                            coop.save.CoopSavePairingStore::formatDate, paired)
+                    : coop.save.CoopSavePairing.notice(verdict, host, guest, forHost, partner,
+                            coop.save.CoopSavePairingStore::formatDate, paired);
             long now = clockMillis.getAsLong();
             if (!notice.isEmpty()) {
                 CoopLog.warn(CoopNetPump.class, logLine);
                 CoopLog.warn(CoopNetPump.class, notice);
                 savePairingNotice.accept(notice);
-                postFeed(FEED_SAVE_PAIRING, now, forHost
+                postFeed(FEED_SAVE_PAIRING, now, hostRestarted
+                        ? (forHost
+                                ? "Co-op: " + partner + "'s game is ahead of yours; see the message."
+                                : "Co-op: the host's game restarted behind yours; see the message.")
+                        : forHost
                         ? "Co-op: your save and " + partner + "'s are from different points; see the message."
                         : "Co-op: your save and the host's are from different points; see the message.",
                         FEED_WARN_COLOR);
