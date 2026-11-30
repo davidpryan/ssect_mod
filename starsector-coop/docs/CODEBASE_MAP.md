@@ -350,7 +350,9 @@ Owns: every wire type, since the enum lives here.
 - `CoopSharedTreasury` (Archon track: opt-in `coop.sharedTreasury` policy; mirrors every local
   wallet change to the partner as a `CREDITS_GRANT` with a `treasury:` reason, ticked from the pump
   beside colony income; the pump acknowledges those grants through
-  `CoopCampaignReplicator.creditGrantSettled`, never the gift ledger alone). `CoopFollowPartnerAbility` / `CoopFollowSteering` / `CoopFollowPartner` (Archon track: the
+  `CoopCampaignReplicator.creditGrantSettled`, never the gift ledger alone). `CoopWalletReason` /
+  `CoopWalletCauses` / `CoopWalletLedger` (#85: the optional cause field on a treasury change, the
+  hints that label each change, and the last 20 changes the Coop Partner entry lists). `CoopFollowPartnerAbility` / `CoopFollowSteering` / `CoopFollowPartner` (Archon track: the
   local `coop_follow` toggle; the pure `CoopFollowSteering` keeps the player fleet on station behind
   the partner's mirror while it moves and inside the follow ring while it is stopped). `CoopRepDelta` / `CoopFactionRelations` / `CoopCommissionSync` / `CoopGuestCommissionGuard` (the guest ends a commission its own engine started, such as a Nexerelin faction start's) / `CoopCreditTransfer` /
   `CoopAbilityArbiter` / `CoopAbilityEffectApplier` / `CoopOrbitSync` / `CoopCampaignEventListener` /

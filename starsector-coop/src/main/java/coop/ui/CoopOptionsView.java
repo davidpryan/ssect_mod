@@ -182,12 +182,14 @@ public record CoopOptionsView(List<Section> sections) {
         LABELS.put(CoopOptionsRegistry.PARTNER_ARROW, "Arrow to an off-screen partner");
         LABELS.put(CoopOptionsRegistry.PARTNER_INTEL, "Partner intel entry and map marker");
         LABELS.put(CoopOptionsRegistry.PARTNER_NOTICES, "Partner arrival notices");
+        LABELS.put(CoopOptionsRegistry.WALLET_FEED_THRESHOLD, "Shared wallet feed line from");
 
         // 15 s is the granularity a reconnect window is actually chosen at; 1 s steps would mean 60
         // presses to cross the default. Ports get no stepper at all - nobody finds 7777 by clicking.
         STEPS.put(CoopOptionsRegistry.RECONNECT_GRACE_SECONDS, 15);
         // 0 (off), 5, 10, ... 60: the same five-minute grain as the game's own autosave setting.
         STEPS.put(CoopOptionsRegistry.SAFETY_SAVE_MINUTES, 5);
+        STEPS.put(CoopOptionsRegistry.WALLET_FEED_THRESHOLD, 5_000);
     }
 
     /** The label for {@code key}; falls back to the key itself for anything unlabelled. */

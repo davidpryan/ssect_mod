@@ -374,5 +374,11 @@
 
 	# Archon track. A message-feed line when your partner arrives in your star system or leaves it.
 	# true|false | applies: immediately | Archon track
-	"coop.partner.notices":true
+	"coop.partner.notices":true,
+
+	# Archon track (#85). With the shared treasury on, a change your partner makes to the shared
+	# wallet of at least this many credits also gets a message-feed line: who, how much, what for.
+	# 0 turns the lines off. The Coop Partner intel entry lists every change either way.
+	# 0..1000000000 | applies: immediately | Archon track
+	"coop.wallet.feedThreshold":10000
 }

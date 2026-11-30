@@ -1719,6 +1719,8 @@ public final class CoopCampaignReplicator
 
     @Override
     public void onBattleOccurred(boolean playerWon) {
+        // #85: a bounty or mission paid by this battle lands in the same frame.
+        noteWalletCause(CoopWalletReason.Cause.of(CoopWalletReason.Code.BATTLE), 0L);
         if (battleObserver != null) {
             battleObserver.onBattleOccurred(playerWon);
         }
@@ -1864,6 +1866,7 @@ public final class CoopCampaignReplicator
         if (!isActive() || replayGuard.isReplaying() || market == null) {
             return;
         }
+        walletMarketName = market.getName(); // #85: a change while docked here is labelled with it
         // Phase 12c gap 2e: the host re-snapshots when the engine says the submarket plugins just
         // restocked. Without it a market the host reopened after a 30-day ship/weapon reroll kept
         // serving the guest the stock it had captured before the reroll.
@@ -2015,6 +2018,7 @@ public final class CoopCampaignReplicator
         if (market == null) {
             return;
         }
+        walletMarketName = null; // #85
         // Phase 32 (P1-4): the dock is over, so the next open of this market is a real one again.
         // Cleared unconditionally rather than only for a matching id: a close is a close.
         marketOpenRequestedFor = null;
@@ -2855,6 +2859,7 @@ public final class CoopCampaignReplicator
                 || transaction.getMarket() == null) {
             return;
         }
+        noteWalletTrade(transaction); // #85: either role; the treasury's next tick takes the label
         // The host's engine market is canonical and was already mutated by its own vanilla
         // transaction, so the host needs no coop action here. The guest reports each commodity delta;
         // the host applies it to its canonical market. Since both sides started identical at open and
@@ -5674,6 +5679,11 @@ public final class CoopCampaignReplicator
             boolean shared = treasuryShared();
             for (CoopBountyAuthority.Credit credit : credits) {
                 bountyAuthority.noteCollected(credit.bountyId(), partner);
+                if (shared && credit.payment() > 0) {
+                    // #85: the host's wallet took it, but the list names the guest who made the kill.
+                    noteWalletCause(new CoopWalletReason.Cause(CoopWalletReason.Code.BOUNTY,
+                            credit.personName(), true), credit.payment());
+                }
                 if (CoopBountySync.forwardsPayout(credit.payment(), shared)) {
                     creditTransfer.forwardBountyPayout(credit.payment(),
                             CoopBountySync.grantReason(credit.bountyId()), credit.personName());
@@ -5739,7 +5749,12 @@ public final class CoopCampaignReplicator
      * credit): the host's missions hear about the partner's battle. Never throws.
      */
     public void creditPartnerMissions(coop.combat.CoopBattleResult result) {
-        sharedMissions.creditPartnerBattle(missionLink, result, Global::getSector);
+        coop.missions.CoopPartnerBattleCredit.Outcome outcome =
+                sharedMissions.creditPartnerBattle(missionLink, result, Global::getSector);
+        if (outcome != null && outcome.paid() != 0L && treasuryShared()) {
+            // #85: the host's missions paid for the guest's battle; the list names the guest.
+            noteWalletCause(new CoopWalletReason.Cause(CoopWalletReason.Code.MISSION, "", true), outcome.paid());
+        }
     }
 
     /** Guest: whether the fleet the player is walking into is a host story fight only the host starts. */
@@ -9605,6 +9620,8 @@ public final class CoopCampaignReplicator
         if (!treasuryRunning) {
             treasuryRunning = true;
             CoopSharedTreasury.setRunning(true);
+            CoopWalletLedger.live().clear();
+            walletCauses.clear();
             CoopLog.info(CoopCampaignReplicator.class, "Coop shared treasury running");
         }
         if (!isActive()) {
@@ -9613,6 +9630,9 @@ public final class CoopCampaignReplicator
             return;
         }
         try {
+            // #85: label each change; set every frame so a test seam's fresh treasury has it too.
+            sharedTreasury.setJournal(walletJournal);
+            noteWalletMonthEnd();
             if (isGuest()) {
                 settleGuestMonthEnd();
             }
@@ -9667,7 +9687,7 @@ public final class CoopCampaignReplicator
         }
         int debt = report.getDebt();
         if (debt > 0) {
-            sharedTreasury.addAdjustment(-debt);
+            sharedTreasury.addAdjustment(-debt, CoopWalletReason.Cause.of(CoopWalletReason.Code.MONTH, "debt"));
             report.setDebt(0);
             CoopLog.info(CoopCampaignReplicator.class, "Coop shared treasury: moved this side's month-end"
                     + " debt of " + debt + " to the shared pot (the host settles it)");
@@ -9678,6 +9698,175 @@ public final class CoopCampaignReplicator
     public boolean sharedTreasuryRunning() {
         return treasuryRunning;
     }
+
+    // ---- #85: what each shared-wallet change was for -----------------------------------------------
+
+    /** Hints from the events that move the wallet; read by the treasury's next tick. */
+    private final CoopWalletCauses walletCauses = new CoopWalletCauses();
+    /** The settled report the month-end label last saw; 0 before the first read. */
+    private long walletMonthStamp;
+    /** Docked at this market's name while its dialog is open; null otherwise. */
+    private String walletMarketName;
+
+    /** The hints, for tests and the bridge. */
+    CoopWalletCauses walletCauses() {
+        return walletCauses;
+    }
+
+    /** Leaves a hint only while the shared wallet is in force; never throws. */
+    private void noteWalletCause(CoopWalletReason.Cause cause, long expected) {
+        if (!treasuryRunning || cause == null) {
+            return;
+        }
+        walletCauses.note(cause, expected, System.currentTimeMillis());
+    }
+
+    /**
+     * The month rolled over since the last frame: the next change is that month's settlement.
+     * Labelled from the settled report: its costs outside the colonies are the salary line, the rest
+     * of the change is colony income (or the month-end settlement, with no colonies).
+     */
+    private void noteWalletMonthEnd() {
+        try {
+            com.fs.starfarer.api.campaign.econ.MonthlyReport report = CoopColonyIncome.settledReport();
+            if (report == null) {
+                return;
+            }
+            long stamp = report.getTimestamp();
+            if (walletMonthStamp == 0L || stamp == walletMonthStamp) {
+                walletMonthStamp = stamp; // the first read is a month already settled
+                return;
+            }
+            walletMonthStamp = stamp;
+            com.fs.starfarer.api.campaign.econ.MonthlyReport.FDNode root = report.getRoot();
+            long salaries = 0L;
+            boolean colonies = false;
+            if (root != null && root.getChildren() != null) {
+                for (java.util.Map.Entry<String, com.fs.starfarer.api.campaign.econ.MonthlyReport.FDNode> child
+                        : root.getChildren().entrySet()) {
+                    com.fs.starfarer.api.campaign.econ.MonthlyReport.FDNode node = child.getValue();
+                    if (node == null) {
+                        continue;
+                    }
+                    if (com.fs.starfarer.api.campaign.econ.MonthlyReport.OUTPOSTS.equals(child.getKey())) {
+                        colonies = node.getChildren() != null && !node.getChildren().isEmpty();
+                    } else {
+                        salaries += Math.round(node.totalUpkeep - node.totalIncome);
+                    }
+                }
+            }
+            walletCauses.noteMonthEnd(salaries, colonies, System.currentTimeMillis());
+        } catch (RuntimeException | LinkageError ex) {
+            CoopLog.warn(CoopCampaignReplicator.class, "Coop shared wallet: could not read the month end", ex);
+        }
+    }
+
+    /** What the local player is doing, for a change no event explained. Never throws. */
+    private CoopWalletReason.Cause walletContext() {
+        try {
+            SectorAPI sector = Global.getSector();
+            com.fs.starfarer.api.campaign.CampaignUIAPI ui = sector == null ? null : sector.getCampaignUI();
+            if (walletMarketName != null) {
+                boolean trading = ui != null && ui.getCurrentCoreTab() != null;
+                return CoopWalletReason.Cause.of(trading ? CoopWalletReason.Code.TRADE
+                        : CoopWalletReason.Code.TALK, walletMarketName);
+            }
+            if (ui != null && ui.getCurrentInteractionDialog() != null) {
+                com.fs.starfarer.api.campaign.SectorEntityToken target =
+                        ui.getCurrentInteractionDialog().getInteractionTarget();
+                return CoopWalletReason.Cause.of(CoopWalletReason.Code.TALK,
+                        target == null ? "" : target.getName());
+            }
+        } catch (RuntimeException | LinkageError ex) {
+            // no context; the change is listed without one
+        }
+        return null;
+    }
+
+    /** A market transaction, as a hint with the transaction's own credit value. Never throws. */
+    private void noteWalletTrade(PlayerMarketTransaction transaction) {
+        if (!treasuryRunning) {
+            return;
+        }
+        try {
+            long value = Math.round(transaction.getCreditValue());
+            if (value == 0L) {
+                return; // storage, or a swap that cost nothing: no wallet change to label
+            }
+            boolean paid = value < 0L;
+            List<String> ships = new ArrayList<>();
+            List<PlayerMarketTransaction.ShipSaleInfo> sales = paid ? transaction.getShipsBought()
+                    : transaction.getShipsSold();
+            if (sales != null) {
+                for (PlayerMarketTransaction.ShipSaleInfo sale : sales) {
+                    if (sale != null && sale.getMember() != null && sale.getMember().getHullSpec() != null) {
+                        ships.add(sale.getMember().getHullSpec().getHullName());
+                    }
+                }
+            }
+            List<String> cargo = new ArrayList<>();
+            com.fs.starfarer.api.campaign.CargoAPI moved = paid ? transaction.getBought() : transaction.getSold();
+            if (moved != null) {
+                for (com.fs.starfarer.api.campaign.CargoStackAPI stack : moved.getStacksCopy()) {
+                    if (stack != null) {
+                        cargo.add(stack.getDisplayName());
+                    }
+                }
+            }
+            String detail = CoopWalletReason.tradeDetail(ships, cargo, transaction.getMarket().getName());
+            noteWalletCause(CoopWalletReason.Cause.of(paid ? CoopWalletReason.Code.BUY
+                    : CoopWalletReason.Code.SELL, detail), value);
+        } catch (RuntimeException | LinkageError ex) {
+            CoopLog.warn(CoopCampaignReplicator.class, "Coop shared wallet: could not label a trade", ex);
+        }
+    }
+
+    /** The player-set feed threshold, {@code coop.wallet.feedThreshold}; 0 (off) when unreadable. */
+    private static long walletFeedThreshold() {
+        try {
+            String raw = coop.config.CoopOptionsStore.system().raw(coop.config.CoopOptionsRegistry.WALLET_FEED_THRESHOLD);
+            return raw == null || raw.isBlank() ? 0L : Long.parseLong(raw.trim());
+        } catch (RuntimeException | LinkageError ex) {
+            return 0L;
+        }
+    }
+
+    /** The campaign date for a list line; "" when there is no clock. */
+    private static String walletDate() {
+        try {
+            SectorAPI sector = Global.getSector();
+            return sector == null || sector.getClock() == null ? "" : sector.getClock().getShortDate();
+        } catch (RuntimeException | LinkageError ex) {
+            return "";
+        }
+    }
+
+    /** The treasury's journal: labels from {@link #walletCauses}, lines into {@link CoopWalletLedger}. */
+    private final CoopSharedTreasury.Journal walletJournal = new CoopSharedTreasury.Journal() {
+        @Override
+        public List<CoopWalletReason.Part> attribute(long signed) {
+            return walletCauses.attribute(signed, System.currentTimeMillis(), walletContext());
+        }
+
+        @Override
+        public void recordLocal(long signed, CoopWalletReason.Cause cause) {
+            String who = cause.forPartner() ? session.remoteName() : session.localName();
+            CoopWalletLedger.live().add(walletDate(), who, signed, cause);
+        }
+
+        @Override
+        public void recordPartner(long signed, CoopWalletReason.Cause cause) {
+            String who = cause.forPartner() ? session.localName() : session.remoteName();
+            CoopWalletLedger.live().add(walletDate(), who, signed, cause);
+            if (cause.forPartner()) {
+                return; // our own earning, banked by the partner: no news to us
+            }
+            String line = CoopWalletLedger.feedLine(who, signed, cause, walletFeedThreshold());
+            if (!line.isEmpty()) {
+                coop.ui.CoopFeed.post(line, null);
+            }
+        }
+    };
 
     private void noteTreasuryDiscard(CoopMessages.Message message, String cause) {
         if (message == null || message.type() != CoopMessages.Type.CREDITS_GRANT) {
