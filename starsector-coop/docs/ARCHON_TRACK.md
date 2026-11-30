@@ -1791,3 +1791,10 @@ true; F51-1 is the check that settles it.
 | F51-6 | Leave the option off and repeat F51-1 | no `may join` line; the patrol only watches, as before #51 |
 | F51-7 | A hostile host fleet engages the guest (ENGAGE_GUEST handoff) next to a friendly patrol | the patrol joins on the guest's side as in F51-1; a nearby fleet hostile to the player is never opened (no `may join` line for it); with Nexerelin, no `put mirror ... back out` line for the joined patrol |
 | F51-8 | Host saves during F51-3's hold, quits and reloads that save | the patrol moves again after at most one in-game day (`$coopHeldForPartnerBattle` expires) |
+
+Host resume from a dead or replaced socket (fork #32). Compiled and unit-tested against the RC9
+game jars; **not run in a game**.
+
+| # | Check | Pass looks like |
+| --- | --- | --- |
+| RG1 | Mid-session, cut the guest's network so the host opens its reconnect window; restore it for a second, cut it again, then restore it for good | the host never logs `resumed after a link drop` while no guest is connected; any `ignoring SESSION_RESUME_REQUEST from connection` line is followed, once the guest is back, by one accepted resume and no `REJECT_NOT_WAITING` on the guest |
