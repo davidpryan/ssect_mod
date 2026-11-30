@@ -230,7 +230,22 @@ public record CoopWorldDelta(String entityId, Kind kind, boolean consumed,
          *
          * <p>{@link #latestWins() Latest-wins}, so each distinct outcome for a fleet applies once.
          */
-        FLEET_TALK;
+        FLEET_TALK,
+        /**
+         * Guest&rarr;host (#95): the guest destroyed its mirror of one of the host's hidden pirate or
+         * Luddic Path bases. {@code entityId} is the <em>host's</em> market id for that base, the one
+         * the host sent in its {@code BASE_SET}; the payload is the base's
+         * {@link CoopBaseRecord#identityKey() identity} for the logs only. The host runs vanilla's own
+         * kill path on its real base once ({@code CoopBaseAuthority.applyPartnerKill}), and its next
+         * {@code BASE_SET} leaves the base out.
+         *
+         * <p>Keyed by market id and never by system: a base the host builds later in the same system
+         * mints a new market id, so a late or replayed report can never name it.
+         *
+         * <p>Neither latest-wins nor host-only: one kill per market id, and only the guest produces
+         * it (the host's own kill is vanilla's). The host's rebroadcast is a no-op on the guest.
+         */
+        BASE_DESTROYED;
 
         /**
          * Whether the {@link Ledger} should dedup this kind by <em>payload</em> rather than by the

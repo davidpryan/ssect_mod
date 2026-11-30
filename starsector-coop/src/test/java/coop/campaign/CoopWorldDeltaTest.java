@@ -390,4 +390,18 @@ class CoopWorldDeltaTest {
         assertFalse(ledger.apply(crew));
         assertTrue(ledger.apply(unrespond));
     }
+
+    /** #95: the guest reports its base kill; one market id is one kill, and a new base is another. */
+    @Test
+    void aBaseKillTravelsFromTheGuestAndAppliesOncePerMarket() {
+        assertFalse(CoopWorldDelta.Kind.BASE_DESTROYED.hostOnly());
+        assertFalse(CoopWorldDelta.Kind.BASE_DESTROYED.latestWins());
+        CoopWorldDelta.Ledger ledger = new CoopWorldDelta.Ledger();
+        CoopWorldDelta kill = new CoopWorldDelta("market_HOST_P", CoopWorldDelta.Kind.BASE_DESTROYED, false,
+                "PIRATE:corvus", "guest");
+        assertTrue(ledger.apply(kill));
+        assertFalse(ledger.apply(kill), "a replay or the host's echo");
+        assertTrue(ledger.apply(new CoopWorldDelta("market_HOST_Q", CoopWorldDelta.Kind.BASE_DESTROYED, false,
+                "PIRATE:corvus", "guest")), "a later base in the same system has its own market");
+    }
 }

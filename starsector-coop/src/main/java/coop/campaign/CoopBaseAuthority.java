@@ -1,6 +1,8 @@
 package coop.campaign;
 
 import com.fs.starfarer.api.Global;
+import com.fs.starfarer.api.campaign.CampaignEventListener;
+import com.fs.starfarer.api.campaign.CampaignFleetAPI;
 import com.fs.starfarer.api.campaign.CircularOrbitWithSpinAPI;
 import com.fs.starfarer.api.campaign.LocationAPI;
 import com.fs.starfarer.api.campaign.SectorAPI;
@@ -9,11 +11,14 @@ import com.fs.starfarer.api.campaign.StarSystemAPI;
 import com.fs.starfarer.api.campaign.comm.IntelInfoPlugin;
 import com.fs.starfarer.api.campaign.comm.IntelManagerAPI;
 import com.fs.starfarer.api.campaign.econ.MarketAPI;
+import com.fs.starfarer.api.campaign.listeners.FleetEventListener;
 import org.lwjgl.util.vector.Vector2f;
 import com.fs.starfarer.api.impl.campaign.intel.BaseIntelPlugin;
+import com.fs.starfarer.api.impl.campaign.intel.PersonBountyIntel;
 import com.fs.starfarer.api.impl.campaign.intel.bases.LuddicPathBaseIntel;
 import com.fs.starfarer.api.impl.campaign.intel.bases.PirateActivityIntel;
 import com.fs.starfarer.api.impl.campaign.intel.bases.PirateBaseIntel;
+import com.fs.starfarer.api.util.Misc;
 import coop.fleet.CoopLocations;
 import coop.net.CoopConnectionRole;
 import coop.net.CoopMessages;
@@ -27,6 +32,7 @@ import java.util.ArrayList;
 import java.util.Collection;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
@@ -60,6 +66,14 @@ import java.util.function.Supplier;
  *       low-rate tick as well as on message arrival, because the guest's <em>mirrored</em> bases keep
  *       running their own vanilla {@code advanceImpl} (which rolls its own tier upgrades and mints
  *       fresh {@code PirateActivityIntel}); re-running the same idempotent plan pulls them back.</li>
+ *   <li><b>A base the guest destroys</b> (#95): the guest's station fleet is its own (station fleets
+ *       are never mirrored), so the guest's battle result names nothing the host knows. Instead the
+ *       reconcile notices the mirror vanilla ended as a player kill and sends
+ *       {@code WORLD_DELTA(BASE_DESTROYED)} under the host's market id; the host runs vanilla's
+ *       kill path on its real base once ({@link #applyPartnerKill}), so the bounty pays there, and
+ *       its next set leaves the base out. Until then the guest holds the base back from its
+ *       reconcile. The guest's mirrors carry no bounty of their own
+ *       ({@link BaseWorld#suppressLocalBounties()}), so the kill pays once.</li>
  * </ul>
  *
  * <p>The reconcile decision is a pure function ({@link #plan}) over records; every engine touch goes
@@ -103,6 +117,18 @@ public final class CoopBaseAuthority {
      */
     private final Set<String> approximatePlacements = new HashSet<>();
     /**
+     * #95: host market ids of bases this guest destroyed and reported, which the reconcile must not
+     * rebuild while the host's set still names them. A host set that no longer names one drops it,
+     * and so does a session edge ({@link #reset()}, which says what happens to a kill then).
+     */
+    private final Set<String> killedHostMarketIds = new LinkedHashSet<>();
+    /** #95: host market ids this guest already reported, so a dead local base is reported once. */
+    private final Set<String> reportedKills = new HashSet<>();
+    /** #95, host: market ids whose partner kill already ran here. The live-base check is the real guard. */
+    private final Set<String> partnerKillsApplied = new HashSet<>();
+    /** The host's base reading, as a seam for the tests; production scans the intel manager. */
+    private HostBaseScan hostScan = CoopBaseAuthority::scanHostIntel;
+    /**
      * Where this engine's live bases are read from, as a seam. Production is
      * {@link #sectorBaseWorld()} over {@code Global.getSector()}; a test swaps it, because
      * {@code PirateBaseIntel} and {@code LuddicPathBaseIntel} are massively side-effectful classes
@@ -142,7 +168,7 @@ public final class CoopBaseAuthority {
     }
 
     private void sendSetIfChanged(long now) {
-        List<CoopBaseRecord> records = captureHostBases();
+        List<CoopBaseRecord> records = captureHostBases(hostScan);
         if (records == null) {
             // Neither intel scan was readable this poll (no sector yet, or both threw). Staying silent
             // is the safe answer: broadcasting the resulting "empty set" would tell the guest to end
@@ -160,12 +186,55 @@ public final class CoopBaseAuthority {
     }
 
     /**
-     * Reads the host's live base population, one intel type at a time. Returns {@code null} — "no
-     * reading this poll", not "no bases" — when no scan succeeded at all; broadcasting the resulting
-     * empty set would tell the guest to end every base it mirrors.
+     * #95, host: the guest destroyed its mirror of the base whose market this host calls
+     * {@code hostMarketId}. Runs vanilla's own kill path on the real base once
+     * ({@link BaseWorld#destroyForPartner}): the station goes, the market leaves the economy, the
+     * intel reads destroyed, and a bounty on it pays into this game's wallet. The next host poll is
+     * pulled forward so the guest gets a set without the base at once.
+     *
+     * <p>Applied at most once per market id, and only to a base that is still live here: a duplicate
+     * or late report, or one for a base the host already destroyed itself, does nothing and pays
+     * nothing. Never throws.
      */
-    private static List<CoopBaseRecord> captureHostBases() {
-        return captureHostBases(CoopBaseAuthority::scanHostIntel);
+    public PartnerKill applyPartnerKill(String hostMarketId) {
+        if (hostMarketId == null || hostMarketId.isBlank() || partnerKillsApplied.contains(hostMarketId)) {
+            return PartnerKill.NOT_LIVE;
+        }
+        try {
+            BaseWorld world = baseWorld.get();
+            PartnerKill kill = world == null ? PartnerKill.NOT_LIVE : world.destroyForPartner(hostMarketId);
+            if (kill == null || !kill.destroyed()) {
+                CoopLog.info(CoopBaseAuthority.class, "Coop partner base kill market=" + hostMarketId
+                        + " ignored: no live base with that market here");
+                return PartnerKill.NOT_LIVE;
+            }
+            partnerKillsApplied.add(hostMarketId);
+            nextHostPollAtMillis = 0L;
+            CoopLog.info(CoopBaseAuthority.class, "Coop ran the partner's base kill market=" + hostMarketId
+                    + " name=" + kill.baseName() + " bounty=" + kill.payment());
+            return kill;
+        } catch (RuntimeException | LinkageError ex) {
+            CoopLog.warn(CoopBaseAuthority.class, "Failed to run the partner's base kill market=" + hostMarketId, ex);
+            return PartnerKill.NOT_LIVE;
+        }
+    }
+
+    /**
+     * What {@link #applyPartnerKill} did. {@code payment} is the bounty vanilla paid into this game's
+     * wallet (0 for none); {@code baseName} is for the feed and the logs.
+     */
+    public record PartnerKill(boolean destroyed, int payment, String baseName) {
+        public static final PartnerKill NOT_LIVE = new PartnerKill(false, 0, "");
+
+        public PartnerKill {
+            payment = Math.max(0, payment);
+            baseName = baseName == null ? "" : baseName;
+        }
+    }
+
+    /** Test seam; see {@link #hostScan}. */
+    void setHostScanForTest(HostBaseScan scan) {
+        this.hostScan = Objects.requireNonNull(scan, "scan");
     }
 
     /**
@@ -315,12 +384,21 @@ public final class CoopBaseAuthority {
      * deposited in that window was recorded by neither engine. {@code CoopCampaignReplicator.dispose()}
      * is now the only clearer. A stale entry for a base that is gone is harmless: {@code findMarket}
      * returns null for it and logs.
+     *
+     * <p>#95: the guest's record of the bases it destroyed is cleared here too. A reconnect inside
+     * the grace does not reach this edge, so the reliable kill report it sent is replayed and the
+     * base stays down; a new session does. A dead local copy still in this game's intel list (and
+     * still paired) is then reported again on the next pass: the host runs it if it never did, and
+     * ignores it if it did. Otherwise a kill the host never ran loses to the host's live base, which
+     * is canonical, and the guest builds it again.
      */
     public void reset() {
         lastSetHash = "";
         nextGuestReconcileAtMillis = 0L;
         constructionFailures.clear();
         approximatePlacements.clear();
+        killedHostMarketIds.clear();
+        reportedKills.clear();
     }
 
     // ---- Guest --------------------------------------------------------------------------------
@@ -345,6 +423,8 @@ public final class CoopBaseAuthority {
     public void applySet(String encodedSet) {
         desiredSet = CoopBaseRecord.decodeSet(encodedSet == null ? "" : encodedSet);
         desiredSetReceived = true;
+        // #95: a kill the host's set no longer names is settled; forget it.
+        killedHostMarketIds.retainAll(marketIdsOf(desiredSet));
         // A new authoritative set is a fresh chance for a base whose construction failed before.
         constructionFailures.clear();
         approximatePlacements.clear();
@@ -397,11 +477,20 @@ public final class CoopBaseAuthority {
             if (world == null) {
                 return;
             }
-            Summary summary = apply(world, desiredSet, constructionFailures);
+            // #95: before the plan, so a base this guest just destroyed is not rebuilt from a host
+            // set that still names it.
+            reportGuestKills(world);
+            List<CoopBaseRecord> wanted = withoutKilled(desiredSet, killedHostMarketIds);
+            Summary summary = apply(world, wanted, constructionFailures);
             if (!summary.isNoOp()) {
                 CoopLog.info(CoopBaseAuthority.class, "Coop guest reconciled bases " + summary);
             }
-            int moved = placeAll(world, desiredSet, constructionFailures, approximatePlacements);
+            int cleared = world.suppressLocalBounties();
+            if (cleared > 0) {
+                CoopLog.info(CoopBaseAuthority.class, "Coop cleared " + cleared
+                        + " bounty(ies) a mirrored base rolled locally; the host's base carries the bounty");
+            }
+            int moved = placeAll(world, wanted, constructionFailures, approximatePlacements);
             if (moved > 0) {
                 CoopLog.info(CoopBaseAuthority.class, "Coop moved " + moved
                         + " mirrored base(s) to the host's name and orbit");
@@ -412,10 +501,94 @@ public final class CoopBaseAuthority {
             // case where this in-memory table is empty and must be refilled. The host clears its
             // lastSetHash on every session edge (reset()), so a BASE_SET always arrives after a
             // reconnect to drive this.
-            learnMarketIds(desiredSet, world.localBases());
+            learnMarketIds(wanted, world.localBases());
         } catch (RuntimeException | LinkageError ex) {
             CoopLog.warn(CoopBaseAuthority.class, "Failed to reconcile host base set", ex);
         }
+    }
+
+    /**
+     * #95, guest: sends a {@code WORLD_DELTA(BASE_DESTROYED)} for every mirrored base the local
+     * player destroyed since the last pass, under the host's market id, and remembers it so the
+     * reconcile does not rebuild it. A destroyed base whose market was never paired with a host base
+     * is not reported: there is no host id to name, and guessing one by system could name a base
+     * the host built there later.
+     */
+    private void reportGuestKills(BaseWorld world) {
+        List<CoopBaseRecord> destroyed;
+        try {
+            destroyed = world.locallyDestroyedBases();
+        } catch (RuntimeException | LinkageError ex) {
+            CoopLog.warn(CoopBaseAuthority.class, "Failed to read the bases the guest destroyed", ex);
+            return;
+        }
+        String sessionId = sessionState.sessionId();
+        if (sessionId == null) {
+            return;
+        }
+        for (Map.Entry<String, CoopBaseRecord> kill : guestKills(destroyed, marketIds, reportedKills).entrySet()) {
+            String hostMarketId = kill.getKey();
+            service.send(CoopMessages.worldDelta(sessionId, service.nextSeq(), clockMillis.getAsLong(),
+                    hostMarketId, CoopWorldDelta.Kind.BASE_DESTROYED.name(), false,
+                    kill.getValue().identityKey(), sessionState.localPlayerId()));
+            reportedKills.add(hostMarketId);
+            killedHostMarketIds.add(hostMarketId);
+            CoopLog.info(CoopBaseAuthority.class, "Coop guest destroyed the mirrored " + kill.getValue().kind()
+                    + " base in " + kill.getValue().systemId() + "; reported to the host as market="
+                    + hostMarketId);
+        }
+    }
+
+    /**
+     * Pure half of {@link #reportGuestKills}: {@code hostMarketId -> local record} for each locally
+     * destroyed base whose market is paired with a host base and was not reported before.
+     */
+    static Map<String, CoopBaseRecord> guestKills(Collection<CoopBaseRecord> destroyedLocal, CoopMarketIds ids,
+                                                  Set<String> alreadyReported) {
+        Map<String, CoopBaseRecord> kills = new LinkedHashMap<>();
+        if (destroyedLocal == null || ids == null) {
+            return kills;
+        }
+        for (CoopBaseRecord record : destroyedLocal) {
+            if (record == null || record.marketId().isEmpty() || !ids.isMappedLocal(record.marketId())) {
+                continue;
+            }
+            String hostMarketId = ids.toWire(record.marketId());
+            if (alreadyReported == null || !alreadyReported.contains(hostMarketId)) {
+                kills.putIfAbsent(hostMarketId, record);
+            }
+        }
+        return kills;
+    }
+
+    /** The host's set without the bases this guest destroyed (matched by host market id). */
+    static List<CoopBaseRecord> withoutKilled(Collection<CoopBaseRecord> desired, Set<String> killedHostMarketIds) {
+        List<CoopBaseRecord> kept = new ArrayList<>();
+        if (desired == null) {
+            return kept;
+        }
+        for (CoopBaseRecord record : desired) {
+            if (record != null && (killedHostMarketIds == null || record.marketId().isEmpty()
+                    || !killedHostMarketIds.contains(record.marketId()))) {
+                kept.add(record);
+            }
+        }
+        return kept;
+    }
+
+    private static Set<String> marketIdsOf(Collection<CoopBaseRecord> records) {
+        Set<String> ids = new HashSet<>();
+        for (CoopBaseRecord record : records) {
+            if (record != null && !record.marketId().isEmpty()) {
+                ids.add(record.marketId());
+            }
+        }
+        return ids;
+    }
+
+    /** #95: host market ids the guest destroyed and still holds back from the reconcile; for tests and the bridge. */
+    public Set<String> guestKilledBaseMarketIds() {
+        return Set.copyOf(killedHostMarketIds);
     }
 
     public int desiredBaseCount() {
@@ -741,6 +914,32 @@ public final class CoopBaseAuthority {
         default PlaceResult place(CoopBaseRecord desired) {
             return PlaceResult.UNCHANGED;
         }
+
+        /**
+         * #95, guest: the bases the local player destroyed in a battle on this game (vanilla's kill
+         * result is set and the intel is ending), as records carrying this engine's market id.
+         */
+        default List<CoopBaseRecord> locallyDestroyedBases() {
+            return List.of();
+        }
+
+        /**
+         * #95, guest: clears any bounty a mirrored base rolled for itself. The bounty is the host
+         * base's, paid once on the host when either player destroys it; a mirror that kept its own
+         * would pay the guest a second time. Returns how many it cleared.
+         */
+        default int suppressLocalBounties() {
+            return 0;
+        }
+
+        /**
+         * #95, host: runs vanilla's kill path on the live base whose market id is
+         * {@code hostMarketId}, as though the player had destroyed its station. A base that is
+         * missing or already ending is {@link PartnerKill#NOT_LIVE}.
+         */
+        default PartnerKill destroyForPartner(String hostMarketId) {
+            return PartnerKill.NOT_LIVE;
+        }
     }
 
     /**
@@ -884,6 +1083,101 @@ public final class CoopBaseAuthority {
             return PlaceResult.UNCHANGED;
         }
 
+        @Override
+        public List<CoopBaseRecord> locallyDestroyedBases() {
+            List<CoopBaseRecord> records = new ArrayList<>();
+            addDestroyed(records, PirateBaseIntel.class);
+            addDestroyed(records, LuddicPathBaseIntel.class);
+            return records;
+        }
+
+        private void addDestroyed(List<CoopBaseRecord> out, Class<?> type) {
+            List<IntelInfoPlugin> items = intel.getIntel(type);
+            if (items == null) {
+                return;
+            }
+            for (IntelInfoPlugin item : items) {
+                if (item instanceof BaseIntelPlugin plugin && plugin.isEnding() && destroyedByPlayer(item)) {
+                    CoopBaseRecord record = toRecord(item, true);
+                    if (record != null) {
+                        out.add(record);
+                    }
+                }
+            }
+        }
+
+        @Override
+        public int suppressLocalBounties() {
+            int cleared = 0;
+            for (Object base : liveBaseIntel()) {
+                if (clearBounty(base)) {
+                    SectorEntityToken entity = baseEntity(base);
+                    if (entity != null) {
+                        Misc.makeUnimportant(entity, "baseBounty");
+                    }
+                    cleared++;
+                }
+            }
+            return cleared;
+        }
+
+        /**
+         * Vanilla's own kill, driven by hand: {@code reportFleetDespawnedToListener} is what the
+         * station fleet's death calls on the base ({@code PirateBaseIntel.java:707},
+         * {@code LuddicPathBaseIntel.java:462}). Given the station and a {@link CoopPartnerKillBattle}
+         * with the host's player on the winning side, it fades the station, ends the intel (which
+         * drops the market from the economy in {@code notifyEnding}), pays a bounty into this
+         * wallet with its reputation, sends the "destroyed" update, counts the kill on the base
+         * manager and, for a Pather base, disrupts its cells. The station fleet, which never fought
+         * here, is then taken out of the location so nothing is left to engage.
+         */
+        @Override
+        public PartnerKill destroyForPartner(String hostMarketId) {
+            for (Object base : liveBaseIntel()) {
+                MarketAPI market = marketOf(base);
+                if (market == null || !hostMarketId.equals(market.getId())) {
+                    continue;
+                }
+                SectorEntityToken entity = baseEntity(base);
+                String name = entity == null || entity.getName() == null ? "" : entity.getName();
+                CampaignFleetAPI station = Misc.getStationFleet(market);
+                CampaignFleetAPI player = sector.getPlayerFleet();
+                if (station != null && player != null && base instanceof FleetEventListener listener) {
+                    listener.reportFleetDespawnedToListener(station,
+                            CampaignEventListener.FleetDespawnReason.DESTROYED_BY_BATTLE,
+                            new CoopPartnerKillBattle(player, station));
+                }
+                BaseIntelPlugin plugin = (BaseIntelPlugin) base;
+                if (!plugin.isEnding()) {
+                    // The listener did not take it: the base never attached to this station fleet.
+                    // End it the same way, without the bounty, rather than leave it standing.
+                    CoopLog.warn(CoopBaseAuthority.class, "Coop base market=" + hostMarketId
+                            + " did not end through its own kill path; ending it directly (no bounty)");
+                    if (entity != null) {
+                        Misc.fadeAndExpire(entity);
+                    }
+                    plugin.endAfterDelay();
+                }
+                removeFleet(station);
+                return new PartnerKill(true, paymentOf(base), name);
+            }
+            return PartnerKill.NOT_LIVE;
+        }
+
+        private static void removeFleet(CampaignFleetAPI fleet) {
+            if (fleet == null) {
+                return;
+            }
+            try {
+                LocationAPI location = fleet.getContainingLocation();
+                if (location != null) {
+                    location.removeEntity(fleet);
+                }
+            } catch (RuntimeException | LinkageError ex) {
+                CoopLog.warn(CoopBaseAuthority.class, "Failed to remove a destroyed base's station fleet", ex);
+            }
+        }
+
         private static MarketAPI marketOf(Object base) {
             if (base instanceof PirateBaseIntel pirate) {
                 return pirate.getMarket();
@@ -1003,9 +1297,17 @@ public final class CoopBaseAuthority {
 
     /** Maps a live {@code PirateBaseIntel} / {@code LuddicPathBaseIntel} to its wire record. */
     static CoopBaseRecord toRecord(Object intel) {
+        return toRecord(intel, false);
+    }
+
+    /**
+     * {@link #toRecord(Object)}, or with {@code anyState} also for a base that is ending or ended
+     * (#95: the record of a base the local player just destroyed).
+     */
+    static CoopBaseRecord toRecord(Object intel, boolean anyState) {
         try {
             if (intel instanceof PirateBaseIntel pirate) {
-                if (pirate.isEnding() || pirate.isEnded()) {
+                if (!anyState && (pirate.isEnding() || pirate.isEnded())) {
                     return null;
                 }
                 StarSystemAPI system = pirate.getSystem();
@@ -1017,7 +1319,7 @@ public final class CoopBaseAuthority {
                         tier.name(), marketId(pirate.getMarket())).withPlace(placeOf(pirate.getEntity()));
             }
             if (intel instanceof LuddicPathBaseIntel path) {
-                if (path.isEnding() || path.isEnded()) {
+                if (!anyState && (path.isEnding() || path.isEnded())) {
                     return null;
                 }
                 StarSystemAPI system = path.getSystem();
@@ -1203,6 +1505,124 @@ public final class CoopBaseAuthority {
             return true;
         } catch (Throwable t) {
             CoopLog.warn(CoopBaseAuthority.class, "Failed to set Luddic-Path base isLarge", t);
+            return false;
+        }
+    }
+
+    // #95: the kill result and the bounty. Both are protected fields with no getter on either base
+    // class (0.98a source: PirateBaseIntel.result / bountyData, LuddicPathBaseIntel.result /
+    // bountyData). Each handle resolves on its own, and a missing one degrades: no kill result means
+    // the guest's kill is not reported (the old behaviour), no bounty handle means the guest's mirror
+    // keeps a bounty it rolled itself, and no payment read means the host's feed says 0.
+
+    private static MethodHandle pirateResultGetter;
+    private static MethodHandle pathResultGetter;
+    private static MethodHandle pirateBountyGetter;
+    private static MethodHandle pirateBountySetter;
+    private static MethodHandle pathBountyGetter;
+    private static MethodHandle pathBountySetter;
+    private static boolean killHandlesResolved;
+
+    private static synchronized void resolveKillHandles() {
+        if (killHandlesResolved) {
+            return;
+        }
+        killHandlesResolved = true;
+        MethodHandles.Lookup pirate = null;
+        MethodHandles.Lookup path = null;
+        try {
+            pirate = MethodHandles.privateLookupIn(PirateBaseIntel.class, MethodHandles.lookup());
+            path = MethodHandles.privateLookupIn(LuddicPathBaseIntel.class, MethodHandles.lookup());
+        } catch (Throwable t) {
+            CoopLog.warn(CoopBaseAuthority.class, "Base kill and bounty fields are not reachable", t);
+        }
+        Class<?> result = PersonBountyIntel.BountyResult.class;
+        Class<?> bounty = PirateBaseIntel.BaseBountyData.class;
+        pirateResultGetter = getter(pirate, PirateBaseIntel.class, "result", result);
+        pathResultGetter = getter(path, LuddicPathBaseIntel.class, "result", result);
+        pirateBountyGetter = getter(pirate, PirateBaseIntel.class, "bountyData", bounty);
+        pathBountyGetter = getter(path, LuddicPathBaseIntel.class, "bountyData", bounty);
+        pirateBountySetter = setter(pirate, PirateBaseIntel.class, "bountyData", bounty);
+        pathBountySetter = setter(path, LuddicPathBaseIntel.class, "bountyData", bounty);
+    }
+
+    private static MethodHandle getter(MethodHandles.Lookup lookup, Class<?> owner, String name, Class<?> type) {
+        if (lookup == null) {
+            return null;
+        }
+        try {
+            return lookup.findGetter(owner, name, type);
+        } catch (Throwable t) {
+            CoopLog.warn(CoopBaseAuthority.class, "No " + owner.getSimpleName() + "." + name + " to read", t);
+            return null;
+        }
+    }
+
+    private static MethodHandle setter(MethodHandles.Lookup lookup, Class<?> owner, String name, Class<?> type) {
+        if (lookup == null) {
+            return null;
+        }
+        try {
+            return lookup.findSetter(owner, name, type);
+        } catch (Throwable t) {
+            CoopLog.warn(CoopBaseAuthority.class, "No " + owner.getSimpleName() + "." + name + " to write", t);
+            return null;
+        }
+    }
+
+    /** Vanilla's kill result on a base, or null (none yet, or unreadable). */
+    static PersonBountyIntel.BountyResult killResult(Object base) {
+        resolveKillHandles();
+        MethodHandle getter = base instanceof PirateBaseIntel ? pirateResultGetter
+                : base instanceof LuddicPathBaseIntel ? pathResultGetter : null;
+        if (getter == null) {
+            return null;
+        }
+        try {
+            return (PersonBountyIntel.BountyResult) getter.invoke(base);
+        } catch (Throwable t) {
+            CoopLog.warn(CoopBaseAuthority.class, "Failed to read a base's kill result", t);
+            return null;
+        }
+    }
+
+    /** True when vanilla ended this base because the local player's side destroyed its station. */
+    static boolean destroyedByPlayer(Object base) {
+        PersonBountyIntel.BountyResult result = killResult(base);
+        return result != null && isPlayerKill(result.type);
+    }
+
+    /** The result types {@code reportFleetDespawnedToListener} sets when the player was in the battle. */
+    static boolean isPlayerKill(PersonBountyIntel.BountyResultType type) {
+        return type == PersonBountyIntel.BountyResultType.END_PLAYER_BOUNTY
+                || type == PersonBountyIntel.BountyResultType.END_PLAYER_NO_REWARD
+                || type == PersonBountyIntel.BountyResultType.END_PLAYER_NO_BOUNTY;
+    }
+
+    /** The bounty vanilla paid for this base's kill, 0 when none or unreadable. */
+    static int paymentOf(Object base) {
+        PersonBountyIntel.BountyResult result = killResult(base);
+        return result == null ? 0 : Math.max(0, result.payment);
+    }
+
+    /** Clears a base's own bounty; true when there was one and it is gone. */
+    static boolean clearBounty(Object base) {
+        resolveKillHandles();
+        MethodHandle getter = base instanceof PirateBaseIntel ? pirateBountyGetter
+                : base instanceof LuddicPathBaseIntel ? pathBountyGetter : null;
+        MethodHandle setter = base instanceof PirateBaseIntel ? pirateBountySetter
+                : base instanceof LuddicPathBaseIntel ? pathBountySetter : null;
+        if (getter == null || setter == null) {
+            return false;
+        }
+        try {
+            if (getter.invoke(base) == null) {
+                return false;
+            }
+            setter.invoke(base, (PirateBaseIntel.BaseBountyData) null);
+            return true;
+        } catch (Throwable t) {
+            CoopLog.warn(CoopBaseAuthority.class, "Failed to clear a mirrored base's own bounty", t);
             return false;
         }
     }

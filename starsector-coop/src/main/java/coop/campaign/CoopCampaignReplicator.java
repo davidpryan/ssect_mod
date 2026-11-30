@@ -5159,6 +5159,16 @@ public final class CoopCampaignReplicator
         }
     }
 
+    /**
+     * #95: where the host runs a guest's {@code WORLD_DELTA(BASE_DESTROYED)}, given the host market
+     * id. The pump wires {@code CoopBaseAuthority.applyPartnerKill}; unset, the report is logged and
+     * dropped.
+     */
+    public void setBasePartnerKillHandler(
+            java.util.function.Function<String, CoopBaseAuthority.PartnerKill> handler) {
+        this.basePartnerKillHandler = handler;
+    }
+
     /** Test seam: where the host reads its talking NPC fleets. */
     public void setFleetTalkSource(java.util.function.Supplier<Map<String, String>> source) {
         this.fleetTalkSource = source == null
@@ -5712,6 +5722,9 @@ public final class CoopCampaignReplicator
         }
     }
 
+    /** #95: see {@link #setBasePartnerKillHandler}. */
+    private java.util.function.Function<String, CoopBaseAuthority.PartnerKill> basePartnerKillHandler;
+
     private void handleWorldDelta(CoopMessages.Message message) {
         CoopMessages.Payload payload = CoopMessages.payload(message);
         CoopWorldDelta delta = new CoopWorldDelta(
@@ -5744,7 +5757,11 @@ public final class CoopCampaignReplicator
             // so counting behind it cannot double-count a salvage either client reported.
             tally(StatsSink::onSalvageConsumed);
         }
-        if (firstApply) {
+        if (firstApply && delta.kind() == CoopWorldDelta.Kind.BASE_DESTROYED) {
+            // Deliberately outside the replay guard: the kill pays a bounty and moves reputation on
+            // the host, and those must reach the guest the way the host's own kill does.
+            applyPartnerBaseKill(delta);
+        } else if (firstApply) {
             replayGuard.begin();
             try {
                 applyWorldDeltaToEngine(delta);
@@ -5766,6 +5783,37 @@ public final class CoopCampaignReplicator
         }
         CoopLog.info(CoopCampaignReplicator.class, "Coop WORLD_DELTA " + delta.kind() + " entity="
                 + delta.entityId() + " consumed=" + delta.consumed() + " firstApply=" + firstApply);
+    }
+
+    /**
+     * #95, host: the guest destroyed its mirror of a hidden base. The base authority runs vanilla's
+     * kill on the host's base once; any bounty lands in this wallet, and with separate wallets it goes
+     * on to the guest, who made the kill, exactly as a person bounty does. The guest's echo of the
+     * host's rebroadcast lands here too and does nothing.
+     */
+    private void applyPartnerBaseKill(CoopWorldDelta delta) {
+        if (!isHost() || !isActive()) {
+            return;
+        }
+        if (basePartnerKillHandler == null) {
+            CoopLog.warn(CoopCampaignReplicator.class, "Coop BASE_DESTROYED market=" + delta.entityId()
+                    + " dropped: no base authority is wired");
+            return;
+        }
+        try {
+            CoopBaseAuthority.PartnerKill kill = basePartnerKillHandler.apply(delta.entityId());
+            if (kill == null || !kill.destroyed()) {
+                return;
+            }
+            if (CoopBountySync.forwardsPayout(kill.payment(), treasuryShared())) {
+                creditTransfer.forwardBountyPayout(kill.payment(),
+                        CoopBountySync.grantReason("base:" + delta.entityId()),
+                        kill.baseName().isEmpty() ? "the base" : kill.baseName());
+            }
+        } catch (RuntimeException | LinkageError ex) {
+            CoopLog.warn(CoopCampaignReplicator.class, "Coop partner base kill failed market="
+                    + delta.entityId(), ex);
+        }
     }
 
     private void applyWorldDeltaToEngine(CoopWorldDelta delta) {

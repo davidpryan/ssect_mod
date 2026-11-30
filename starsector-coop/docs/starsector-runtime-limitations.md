@@ -326,6 +326,10 @@ Smuggling suspicion, the odds a patrol scans you, learning a blueprint from a sa
 
 `FactionHostilityManager` is in the guest suppression set, and `FactionHostilityIntel`'s constructor sets the two factions hostile itself (`FactionHostilityIntel.java:52`), so the guest cannot build vanilla's entry. The host's one-second warning poll reads its live `FactionHostilityIntel` entries (`isEnding()` is the "Hostilities (Ended)" stage), `EXPEDITION_WARNING` carries them under `hostilities`, and the guest reconciles `coop.campaign.CoopHostilitiesIntel` entries drawn as vanilla draws them. The relation itself still travels as `FACTION_REL_SET`. The guest's own vanilla entries are ended and removed on every pass (`endImmediately`, never `endHostilties`, which would put back the relation from before the war): with the manager held back they never advance, and `CoreLifecyclePluginImpl.addScriptsIfNeeded` starts its three opening wars again on every load of a save without the manager (RC9 too), which is every guest save after a session. A session's first set adds without a feed line, so wars already running do not announce themselves at every connect; the entries end with the session, and after 10 untouched days in a save loaded alone.
 
+### Hidden-base bounties are the host's alone
+
+A pirate or Pather base rolls its own bounty from `Math.random` in `advanceImpl`, so the guest's mirror of a base rolled bounties the host's base never had. The guest's reconcile now clears a mirror's `bountyData` every 5 s (`CoopBaseAuthority.suppressLocalBounties`), and either player's kill pays the host base's bounty once on the host (#95). Divergence: the guest's intel never shows a bounty on a base, and a bounty a mirror rolls can post its "bounty" update on the guest in the few seconds before the sweep clears it. A kill inside that window would pay the guest too.
+
 ## Markets and the bar
 
 ### Shop listings diverge between opens
