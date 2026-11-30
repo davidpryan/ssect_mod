@@ -269,7 +269,7 @@ Owns: every wire type, since the enum lives here.
 - `CoopWorldDelta` (+ `CoopWorldEntitySpawn`) - the single guest -> host channel for any guest
   interaction that mutates shared state.
 - `CoopMarketSync` / `CoopMarketSyncGate` / `CoopMarketIds` / `CoopShipDetail` / `CoopPersonDetail` /
-  `CoopMemberIds` / `CoopStorageUnlock` / `CoopStorageUnlockSync` / `CoopMarketLookup` - markets, submarkets, storage; lookup checks the economy then exact market ids on entities, so abandoned-station lockers resolve too (#111).
+  `CoopMemberIds` / `CoopStorageUnlock` / `CoopStorageUnlockSync` / `CoopMarketLookup` - markets, submarkets, storage; lookup checks the economy then exact market ids on entities, so abandoned-station lockers resolve too (#111). `CoopTradeImpact` replays a commodity trade's vanilla trade mod on the other game: a guest `MARKET_TXN` line on the host, and the host's own trade as a commodity-only `MARKET_TXN` line the guest applies for price only (fork #11).
 - `CoopMissionBoardSync` / `CoopMissionClaim` / `CoopBarSync` / `CoopBarPoolCapture` /
   `CoopBarPoolInjector` / `CoopBarAcceptanceWatcher` / `CoopBarGenerationSuppressor` - shared
   mission and bar pools with first-come claims.
@@ -563,7 +563,7 @@ Owns: every wire type, since the enum lives here.
   waiting side gives up on a silent battle after 30 s only once the link is down, 10 minutes while it
   is up; it also carries the combat-frame network calls above);
 - **`coop.combat`** (22) - own-fleet battles plus the Phase 33 AI ally. `CoopBattleBridge`;
-  `CoopBattleStatus` + `CoopBattleStatusCombatPlugin`; `CoopPartnerPilot` +
+  `CoopBattleStatus` + `CoopBattleStatusCombatPlugin` + `CoopBattleRoster` (every ship of the battle, the ones that left the map included, for the partner's counts; #6); `CoopPartnerPilot` +
   `CoopPartnerPilotCombatPlugin` (Archon track: tags the partner's ships for the Cooperative Combat
   fork and deploys the partner's flagship; inert unless `CoOpCombat` is enabled or
   `coop.jointCommand` is on); `CoopJointCommand` (clears and restores the combat-ship ally flag on

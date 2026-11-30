@@ -89,6 +89,25 @@ class JoinBattleControllerTest {
     }
 
     @Test
+    void aShipThatRetreatedIsToldAsARetreatNotALoss() {
+        // Issue #6: the fighting machine keeps a ship that left the map, marked RETREATED.
+        JoinBattleController controller = new JoinBattleController(() -> now);
+        controller.tick("b1", status(CoopBattleStatus.ShipState.ALIVE), body(true), false);
+        controller.closedByPlayer();
+
+        controller.tick("b1", status(CoopBattleStatus.ShipState.RETREATED), body(false), false);
+
+        assertTrue(controller.isRequested(), "the list comes back after a retreat too");
+        assertTrue(controller.lostShipRetreated());
+        assertEquals("ISS Wolfpack retreated. Pick another ship to keep fighting.",
+                JoinBattleDialog.lostNote(controller.takeLostShipName(), controller.lostShipRetreated()));
+        assertEquals("ISS Wolfpack was lost. Pick another ship to keep fighting.",
+                JoinBattleDialog.lostNote("ISS Wolfpack", false));
+        assertEquals("ISS Wolfpack retreated. Esc goes back to the list to pick another ship.",
+                JoinBattleDialog.viewLostLine("ISS Wolfpack", true));
+    }
+
+    @Test
     void lettingGoIsNotLosingTheShip() {
         JoinBattleController controller = new JoinBattleController(() -> now);
         controller.tick("b1", status(CoopBattleStatus.ShipState.ALIVE), body(true), false);
