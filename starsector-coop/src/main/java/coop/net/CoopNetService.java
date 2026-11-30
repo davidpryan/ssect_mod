@@ -531,6 +531,16 @@ public class CoopNetService {
     }
 
     /**
+     * {@link #grantsHeldForResumeLocked} for the campaign side (#120). The shared wallet, shared
+     * experience and shared story points keep their own unsent changes and re-send them, so while
+     * the gate holds grants they keep the change rather than queue a grant nobody can deliver yet.
+     * The gate is a volatile read, so no lock is taken.
+     */
+    public boolean creditGrantsHeldForResume() {
+        return grantsHeldForResumeLocked();
+    }
+
+    /**
      * Sets the full player id stamped onto outbound TCP messages that do not already carry one, and
      * derives the short sender id used in the datagram envelope. Called once per session start; a null
      * clears both (session teardown).

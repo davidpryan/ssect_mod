@@ -535,6 +535,13 @@ public final class CoopCampaignReplicator
         // the transfer itself, because replaceCreditTransferEngineForTest swaps the instance and the
         // registration has to follow the swap.
         service.setOutboundDiscardListener((message, cause) -> {
+            if (grantSettlement != null && message != null
+                    && message.type() == CoopMessages.Type.CREDITS_GRANT) {
+                // #120: a session ending for good settles every grant by its kind and writes one
+                // line for all of them; see CoopGrantSettlement.
+                settleDiscardedGrant(message, cause);
+                return;
+            }
             creditTransfer.onOutboundDiscarded(message, cause);
             // Archon track: a discarded treasury delta is re-sent, never refunded. The gift
             // transfer above already skips it, because the id is not in its sent set.
@@ -9112,7 +9119,7 @@ public final class CoopCampaignReplicator
     }
 
     /** The wire half of {@link CoopCreditTransfer}, bound to this replicator's session and service. */
-    private final class GrantLink implements CoopCreditTransfer.Link, CoopSharedTreasury.Link {
+    private class GrantLink implements CoopCreditTransfer.Link, CoopSharedTreasury.Link {
 
         @Override
         public boolean canSend() {
@@ -9143,6 +9150,63 @@ public final class CoopCampaignReplicator
         @Override
         public boolean isAuthority() {
             return isHost();
+        }
+    }
+
+    /**
+     * #120: the link of the mirrored counters (shared wallet, experience, story points). Same wire,
+     * but it says "cannot send" while a reconnect grace holds credit grants back. Those counters keep
+     * an unsent change themselves and send it once the link is proven again, so queueing a grant
+     * nobody can deliver only produced whole-value syncs that were stale on arrival and, when the
+     * window closed without a resume, a pile of grants to throw away. A gift still queues: the player
+     * asked for it, and it is delivered on the resume or returned to the sender.
+     */
+    private final class CounterLink extends GrantLink {
+        @Override
+        public boolean canSend() {
+            return super.canSend() && !service.creditGrantsHeldForResume();
+        }
+    }
+
+    /** Non-null only while {@link #beginGrantSettlement} .. {@link #finishGrantSettlement} runs. */
+    private CoopGrantSettlement grantSettlement;
+
+    /**
+     * #120: the session is ending for good. Every credit grant the transport reports discarded until
+     * {@link #finishGrantSettlement} is settled by its kind instead of being treated as a gift.
+     */
+    public void beginGrantSettlement() {
+        grantSettlement = new CoopGrantSettlement(creditTransfer, sharedTreasury, sharedXp,
+                sharedStoryPoints);
+    }
+
+    /**
+     * Ends the settlement, logs what happened to each grant and posts one feed line when money was
+     * involved.
+     *
+     * @param partnerName the partner's display name for the feed line
+     * @return the settlement, for the caller's log and tests; never null
+     */
+    public CoopGrantSettlement finishGrantSettlement(String partnerName) {
+        CoopGrantSettlement settled = grantSettlement != null ? grantSettlement
+                : new CoopGrantSettlement(creditTransfer, sharedTreasury, sharedXp, sharedStoryPoints);
+        grantSettlement = null;
+        try {
+            settled.report(partnerName);
+        } catch (RuntimeException | LinkageError ex) {
+            CoopLog.warn(CoopCampaignReplicator.class, "Coop could not report the session-end credit"
+                    + " settlement", ex);
+        }
+        return settled;
+    }
+
+    private void settleDiscardedGrant(CoopMessages.Message message, String cause) {
+        try {
+            CoopMessages.CreditsGrant grant = CoopMessages.parseCreditsGrant(message);
+            grantSettlement.discarded(grant.ledgerId(), grant.amount(), grant.reason(), cause);
+        } catch (RuntimeException | LinkageError ex) {
+            CoopLog.warn(CoopCampaignReplicator.class, "Coop could not settle a discarded CREDITS_GRANT"
+                    + " (cause=" + cause + ")", ex);
         }
     }
 
@@ -9236,11 +9300,11 @@ public final class CoopCampaignReplicator
 
     /** One wallet for both players while {@code coop.sharedTreasury} is on. Reuses {@link GrantLink}. */
     private CoopSharedTreasury sharedTreasury =
-            new CoopSharedTreasury(new TreasuryEngine(this::isHost), new GrantLink());
+            new CoopSharedTreasury(new TreasuryEngine(this::isHost), new CounterLink());
 
     /** Test seam: the treasury over a fake wallet, with this replicator's real {@link GrantLink}. */
     CoopSharedTreasury replaceTreasuryEngineForTest(CoopSharedTreasury.Engine engine) {
-        sharedTreasury = new CoopSharedTreasury(engine, new GrantLink());
+        sharedTreasury = new CoopSharedTreasury(engine, new CounterLink());
         return sharedTreasury;
     }
 
@@ -9483,7 +9547,7 @@ public final class CoopCampaignReplicator
      * to the partner and added there, and the first session brings the player behind up to the one
      * ahead. Same machinery as the treasury, under the {@code xp:} reason.
      */
-    private final CoopSharedTreasury sharedXp = new CoopSharedTreasury(new XpEngine(), new GrantLink(),
+    private final CoopSharedTreasury sharedXp = new CoopSharedTreasury(new XpEngine(), new CounterLink(),
             CoopSharedTreasury.XP_PREFIX, CoopSharedTreasury.FirstSession.MAX, "shared XP");
 
     private boolean xpRunning;
@@ -9778,7 +9842,7 @@ public final class CoopCampaignReplicator
 
     /** One story point pool while {@code coop.sharedStoryPoints} is on; the higher pool wins once. */
     private final CoopSharedTreasury sharedStoryPoints = new CoopSharedTreasury(new StoryPointEngine(),
-            new GrantLink(), "sp:", CoopSharedTreasury.FirstSession.MAX, "shared story points");
+            new CounterLink(), "sp:", CoopSharedTreasury.FirstSession.MAX, "shared story points");
 
     private boolean spRunning;
 

@@ -1376,3 +1376,11 @@ comparison; a rejected connect names both builds in the feed. Not observed in a 
 | BLD2 | Install one clean build in both copies with old `coopbot-reports/` still present, then run `drive` | both `hello.build` stamps match the checkout without `-dirty` |
 | BLD3 | Re-run the hand checks previously made on the old PR #31 build | only checks observed passing on the current build are ticked under #52 |
 | BLD4 | Connect different builds, then matching builds | different: refused as before, both feeds name host and guest builds with `COOP-MODS` and the reinstall/restart remedy; matching: no mismatch feed |
+
+Credit grants still in flight when a session ends (#120). Unit-tested with fake wallets for each
+grant kind, shared wallet on and off; not yet run in a game.
+
+| # | Check | Pass looks like |
+| --- | --- | --- |
+| CR-W1 | Note both wallets, cut the link or force-quit one game, have the other player earn and spend credits, let the reconnect window expire or press Give up, then reconnect. Run it once with the shared wallet on and once with it off | both wallets show the same correct value once the new session starts (shared wallet on: the noted balance plus what was earned minus what was spent; off: each player's own); at most one `Co-op:` feed line about credits, saying what went back to whose wallet or that a shared-wallet change is sent next session; the log has one `Coop session end settled N undelivered credit grant(s)` line and no `returned to the sender` |
+| CR-W2 | With separate wallets, cut the link right after sending the partner a gift from the co-op options page, then let the window expire | the sender's wallet is back to its noted value with one line `... credits went back to your wallet; <partner> did not get them.`; the partner's wallet is unchanged after the next session starts |
