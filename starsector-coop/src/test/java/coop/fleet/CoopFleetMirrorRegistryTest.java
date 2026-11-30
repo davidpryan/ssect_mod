@@ -700,6 +700,65 @@ class CoopFleetMirrorRegistryTest {
         assertEquals(List.of("a"), new ArrayList<>(registry.pendingReconcileIds()));
     }
 
+    @Test
+    void theHostsUnreconciledSetAfterTheDialogDoesNotReleaseTheFreezeOnAHeldRebuild() {
+        // The engage case end to end: the host inflates the fleet as the guest's dialog opens (the
+        // rebuild is held), the guest fights and freezes the mirror, and the host's next set still
+        // carries that same pre-battle, inflated roster because the BATTLE_RESULT has not landed
+        // yet. That set is not the host's reconciled roster; applying it brings back every ship the
+        // guest just destroyed.
+        CoopFleetMirrorRegistry registry = newRegistry();
+        registry.applySet(set(fleet("a", "corvus", "wolf")), 0.0, 1000L);
+        FakeMirror mirror = creationOrder.get(0);
+        registry.noteDialogInteraction(mirror.fleet, 2000L);
+        registry.applySet(set(fleet("a", "corvus", "hammerhead")), 0.0, 2100L);
+        registry.markPendingReconcile("a", 2200L);
+        registry.noteDialogInteraction(null, 2300L);
+
+        registry.applySet(set(fleet("a", "corvus", "hammerhead")), 1.0, 2400L);
+
+        assertEquals(1, mirror.snapshotApplies, "the host has not reconciled the battle yet");
+        assertEquals(java.util.Set.of("a"), registry.pendingReconcileIds());
+
+        registry.applySet(set(fleet("a", "corvus", "lasher")), 2.0, 2500L);
+        assertEquals(2, mirror.snapshotApplies, "the reconciled roster still releases the freeze");
+        assertEquals("lasher", mirror.lastSnapshot.members().get(0).hullId());
+    }
+
+    @Test
+    void theHostsUnreconciledSetDuringThePostBattleDialogKeepsTheFreeze() {
+        // Same race with the salvage screen still open: the stale set must neither drop the freeze
+        // nor reach the mirror when the dialog closes.
+        CoopFleetMirrorRegistry registry = newRegistry();
+        registry.applySet(set(fleet("a", "corvus", "wolf")), 0.0, 1000L);
+        FakeMirror mirror = creationOrder.get(0);
+        registry.noteDialogInteraction(mirror.fleet, 2000L);
+        registry.applySet(set(fleet("a", "corvus", "hammerhead")), 0.0, 2100L);
+        registry.markPendingReconcile("a", 2200L);
+
+        registry.applySet(set(fleet("a", "corvus", "hammerhead")), 1.0, 2300L);
+        registry.noteDialogInteraction(null, 2400L);
+
+        assertEquals(1, mirror.snapshotApplies);
+        assertEquals(java.util.Set.of("a"), registry.pendingReconcileIds());
+    }
+
+    @Test
+    void aFriendlyMirrorsHeldRebuildIsNotMistakenForItsReconciledRoster() {
+        CoopFleetMirrorRegistry registry = newRegistry();
+        registry.applySet(set(fleet("ally", "corvus", "lasher")), 0.0, 1000L);
+        FakeMirror ally = creationOrder.get(0);
+        registry.noteDialogBattleAllies(List.of("ally"), 2000L);
+        registry.applySet(set(fleet("ally", "corvus", "hound")), 0.0, 2100L);
+        registry.markPendingReconcile("ally", 2200L);
+        registry.noteDialogBattleAllies(List.of(), 2300L);
+
+        registry.applySet(set(fleet("ally", "corvus", "hound")), 1.0, 2400L);
+
+        assertEquals(1, ally.snapshotApplies, "the ally's losses must not be undone");
+        assertEquals(java.util.Set.of("ally"), registry.pendingReconcileIds());
+    }
+
     // ---- issue #51: friendly mirrors in the player's battle dialog ---------------------------------
 
     @Test
