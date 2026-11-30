@@ -48,8 +48,11 @@ import java.util.function.Supplier;
  */
 public abstract class CoopDesyncDialog implements InteractionDialogPlugin, CoopDismissableDialog {
 
-    /** Where "Open support thread" goes. */
-    public static final String SUPPORT_URL = "https://github.com/AyoKeito/starsector-coop/issues";
+    /**
+     * Where "Open support thread" goes: this build's own issue tracker. The upstream tracker cannot
+     * act on a report about Archon code.
+     */
+    public static final String SUPPORT_URL = "https://github.com/whryan/ssect_mod/issues";
 
     /** The log file the player is told to search; stated by name because nothing can copy it there. */
     public static final String LOG_FILE = "starsector.log";
