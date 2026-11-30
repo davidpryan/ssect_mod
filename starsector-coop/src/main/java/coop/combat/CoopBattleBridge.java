@@ -26,11 +26,9 @@ import coop.util.CoopLog;
 import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.Deque;
-import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Locale;
-import java.util.Map;
 import java.util.Objects;
 import java.util.function.Consumer;
 import java.util.function.LongSupplier;
@@ -194,8 +192,8 @@ public final class CoopBattleBridge {
     private long localStatusSeq;
     private long nextStatusAtMillis;
     private String pendingOutcome = "";
-    /** Ships seen in the previous capture, so a vanished ship becomes a kill-feed entry. */
-    private final Map<String, String> lastSeenShips = new LinkedHashMap<>();
+    /** Issue #6: every ship of this battle, so a vanished ship stays counted and becomes a feed entry. */
+    private final CoopBattleRoster battleRoster = new CoopBattleRoster(MAX_STATUS_SHIPS);
     private final List<String> killFeed = new ArrayList<>();
     /** Host {@code coopFleetId}s this client is fighting, captured at battle start (Phase 15). */
     private final List<String> localBattleNpcFleetIds = new ArrayList<>();
@@ -858,7 +856,7 @@ public final class CoopBattleBridge {
         localStatusSeq = 0L;
         nextStatusAtMillis = 0L;
         pendingOutcome = "";
-        lastSeenShips.clear();
+        battleRoster.clear();
         killFeed.clear();
         localBattleNpcFleetIds.clear();
         if (npcFleetIds != null) {
@@ -928,7 +926,7 @@ public final class CoopBattleBridge {
                 CoopLog.warn(CoopBattleBridge.class, "Coop join: battle end failed", ex);
             }
         }
-        lastSeenShips.clear();
+        battleRoster.clear();
         localBattleNpcFleetIds.clear();
         localBattleAllyFleetIds.clear();
         if (service.role() == CoopConnectionRole.HOST) {
@@ -1187,35 +1185,27 @@ public final class CoopBattleBridge {
     }
 
     private void sendStatus(CombatEngineAPI engine) {
-        List<CoopBattleStatus.ShipRecord> ships = new ArrayList<>();
-        Map<String, String> seen = new LinkedHashMap<>();
-        boolean truncated = false;
+        List<CoopBattleRoster.Seen> seen = new ArrayList<>();
         for (ShipAPI ship : engine.getShips()) {
-            if (ship == null || ship.isFighter() || ship.isDrone() || ship.isShuttlePod()) {
+            if (ship == null || ship.isFighter() || ship.isDrone() || ship.isShuttlePod() || pieceOrModule(ship)) {
                 continue;
             }
-            if (ships.size() >= MAX_STATUS_SHIPS) {
-                truncated = true;
-                break;
-            }
-            boolean enemy = ship.getOwner() != 0;
-            String name = shipDisplayName(ship);
-            String id = safeShipId(ship);
-            seen.put(id, (enemy ? "Enemy " : "") + name);
-            ships.add(new CoopBattleStatus.ShipRecord(
-                    id,
+            seen.add(new CoopBattleRoster.Seen(new CoopBattleStatus.ShipRecord(
+                    safeShipId(ship),
                     hullIdOf(ship),
-                    name,
-                    enemy,
+                    shipDisplayName(ship),
+                    ship.getOwner() != 0,
                     safeHullLevel(ship),
                     safeFluxLevel(ship),
-                    stateOf(ship)));
+                    stateOf(ship)), retreating(ship)));
         }
-        if (truncated) {
+        if (seen.size() > MAX_STATUS_SHIPS) {
             CoopLog.warn(CoopBattleBridge.class, "Coop BATTLE_STATUS truncated at "
                     + MAX_STATUS_SHIPS + " ships");
         }
-        updateKillFeed(seen);
+        // Issue #6: the roster keeps ships that left the map (retreated, or a wreck the engine
+        // removed) in every later snapshot, and writes the kill feed from the same difference.
+        List<CoopBattleStatus.ShipRecord> ships = battleRoster.capture(seen, killFeed);
 
         CoopBattleStatus status = new CoopBattleStatus(localBattleId, ++localStatusSeq,
                 elapsedMillis(engine), ships, tailOfKillFeed());
@@ -1223,6 +1213,26 @@ public final class CoopBattleBridge {
                 status.battleId(), status.statusSeq(), status.elapsedMillis(), withJoinLines(status.encodeBody(), engine)));
         // The pump is frozen for the whole battle, so nothing else will push these bytes out.
         service.flushOutbound();
+    }
+
+    /**
+     * Issue #6: a hull piece (one destroyed ship can break into several) or a station module (a
+     * station is one ship with many) is not a ship of its own in the partner's count.
+     */
+    private static boolean pieceOrModule(ShipAPI ship) {
+        try {
+            return ship.isPiece() || ship.isStationModule();
+        } catch (RuntimeException | LinkageError ex) {
+            return false;
+        }
+    }
+
+    private static boolean retreating(ShipAPI ship) {
+        try {
+            return ship.isRetreating();
+        } catch (RuntimeException | LinkageError ex) {
+            return false;
+        }
     }
 
     /** The status body plus the join lines, if a join host is wired; the body alone if it fails. */
@@ -1241,22 +1251,6 @@ public final class CoopBattleBridge {
             CoopLog.warn(CoopBattleBridge.class, "Coop join: status lines failed", ex);
             return body;
         }
-    }
-
-    /**
-     * Destroyed ships leave {@code engine.getShips()} entirely, so the kill feed is the set difference
-     * against the previous capture rather than a state read.
-     */
-    private void updateKillFeed(Map<String, String> seen) {
-        if (!lastSeenShips.isEmpty()) {
-            for (Map.Entry<String, String> previous : lastSeenShips.entrySet()) {
-                if (!seen.containsKey(previous.getKey())) {
-                    killFeed.add(previous.getValue() + " destroyed");
-                }
-            }
-        }
-        lastSeenShips.clear();
-        lastSeenShips.putAll(seen);
     }
 
     private List<String> tailOfKillFeed() {
@@ -1577,17 +1571,16 @@ public final class CoopBattleBridge {
     }
 
     /**
-     * Partner-fleet survivors as of the newest {@code BATTLE_STATUS} that arrived — deliberately
-     * approximate (the last snapshot is up to {@link #STATUS_INTERVAL_MILLIS} old and destroyed ships
-     * leave the capture entirely), which is why the banner labels it "last report". Empty when no
+     * Partner-fleet survivors as of the newest {@code BATTLE_STATUS} that arrived: the last snapshot is
+     * up to {@link #STATUS_INTERVAL_MILLIS} old, which is why the banner labels it "last report". It
+     * counts every ship of the battle, the ones that left the map included (issue #6). Empty when no
      * status ever arrived.
      */
     static String survivorSummary(CoopBattleStatus status) {
         if (status == null || status.ownShips().isEmpty()) {
             return "";
         }
-        List<CoopBattleStatus.ShipRecord> own = status.ownShips();
-        return aliveCount(own) + " of " + own.size() + " ships standing";
+        return CoopBattleRoster.summary(status.ownShips());
     }
 
     private String partnerName() {
@@ -1615,7 +1608,7 @@ public final class CoopBattleBridge {
         }
         localBattleActive = false;
         sawCombatFrame = false;
-        lastSeenShips.clear();
+        battleRoster.clear();
         killFeed.clear();
         localBattleNpcFleetIds.clear();
         localBattleAllyFleetIds.clear();
