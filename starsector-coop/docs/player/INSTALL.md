@@ -468,8 +468,10 @@ are, once per load.
 - **Follow Partner**, an ability bar toggle next to **Fight Alongside**. While it is on, your fleet
   keeps pace behind your partner's fleet in the same system or in hyperspace, so their fights can
   pull you in, and parks beside them when they stop. Click anywhere to steer yourself: following
-  waits while you stay within range and picks up again once you leave it. It does not follow through
-  jump points. The range is the **Follow distance** setting (100 to 2000, default 250), which each
+  waits while you stay within range and picks up again once you leave it. When your partner jumps,
+  your fleet flies to the same jump point (or gate, if your game can use it) and jumps after them,
+  paying its own fuel; a click on the way cancels that jump, and without the fuel it waits and says
+  why. The range is the **Follow distance** setting (100 to 2000, default 250), which each
   player sets for themselves; behind a moving partner your fleet keeps about half that distance.
 - While **Fight Alongside** is on, your ships fight in your partner's battles with your own
   weapons and hullmods, not the stock versions.

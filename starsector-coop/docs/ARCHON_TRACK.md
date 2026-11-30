@@ -30,7 +30,7 @@ still owed, and it has not yet been played Mac to Windows over the internet.
 | Recovery offer for ships lost in the partner's battle | `CoopPartnerRecovery` / `CoopRecoveryPen`, host policy `coop.allyRecovery` | on (Archon mode) |
 | Joint command over the stream (route B hotkeys) and the partner's own tactical map (route A) | `coop.joint` add-on, host policy `coop.joint.mode`, orders free with `coop.joint.cp` `FREE` | `CO_ADMIRALS` (Archon mode); `OFF` without it |
 | Joint command: the fighting player orders the partner's deployed ships from the tactical map | `coop.combat.CoopJointCommand`, host policy `coop.jointCommand` | off (experimental) |
-| Follow Partner: your fleet keeps pace about half the follow distance behind your moving partner, and closes to within it when they stop; a click hands you the helm for 2 s and for as long as you stay inside the ring | `coop.campaign.CoopFollowPartnerAbility` (`coop_follow`, local) carrying out `CoopFollowSteering`; distance is the client setting `coop.followDistance` (100 to 2000) | off until toggled |
+| Follow Partner: your fleet keeps pace about half the follow distance behind your moving partner, and closes to within it when they stop; a click hands you the helm for 2 s and for as long as you stay inside the ring; when your partner jumps, your fleet flies to the same jump point or gate and jumps after them (issue #141) | `coop.campaign.CoopFollowPartnerAbility` (`coop_follow`, local) carrying out `CoopFollowSteering` and, across locations, `CoopFollowJump`; distance is the client setting `coop.followDistance` (100 to 2000) | off until toggled |
 | Join any battle: when either player fights, the other may fly one ship of that battle (their own, the fighting player's, or a reserve it deploys) as Cooperative Combat player 2 over the stream, even with their fleet far away | `coop.joint` (`JoinBattleController` on the joiner's machine, `JoinBattleHost` on the fighting one) and the fork's pilot requests | on; `-Dcoop.joint.joinBattles=false` turns the prompt off |
 | Player 2 can cycle only their own ships | Cooperative Combat fork, LunaLib `p2_PARTNER_SHIPS_ONLY` | off |
 | Player 2 gets their flagship automatically | Cooperative Combat fork, LunaLib `p2_AUTO_PILOT_PARTNER_FLAGSHIP` | off |
@@ -1042,6 +1042,12 @@ with the OS (not Quit) to stand in for a crash; let the host's reconnect window 
 | 12 | Partner's tactical map, once the `JOINT_*` messages are wired: offer, open, order, a paused minute, close | as in `docs/JOINT_COMMAND.md` "Then the partner's map"; no `no BATTLE_STATUS for` warning during the pause |
 | 9 | Follow Partner on, partner flies off in-system | your fleet trails about 125 units behind at the partner's pace with no surging or stopping; when the partner stops, it slows and parks once beside them; click inside the ring works and following waits until you leave it |
 | 9a | Partner's fleet with Follow Partner off, both games on one machine | the partner's icon glides; `Coop interpolation delay ->` lines widen at once and narrow only after 30 calm seconds, not every 5 s |
+| 9b | Two Macs, Follow Partner on in the guest; the host jumps from a system to hyperspace through a jump point | the guest's feed says `Follow Partner: following your partner to Hyperspace through <jump point>.`; the guest's fleet flies to that jump point, jumps with the normal animation, pays its own fuel, and keeps following in hyperspace; guest log `Coop Follow Partner jumped after the partner via JUMP_POINT` (issue #141) |
+| 9c | Same, the host jumps from hyperspace into a system | the guest's fleet flies to the jump point the host used, jumps, and keeps following inside the system |
+| 9d | Same, with gates usable and both gates scanned on the guest's game, the host goes through a gate | the guest's fleet flies to the gate and transits to the same far gate, paying the gate's fuel; with gates locked on the guest's game, the feed says the gate cannot be used and the fleet waits |
+| 9e | Same, the guest with less fuel than the jump costs, or the guest clicks on the map while flying to the jump point | no fuel: a `not enough fuel` line and the fleet waits; click: a `you took the helm` line and the fleet stays where the click sent it; the host's next jump is followed again |
+| 9f | Both players with Follow Partner on; the host jumps away, then (after the guest has followed) the guest jumps away by themselves | the guest follows the host's jump; the host does not chase the guest's own jump, and no back-and-forth starts |
+| 9g | Host and guest together, Follow Partner on in the guest; play 10 minutes with a battle, a market dialog and a partner jump | following never just stops: it resumes after each battle and dialog, and every time it waits there is a feed line saying why |
 | 13 | New campaign, nothing changed on the options page; then the host turns Shared experience off in the Archon mode section | first every rule in the table reads on and `coop.joint.mode` reads `CO_ADMIRALS`; then only experience stops mirroring, every other rule stays shared; Archon mode off turns them all off and each row says "waits for Archon mode" |
 | 14 | Shared story points: either player spends one, then both level up together | both pools drop by one, then rise by one (not two) |
 | 15 | Free respec: Character screen, respec | `Coop free respec: gave back the story point` in the log, story points unchanged afterwards. If vanilla's respec does not lower skill levels in the same frame window, nothing is refunded: report it |
@@ -1363,6 +1369,21 @@ click that switches the toggle on is not taken as the player steering. Verified 
 cleared after each movement step, so the destination persists after following lets go. Unit-tested
 against a model of that steering; not yet run in the game. In the same pass the interpolation delay
 now narrows only after 30 s without a wider ask (`CoopNetPump.INTERP_DELAY_NARROW_CALM_MILLIS`).
+
+Follow Partner through jumps (issue #141). When the partner's mirror changes location, the pure
+`CoopFollowJump` picks the jump point or gate here that leads there, nearest where the partner was
+last seen (the one they used); from a system with none leading there it takes a jump point to
+hyperspace and plans the next leg on arrival. The fleet is flown there with the override and jumps
+with vanilla's own calls: `doHyperspaceTransition` plus the jump-point dialog's fuel cost (free from
+hyperspace), or for a gate `GateCMD`'s cost, transit, `showBeingUsed` and `reportFleetTransitingGate`,
+only if this player's game can use gates and both gates are scanned. Wormholes are skipped. Only the
+partner's move is followed, so this player's own jump is never chased back and two players with
+Follow on do not swap places; switching the toggle on while apart follows the partner to where they
+are, a load does not. Not enough fuel, a locked gate, no route, a click or a jump that never happens
+each give one feed line and end that hop until the partner moves again. The partner is now looked up
+through `CoopPartnerWatch` and the mirror handle (live, tagged) before this location's fleets, and a
+joint-command stop or hold request that turns the toggle off says so in the feed. Unit-tested
+(`CoopFollowJumpTest`); not yet run in the game. Live checks 9b to 9g.
 
 View-lag pass (2026-11-28). How far one player's view trails the other's, cut in four places; the
 ledger is the Phase 29 entry in `docs/COOP_MP_IMPLEMENTATION_PLAN_V1.md`. A clean link now climbs to

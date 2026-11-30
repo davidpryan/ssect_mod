@@ -177,6 +177,12 @@ public final class JointCampaignSteeringScript implements EveryFrameScript {
     }
 
     private void apply(JointFleetRequest request, CampaignFleetAPI fleet) {
+        if (request.type().alwaysSafe() && following()) {
+            // Always honoured, so say so: otherwise Follow Partner just goes quiet (issue #141).
+            say(JointHooks.partnerName() + " asked you to "
+                    + (request.type() == JointFleetRequest.Type.HOLD ? "hold" : "stop following")
+                    + ", so Follow Partner is off.");
+        }
         switch (request.type()) {
             case FOLLOW_ME -> setFollowing(true);
             case STOP_FOLLOWING -> setFollowing(false);
