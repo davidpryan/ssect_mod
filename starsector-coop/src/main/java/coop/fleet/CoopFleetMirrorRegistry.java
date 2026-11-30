@@ -99,8 +99,16 @@ public final class CoopFleetMirrorRegistry {
     private final Supplier<? extends CoopNpcMirror> mirrorFactory;
     private final LongSupplier clockMillis;
     private final Map<String, CoopNpcMirror> mirrors = new LinkedHashMap<>();
-    /** The {@code fleetHash} of the last snapshot actually applied per fleet (freeze release test). */
+    /** The {@code fleetHash} of the last snapshot actually applied per fleet (dialog hold test). */
     private final Map<String, String> lastAppliedHash = new HashMap<>();
+    /**
+     * The {@code fleetHash} of the newest snapshot the host sent per fleet, applied or not. This is
+     * what a post-battle freeze compares against: a dialog hold can leave {@link #lastAppliedHash}
+     * one host roster behind, and a freeze keyed on that stale hash read the host's still
+     * unreconciled set as "the host applied the battle" and rebuilt the ships the guest had just
+     * destroyed.
+     */
+    private final Map<String, String> lastSeenHash = new HashMap<>();
     private final Map<String, PendingReconcile> pendingReconcile = new LinkedHashMap<>();
     /** The mirror the local player's open dialog is interacting with, or null. One at a time. */
     private String dialogMirrorId;
@@ -149,6 +157,7 @@ public final class CoopFleetMirrorRegistry {
         for (CoopNpcFleetSnapshot snapshot : set.fleets()) {
             String id = snapshot.coopFleetId();
             incoming.add(id);
+            lastSeenHash.put(id, snapshot.fleetHash() == null ? "" : snapshot.fleetHash());
             PendingReconcile pending = pendingReconcile.get(id);
             if (pending != null) {
                 if (shouldDeferReassert(pending.markHash(), pending.markedAtMillis(),
@@ -213,6 +222,7 @@ public final class CoopFleetMirrorRegistry {
             CoopNpcMirror mirror = mirrors.remove(id);
             pendingReconcile.remove(id);
             lastAppliedHash.remove(id);
+            lastSeenHash.remove(id);
             dialogAllyHeld.remove(id);
             if (id.equals(dialogMirrorId)) {
                 // The host says the fleet is gone: there is nothing left to hold a rebuild for, and
@@ -236,13 +246,20 @@ public final class CoopFleetMirrorRegistry {
      * clock — the hash recorded at the first mark is the one the release test compares against, and
      * any snapshot already deferred by {@link #applySet} is carried over so the timeout still has the
      * host's latest word to apply.
+     *
+     * <p>The recorded hash is the newest one the host <em>sent</em>, not the newest one applied. They
+     * differ exactly when a dialog hold is sitting on a rebuild, which is the ordinary engage case:
+     * the host inflates the fleet as the guest's encounter dialog opens, the hold keeps that roster
+     * off the mirror, and the guest fights. Marking with the applied hash made the host's next,
+     * still unreconciled set look like a reconciled one.
      */
     public void markPendingReconcile(String coopFleetId, long nowMillis) {
         if (coopFleetId == null || coopFleetId.isEmpty() || !mirrors.containsKey(coopFleetId)) {
             return;
         }
         PendingReconcile existing = pendingReconcile.get(coopFleetId);
-        String markHash = existing != null ? existing.markHash() : lastAppliedHash.get(coopFleetId);
+        String markHash = existing != null ? existing.markHash()
+                : lastSeenHash.getOrDefault(coopFleetId, lastAppliedHash.get(coopFleetId));
         CoopNpcFleetSnapshot deferred = existing != null ? existing.deferredSnapshot() : null;
         double deferredSample = existing != null ? existing.deferredSampleTimeSeconds() : 0.0;
         pendingReconcile.put(coopFleetId, new PendingReconcile(markHash == null ? "" : markHash,
@@ -561,6 +578,7 @@ public final class CoopFleetMirrorRegistry {
         mirrors.clear();
         pendingReconcile.clear();
         lastAppliedHash.clear();
+        lastSeenHash.clear();
         dialogMirrorId = null;
         dialogHoldStartedAtMillis = 0L;
         dialogDeferredSnapshot = null;
