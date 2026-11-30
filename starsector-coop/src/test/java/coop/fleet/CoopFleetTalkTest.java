@@ -155,7 +155,7 @@ class CoopFleetTalkTest {
         mirror.nonHostile.put("pirateCargo", 30f);
         talk.reconcileGuest(Map.of(), List.of(mirror), EVENT, outbox(sent));
 
-        assertEquals(List.of("pirate_1:nh+|pirateCargo|30.00|1", "pirate_1:nh-|pirateCargo",
+        assertEquals(List.of("pirate_1:nh+|pirateCargo|30.00|1", "pirate_1:nh-|pirateCargo|2",
                 "pirate_1:nh+|pirateCargo|30.00|3"), sent);
     }
 
