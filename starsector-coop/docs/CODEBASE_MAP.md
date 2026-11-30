@@ -549,9 +549,11 @@ Owns: every wire type, since the enum lives here.
 - **`coop.seed`** (3) - `CoopSeedSync` holds `coop.seedLong`, `coop.seedString`,
   `coop.sectorFingerprint`, `coop.campaignId`, `coop.localPlayerId`; `CoopSectorFingerprint` and
   `CoopSectorProcGen` compute the structural check. Owns `SEED_LOCK_REQUEST` / `_ACK` / `_REJECT`.
-- **`coop.interaction`** (5) - `CoopInteractionGate` arbitrates claims on shared entities, one
+- **`coop.interaction`** (6) - `CoopInteractionGate` arbitrates claims on shared entities, one
   player per entity except two `shared` station docks; `CoopInteractionClaim`, `CoopSharedStation`
-  (Archon track: shared-dock and `coop:shop:<station>` counter naming, `coop.shareStations`),
+  (Archon track: shared-dock, `coop:shop:<station>` counter and `coop:comm:<station>` hire-desk
+  naming, `coop.shareStations`), `CoopCommDirectoryHire` (#86: comm-directory hire options held
+  until the player holds the hire desk),
   `CoopRejectTracker` (force-close a rejected dialog, or send a lost shop race back to the dock),
   `CoopClaimWaitTracker`. Owns `INTERACTION_CLAIM` / `_ACCEPT` (optional `"shared":"true"`) /
   `_REJECT` / `_RELEASE`.

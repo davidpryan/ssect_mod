@@ -43,7 +43,7 @@ still owed, and it has not yet been played Mac to Windows over the internet.
 | Shared host bounties: the host's person bounties show on the guest's intel screen, and the guest's kill of a target pays (the shared wallet, or the guest's own with separate wallets) | `coop.campaign.CoopBountyAuthority` / `CoopBountySync` / `CoopPersonBountyIntel`, `BOUNTY_SET`, host policy `coop.guestQuests` | on (Archon mode) |
 | Shared missions and bounties: each player's missions, bounties, commission and story steps on the other's intel screen; the guest's battles count for the host's; one payout | `coop.missions` (`CoopSharedMissions`, `CoopMissionCapture`, `CoopSharedMissionIntel`, `CoopPartnerBattleCredit`), `MISSION_SET`, host policy `coop.sharedMissions` | on (Archon mode) |
 | The guest's own faction moves: NPC relation changes the guest's game makes (Nexerelin agents and peace, quest outcomes) are folded in by the host and shared | `coop.campaign.CoopGuestRelationWatcher`, `GUEST_REP_DELTA` type `FACTION_PAIR`, host policy `coop.guestFactionActions` | on (Archon mode) |
-| Two players at one station: while one player is docked at a market open to the player, Teleport to Partner docks the other there too; the dialog, bar and missions serve both, the shop (cargo, fleet, refit) one at a time | `coop.interaction.CoopInteractionGate` shared claims and `CoopSharedStation` shop ids, `CoopTeleport` `JOIN` answers, host policy `coop.shareStations` | on (Archon mode) |
+| Two players at one station: while one player is docked at a market open to the player, Teleport to Partner docks the other there too; the dialog, bar and missions serve both, the shop (cargo, fleet, refit) and comm-directory hiring one at a time | `coop.interaction.CoopInteractionGate` shared claims and `CoopSharedStation` shop ids, `CoopTeleport` `JOIN` answers, host policy `coop.shareStations` | on (Archon mode) |
 | The waiting player's own screens: while the partner is in a dialog or menu the world stays paused, but intel, map, cargo, fleet, refit and character open; only campaign map clicks are held | `coop.input.CoopCampaignInputBlocker` (map clicks, in `processCampaignInputPreFleetControl`) | always |
 | Shared abilities: each player learns every campaign ability the other has (Transverse Jump from the host's Galatia Academy story, Reverse Polarity and Generate Slipsurge, any a mod grants); nothing is taken away | `coop.campaign.CoopSharedKnowledge`, `KNOWLEDGE_SET`, host policy `coop.sharedAbilities` | on (Archon mode) |
 | Shared map: star systems either player has entered, and the derelicts, caches, probes, beacons and stations either has discovered, show on both maps with no second discovery XP | same, host policy `coop.sharedMapKnowledge` | on (Archon mode) |
@@ -1065,6 +1065,18 @@ able to fly with no stray mirror (73), that `showInteractionDialog` docks right 
 | 78 | One player docked; the other, not docked, opens the map, cargo, fleet, refit and character screens, then clicks the campaign map | each screen opens and works; the click does not move the fleet; feed `<name> is docked at <market>. Time is paused, but your own screens still work, and Teleport to Partner docks you there too.` |
 | 79 | One player in colony management, or at a hidden pirate base; the other presses Teleport to Partner | refused with `Your partner is in a dialog or menu`; nothing moves; the button is ready at once |
 | 80 | `Two players at one station` off on Coop Options; one docks, the other presses Teleport to Partner | refused as before; the waiting player's screens still open |
+
+Comm-directory hire desk (#86): the hire options wait for the `coop:comm:<station>` claim. Built
+without the RC9 jars: the pump and replicator changes were type-checked against the public 0.98a API
+source only, `CoopCommDirectoryHireTest` ran outside JUnit, and the full suite has not run against
+the RC9 jars; not yet run in a game. Open question the checks settle: that vanilla's comm directory sets the
+dialog target's active person while talking to someone (CD1, CD2).
+
+| # | Check | Pass looks like |
+| --- | --- | --- |
+| CD1 | Both players docked at a market with an administrator for hire, both open the comm directory, both press Hire on the same frame | one hire, one salary at month's end, one person on both rosters, the other player gets a clear line explaining why (`<partner> is using the comm directory here...` and then `<name> is no longer for hire: <partner> hired them first.`) |
+| CD2 | Both docked; the host talks to an officer for hire and stops at the terms; the guest opens the same officer | the guest's `Offer to hire` / `Sounds good.` are greyed with `<host> is using the comm directory here...`; when the host ends the conversation without hiring, the guest reads `<host> has left the comm directory. Hiring is open to you now.` and can hire them |
+| CD3 | Both docked; the guest hires an officer and ends the conversation; the host then opens the comm directory | the officer is no longer listed on the host's game; host log `Coop applied MARKET_TXN ... OFFICER:<id>` before the guest's desk release; only the guest's fleet has the officer and only the guest's wallet paid the bonus |
 Shared faction (2026-11-28): checks F1 to F10. Unverified until they run: that the refit and custom
 production screens show a partner's change while they are open (they may need reopening); that the
 engine's `VariantResolver(HullVariantSpec)` keeps the spec it is given, so the guest reads the host's

@@ -858,6 +858,19 @@ public class CoopNetPump implements EveryFrameScript {
     private String partnerShopStationKey;
     /** Frames spent sending the local player back from a shop the partner holds. */
     private int shopBounceFrames;
+    /**
+     * Issue #86: the station whose comm-directory hire desk the partner held on the last frame while
+     * the local player was docked there.
+     */
+    private String partnerCommStationKey;
+    /** Issue #86: the person the local player is talking to in a shared station's comm directory. */
+    private String hireTalkPersonId;
+    private String hireTalkPersonName;
+    private boolean hireTalkHireable;
+    /** Issue #86: whether the hire options were held greyed on the last frame. */
+    private boolean hireOptionsHeld;
+    private final coop.interaction.CoopCommDirectoryHire commDirectoryHire =
+            new coop.interaction.CoopCommDirectoryHire();
     /** Phase 30 bridge lever: a guest-side screen-level pause intent asserted by the agent bridge. */
     private boolean bridgePauseIntent;
     /** Phase 18: the local claim the host rejected, until its dialog is actually closed. */
@@ -9330,7 +9343,8 @@ public class CoopNetPump implements EveryFrameScript {
         // Two players at one station: a dock the guest marked shareable is held beside the host's,
         // while the rule is in force. Lights and shop counters are never shared.
         boolean shared = CoopMessages.interactionShared(message) && shareStationsOn()
-                && !coop.ambient.CoopLightBridge.isCanonicalId(entityId) && !CoopSharedStation.isShopId(entityId);
+                && !coop.ambient.CoopLightBridge.isCanonicalId(entityId) && !CoopSharedStation.isShopId(entityId)
+                && !CoopSharedStation.isCommId(entityId);
         CoopInteractionGate.ClaimResult result = interactionGate.arbitrate(entityId, playerId, entityName, shared);
         if (result.accepted()) {
             CoopMessages.Message accept = CoopMessages.interactionAccept(
@@ -9460,6 +9474,7 @@ public class CoopNetPump implements EveryFrameScript {
             detectLocalInteraction(sector);
             applyLocalBlocking(sector);
             syncSharedStationShop(sector);
+            syncCommDirectoryHire(sector);
             pollClaimWait();
         } catch (RuntimeException | LinkageError ex) {
             CoopLog.warn(CoopNetPump.class, "Failed to sync coop interaction gate", ex);
@@ -9598,6 +9613,14 @@ public class CoopNetPump implements EveryFrameScript {
             currentEntityId = CoopSharedStation.shopIdFor(currentStationKey);
             currentShared = false;
         }
+        // Issue #86: talking to someone for hire in the station's comm directory moves the claim to
+        // the station's hire desk, one player at a time, so the same person is never hired twice.
+        // Read here for syncCommDirectoryHire too, which holds the hire options until the desk is held.
+        readHireTalk(dialog, currentStationKey != null && !isShopTabOpen(ui));
+        if (currentStationKey != null && !isShopTabOpen(ui) && hireTalkPersonId != null && hireTalkHireable) {
+            currentEntityId = CoopSharedStation.commIdFor(currentStationKey);
+            currentShared = false;
+        }
         // Phase 24 colony management. The colony screen is a CORE TAB, not a dialog: reached from the
         // command UI it docks nothing and has no interaction target at all, so the gate never saw it
         // and both players could edit one colony at once - and COLONY_MGMT ships absolute state, so
@@ -9630,6 +9653,13 @@ public class CoopNetPump implements EveryFrameScript {
             return;
         }
         shopBounceFrames = 0;
+        // Issue #86: the partner holds this station's hire desk. Stay at the dock (the hire options
+        // stay greyed and syncCommDirectoryHire says why); the desk is claimed when they step away.
+        if (CoopSharedStation.isCommId(currentEntityId) && localPlayerId != null
+                && interactionGate.partnerAtComm(currentStationKey, localPlayerId)) {
+            currentEntityId = currentStationKey;
+            currentShared = true;
+        }
 
         if (lightPreclaimEntityId != null) {
             if (lightPreclaimEntityId.equals(currentEntityId)) {
@@ -9658,6 +9688,11 @@ public class CoopNetPump implements EveryFrameScript {
         // The local interaction we were tracking has ended (dialog closed or target changed):
         // release the claim and tell the remote client.
         if (localInteractionEntityId != null) {
+            if (service.role() == CoopConnectionRole.GUEST && CoopSharedStation.isCommId(localInteractionEntityId)) {
+                // Issue #86: the hire goes out before the desk is let go. Both ride the one ordered
+                // stream, so the host has taken the person out of its pool before it can take the desk.
+                campaignReplicator.reportGuestHiresAtOpenMarket();
+            }
             sendInteractionRelease(localInteractionEntityId);
             // Both roles drop their own holder at once. On the guest this matters twice over: a light
             // lease is also native-dialog permission (keeping it after Leave would let the next
@@ -9696,6 +9731,17 @@ public class CoopNetPump implements EveryFrameScript {
                                              String openEntityId, String openEntityName) {
         CoopRejectTracker.Action action = rejectTracker.onFrame(openEntityId);
         if (action == CoopRejectTracker.Action.NONE) {
+            return false;
+        }
+        if (CoopSharedStation.isCommId(openEntityId)) {
+            // Issue #86: a lost race for the hire desk takes nothing away. The claim was never held,
+            // so it is forgotten, and this frame goes on to the dock (the partner holds the desk) or
+            // claims the desk again (they already let it go). The hire options were greyed all along.
+            rejectTracker.clear();
+            localInteractionEntityId = null;
+            localLightInteractionToken = null;
+            CoopLog.info(CoopNetPump.class, "Coop shared station: lost the hire desk race at "
+                    + CoopSharedStation.stationOfComm(openEntityId) + "; the partner holds it");
             return false;
         }
         if (CoopSharedStation.isShopId(openEntityId)) {
@@ -10290,6 +10336,82 @@ public class CoopNetPump implements EveryFrameScript {
     }
 
     /**
+     * Issue #86, per frame: hold the comm directory's hire options greyed until this player holds the
+     * station's hire desk and the stock is current, post the lines that say why, and, on the guest,
+     * ask for the market as it is now when the partner steps away from the desk (their hire there
+     * never reached this client's pool).
+     */
+    private void syncCommDirectoryHire(SectorAPI sector) {
+        String localPlayerId = sessionState.localPlayerId();
+        String station = localStationKey;
+        CampaignUIAPI ui = sector.getCampaignUI();
+        boolean partnerAtDesk = station != null && localPlayerId != null && !localPlayerId.isEmpty()
+                && interactionGate.partnerAtComm(station, localPlayerId);
+        if (!partnerAtDesk && partnerCommStationKey != null && partnerCommStationKey.equals(station)
+                && service.role() == CoopConnectionRole.GUEST) {
+            campaignReplicator.refreshGuestMarketSnapshot();
+        }
+        partnerCommStationKey = partnerAtDesk ? station : null;
+        boolean syncPending = service.role() == CoopConnectionRole.GUEST
+                && campaignReplicator.marketSyncGate().pendingMarketId() != null;
+        coop.interaction.CoopCommDirectoryHire.Frame frame = commDirectoryHire.onFrame(interactionGate,
+                station, localPlayerId, remoteDisplayName(), hireTalkPersonId, hireTalkPersonName,
+                hireTalkHireable, syncPending);
+        if (frame.line() != null && ui != null) {
+            ui.addMessage(frame.line());
+            CoopLog.info(CoopNetPump.class, "Coop comm directory hire " + frame.state() + " at " + station
+                    + " person=" + hireTalkPersonId);
+        }
+        if (frame.holdHireOptions()) {
+            campaignReplicator.setHireOptionsHeld(true);
+            hireOptionsHeld = true;
+        } else if (hireOptionsHeld) {
+            hireOptionsHeld = false;
+            if (frame.state() == coop.interaction.CoopCommDirectoryHire.State.ALLOWED) {
+                campaignReplicator.setHireOptionsHeld(false);
+            }
+        }
+    }
+
+    /**
+     * Issue #86: who the local player is talking to in a shared station's comm directory, and whether
+     * that person is for hire at the station's market right now. Looked up by id in the market's comm
+     * directory rather than read off the conversation's person: a refreshed pool rebuilds the people,
+     * so the object on screen can be a stale copy of someone still for hire.
+     */
+    private void readHireTalk(InteractionDialogAPI dialog, boolean atSharedStationDialog) {
+        hireTalkPersonId = null;
+        hireTalkPersonName = null;
+        hireTalkHireable = false;
+        if (!atSharedStationDialog || dialog == null) {
+            return;
+        }
+        try {
+            SectorEntityToken target = dialog.getInteractionTarget();
+            com.fs.starfarer.api.characters.PersonAPI person = target == null ? null : target.getActivePerson();
+            if (person == null || person.getId() == null || person.getId().isEmpty()) {
+                return;
+            }
+            hireTalkPersonId = person.getId();
+            hireTalkPersonName = person.getNameString();
+            com.fs.starfarer.api.campaign.econ.MarketAPI market = target.getMarket();
+            com.fs.starfarer.api.campaign.CommDirectoryAPI directory = market == null ? null : market.getCommDirectory();
+            com.fs.starfarer.api.campaign.CommDirectoryEntryAPI entry =
+                    directory == null ? null : directory.getEntryForPerson(person.getId());
+            if (entry != null && entry.getEntryData() instanceof com.fs.starfarer.api.characters.PersonAPI listed
+                    && listed.getMemoryWithoutUpdate() != null) {
+                hireTalkHireable = listed.getMemoryWithoutUpdate().is(
+                        coop.interaction.CoopCommDirectoryHire.HIREABLE_FLAG, true);
+            }
+        } catch (RuntimeException | LinkageError ex) {
+            // Not a conversation this can read (a fleet, a test fake): not a hire.
+            hireTalkPersonId = null;
+            hireTalkPersonName = null;
+            hireTalkHireable = false;
+        }
+    }
+
+    /**
      * Sends the local player from a station's shop back to its dock dialog: the partner is at the
      * shop. The first frame closes the core screen, which returns to the dialog; if that has not
      * taken by the next frame, it switches to the intel tab instead, as the colony bounce does.
@@ -10346,6 +10468,19 @@ public class CoopNetPump implements EveryFrameScript {
         lightMessageHold.drop("interaction_state_reset", clockMillis.getAsLong());
         localStationKey = null;
         shopBounceFrames = 0;
+        partnerCommStationKey = null;
+        hireTalkPersonId = null;
+        hireTalkPersonName = null;
+        hireTalkHireable = false;
+        commDirectoryHire.reset();
+        if (hireOptionsHeld) {
+            hireOptionsHeld = false;
+            try {
+                campaignReplicator.setHireOptionsHeld(false);
+            } catch (RuntimeException | LinkageError ex) {
+                // No dialog to restore.
+            }
+        }
         if (partnerShopStationKey != null) {
             partnerShopStationKey = null;
             try {

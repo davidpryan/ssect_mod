@@ -10,11 +10,19 @@ package coop.interaction;
  * refit or storage screen open from that station's dialog. The station claim and the shop claim are
  * never held together by one player: opening the shop moves the player's claim from the station to
  * its counter, and leaving the shop moves it back.
+ *
+ * <p>The comm directory's hire desk is a third entity, {@code coop:comm:<station key>} (issue #86),
+ * claimed exclusively while a player talks to someone for hire in that station's comm directory, so
+ * only one player at a time can hire there and the same person is never hired twice. It moves the
+ * same way: from the station to the desk and back. See {@link CoopCommDirectoryHire}.
  */
 public final class CoopSharedStation {
 
     /** Prefix of a station's shop-counter claim id. */
     public static final String SHOP_PREFIX = "coop:shop:";
+
+    /** Prefix of a station's comm-directory hire-desk claim id (issue #86). */
+    public static final String COMM_PREFIX = "coop:comm:";
 
     private CoopSharedStation() {
     }
@@ -34,9 +42,24 @@ public final class CoopSharedStation {
         return isShopId(entityId) ? entityId.substring(SHOP_PREFIX.length()) : null;
     }
 
+    /** The comm-directory hire-desk claim id for a station key. */
+    public static String commIdFor(String stationKey) {
+        return COMM_PREFIX + stationKey;
+    }
+
+    /** Whether a claim id is a station's comm-directory hire desk. */
+    public static boolean isCommId(String entityId) {
+        return entityId != null && entityId.startsWith(COMM_PREFIX) && entityId.length() > COMM_PREFIX.length();
+    }
+
+    /** The station key of a hire-desk id; null for any other id. */
+    public static String stationOfComm(String entityId) {
+        return isCommId(entityId) ? entityId.substring(COMM_PREFIX.length()) : null;
+    }
+
     /**
      * The station a claim puts its holder at, when that station may be shared: the station of a
-     * shop-counter claim, or the entity of a shared dock. Null for every other claim.
+     * shop-counter or hire-desk claim, or the entity of a shared dock. Null for every other claim.
      */
     public static String stationOf(CoopInteractionClaim claim) {
         if (claim == null) {
@@ -45,6 +68,10 @@ public final class CoopSharedStation {
         String shop = stationOfShop(claim.entityId());
         if (shop != null) {
             return shop;
+        }
+        String comm = stationOfComm(claim.entityId());
+        if (comm != null) {
+            return comm;
         }
         return claim.shared() ? claim.entityId() : null;
     }
