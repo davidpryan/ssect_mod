@@ -26,8 +26,12 @@ import java.util.function.Function;
  * file, so a hand-edited value, or a mod whose {@code settings.json} changed under an unchanged
  * version, slips past the mod list check exactly as an edited CSV does.
  *
- * <p>Wire form: {@code hulls=xxxxxxxxxxxx/n;weapons=...}, categories in a fixed order. Captured once
- * per game launch.
+ * <p>With Nexerelin enabled, a last {@code nexconfig} category does the same for Nexerelin's own
+ * config file and LunaLib values ({@link coop.compat.nex.CoopNexConfigRules}), which no
+ * {@code settings.json} key covers.
+ *
+ * <p>Wire form: {@code hulls=xxxxxxxxxxxx/n;weapons=...}, categories in a fixed order. Content and
+ * {@code settings.json} are captured once per game launch, the Nexerelin config on every capture.
  */
 public final class CoopContentFingerprint {
 
@@ -59,13 +63,57 @@ public final class CoopContentFingerprint {
     /** The log line both games write at capture, so a refused pair can see which value differs. */
     static final String RULES_LOG_PREFIX = "Coop shared rules: ";
 
+    /**
+     * The category Nexerelin's own config adds ({@code exerelin_config.json} and its LunaLib values,
+     * as {@code CoopNexConfigRules} reads them). Present only when Nexerelin is enabled, so a game
+     * without it fingerprints exactly as before.
+     */
+    static final String NEX_CONFIG_CATEGORY = "nexconfig";
+
     private static String cached;
+    /** The Nexerelin config entries last written to the log, so an unchanged set is not relogged. */
+    private static List<String> lastNexLogged;
 
     private CoopContentFingerprint() {
     }
 
-    /** This game's fingerprint; computed on first use. Never throws. */
+    /**
+     * This game's fingerprint. The loaded content and {@code settings.json} are computed on first use;
+     * the Nexerelin config is read on every call, because LunaLib lets a player change it mid-game.
+     * Never throws.
+     */
     public static synchronized String capture() {
+        String base = captureBase();
+        List<String> nex;
+        try {
+            nex = coop.compat.nex.CoopNexConfigRules.live();
+        } catch (RuntimeException | LinkageError ex) {
+            CoopLog.warn(CoopContentFingerprint.class, "Coop could not read the Nexerelin config", ex);
+            nex = List.of("unavailable");
+        }
+        if (nex.isEmpty()) {
+            return base;
+        }
+        if (!nex.equals(lastNexLogged)) {
+            lastNexLogged = nex;
+            CoopLog.info(CoopContentFingerprint.class,
+                    coop.compat.nex.CoopNexConfigRules.LOG_PREFIX + String.join(", ", nex));
+        }
+        return withNexConfig(base, nex);
+    }
+
+    /** Pure: {@code base} with the {@link #NEX_CONFIG_CATEGORY} category added; unchanged when empty. */
+    static String withNexConfig(String base, List<String> nexEntries) {
+        if (nexEntries == null || nexEntries.isEmpty()) {
+            return base;
+        }
+        Map<String, List<String>> nex = new LinkedHashMap<>();
+        nex.put(NEX_CONFIG_CATEGORY, nexEntries);
+        String part = compute(nex);
+        return base == null || base.isEmpty() ? part : base + ";" + part;
+    }
+
+    private static String captureBase() {
         if (cached == null) {
             try {
                 Map<String, List<String>> categories = categories(Global.getSettings());
@@ -198,6 +246,11 @@ public final class CoopContentFingerprint {
     }
 
     private static String reason(String category) {
+        if (NEX_CONFIG_CATEGORY.equals(category)) {
+            return "the two games run Nexerelin with different exerelin_config.json or LunaLib values on"
+                    + " something you share; each starsector.log lists them on its \""
+                    + coop.compat.nex.CoopNexConfigRules.LOG_PREFIX.trim() + "\" line";
+        }
         if ("rules".equals(category)) {
             return "the two games' settings.json differ on a value you share; each starsector.log lists"
                     + " them on its \"" + RULES_LOG_PREFIX.trim() + "\" line";

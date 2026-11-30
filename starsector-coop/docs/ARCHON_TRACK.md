@@ -1443,6 +1443,8 @@ jars; not yet run in a game. Nexerelin 0.12.3 on both computers, `coop.nexerelin
 | NX13 | Guest forms or joins an alliance, and the link drops before the feed line arrives; reconnect | the action runs once: at most one `Coop ran the guest's Nexerelin action` line for that id on the host (a resend shows `already handled; same answer`), and the guest's feed line arrives after the reconnect |
 | NX14 | Guest opens Nexerelin's task group screen | "Create new" is greyed with `Co-op: only the host can create a task group for now...`; the host's screen is unchanged |
 | NX15 | Host turns `coop.nexerelinCompat` off in Coop Options | the guest's commission options are gone again, and Nexerelin's options run Nexerelin's own commands on the guest's game only, as without co-op support |
+| NX16 | Shared wallet on; both new games with Nexerelin's stipend on (the default); let a month end | the shared wallet rises by one stipend (15,000), not two; guest log `Coop shared treasury: returned this side's stipend of 15000`; the host's monthly report has the stipend line (issue #83) |
+| NX17 | Change one Nexerelin LunaLib value on the guest only (for example Max agents), then connect | refused with `content nexconfig: ... (the two games run Nexerelin with different exerelin_config.json or LunaLib values ...)`; both logs have a `Coop Nexerelin config:` line and they differ only in that value; with the value put back it connects (issue #83) |
 
 Weak-spot pass (2026-11-29): Remnant patrols for the guest, either player's fast-forward key, and
 the host's NPC wars and Luddic Path cells (with their incidents) on the guest, and the shared

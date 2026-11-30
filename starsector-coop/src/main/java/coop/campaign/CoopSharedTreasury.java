@@ -931,6 +931,26 @@ public final class CoopSharedTreasury {
         return upkeep > 0f ? (long) Math.floor(upkeep) : 0L;
     }
 
+    /** The monthly report node vanilla's and Nexerelin's Galatia Academy stipend write under FLEET. */
+    public static final String STIPEND_NODE = "GA_stipend";
+
+    /**
+     * The Galatia Academy stipend in a settled report's fleet subtree, read without creating nodes.
+     * Vanilla's {@code GalatianAcademyStipend} and Nexerelin's {@code Nex_GalatianAcademyStipend} both
+     * write it as {@code FLEET/GA_stipend}. Zero when there is none.
+     */
+    public static long stipendIncome(com.fs.starfarer.api.campaign.econ.MonthlyReport.FDNode fleet) {
+        if (fleet == null || fleet.getChildren() == null) {
+            return 0L;
+        }
+        com.fs.starfarer.api.campaign.econ.MonthlyReport.FDNode node = fleet.getChildren().get(STIPEND_NODE);
+        if (node == null) {
+            return 0L;
+        }
+        float income = Math.max(node.income, node.totalIncome);
+        return income > 0f ? (long) Math.floor(income) : 0L;
+    }
+
     long pendingForTest() {
         return pending;
     }

@@ -9657,6 +9657,7 @@ public final class CoopCampaignReplicator
 
     /**
      * Guest only, once per settled month, so the shared pot is billed the way one player would be.
+     * The Galatia Academy stipend is paid once, by the host's game: the guest returns its own copy.
      * Storage is shared, so the fee is the host's alone: the guest refunds its own copy (the refund
      * mirrors like any change, so the host's net from it is zero). Debt is settled on the host: when
      * vanilla clamped the guest's wallet at zero, the clamped-away part is sent to the pot as an
@@ -9684,6 +9685,15 @@ public final class CoopCampaignReplicator
         if (fee > 0L && new CoopCreditTransfer.LiveEngine().addCredits(fee)) {
             CoopLog.info(CoopCampaignReplicator.class, "Coop shared treasury: refunded this side's storage"
                     + " fee of " + fee + "; the host pays storage for both");
+        }
+        // The Galatia Academy stipend (Nexerelin pays it on every new game with the stipend on) is
+        // the pair's, not each player's: the host's lands once in the pot, and this side gives its own
+        // back (the deduction mirrors like any change, so the host's net from it is zero).
+        long stipend = CoopSharedTreasury.stipendIncome(report.getRoot() == null ? null
+                : report.getRoot().getChildren().get(com.fs.starfarer.api.campaign.econ.MonthlyReport.FLEET));
+        if (stipend > 0L && new CoopCreditTransfer.LiveEngine().addCredits(-stipend)) {
+            CoopLog.info(CoopCampaignReplicator.class, "Coop shared treasury: returned this side's stipend"
+                    + " of " + stipend + "; the host's stipend is paid once for both");
         }
         int debt = report.getDebt();
         if (debt > 0) {

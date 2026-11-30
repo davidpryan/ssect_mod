@@ -109,6 +109,33 @@ class CoopSharedTreasurySyncTest {
     }
 
     @Test
+    void stipendReadsTheFleetSubtreeWithoutCreatingNodes() {
+        assertEquals(0L, CoopSharedTreasury.stipendIncome(null));
+        MonthlyReport report = new MonthlyReport();
+        MonthlyReport.FDNode fleet = report.getNode(MonthlyReport.FLEET);
+        report.getNode(fleet, "crew").upkeep = 900f;
+        assertEquals(0L, CoopSharedTreasury.stipendIncome(fleet));
+        assertFalse(fleet.getChildren().containsKey(CoopSharedTreasury.STIPEND_NODE),
+                "reading must not add the node");
+        report.getNode(fleet, CoopSharedTreasury.STIPEND_NODE).income = 15_000f;
+        assertEquals(15_000L, CoopSharedTreasury.stipendIncome(fleet));
+    }
+
+    @Test
+    void theStipendLandsInThePotOnceWhenTheGuestReturnsItsCopy() {
+        // Both games pay the Galatia Academy stipend at month end; the guest gives its copy back.
+        Pair pair = new Pair(1_000, 1_000, true);
+        pair.settle();
+        pair.hostWallet.credits += 15_000;
+        pair.guestWallet.credits += 15_000;
+        pair.settle();
+        pair.guestWallet.credits -= 15_000; // settleGuestMonthEnd's return
+        pair.settle();
+        assertEquals(16_000, pair.hostWallet.credits);
+        assertEquals(16_000, pair.guestWallet.credits);
+    }
+
+    @Test
     void aSyncBeforeTheFirstBaselineIsIgnored() {
         Wallet w = new Wallet(5, false);
         CoopSharedTreasury t = new CoopSharedTreasury(w, new CoopSharedTreasuryTest.Wire("g"));
