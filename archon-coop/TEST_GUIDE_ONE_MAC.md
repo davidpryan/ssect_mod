@@ -291,7 +291,7 @@ Then, in that campaign:
 | NX8 | Guest hires an agent at a bar and orders Sabotage on an NPC market's industry; let time pass | The industry shows disrupted on both games; `grep "agent.sabotage" "$HOSTLOG"` shows `ok=true` |
 | NX9 | Guest buys an NPC colony where Nexerelin offers it | The credits leave once; both games list the colony as governed by the player |
 | M11 | Host takes a Nexerelin or MagicLib bounty; the guest kills the target | It pays once on the host (if not, send the host's credit line with `paid=0`) |
-| NX14 | Guest opens Nexerelin's task group screen | **Create new** is greyed with `Co-op: only the host can create a task group for now...` |
+| NX14 | Guest docks at a military base, creates a task group with two ships and an officer, then disbands it from its intel entry | One group on both intel screens (`grep "made the guest's Nexerelin task group" "$HOSTLOG"` shows one line); after Disband the ships are back in the guest's fleet once |
 | NX15 | Host turns **Nexerelin support (share market owners)** off; afterwards on again | The guest's commission options are gone, and Nexerelin's options act on the guest's game only |
 
 Once the guest has colonies (as you play):

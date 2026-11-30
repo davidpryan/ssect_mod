@@ -41,7 +41,6 @@ public final class CoopNexCompat {
     public static final String KEY = CoopOptionsRegistry.NEXERELIN_COMPAT;
 
     private final CoopMirrorBattleGuard guard = new CoopMirrorBattleGuard();
-    private final CoopNexHostOnlyOptions hostOnlyOptions = new CoopNexHostOnlyOptions();
     private boolean warnedThisSession;
 
     /**
@@ -73,7 +72,6 @@ public final class CoopNexCompat {
         publishForwardFlag(sector, on && !host);
         if (on) {
             guard.tick(sector);
-            hostOnlyOptions.tick(sector, !host);
         }
     }
 
@@ -106,7 +104,6 @@ public final class CoopNexCompat {
     /** Session start. */
     public void reset() {
         warnedThisSession = false;
-        hostOnlyOptions.reset();
     }
 
     public CoopMirrorBattleGuard guard() {

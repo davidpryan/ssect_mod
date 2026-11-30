@@ -72,6 +72,10 @@ public final class CoopNexActions {
     public static final String AGENT_DESTROY_COMMODITIES = "agent.destroyCommodities";
     public static final String AGENT_REBELLION = "agent.rebellion";
     public static final String AGENT_INFILTRATE = "agent.infiltrate";
+    /** Nexerelin player task groups ({@link CoopNexTaskGroups}): run only on the host's game. */
+    public static final String TASKGROUP_CREATE = "taskgroup.create";
+    public static final String TASKGROUP_ORDER = "taskgroup.order";
+    public static final String TASKGROUP_DISBAND = "taskgroup.disband";
 
     /** Every action a guest may send. A request for anything else is refused. */
     public static final List<String> ACTIONS = List.of(
@@ -79,7 +83,8 @@ public final class CoopNexActions {
             ALLIANCE_LEAVE, COLONY_BUY, COLONY_CEDE, COLONY_TRANSFER, COLONY_TRANSFER_AND_GOVERN,
             AUTONOMY_GRANT, AUTONOMY_REVOKE, AUTONOMY_SUSPEND, ADMIN_DONATE, STABILIZE, FLEET_REQUEST,
             COMMISSION_ACCEPT, COMMISSION_RESIGN, AGENT_DESTABILIZE, AGENT_SABOTAGE,
-            AGENT_DESTROY_COMMODITIES, AGENT_REBELLION, AGENT_INFILTRATE);
+            AGENT_DESTROY_COMMODITIES, AGENT_REBELLION, AGENT_INFILTRATE, TASKGROUP_CREATE, TASKGROUP_ORDER,
+            TASKGROUP_DISBAND);
 
     /**
      * The actions the guest's own game also carries out (see the class comment); the host applies
@@ -131,6 +136,11 @@ public final class CoopNexActions {
 
         /** The host's alliances and governed colonies ({@link CoopNexState}), or {@code null}. */
         String stateBody();
+
+        /** The host's player task groups ({@link CoopNexTaskGroups#encodeGroups}), or {@code null}. */
+        default String taskGroupsBody() {
+            return null;
+        }
     }
 
     /** The guest's game. */
@@ -143,16 +153,32 @@ public final class CoopNexActions {
 
         /** Applies the host's {@link CoopNexState} body. */
         void applyState(String body);
+
+        /** Shows the host's task groups ({@link CoopNexTaskGroups#decodeGroups}). */
+        default void applyTaskGroups(String body) {
+        }
+
+        /** One answer, after its feed line and cost: what it means beyond those ({@link CoopNexTaskGroups#onAnswer}). */
+        default void answered(CoopNexActionRecord answer) {
+        }
     }
 
     public interface Wire {
         void send(String encodedRecord);
     }
 
-    /** What the host's game made of one request. {@code text} is shown to the guest. */
-    public record Outcome(boolean ok, String text) {
+    /**
+     * What the host's game made of one request. {@code text} is shown to the guest; {@code extra}
+     * fields ride the answer (a disbanded task group's ships).
+     */
+    public record Outcome(boolean ok, String text, Map<String, String> extra) {
         public Outcome {
             text = text == null ? "" : text;
+            extra = extra == null ? Map.of() : Map.copyOf(extra);
+        }
+
+        public Outcome(boolean ok, String text) {
+            this(ok, text, Map.of());
         }
 
         public static Outcome done(String text) {
@@ -228,7 +254,11 @@ public final class CoopNexActions {
     private final CoopNexAgentWatcher watcher = new CoopNexAgentWatcher();
     private Supplier<List<CoopNexAgentWatcher.Seen>> agents;
     private final Map<String, CoopNexActionRecord> handled = new LinkedHashMap<>();
+    /** Guest: answers already acted on, so a resent answer charges and gives nothing twice. */
+    private final Set<String> answered = new java.util.LinkedHashSet<>();
     private String lastSentState;
+    private String lastSentGroups;
+    private String lastAppliedGroups;
     private long lastStatePollMillis = Long.MIN_VALUE;
     private String lastAppliedState;
 
@@ -264,12 +294,17 @@ public final class CoopNexActions {
         }
         lastStatePollMillis = nowMillis;
         String body = host.stateBody();
-        if (body == null || body.equals(lastSentState)) {
-            return;
+        if (body != null && !body.equals(lastSentState)) {
+            lastSentState = body;
+            wire.send(new CoopNexActionRecord(CoopNexActionRecord.STATE, Integer.toHexString(body.hashCode()), "",
+                    Map.of(F_BODY, body)).encode());
         }
-        lastSentState = body;
-        wire.send(new CoopNexActionRecord(CoopNexActionRecord.STATE, Integer.toHexString(body.hashCode()), "",
-                Map.of(F_BODY, body)).encode());
+        String groups = host.taskGroupsBody();
+        if (groups != null && !groups.equals(lastSentGroups)) {
+            lastSentGroups = groups;
+            wire.send(new CoopNexActionRecord(CoopNexActionRecord.GROUPS, Integer.toHexString(groups.hashCode()),
+                    "", Map.of(F_BODY, groups)).encode());
+        }
     }
 
     /** One record from the partner. */
@@ -282,6 +317,13 @@ public final class CoopNexActions {
         if (isHost && CoopNexActionRecord.REQUEST.equals(record.kind())) {
             wire.send(handle(record).encode());
         } else if (!isHost && CoopNexActionRecord.DONE.equals(record.kind())) {
+            if (!answered.add(record.id())) {
+                CoopLog.info(CoopNexActions.class, "Coop Nexerelin answer " + record.id() + " seen before; ignored");
+                return;
+            }
+            while (answered.size() > HANDLED_MEMORY) {
+                answered.remove(answered.iterator().next());
+            }
             boolean ok = record.getBool(F_OK);
             int charged = Math.max(0, record.getInt(F_CHARGED, 0));
             if (charged > 0) {
@@ -290,6 +332,13 @@ public final class CoopNexActions {
             guest.notice(record.get(F_TEXT), ok);
             CoopLog.info(CoopNexActions.class, "Coop host answered Nexerelin action " + record.action()
                     + " id=" + record.id() + " ok=" + ok + " charged=" + charged + ": " + record.get(F_TEXT));
+            guest.answered(record);
+        } else if (!isHost && CoopNexActionRecord.GROUPS.equals(record.kind())) {
+            String body = record.get(F_BODY);
+            if (!body.equals(lastAppliedGroups)) {
+                lastAppliedGroups = body;
+                guest.applyTaskGroups(body);
+            }
         } else if (!isHost && CoopNexActionRecord.STATE.equals(record.kind())) {
             String body = record.get(F_BODY);
             if (!body.equals(lastAppliedState)) {
@@ -323,6 +372,9 @@ public final class CoopNexActions {
         fields.put(F_OK, Boolean.toString(outcome.ok()));
         fields.put(F_TEXT, outcome.text());
         fields.put(F_CHARGED, Integer.toString(charged));
+        for (Map.Entry<String, String> extra : outcome.extra().entrySet()) {
+            fields.putIfAbsent(extra.getKey(), extra.getValue());
+        }
         CoopNexActionRecord answer = new CoopNexActionRecord(CoopNexActionRecord.DONE, request.id(),
                 request.action(), fields);
         remember(request.id(), answer);
@@ -344,6 +396,8 @@ public final class CoopNexActions {
         lastSentState = null;
         lastStatePollMillis = Long.MIN_VALUE;
         lastAppliedState = null;
+        lastSentGroups = null;
+        lastAppliedGroups = null;
     }
 
     /**
@@ -359,7 +413,9 @@ public final class CoopNexActions {
     public void resetForNewGame() {
         rearm();
         handled.clear();
+        answered.clear();
         watcher.reset();
         clearOutbox();
+        CoopNexTaskGroups.clearPending();
     }
 }

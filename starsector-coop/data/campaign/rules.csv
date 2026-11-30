@@ -346,6 +346,10 @@ $global.coopNexForward score:100
 $option == nex_fleetRequest_proceed","CoopNexAction fleet.request
 SetShortcut exerelinMarketSpecial ESCAPE",,"nex_fleetRequest_main:Continue
 exerelinMarketSpecial:Exit",
+"# A task group is built in Nexerelin's own screen on the guest; its Create sends the fleet to the host's game, which runs every group (issue #82).",,,,,,
+coopNexTaskGroupCreate,DialogOptionSelected,"$global.coopIsGuest
+$global.coopNexForward score:100
+$option == nex_configSF_createFinish",CoopNexAction taskgroup.create,,,
 coopNexCommissionAccept,DialogOptionSelected,"$global.coopIsGuest
 $global.coopNexForward score:100
 $option == cmsn_accept","FireBest CMSNTextWelcomePart1

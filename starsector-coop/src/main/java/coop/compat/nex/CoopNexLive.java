@@ -91,6 +91,18 @@ final class CoopNexLive implements CoopNexActions.GuestEngine {
         }
     }
 
+    @Override
+    public void applyTaskGroups(String body) {
+        if (CoopNexBridge.nexEnabled()) {
+            CoopNexTaskGroupsLive.guestApplyGroups(body);
+        }
+    }
+
+    @Override
+    public void answered(CoopNexActionRecord answer) {
+        CoopNexTaskGroupsLive.guestAnswered(answer);
+    }
+
     private void warnState(String what, Throwable ex) {
         if (!warnedState) {
             warnedState = true;

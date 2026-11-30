@@ -54,6 +54,7 @@ class CoopNexForwardRowsTest {
         CHOICES.put("CoopNexAction startsWith " + CoopNexDialogRequests.DONATE_ADMIN_PREFIX, CoopNexActions.ADMIN_DONATE);
         CHOICES.put("$option == nex_stabilizePackage_proceed", CoopNexActions.STABILIZE);
         CHOICES.put("$option == nex_fleetRequest_proceed", CoopNexActions.FLEET_REQUEST);
+        CHOICES.put("$option == nex_configSF_createFinish", CoopNexActions.TASKGROUP_CREATE);
         CHOICES.put("$option == cmsn_accept", CoopNexActions.COMMISSION_ACCEPT);
         CHOICES.put("$option == cmsn_resignCommission", CoopNexActions.COMMISSION_RESIGN);
     }
@@ -118,7 +119,10 @@ class CoopNexForwardRowsTest {
         Set<String> notFromRows = new LinkedHashSet<>(CoopNexActions.ACTIONS);
         notFromRows.removeAll(sent);
         for (String action : notFromRows) {
-            assertTrue(action.startsWith("agent."), action + " has no row; only agent results come from elsewhere");
+            // Agent results come from CoopNexAgentWatcher; task group orders from the guest's
+            // stand-in intel (CoopNexTaskGroupIntel), not from a Nexerelin dialog.
+            assertTrue(action.startsWith("agent.") || action.equals(CoopNexActions.TASKGROUP_ORDER)
+                    || action.equals(CoopNexActions.TASKGROUP_DISBAND), action + " has no row");
         }
     }
 

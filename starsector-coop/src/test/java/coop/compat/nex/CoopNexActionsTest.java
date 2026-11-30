@@ -124,6 +124,21 @@ class CoopNexActionsTest {
     }
 
     @Test
+    void aRepeatedAnswerChargesTheGuestOnce() {
+        hostGame.shared = false;
+        hostGame.costOfNext = 5000;
+        CoopNexActions.queue(CoopNexActions.COLONY_BUY, Map.of(CoopNexActions.F_MARKET, "m"));
+        guest.tick(false, 0L);
+        String request = toHost.get(0);
+        deliver();
+        host.receive(request, true); // a reconnect resend: answered again
+        deliver();
+
+        assertEquals(5000, guestGame.paid, "paid once");
+        assertEquals(1, guestGame.notices.size(), "one feed line");
+    }
+
+    @Test
     void aFailedActionStillAnswersAndChargesNothing() {
         hostGame.failNext = true;
         CoopNexActions.queue(CoopNexActions.ALLIANCE_LEAVE, Map.of());

@@ -1,6 +1,6 @@
 # Codebase Map
 
-Orientation map for the Starsector co-op mod. Last checked against the tree on 2026-11-29, including #111 entity-attached market lookup (0.2.2 RC9 port plus the Archon-track branch, through `archon/shared-bounties`, Follow Partner smoothing, the usability pass, Teleport to Partner, remote pilot, the battle view, the battle stream, the view-lag pass, the background-run fix, the test bridge's token, allow-list and drive verbs, the test run's notices, moveaway, one-time unpause and in-game screenshots, its motion bursts, its campaign checks' dock and trade verbs, two players at one station with Join partner at station, and shared knowledge over `KNOWLEDGE_SET`, and its campaign checks' dock and trade verbs, and the save pairing check plus the periodic state check, and the shared faction: blueprints, saved designs, custom production and administrators, and shared missions with the `missions` and `missionseed` verbs, and Listen in on the partner's conversations, and the state check over shared knowledge, the faction share and shared missions, and the guest's read-only colony crisis meter, and the Nexerelin two-player pass: the guest's commission, every Nexerelin action from either player (carried out on the host's game over `COLONY_MGMT` field `nex`, with the `CoopNexAction` rules command) and the Nexerelin new-game record, and the weak-spot pass: the `SeededFleetManager` presence fork, either player's fast-forward key in tap or hold, and the host's NPC war entries and Luddic Path cells, their incidents included, on the guest, and the shared `settings.json` rules in the handshake, and the guest-gaps pass: salvage sites' beaten guardians and repairs on `SITE_STATE`, and NPC fleet conversations on the guest through `CoopFleetTalk`, and the other-co-op-mods follow-ups: hidden bases under the host's name and orbit through `CoopBasePlace`, and support fleets for both players over `COLONY_MGMT` field `sfleet`).
+Orientation map for the Starsector co-op mod. Last checked against the tree on 2026-11-29, including #111 entity-attached market lookup (0.2.2 RC9 port plus the Archon-track branch, through `archon/shared-bounties`, Follow Partner smoothing, the usability pass, Teleport to Partner, remote pilot, the battle view, the battle stream, the view-lag pass, the background-run fix, the test bridge's token, allow-list and drive verbs, the test run's notices, moveaway, one-time unpause and in-game screenshots, its motion bursts, its campaign checks' dock and trade verbs, two players at one station with Join partner at station, and shared knowledge over `KNOWLEDGE_SET`, and its campaign checks' dock and trade verbs, and the save pairing check plus the periodic state check, and the shared faction: blueprints, saved designs, custom production and administrators, and shared missions with the `missions` and `missionseed` verbs, and Listen in on the partner's conversations, and the state check over shared knowledge, the faction share and shared missions, and the guest's read-only colony crisis meter, and the Nexerelin two-player pass: the guest's commission, every Nexerelin action from either player (carried out on the host's game over `COLONY_MGMT` field `nex`, with the `CoopNexAction` rules command) and the Nexerelin new-game record, and the weak-spot pass: the `SeededFleetManager` presence fork, either player's fast-forward key in tap or hold, and the host's NPC war entries and Luddic Path cells, their incidents included, on the guest, and the shared `settings.json` rules in the handshake, and the guest-gaps pass: salvage sites' beaten guardians and repairs on `SITE_STATE`, and NPC fleet conversations on the guest through `CoopFleetTalk`, and the other-co-op-mods follow-ups: hidden bases under the host's name and orbit through `CoopBasePlace`, and support fleets for both players over `COLONY_MGMT` field `sfleet`, and Nexerelin task groups for both players (#82)).
 
 P26 remains PARTIAL. M1/M2, shared wrecks and M3 are accepted within their recorded scope. M4/M5 have bounded MCP execution, lifecycle and travel evidence; native visual acceptance remains open. Guest-proximity encounter triggering remains unbuilt. Decisions and deferred gates live in [the plan](COOP_MP_IMPLEMENTATION_PLAN_V1.md#phase-26-hyperspace-ambient-world-replication-post-v1--slipstreams--abyssal-encounters); dated M3, M4 and M4/M5 acceptance reports retain the run history.
 
@@ -453,15 +453,14 @@ Owns: every wire type, since the enum lives here.
   (`CoopConvoMirrorDialog`, text followed by `CoopConvoMirrorText`) through its own
   `CoopDialogController`, and installs `CoopConvoKey`. Ticked by `CoopNetPump.tickConvo` after the
   other coop dialogs; the bridge verb is `convo` (`CoopConvoBridge`).
-- **`coop.compat.nex`** (17) - Archon track Nexerelin support, host policy `coop.nexerelinCompat`.
+- **`coop.compat.nex`** (20) - Archon track Nexerelin support, host policy `coop.nexerelinCompat`.
   `CoopMarketOwnershipSync` (pure core) + `CoopMarketStateWatcher` + `CoopLiveMarketEngine`: market
   owners, sizes and new NPC colonies on `WORLD_DELTA(MARKET_OWNER / MARKET_SIZE / MARKET_CREATED)`,
   ticked from `CoopCampaignReplicator.tickSkeletonMutations`. `CoopNexGuestScripts` lists the
   Nexerelin sims the guest removes; `CoopNpcFleetSuppressor` calls `CoopNexCompat.removeGuestSims`.
   `CoopMirrorBattleGuard`, ticked by `CoopNetPump.tickNexCompat`, puts pulled-in mirrors back out of
-  the local battle; beside it `CoopNexHostOnlyOptions` greys out, on the guest, the one Nexerelin
-  option still host-only (creating a task group). `CoopNexActions` (pure
-  core, owned and ticked by `CoopCampaignReplicator.tickNexActions`) carries every other Nexerelin
+  the local battle. `CoopNexActions` (pure
+  core, owned and ticked by `CoopCampaignReplicator.tickNexActions`) carries every Nexerelin
   action from the guest to the host's game: the guest-only rows in section (6) of
   `data/campaign/rules.csv` call the rules command `CoopNexAction` (the one class outside `coop.*`,
   in `com.fs.starfarer.api.impl.campaign.rulecmd`, where the engine looks), which
@@ -469,7 +468,12 @@ Owns: every wire type, since the enum lives here.
   field. `CoopNexHostLive` carries it out once with Nexerelin's own calls and answers;
   `CoopNexLive` is the guest side (feed line, cost, applying the host's `CoopNexState`: alliances,
   governed and autonomous colonies) and the agent scan `CoopNexAgentWatcher` reads. `CoopNexCalls`
-  is the `MethodHandles` helper they share. `CoopNexCompat` sets the rows' flag
+  is the `MethodHandles` helper they share. Player task groups (#82): `CoopNexTaskGroups` (pure:
+  the fleet payload, the host's group list, the host's save ledger, what each answer gives the guest)
+  and `CoopNexTaskGroupsLive` (Nexerelin's `PlayerSpecialForcesIntel` calls on the host; the guest's
+  Create, rows `coopNexTaskGroupCreate`); the host's groups ride a `groups` record and the guest shows
+  each as a `CoopNexTaskGroupIntel` with `CoopNexTaskGroupOrdersDialog`. Ships and officers cross
+  as text through `coop.campaign.CoopFleetMemberCodec`. `CoopNexCompat` sets the rows' flag
   `$global.coopNexForward` on a guest with the policy on. `CoopNexBridge` is the
   `MethodHandles` call into `SectorManager.transferMarket` for the owner copy. `CoopNexSetupRecord` reads Nexerelin's new-game settings
   (also through `MethodHandles`) at `onNewGameAfterProcGen` into `coop.nexSetup`; the host sends it as

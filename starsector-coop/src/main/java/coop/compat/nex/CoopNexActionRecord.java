@@ -26,6 +26,8 @@ public record CoopNexActionRecord(String kind, String id, String action, Map<Str
     public static final String DONE = "done";
     /** Host to guest: the host's alliances and governed colonies, whole. */
     public static final String STATE = "state";
+    /** Host to guest: the host's player task groups, whole ({@link CoopNexTaskGroups}). */
+    public static final String GROUPS = "groups";
 
     public CoopNexActionRecord {
         kind = kind == null ? "" : kind;

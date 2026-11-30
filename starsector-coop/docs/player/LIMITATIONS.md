@@ -133,7 +133,10 @@ buying, ceding or handing over a colony, autonomy, a fleet request and a commiss
 host's game, which carries them out once for both of you; the result reaches the guest's feed in a
 moment. A stabilization package, a donated administrator and an agent's market action (unrest,
 sabotage, destroyed stocks, a rebellion, a disrupted Pather cell) run on the guest's game and are
-applied to the host's market too. Creating a task group is the one action only the host can take.
+applied to the host's market too. A task group is built in Nexerelin's own screen on the guest and
+runs on the host's game; the guest gives it orders or disbands it (its ships join the guest's fleet)
+from its intel entry. Reviving its lost ships and reconfiguring it stay in Nexerelin's menus on the
+host's game.
 
 Things that stay the host's alone: Nexerelin's intel entries (including those for the guest's own
 fleet requests, colony purchases and alliances), NPC agent actions and industries an NPC builds

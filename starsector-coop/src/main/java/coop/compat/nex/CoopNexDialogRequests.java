@@ -50,6 +50,11 @@ public final class CoopNexDialogRequests {
         wireIds = mapper == null ? UnaryOperator.identity() : mapper;
     }
 
+    /** This game's market id as the host's game knows it. */
+    static String wireId(String marketId) {
+        return marketId == null ? "" : wireIds.apply(marketId);
+    }
+
     /** {@code CoopNexAction startsWith <prefix>}: whether the chosen option starts with it. */
     public static boolean optionStartsWith(Map<String, MemoryAPI> memoryMap, String prefix) {
         String option = option(memoryMap);
@@ -72,6 +77,16 @@ public final class CoopNexDialogRequests {
         if (dialog == null || !ACTIONS.contains(action)) {
             CoopLog.warn(CoopNexDialogRequests.class, "Coop guest: no dialog request for " + action);
             return false;
+        }
+        if (TASKGROUP_CREATE.equals(action)) {
+            try {
+                return CoopNexTaskGroupsLive.guestCreate(dialog, memoryMap);
+            } catch (RuntimeException | LinkageError ex) {
+                CoopLog.warn(CoopNexDialogRequests.class, "Coop guest could not send the task group", ex);
+                CoopNexTaskGroupsLive.say(dialog.getTextPanel(), "Co-op could not send this task group; the game"
+                        + " log has the details.", false);
+                return false;
+            }
         }
         Map<String, String> fields = new LinkedHashMap<>();
         String problem;

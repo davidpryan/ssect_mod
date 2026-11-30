@@ -120,6 +120,11 @@ final class CoopNexHostLive implements CoopNexActions.HostEngine {
     }
 
     @Override
+    public String taskGroupsBody() {
+        return CoopNexTaskGroupsLive.groupsBody();
+    }
+
+    @Override
     public Outcome execute(CoopNexActionRecord request) {
         try {
             return run(request);
@@ -151,6 +156,9 @@ final class CoopNexHostLive implements CoopNexActions.HostEngine {
         }
         if (action.startsWith("agent.")) {
             return agent(r);
+        }
+        if (action.startsWith("taskgroup.")) {
+            return CoopNexTaskGroupsLive.hostExecute(r);
         }
         MarketAPI market = market(r.get(F_MARKET));
         if (market == null && !FLEET_REQUEST_ACTION.equals(action)) {
