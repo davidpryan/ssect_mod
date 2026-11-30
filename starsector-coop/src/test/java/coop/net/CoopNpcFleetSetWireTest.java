@@ -77,6 +77,36 @@ class CoopNpcFleetSetWireTest {
         assertThrows(IllegalArgumentException.class, () -> CoopMessages.npcFleetSetBody(noLength));
     }
 
+    /**
+     * Fork #99: the declared length no longer sizes the allocation. A few junk bytes claiming 32 MB
+     * are refused outright (deflate cannot expand that far), and a real stream that over-declares
+     * allocates only about what it inflates to before the length check refuses it.
+     */
+    @Test
+    void aDeclaredLengthIsNotAllocatedBeforeTheBytesInflate() {
+        IllegalArgumentException junk = assertThrows(IllegalArgumentException.class,
+                () -> CoopMessages.npcFleetSetBody(Map.of("setZ", "AAAA", "setLen", 33_554_432L)));
+        assertTrue(junk.getMessage().contains("cannot inflate"), junk.getMessage());
+
+        String set = sectorLikeSet(200);
+        Map<String, Object> good = CoopMessages.decodePayload(
+                CoopMessages.npcFleetSet("session-a", 1L, 1000L, 2000L, set));
+        long actual = ((Number) good.get("setLen")).longValue();
+        long packed = java.util.Base64.getDecoder().decode(String.valueOf(good.get("setZ"))).length;
+        long claimed = Math.min(packed * 1000L, CoopMessages.NPC_SET_MAX_INFLATED_BYTES);
+        assertTrue(claimed > actual * 4L, "the test needs a real over-declaration");
+
+        assertThrows(IllegalArgumentException.class,
+                () -> CoopMessages.npcFleetSetBody(with(good, "setLen", claimed)));
+        assertTrue(CoopMessages.lastInflateBufferBytesForTest
+                        <= 2L * Math.max(actual, CoopMessages.NPC_SET_INFLATE_START_BYTES),
+                "sized from the inflated bytes (" + actual + "), not the claim (" + claimed + "): "
+                        + CoopMessages.lastInflateBufferBytesForTest);
+
+        // And the honest length still round-trips.
+        assertEquals(set, CoopMessages.npcFleetSetBody(good));
+    }
+
     @Test
     void aMissingSetReadsAsEmpty() {
         assertEquals("", CoopMessages.npcFleetSetBody(Map.of("gameTimeMillis", 1L)));

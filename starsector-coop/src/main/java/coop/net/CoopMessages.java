@@ -1738,8 +1738,21 @@ public final class CoopMessages {
         } catch (IllegalArgumentException ex) {
             throw new IllegalArgumentException("NPC_FLEET_SET setZ is not Base64", ex);
         }
+        // Fork #99: deflate cannot expand past about 1032:1, so a declared length far beyond what
+        // these bytes could ever produce is refused before anything is sized from it.
+        if (expected > (long) compressed.length * NPC_SET_MAX_INFLATE_RATIO + 64L) {
+            throw new IllegalArgumentException("NPC_FLEET_SET setLen " + expected + " cannot inflate from "
+                    + compressed.length + " deflated bytes");
+        }
         return new String(inflateRaw(compressed, (int) expected), StandardCharsets.UTF_8);
     }
+
+    /** Above deflate's ~1032:1 ceiling; a declared length past this ratio is a lie. */
+    static final long NPC_SET_MAX_INFLATE_RATIO = 1100L;
+    /** First output buffer for {@link #inflateRaw}; it doubles as bytes really inflate. */
+    static final int NPC_SET_INFLATE_START_BYTES = 64 * 1024;
+    /** Test read: the largest output buffer the last {@link #inflateRaw} call allocated. */
+    static int lastInflateBufferBytesForTest;
 
     private static byte[] deflateRaw(byte[] raw) {
         java.util.zip.Deflater deflater = new java.util.zip.Deflater(NPC_SET_DEFLATE_LEVEL, true);
@@ -1764,15 +1777,21 @@ public final class CoopMessages {
         java.util.zip.Inflater inflater = new java.util.zip.Inflater(true);
         try {
             inflater.setInput(compressed);
-            byte[] raw = new byte[expected];
+            // Sized by what actually inflates, not by the length the peer declared (fork #99): a
+            // short frame claiming 32 MB used to cost a 32 MB allocation before its first byte failed.
+            byte[] raw = new byte[Math.min(expected, NPC_SET_INFLATE_START_BYTES)];
             int read = 0;
             while (read < expected) {
-                int count = inflater.inflate(raw, read, expected - read);
+                if (read == raw.length) {
+                    raw = java.util.Arrays.copyOf(raw, (int) Math.min((long) expected, raw.length * 2L));
+                }
+                int count = inflater.inflate(raw, read, raw.length - read);
                 if (count == 0) {
                     break; // finished early, or out of input: the length check below says which
                 }
                 read += count;
             }
+            lastInflateBufferBytesForTest = raw.length;
             if (read != expected) {
                 throw new IllegalArgumentException("NPC_FLEET_SET inflated to " + read
                         + " bytes, expected " + expected);
