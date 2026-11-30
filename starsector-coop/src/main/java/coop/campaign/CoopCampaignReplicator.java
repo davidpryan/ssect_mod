@@ -64,6 +64,8 @@ import com.fs.starfarer.api.campaign.comm.IntelInfoPlugin;
 import com.fs.starfarer.api.campaign.comm.IntelManagerAPI;
 import coop.colony.CoopAdminShare;
 import coop.colony.CoopBlueprintShare;
+import coop.colony.CoopColonyGrowth;
+import coop.colony.CoopColonyGrowthLive;
 import coop.colony.CoopColonyIncome;
 import coop.colony.CoopConstructionRefunds;
 import coop.colony.CoopDesignShare;
@@ -412,6 +414,28 @@ public final class CoopCampaignReplicator
      */
     static final long COLONY_MGMT_POLL_INTERVAL_MILLIS = 2000L;
     private long lastColonyMgmtPollMillis;
+    /**
+     * Fork issue #14: colony growth (temporary growth bonuses either way, size and population weight
+     * host to guest) on the colony-management cadence. See CoopColonyGrowth.
+     */
+    private final CoopColonyGrowth colonyGrowth = new CoopColonyGrowth(new CoopColonyGrowthLive(),
+            new CoopColonyGrowth.Link() {
+                @Override
+                public boolean canSend() {
+                    return isActive();
+                }
+
+                @Override
+                public boolean isHost() {
+                    return CoopCampaignReplicator.this.isHost();
+                }
+
+                @Override
+                public void send(String encoded) {
+                    CoopCampaignReplicator.this.send(CoopMessages.colonyGrowth(session.sessionId(),
+                            service.nextSeq(), now(), encoded));
+                }
+            });
 
     // Archon track: the shared faction's own state outside the colony screen -- blueprints, saved
     // ship designs, custom production and administrators -- one Archon rule each. Each report rides
@@ -690,6 +714,7 @@ public final class CoopCampaignReplicator
         // re-sends every colony to heal whatever diverged while the channel was down.
         colonyMgmtDiff.reset();
         colonyMgmtPoll.armBaseline();
+        colonyGrowth.rearm();
         lastColonyMgmtPollMillis = 0L;
         resetExpeditionWarningStreams();
         resetBountyStreams();
@@ -767,6 +792,7 @@ public final class CoopCampaignReplicator
         constructionRefunds.reset();
         colonyMgmtDiff.reset();
         colonyMgmtPoll.reset();
+        colonyGrowth.clear();
         lastColonyMgmtPollMillis = 0L;
         colonyMgmtLedger.clear();
         pendingIncomeBanners.clear();
@@ -1543,6 +1569,7 @@ public final class CoopCampaignReplicator
                     case XP -> lastXpRaiseMillis = 0L;
                     case STORY_POINTS -> lastStoryPointSyncMillis = 0L;
                     case MARKETS -> {
+                        colonyGrowth.rearm();
                         if (CoopNexCompat.enabled()) {
                             npcMarketSync.rearm(true);
                         }
@@ -4813,6 +4840,11 @@ public final class CoopCampaignReplicator
         } catch (RuntimeException | LinkageError ex) {
             CoopLog.warn(CoopCampaignReplicator.class, "Failed to poll colony management state", ex);
         }
+        try {
+            colonyGrowth.tick();
+        } catch (RuntimeException | LinkageError ex) {
+            CoopLog.warn(CoopCampaignReplicator.class, "Failed to poll colony growth", ex);
+        }
     }
 
     /**
@@ -5012,6 +5044,17 @@ public final class CoopCampaignReplicator
     }
 
     private void handleColonyMgmt(CoopMessages.Message message) {
+        // Fork issue #14: a colony growth report is not a colony edit either; routed first.
+        String growth = CoopMessages.optionalPayloadString(message, CoopMessages.COLONY_GROWTH_FIELD, null);
+        if (growth != null) {
+            replayGuard.begin();
+            try {
+                colonyGrowth.receive(growth);
+            } finally {
+                replayGuard.end();
+            }
+            return;
+        }
         // Archon track: a support fleet record rides this type under its own field, like the
         // Nexerelin record below; it is not a colony edit, so it is routed first.
         String supportFleet = CoopMessages.optionalPayloadString(message, CoopMessages.SUPPORT_FLEET_FIELD, null);
@@ -6830,6 +6873,7 @@ public final class CoopCampaignReplicator
         storyOutcomes.reset();
         nexActions.rearm();
         supportFleets.rearm();
+        colonyGrowth.rearm();
         if (CoopNexCompat.enabled() && isActive()) {
             npcMarketSync.rearm(isHost());
         }

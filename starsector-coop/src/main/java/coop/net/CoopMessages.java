@@ -1501,6 +1501,18 @@ public final class CoopMessages {
     public static final String SUPPORT_FLEET_FIELD = "sfleet";
 
     /**
+     * Fork issue #14: a {@code coop.colony.CoopColonyGrowth} report (growth bonuses either way, colony
+     * sizes host to guest) on the reliable {@code COLONY_MGMT} channel, routed before the colony decoder.
+     */
+    public static Message colonyGrowth(String sessionId, long seq, long sentAtMillis, String report) {
+        return new Message(Type.COLONY_MGMT, requireText(sessionId, "sessionId"), seq, sentAtMillis,
+                "{\"" + COLONY_GROWTH_FIELD + "\":\"" + escapeJson(requireText(report, "report")) + "\"}");
+    }
+
+    /** The {@code COLONY_MGMT} payload field that carries a {@link #colonyGrowth} report. */
+    public static final String COLONY_GROWTH_FIELD = "growth";
+
+    /**
      * Phase 24 milestone 3: the host's canonical colony net for a finished economy month (reliable
      * TCP, host&rarr;guest). <b>Carries no money.</b> Credits are per-player local state and are never
      * transferred: both engines run the same replicated colonies, each pays its own player the full
