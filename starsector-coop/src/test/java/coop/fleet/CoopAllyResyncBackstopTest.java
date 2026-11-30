@@ -6,6 +6,7 @@ import com.fs.starfarer.api.campaign.FleetDataAPI;
 import com.fs.starfarer.api.fleet.FleetMemberAPI;
 import com.fs.starfarer.api.fleet.FleetMemberStatusAPI;
 import com.fs.starfarer.api.fleet.RepairTrackerAPI;
+import coop.combat.CoopAllyBattleOutcome;
 import org.junit.jupiter.api.Test;
 
 import java.lang.reflect.Proxy;
@@ -14,9 +15,11 @@ import java.util.Map;
 import java.util.concurrent.atomic.AtomicReference;
 
 import static coop.testing.ProxyDefaults.defaultValue;
+import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
  * The plan's roster resync backstop (Phase 33). The mirror's roster gate only rebuilds when the
@@ -40,6 +43,78 @@ class CoopAllyResyncBackstopTest {
         assertNotNull(mirror.takeAllyBattleOutcome());
         assertNull(mirror.rosterLatchForTesting(),
                 "the owner has applied the losses by now; the next roster is the truth");
+    }
+
+    @Test
+    void aBattleThatCostTheOwnerShipsHoldsTheOwnersPreLossRoster() {
+        // The owner streams its pre-battle roster until the ALLY_BATTLE_RESULT reaches it. The latch
+        // the outcome drops would rebuild the mirror from one of those snapshots and bring the
+        // destroyed ship back for a round trip.
+        CoopFleetMirror mirror = new CoopFleetMirror();
+        long[] now = {1_000L};
+        mirror.setWallClockForTesting(() -> now[0]);
+        mirror.seatRosterLatchForTesting("pre-battle-hash");
+        AtomicReference<BattleAPI> battle = new AtomicReference<>(battle());
+        List<FleetMemberAPI> members = new java.util.ArrayList<>(List.of(member("m1"), member("m2")));
+        CampaignFleetAPI fleet = fleetIn(battle, members);
+        Map<String, String> senderIds = Map.of("m1", "owner-m1", "m2", "owner-m2");
+
+        mirror.battleTrackerForTesting().poll(fleet, "player-2", senderIds);
+        members.remove(1);
+        battle.set(null);
+        mirror.battleTrackerForTesting().poll(fleet, "player-2", senderIds);
+        CoopAllyBattleOutcome outcome = mirror.takeAllyBattleOutcome();
+
+        assertEquals(List.of("owner-m2"), outcome.destroyedMemberIds());
+        assertTrue(mirror.holdsPreLossRoster("pre-battle-hash"),
+                "the owner has not applied the loss yet");
+        assertFalse(mirror.holdsPreLossRoster("post-loss-hash"), "the owner's new roster applies");
+        assertFalse(mirror.holdsPreLossRoster("pre-battle-hash"), "and the hold is over for good");
+    }
+
+    @Test
+    void thePreLossHoldRunsOutOnASlowLink() {
+        CoopFleetMirror mirror = new CoopFleetMirror();
+        long[] now = {1_000L};
+        mirror.setWallClockForTesting(() -> now[0]);
+        mirror.seatRosterLatchForTesting("pre-battle-hash");
+        AtomicReference<BattleAPI> battle = new AtomicReference<>(battle());
+        List<FleetMemberAPI> members = new java.util.ArrayList<>(List.of(member("m1"), member("m2")));
+        CampaignFleetAPI fleet = fleetIn(battle, members);
+        Map<String, String> senderIds = Map.of("m1", "owner-m1", "m2", "owner-m2");
+        mirror.battleTrackerForTesting().poll(fleet, "player-2", senderIds);
+        members.remove(1);
+        battle.set(null);
+        mirror.battleTrackerForTesting().poll(fleet, "player-2", senderIds);
+        assertNotNull(mirror.takeAllyBattleOutcome());
+
+        now[0] = 1_000L + CoopFleetMirror.PRE_LOSS_ROSTER_HOLD_MILLIS - 1L;
+        assertTrue(mirror.holdsPreLossRoster("pre-battle-hash"));
+        now[0] = 1_000L + CoopFleetMirror.PRE_LOSS_ROSTER_HOLD_MILLIS;
+        assertFalse(mirror.holdsPreLossRoster("pre-battle-hash"));
+    }
+
+    @Test
+    void aBattleWithNoLossesKeepsTheImmediateResync() {
+        CoopFleetMirror mirror = new CoopFleetMirror();
+        mirror.seatRosterLatchForTesting("structural-hash");
+        AtomicReference<BattleAPI> battle = new AtomicReference<>(battle());
+        CampaignFleetAPI fleet = fleetIn(battle);
+        mirror.battleTrackerForTesting().poll(fleet, "player-2", Map.of("m1", "owner-m1"));
+        battle.set(null);
+        mirror.battleTrackerForTesting().poll(fleet, "player-2", Map.of("m1", "owner-m1"));
+        assertNotNull(mirror.takeAllyBattleOutcome());
+
+        assertFalse(mirror.holdsPreLossRoster("structural-hash"),
+                "nothing to bring back, so the backstop rebuild runs at once");
+    }
+
+    @Test
+    void thePreLossPredicateIsPure() {
+        assertTrue(CoopFleetMirror.shouldHoldPreLossRoster("h1", 5_000L, "h1", 4_999L));
+        assertFalse(CoopFleetMirror.shouldHoldPreLossRoster("h1", 5_000L, "h2", 4_999L));
+        assertFalse(CoopFleetMirror.shouldHoldPreLossRoster("h1", 5_000L, "h1", 5_000L));
+        assertFalse(CoopFleetMirror.shouldHoldPreLossRoster(null, 5_000L, "h1", 0L));
     }
 
     @Test
@@ -79,6 +154,10 @@ class CoopAllyResyncBackstopTest {
     }
 
     private static CampaignFleetAPI fleetIn(AtomicReference<BattleAPI> battle) {
+        return fleetIn(battle, new java.util.ArrayList<>(List.of(member("m1"))));
+    }
+
+    private static FleetMemberAPI member(String id) {
         FleetMemberStatusAPI status = (FleetMemberStatusAPI) Proxy.newProxyInstance(
                 FleetMemberStatusAPI.class.getClassLoader(),
                 new Class<?>[] {FleetMemberStatusAPI.class},
@@ -103,7 +182,7 @@ class CoopAllyResyncBackstopTest {
                 FleetMemberAPI.class.getClassLoader(),
                 new Class<?>[] {FleetMemberAPI.class},
                 (proxy, method, args) -> switch (method.getName()) {
-                    case "getId" -> "m1";
+                    case "getId" -> id;
                     case "getStatus" -> status;
                     case "getRepairTracker" -> repair;
                     case "toString" -> "Member";
@@ -111,11 +190,16 @@ class CoopAllyResyncBackstopTest {
                     case "equals" -> proxy == args[0];
                     default -> defaultValue(method.getReturnType());
                 });
+        return member;
+    }
+
+    private static CampaignFleetAPI fleetIn(AtomicReference<BattleAPI> battle,
+                                            List<FleetMemberAPI> members) {
         FleetDataAPI data = (FleetDataAPI) Proxy.newProxyInstance(
                 FleetDataAPI.class.getClassLoader(),
                 new Class<?>[] {FleetDataAPI.class},
                 (proxy, method, args) -> switch (method.getName()) {
-                    case "getMembersListCopy" -> new java.util.ArrayList<>(List.of(member));
+                    case "getMembersListCopy" -> new java.util.ArrayList<>(members);
                     case "toString" -> "FleetData";
                     case "hashCode" -> System.identityHashCode(proxy);
                     case "equals" -> proxy == args[0];
