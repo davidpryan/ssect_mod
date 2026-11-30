@@ -74,6 +74,13 @@ public final class CoopPartnerRequests {
     private final List<Notice> notices = new ArrayList<>();
     private long idBase = Long.MIN_VALUE;
     private int nextId;
+    /** Bumped on every change to what {@link #lines} writes, so the cargo view sends it at once (fork #75). */
+    private int changes;
+
+    /** How many times this side's request and answer lines changed; only its movement means anything. */
+    public int changeCount() {
+        return changes;
+    }
 
     // ---- the asker -------------------------------------------------------------------------------
 
@@ -95,18 +102,26 @@ public final class CoopPartnerRequests {
         float q = CoopPartnerInventory.rounded(stack.quantity());
         CoopGift.Stack asked = new CoopGift.Stack(stack.type(), stack.id(), stack.data(), q > 0f ? q : stack.quantity());
         outgoing.put(id, new Request(id, asked));
+        changes++;
         return id;
     }
 
     /** Takes back one open request; true when it was open. */
     public boolean withdraw(String id) {
-        return outgoing.remove(id) != null;
+        if (outgoing.remove(id) == null) {
+            return false;
+        }
+        changes++;
+        return true;
     }
 
     /** Takes back every open request; returns how many. */
     public int withdrawAll() {
         int n = outgoing.size();
         outgoing.clear();
+        if (n > 0) {
+            changes++;
+        }
         return n;
     }
 
@@ -139,6 +154,7 @@ public final class CoopPartnerRequests {
         while (answered.size() > MAX_ANSWERS) {
             answered.remove(answered.keySet().iterator().next());
         }
+        changes++;
         return true;
     }
 
