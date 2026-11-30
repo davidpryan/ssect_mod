@@ -141,6 +141,21 @@ public final class CoopPartnerWatch implements EveryFrameScript {
         return out;
     }
 
+    /**
+     * Game load (#58): the reading belongs to the game that just ended. {@link #install} resets it
+     * too, but only runs when the new load's pump starts, while the partner arrow and the partner
+     * intel entry are installed on every load and read this. Never throws.
+     */
+    public static void clearForGameLoad() {
+        resetShared();
+    }
+
+    /** Test seam: a reading as a tick would leave it. */
+    static void setReadingForTest(CoopPartnerStatus status, CampaignFleetAPI fleet) {
+        current = status;
+        currentFleet = fleet;
+    }
+
     static void resetShared() {
         current = null;
         currentFleet = null;

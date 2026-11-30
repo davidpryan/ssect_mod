@@ -153,7 +153,48 @@ public final class CoopNexCompat {
         }
         CoopLog.info(CoopNexCompat.class, "Coop guest removed " + removed
                 + " Nexerelin listener registration(s)");
+        int restored = restoreKeptListeners(sector.getPersistentData(), sector.getAllListeners(),
+                sector::addListener);
+        if (restored > 0) {
+            CoopLog.info(CoopNexCompat.class, "Coop guest registered " + restored
+                    + " Nexerelin listener(s) again (agent salaries)");
+        }
         return removed;
+    }
+
+    /**
+     * Guest: registers each listener in {@link CoopNexGuestScripts#KEPT_LISTENERS} that Nexerelin
+     * keeps in persistent data but that is not a campaign event listener any more (an earlier co-op
+     * build removed it, and the removal is in the save). Returns how many it registered. Never throws.
+     */
+    static int restoreKeptListeners(Map<String, Object> persistentData, List<CampaignEventListener> listeners,
+                                    java.util.function.Consumer<CampaignEventListener> add) {
+        if (persistentData == null || add == null) {
+            return 0;
+        }
+        int restored = 0;
+        for (Map.Entry<String, String> kept : CoopNexGuestScripts.KEPT_LISTENERS.entrySet()) {
+            try {
+                Object manager = persistentData.get(kept.getValue());
+                if (!(manager instanceof CampaignEventListener listener)) {
+                    continue;
+                }
+                boolean registered = false;
+                for (CampaignEventListener existing : listeners == null ? List.<CampaignEventListener>of() : listeners) {
+                    if (existing == listener) {
+                        registered = true;
+                        break;
+                    }
+                }
+                if (!registered) {
+                    add.accept(listener);
+                    restored++;
+                }
+            } catch (RuntimeException | LinkageError ex) {
+                CoopLog.warn(CoopNexCompat.class, "Coop could not register " + kept.getKey() + " again", ex);
+            }
+        }
+        return restored;
     }
 
     private static int removeManagedListeners(SectorAPI sector, String fqcn) {

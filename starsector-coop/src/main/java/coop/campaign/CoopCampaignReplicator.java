@@ -64,6 +64,8 @@ import com.fs.starfarer.api.campaign.comm.IntelInfoPlugin;
 import com.fs.starfarer.api.campaign.comm.IntelManagerAPI;
 import coop.colony.CoopAdminShare;
 import coop.colony.CoopBlueprintShare;
+import coop.colony.CoopColonyGrowth;
+import coop.colony.CoopColonyGrowthLive;
 import coop.colony.CoopColonyIncome;
 import coop.colony.CoopConstructionRefunds;
 import coop.colony.CoopDesignShare;
@@ -412,6 +414,28 @@ public final class CoopCampaignReplicator
      */
     static final long COLONY_MGMT_POLL_INTERVAL_MILLIS = 2000L;
     private long lastColonyMgmtPollMillis;
+    /**
+     * Fork issue #14: colony growth (temporary growth bonuses either way, size and population weight
+     * host to guest) on the colony-management cadence. See CoopColonyGrowth.
+     */
+    private final CoopColonyGrowth colonyGrowth = new CoopColonyGrowth(new CoopColonyGrowthLive(),
+            new CoopColonyGrowth.Link() {
+                @Override
+                public boolean canSend() {
+                    return isActive();
+                }
+
+                @Override
+                public boolean isHost() {
+                    return CoopCampaignReplicator.this.isHost();
+                }
+
+                @Override
+                public void send(String encoded) {
+                    CoopCampaignReplicator.this.send(CoopMessages.colonyGrowth(session.sessionId(),
+                            service.nextSeq(), now(), encoded));
+                }
+            });
 
     // Archon track: the shared faction's own state outside the colony screen -- blueprints, saved
     // ship designs, custom production and administrators -- one Archon rule each. Each report rides
@@ -690,6 +714,7 @@ public final class CoopCampaignReplicator
         // re-sends every colony to heal whatever diverged while the channel was down.
         colonyMgmtDiff.reset();
         colonyMgmtPoll.armBaseline();
+        colonyGrowth.rearm();
         lastColonyMgmtPollMillis = 0L;
         resetExpeditionWarningStreams();
         resetBountyStreams();
@@ -767,6 +792,7 @@ public final class CoopCampaignReplicator
         constructionRefunds.reset();
         colonyMgmtDiff.reset();
         colonyMgmtPoll.reset();
+        colonyGrowth.clear();
         lastColonyMgmtPollMillis = 0L;
         colonyMgmtLedger.clear();
         pendingIncomeBanners.clear();
@@ -962,7 +988,9 @@ public final class CoopCampaignReplicator
             return;
         }
         try {
-            String personId = person.getId();
+            // The id both games know this person by: a contact the shared-contacts rule matched by
+            // name keeps the partner's id (#7).
+            String personId = CoopContactPeople.wireId(person);
             if (isHost()) {
                 float resulting = person.getRelToPlayer() != null ? person.getRelToPlayer().getRel() : delta;
                 repTable.put(CoopRepDelta.relationshipKey(CoopRepDelta.TargetType.PERSON, personId), resulting);
@@ -1549,6 +1577,7 @@ public final class CoopCampaignReplicator
                     case XP -> lastXpRaiseMillis = 0L;
                     case STORY_POINTS -> lastStoryPointSyncMillis = 0L;
                     case MARKETS -> {
+                        colonyGrowth.rearm();
                         if (CoopNexCompat.enabled()) {
                             npcMarketSync.rearm(true);
                         }
@@ -4908,6 +4937,11 @@ public final class CoopCampaignReplicator
         } catch (RuntimeException | LinkageError ex) {
             CoopLog.warn(CoopCampaignReplicator.class, "Failed to poll colony management state", ex);
         }
+        try {
+            colonyGrowth.tick();
+        } catch (RuntimeException | LinkageError ex) {
+            CoopLog.warn(CoopCampaignReplicator.class, "Failed to poll colony growth", ex);
+        }
     }
 
     /**
@@ -5107,6 +5141,17 @@ public final class CoopCampaignReplicator
     }
 
     private void handleColonyMgmt(CoopMessages.Message message) {
+        // Fork issue #14: a colony growth report is not a colony edit either; routed first.
+        String growth = CoopMessages.optionalPayloadString(message, CoopMessages.COLONY_GROWTH_FIELD, null);
+        if (growth != null) {
+            replayGuard.begin();
+            try {
+                colonyGrowth.receive(growth);
+            } finally {
+                replayGuard.end();
+            }
+            return;
+        }
         // Archon track: a support fleet record rides this type under its own field, like the
         // Nexerelin record below; it is not a colony edit, so it is routed first.
         String supportFleet = CoopMessages.optionalPayloadString(message, CoopMessages.SUPPORT_FLEET_FIELD, null);
@@ -6922,9 +6967,11 @@ public final class CoopCampaignReplicator
         stateTracker.reset();
         storageUnlockSync.reset();
         commissionSync.reset();
-        storyOutcomes.reset();
+        // #62: rearm, not reset: the partner's parked story values outlive a resume.
+        storyOutcomes.rearm();
         nexActions.rearm();
         supportFleets.rearm();
+        colonyGrowth.rearm();
         if (CoopNexCompat.enabled() && isActive()) {
             npcMarketSync.rearm(isHost());
         }
@@ -7002,6 +7049,11 @@ public final class CoopCampaignReplicator
      * and the host's answers go past the ledger, live changes through it.
      */
     private void tickStoryOutcomes() {
+        // #20: a reconnect grace keeps the replicator active; a poll now would report a change into
+        // a dead link and mark it sent. Not polling leaves it for the first poll after the resume.
+        if (!service.isConnected()) {
+            return;
+        }
         try {
             for (CoopStoryOutcomeSync.Send send : storyOutcomes.poll(now(), isHost())) {
                 CoopStoryOutcomes.Change change = send.change();
@@ -7187,9 +7239,7 @@ public final class CoopCampaignReplicator
             SectorAPI sector = Global.getSector();
             CampaignFleetAPI player = sector == null ? null : sector.getPlayerFleet();
             LocationAPI location = player == null ? null : player.getContainingLocation();
-            if (location == null || location.isHyperspace()) {
-                // Nothing to watch in hyperspace; drop the baseline so re-entering a system re-seeds
-                // it rather than reporting the whole previous system as "salvaged".
+            if (location == null) {
                 trackedSalvageables.clear();
                 watchedLocationId = null;
                 return;
@@ -7198,7 +7248,12 @@ public final class CoopCampaignReplicator
             Set<String> current = salvageScanScratch;
             current.clear();
             constructionScratch.clear();
-            for (SectorEntityToken entity : location.getAllEntities()) {
+            if (location.isHyperspace()) {
+                // #15: hyperspace watches only the cargo pods this mod replicated (see
+                // hyperspaceConsumeKey). Pods dropped there are SPAWNed to the partner, and without
+                // this their pickup or decay never reached the other game.
+                collectHyperspaceConsumeKeys(location, current);
+            } else for (SectorEntityToken entity : location.getAllEntities()) {
                 // One getMemoryWithoutUpdate() per entity, not two — the call allocates a Memory for
                 // entities that lack one, so the old track-then-key pair did that twice over the whole
                 // location every frame.
@@ -7846,6 +7901,42 @@ public final class CoopCampaignReplicator
             }
         }
         return CoopEntityIds.keyOf(entity);
+    }
+
+    /**
+     * #15: the consume keys of the cargo pods this mod replicated into hyperspace.
+     *
+     * <p>Only coop-tagged pods, keyed by their coop id. Two things rule out the system walk here:
+     * hyperspace holds a large share of the sector's entities, and reading each one's memory
+     * allocates a saved Memory for those without one; and anything else there keys on a runtime
+     * engine id, which names something different (or nothing) on the partner's game. The floating
+     * wrecks have their own host-owned sync ({@code CoopWreckWorld}), which leaves pods out.
+     */
+    private void collectHyperspaceConsumeKeys(LocationAPI hyperspace, Set<String> out) {
+        List<CustomCampaignEntityAPI> customs = hyperspace.getCustomEntities();
+        if (customs == null) {
+            return;
+        }
+        for (CustomCampaignEntityAPI entity : customs) {
+            String key = hyperspaceConsumeKey(entity);
+            if (key != null) {
+                out.add(key);
+            }
+        }
+    }
+
+    /** The coop id of a replicated cargo pod in hyperspace, or null for anything else. */
+    static String hyperspaceConsumeKey(SectorEntityToken entity) {
+        if (entity == null || entity instanceof CampaignFleetAPI
+                || !Entities.CARGO_PODS.equals(entity.getCustomEntityType())) {
+            return null;
+        }
+        MemoryAPI memory = entity.getMemoryWithoutUpdate();
+        Object coopId = memory == null ? null : memory.get(CoopWorldEntitySpawn.COOP_ENTITY_TAG);
+        if (coopId == null || String.valueOf(coopId).isBlank()) {
+            return null;
+        }
+        return String.valueOf(coopId);
     }
 
     /** Pure decision function (unit-tested) behind {@link #consumeKeyIfTracked}. */
@@ -9203,12 +9294,9 @@ public final class CoopCampaignReplicator
         return sector == null ? null : sector.getPlayerFaction();
     }
 
+    /** The person a {@code REP_DELTA} names: important people, then contacts on markets (#7). */
     private PersonAPI findPerson(String personId) {
-        SectorAPI sector = Global.getSector();
-        if (sector == null || sector.getImportantPeople() == null) {
-            return null;
-        }
-        return sector.getImportantPeople().getPerson(personId);
+        return CoopContactPeople.find(Global.getSector(), personId);
     }
 
     private void send(CoopMessages.Message message) {
@@ -10182,8 +10270,8 @@ public final class CoopCampaignReplicator
 
         @Override
         public long credits() {
-            // Read directly rather than through LiveEngine.credits(), whose -1 for "no fleet" would
-            // be indistinguishable from a real debt of one credit.
+            // Read directly rather than through LiveEngine.credits(): this keeps the float's floor and
+            // this class's own NO_WALLET sentinel.
             try {
                 SectorAPI sector = Global.getSector();
                 com.fs.starfarer.api.campaign.CampaignFleetAPI fleet =

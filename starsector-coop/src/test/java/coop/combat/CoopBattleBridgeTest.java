@@ -932,6 +932,73 @@ class CoopBattleBridgeTest {
         assertFalse(memoryOf(dweller).contains(CoopMirrorTags.NPC_MIRROR_TAG));
     }
 
+    @Test
+    void aSecondBattleInTheSameEncounterDialogDoesNotDropTheFirstBattlesResult() {
+        // Fork issue #22: vanilla's encounter dialog can run a second combat (pursue, continue the
+        // fight) before it closes. The first battle's result is parked behind that dialog; ending the
+        // second battle used to overwrite it, so a fleet that was only in the first battle (here
+        // npc-7, wiped out) was never reported and the host kept it alive.
+        Fixture fixture = Fixture.guest();
+        Engine world = new Engine("npc-7", List.of());
+        List<CoopBattleResult> results = new ArrayList<>();
+        fixture.bridge.setBattleResultSink(results::add);
+
+        fixture.bridge.handle(engageGuest("npc-7", "Pirate Raiders"));
+        fixture.bridge.tickCampaign(world.sector, true, 1000L);
+        world.dialogOpen = true;
+        fixture.bridge.onCombatFrame(fixture.engine(List.of()), 2000L);
+        // Back from combat 1 with the encounter dialog still open: the result is parked.
+        fixture.bridge.tickCampaign(world.sector, true, 3000L);
+        assertTrue(results.isEmpty());
+
+        // Combat 2 from the same dialog, against a fleet battle 1 did not name.
+        Object second = fleet("Pirate Wolfpack", "npc-9");
+        SettingsAPI previousSettings = Global.getSettings();
+        BattleCreationContext context;
+        try {
+            Global.setSettings(ApiProxies.whiteSettings());
+            context = new BattleCreationContext((CampaignFleetAPI) world.playerFleet,
+                    FleetGoal.ATTACK, (CampaignFleetAPI) second, FleetGoal.ATTACK);
+        } finally {
+            Global.setSettings(previousSettings);
+        }
+        fixture.bridge.onCombatFrame(combatEngine(List.of(), false, context), 4000L);
+        fixture.bridge.tickCampaign(world.sector, true, 5000L);
+        world.dialogOpen = false;
+        fixture.bridge.tickCampaign(world.sector, true, 6000L);
+
+        assertEquals(2, countOf(fixture.service.sent, CoopMessages.Type.BATTLE_END));
+        assertEquals(2, results.size(), "each battle gets its own result");
+        assertEquals(List.of("npc-7"), results.get(0).destroyedFleetIds(),
+                "the first battle's kill is still reported");
+        assertEquals(List.of("npc-9"), results.get(1).destroyedFleetIds());
+        assertFalse(results.get(0).battleId().equals(results.get(1).battleId()));
+    }
+
+    @Test
+    void aFleetInBothBattlesOfOneEncounterIsReportedOnceInTheLaterResult() {
+        Fixture fixture = Fixture.guest();
+        Engine world = new Engine("npc-7", List.of());
+        List<CoopBattleResult> results = new ArrayList<>();
+        fixture.bridge.setBattleResultSink(results::add);
+
+        fixture.bridge.handle(engageGuest("npc-7", "Pirate Raiders"));
+        fixture.bridge.tickCampaign(world.sector, true, 1000L);
+        world.dialogOpen = true;
+        fixture.bridge.onCombatFrame(fixture.engine(List.of()), 2000L);
+        fixture.bridge.tickCampaign(world.sector, true, 3000L);
+        // Pursuit: the handoff fleet again.
+        fixture.bridge.onCombatFrame(fixture.engine(List.of()), 4000L);
+        fixture.bridge.tickCampaign(world.sector, true, 5000L);
+        world.dialogOpen = false;
+        fixture.bridge.tickCampaign(world.sector, true, 6000L);
+
+        assertEquals(2, results.size());
+        assertEquals(List.of(), results.get(0).destroyedFleetIds(),
+                "the world is read once both battles are over, so the fleet goes in the last result only");
+        assertEquals(List.of("npc-7"), results.get(1).destroyedFleetIds());
+    }
+
     // ---- helpers -----------------------------------------------------------------------------------
 
     private static CoopMessages.Message engageGuest(String coopFleetId, String fleetName) {
