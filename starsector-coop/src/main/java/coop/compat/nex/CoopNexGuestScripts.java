@@ -56,8 +56,9 @@ public final class CoopNexGuestScripts {
             Map.entry("exerelin.campaign.DiplomacyManager", EVERYTHING),
             // Alliance formation and votes.
             Map.entry("exerelin.campaign.AllianceManager", EVERYTHING),
-            // NPC agent actions: destabilise, sabotage, relation changes.
-            Map.entry("exerelin.campaign.CovertOpsManager", EVERYTHING),
+            // NPC agent actions: destabilise, sabotage, relation changes (its frame script). Its
+            // event listener stays: its economy tick charges the guest's own agents' salaries.
+            Map.entry("exerelin.campaign.CovertOpsManager", SCRIPT_ONLY),
             // NPC colony expeditions (new markets) from the script, NPC market growth and construction
             // from the economy tick. Its CampaignEventListener half stays: it handles the guest's own
             // market screens (open, close, transactions).
@@ -73,6 +74,15 @@ public final class CoopNexGuestScripts {
             Map.entry("exerelin.campaign.diplomacy.VassalManager", new Removal(false, true, false)),
             // The strategic AI: one per faction, deciding invasions, diplomacy and economy.
             Map.entry("exerelin.campaign.ai.StrategicAI", SCRIPT_ONLY));
+
+    /**
+     * Event listeners the guest keeps, by class name, to the persistent-data key Nexerelin stores the
+     * instance under. Each was removed by an earlier co-op build; a perma-registered listener stays
+     * removed in the guest's save, so {@code CoopNexCompat.restoreKeptListeners} registers it again.
+     * {@code CovertOpsManager.MANAGER_MAP_KEY} in Nexerelin 0.12.3.
+     */
+    public static final Map<String, String> KEPT_LISTENERS = Map.of(
+            "exerelin.campaign.CovertOpsManager", "exerelin_covertWarfareManager");
 
     /**
      * The name that makes this class one the guest removes, walking from the class itself up through

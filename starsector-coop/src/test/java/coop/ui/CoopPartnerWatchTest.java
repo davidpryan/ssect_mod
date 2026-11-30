@@ -11,6 +11,7 @@ import java.util.Map;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -85,6 +86,20 @@ class CoopPartnerWatchTest {
         assertFalse(json.getBoolean("live"));
         assertTrue(json.getBoolean("line"));
         assertEquals(0, json.getInt("logSize"));
+    }
+
+    /** #58: the arrow and the intel entry read this on every load, pump or not. */
+    @Test
+    void aGameLoadDropsThePreviousGamesReading() {
+        CoopPartnerStatus status = new CoopPartnerStatus("Alice", true, "corvus", "Corvus", false, true,
+                3_100f, 45f, CoopPartnerStatus.Activity.NONE, "", "", 14, 182);
+        CoopPartnerWatch.setReadingForTest(status, null);
+        assertNotNull(CoopPartnerWatch.current());
+
+        CoopPartnerWatch.clearForGameLoad();
+
+        assertNull(CoopPartnerWatch.current());
+        assertNull(CoopPartnerWatch.currentFleet());
     }
 
     @Test
