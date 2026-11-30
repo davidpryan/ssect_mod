@@ -7343,6 +7343,114 @@ class CoopNetPumpTest {
         }
     }
 
+    // ---- Fork issue #10: the guest waits while the host stalls ------------------------------------
+
+    @Test
+    void aHostStallNoticeHoldsTheGuestClockUntilASnapshotSentAfterIt() {
+        RecordingNetService service = new RecordingNetService(CoopConnectionRole.GUEST);
+        RecordingSector sector = new RecordingSector(false);
+        Global.setSector(sector.proxy());
+        AtomicLong now = new AtomicLong(1_000L);
+        CoopNetPump pump = activeGuestPump(service, now::get);
+
+        service.inbound.add(CoopMessages.timeSnapshot("session-a", 7L,
+                false, false, 222333444L, 17L, 900L, ""));
+        pump.advance(0f);
+        assertFalse(sector.paused);
+        assertNull(pump.hudState(false).pauseHolder());
+
+        // The host starts a save: its clock stops, and its last snapshot still says "running".
+        service.inbound.add(CoopMessages.stallNotice("session-a", 8L, 1_000L,
+                coop.net.CoopStallNotice.REASON_LOCAL_SAVE, 15_000L));
+        pump.advance(0f);
+        assertTrue(sector.paused, "the guest must not run on ahead of a host that is saving");
+        assertEquals("host saving", pump.hudState(true).pauseHolder());
+
+        // A snapshot taken before the notice (still in a queue) is not the end of the stall.
+        service.inbound.add(CoopMessages.timeSnapshot("session-a", 9L,
+                false, false, 222333444L, 17L, 950L, ""));
+        now.set(2_000L);
+        pump.advance(0f);
+        assertTrue(sector.paused);
+
+        // The first snapshot after the save gives the clock back to the host's.
+        service.inbound.add(CoopMessages.timeSnapshot("session-a", 10L,
+                false, false, 222333444L, 17L, 9_000L, ""));
+        now.set(9_100L);
+        pump.advance(0f);
+        assertFalse(sector.paused);
+        assertNull(pump.hudState(false).pauseHolder());
+    }
+
+    @Test
+    void theGuestNamesTheHostsSimulatorBattleAsTheReasonForThePause() {
+        RecordingNetService service = new RecordingNetService(CoopConnectionRole.GUEST);
+        RecordingSector sector = new RecordingSector(false);
+        Global.setSector(sector.proxy());
+        CoopNetPump pump = activeGuestPump(service, () -> 1_000L);
+        service.inbound.add(CoopMessages.timeSnapshot("session-a", 7L,
+                false, false, 222333444L, 17L, 900L, ""));
+        service.inbound.add(CoopMessages.stallNotice("session-a", 8L, 1_000L,
+                coop.net.CoopStallNotice.REASON_SIMULATOR, 5_000L));
+        pump.advance(0f);
+
+        assertTrue(sector.paused);
+        assertEquals("host's Simulator battle", pump.hudState(true).pauseHolder());
+    }
+
+    @Test
+    void theHostStallHoldNeverForcesPauseUnderTheGuestsOwnDialog() {
+        RecordingNetService service = new RecordingNetService(CoopConnectionRole.GUEST);
+        RecordingCampaignUi ui = new RecordingCampaignUi(new RecordingEntity("market-1", "Jangala"));
+        RecordingSector sector = new RecordingSector(false, ui);
+        Global.setSector(sector.proxy());
+        CoopNetPump pump = activeGuestPump(service, () -> 1_000L);
+        service.inbound.add(CoopMessages.timeSnapshot("session-a", 7L,
+                false, false, 222333444L, 17L, 900L, ""));
+        service.inbound.add(CoopMessages.stallNotice("session-a", 8L, 1_000L,
+                coop.net.CoopStallNotice.REASON_LOCAL_SAVE, 15_000L));
+        pump.advance(0f);
+
+        assertFalse(sector.paused, "vanilla owns the clock under a dialog");
+
+        ui.target = null;
+        pump.advance(0f);
+        assertTrue(sector.paused, "the hold applies once the dialog closes, if the host is still stalled");
+    }
+
+    @Test
+    void theHostStallHoldLetsGoWhenNothingArrivesForAMinute() {
+        RecordingNetService service = new RecordingNetService(CoopConnectionRole.GUEST);
+        RecordingSector sector = new RecordingSector(false);
+        Global.setSector(sector.proxy());
+        AtomicLong now = new AtomicLong(1_000L);
+        CoopNetPump pump = activeGuestPump(service, now::get);
+        service.inbound.add(CoopMessages.timeSnapshot("session-a", 7L,
+                false, false, 222333444L, 17L, 900L, ""));
+        service.inbound.add(CoopMessages.stallNotice("session-a", 8L, 1_000L,
+                coop.net.CoopStallNotice.REASON_LOCAL_SAVE, 15_000L));
+        pump.advance(0f);
+        assertTrue(sector.paused);
+
+        now.set(1_000L + coop.time.CoopHostStallHold.GIVE_UP_MILLIS);
+        pump.advance(0f);
+        assertFalse(sector.paused, "a hold that outlived its reason is a pause nobody can explain");
+    }
+
+    @Test
+    void aGuestStallNoticeNeverPausesTheHost() {
+        RecordingNetService service = new RecordingNetService(CoopConnectionRole.HOST);
+        RecordingSector sector = new RecordingSector(false);
+        Global.setSector(sector.proxy());
+        CoopNetPump pump = livePump(service, activeHostSession(), new AtomicLong(1000L)::get);
+        advancePastTheHeadlessLobbyValve(pump);
+        service.inbound.add(CoopMessages.stallNotice("session-a", 8L, 1_000L,
+                coop.net.CoopStallNotice.REASON_LOCAL_SAVE, 15_000L));
+        pump.advance(0f);
+
+        assertFalse(sector.paused, "the guest falling behind is the reconciler's to catch up");
+    }
+
     @Test
     void b7_thePeerDroppedBadgeIsClearedWhenTheGraceWindowCloses() {
         RecordingNetService service = new RecordingNetService(CoopConnectionRole.HOST);
