@@ -113,11 +113,31 @@ class CoopOptionsPageTest {
         // Credit red-team P2-4: this used to leave Send enabled on the reasoning that the real cover
         // check is in send(). It is - and it answers "not enough credits, 0 available" on a page that
         // shows no balance at all, so the button always failed with a line contradicting the page.
-        CoopOptionsPage.CreditRow row = CoopOptionsPage.creditRow(true, -1L);
+        CoopOptionsPage.CreditRow row =
+                CoopOptionsPage.creditRow(true, coop.campaign.CoopCreditTransfer.NO_WALLET);
 
         assertFalse(row.sendEnabled());
         assertEquals("", row.walletText(), "no wallet line rather than a fake zero");
         assertEquals("Your wallet could not be read; credits cannot be sent right now.", row.note());
+    }
+
+    @Test
+    void aWalletInDebtShowsTheDebtRatherThanCallingTheWalletUnreadable() {
+        // A month end can leave the wallet negative. That used to share the "< 0" test with an
+        // unreadable wallet, so a player in debt was told the wallet could not be read.
+        CoopOptionsPage.CreditRow debt = CoopOptionsPage.creditRow(true, -1_500L);
+
+        assertFalse(debt.sendEnabled(), "nothing to send");
+        assertEquals("-1,500", debt.walletText());
+        assertEquals("Your wallet is in debt; there are no credits to send.", debt.note());
+
+        CoopOptionsPage.CreditRow empty = CoopOptionsPage.creditRow(true, 0L);
+        assertFalse(empty.sendEnabled());
+        assertEquals("0", empty.walletText());
+        assertEquals("Your wallet is empty; there are no credits to send.", empty.note());
+
+        assertEquals("You have no credits to send.", CoopOptionsPage.parseAmount("500", -1_500L).refusal(),
+                "a debt is a balance, so the cover check still runs");
     }
 
     // ---- the typed amount -------------------------------------------------------------------------
@@ -166,7 +186,7 @@ class CoopOptionsPageTest {
         assertTrue(overBalance.contains("only 100,000 credits"), overBalance);
 
         assertTrue(CoopOptionsPage.parseAmount("100,000", 100_000L).ok(), "the whole wallet is fine");
-        assertTrue(CoopOptionsPage.parseAmount("100,001", -1L).ok(),
+        assertTrue(CoopOptionsPage.parseAmount("100,001", coop.campaign.CoopCreditTransfer.NO_WALLET).ok(),
                 "an unreadable wallet cannot cover-check; send() still will");
     }
 

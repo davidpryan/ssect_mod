@@ -364,6 +364,8 @@ public class CoopNetPump implements EveryFrameScript {
             new CoopStreamCadence(FLEET_SNAPSHOT_INTERVAL_MILLIS);
     private long nextGuestSnapshotAtMillis;
     private CoopTimeLock.TimeSnapshot latestTimeSnapshot;
+    /** Fork issue #10: guest only; the host announced a stall and its clock is not advancing. */
+    private final coop.time.CoopHostStallHold hostStallHold = new coop.time.CoopHostStallHold();
     private final CoopSaveCheckpoint saveCheckpoint = new CoopSaveCheckpoint();
     /** #115: the host's timed co-op safety save; each one is paired through {@link #saveCheckpoint}. */
     private final coop.save.CoopSafetySave safetySave = new coop.save.CoopSafetySave();
@@ -3639,7 +3641,12 @@ public class CoopNetPump implements EveryFrameScript {
                 // so it would otherwise attribute its own press to the host. The host ships the
                 // holder in the 5 Hz TIME_SNAPSHOT; the pre-field fallback is "it came from the host".
                 String fromHost = latestTimeSnapshot == null ? "" : latestTimeSnapshot.pausedBy();
-                if (fromHost != null && !fromHost.isEmpty()) {
+                if (hostStallHold.holding(clockMillis.getAsLong())) {
+                    // Fork issue #10: no snapshot names this one; the host's stall notice does.
+                    rawHolder = CoopStallNotice.REASON_SIMULATOR.equals(hostStallHold.reason())
+                            ? CoopHudState.HOLDER_HOST_SIMULATOR
+                            : CoopHudState.HOLDER_HOST_SAVING;
+                } else if (fromHost != null && !fromHost.isEmpty()) {
                     rawHolder = fromHost;
                 } else if (pauseCoordinator.observedPaused()) {
                     rawHolder = CoopHudState.HOLDER_HOST;
@@ -4748,6 +4755,7 @@ public class CoopNetPump implements EveryFrameScript {
     private void endSessionAfterDrop() {
         lastPeerStallReason = "";
         lastPeerStallAtMillis = 0L;
+        hostStallHold.reset();
         boolean changed = sessionState.onChannelDisconnected();
         latestTimeSnapshot = null;
         // Credit red-team P1-1: past this edge peerProvenForOutbound() goes true again and
@@ -5353,6 +5361,7 @@ public class CoopNetPump implements EveryFrameScript {
                 stormAuthority.rearmFullBroadcast();
                 latestTimeSnapshot = null;
                 lastReconciledTimeSnapshot = null;
+                hostStallHold.reset();
             }
             CoopLog.info(CoopNetPump.class, "Coop session " + sessionId + " resumed after a link drop as "
                     + service.role() + "; forcing a full rebroadcast");
@@ -7174,6 +7183,9 @@ public class CoopNetPump implements EveryFrameScript {
             return;
         }
         latestTimeSnapshot = CoopTimeLock.fromMessage(message);
+        if (hostStallHold.onHostTimeSnapshot(latestTimeSnapshot.sentAtMillis())) {
+            CoopLog.info(CoopNetPump.class, "Coop host stall over; the guest clock follows the host again");
+        }
     }
 
     /**
@@ -7705,6 +7717,22 @@ public class CoopNetPump implements EveryFrameScript {
             return;
         }
 
+        // Fork issue #10: the host said it is about to stop advancing (a save, a Simulator battle)
+        // and no snapshot has come since. Its last one says "running", and following it would run
+        // this clock ahead of a frozen host, which the reconciler can only slow, never rewind.
+        if (hostStallHold.holding(clockMillis.getAsLong())) {
+            try {
+                SectorAPI sector = Global.getSector();
+                if (sector != null && !sector.isPaused()) {
+                    sector.setPaused(true);
+                }
+                pauseCoordinator.setObservedPaused(true);
+            } catch (RuntimeException | LinkageError ex) {
+                CoopLog.warn(CoopNetPump.class, "Failed to hold the guest clock for a host stall", ex);
+            }
+            return;
+        }
+
         // Phase 7c: read the LOCAL pause state before applying the snapshot. The reconciler's
         // pause-agreement gate discards samples taken across a pause mirror edge (the two clocks are
         // legitimately running at different rates for those frames), and timeLock.apply() below is
@@ -7741,6 +7769,10 @@ public class CoopNetPump implements EveryFrameScript {
         if (active != clockReconcilerArmed) {
             clockReconcilerArmed = active;
             clockReconciler.clearSamples();
+            if (!active) {
+                // Fork issue #10: a stall announced in this session holds nothing in the next one.
+                hostStallHold.reset();
+            }
             clockReconcilerDialogWasOpen = false;
         }
         if (!active || service.role() != CoopConnectionRole.GUEST) {
@@ -8226,6 +8258,10 @@ public class CoopNetPump implements EveryFrameScript {
         lastSaveCheckpointAtMillis = now;
         lastPeerStallAtMillis = now;
         lastPeerStallReason = reason;
+        if (service.role() == CoopConnectionRole.GUEST) {
+            // Fork issue #10: the host's clock stops while it stalls; this one waits with it.
+            hostStallHold.onHostStallNotice(reason, message.sentAtMillis(), now);
+        }
         if (repeated) {
             return;
         }
@@ -8484,6 +8520,12 @@ public class CoopNetPump implements EveryFrameScript {
             long snapshotClock = payload.requiredLong("snapshotClock");
             CoopGuestSnapshot snapshot = CoopGuestSnapshot.decodeBody(payload.requiredString("body"));
             if (!guestRestore.receive(offerId, snapshot)) {
+                if (offerId.trim().equals(guestRestore.lastAnswerOfferId())) {
+                    // Answered in an earlier session and the host never heard it: say it again now.
+                    CoopLog.info(CoopNetPump.class, "Coop restore offer " + offerId + " was answered in"
+                            + " an earlier session; repeating that answer instead of asking again");
+                    nextGuestSnapshotAtMillis = 0L;
+                }
                 return;
             }
             long savedAt = guestSaveTimeSupplier.getAsLong();
