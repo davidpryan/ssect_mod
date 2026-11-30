@@ -120,8 +120,13 @@ and is now corrected.
   the host's game; the guest gets the result in its feed and sees the fleet on its map.
 - **Play the campaign only together.** A host that plays alone moves markets the guest's save lacks,
   and the next reconnect is refused.
-- **Nexerelin settings must match.** The handshake checks the version, not `exerelin_config.json` or
-  LunaLib values. New-game settings are now compared at connect (section 8), config files are not.
+- **Nexerelin settings must match.** New-game settings are compared at connect (section 8). The
+  `exerelin_config.json` and LunaLib values that touch something shared (prices, agent and fleet
+  request costs, insurance, ransoms, loot, hard-mode colony rates, the stabilization package, ground
+  battle rules) are part of the content fingerprint as `nexconfig` (issue #83); a mismatch refuses
+  the connect and each log lists the values on its `Coop Nexerelin config:` line. Values only the
+  host's sims use (invasions, diplomacy, alliances, respawns) and per-player UI choices are not
+  compared.
 - A rebellion created on the guest by its own capture runs until the next session; anything it does
   to ownership is undone by the host.
 
@@ -203,9 +208,9 @@ are on the branch after #42; compiled and unit-tested against the RC9 game jars,
 | Commission bounties and salary | Host's commission only; pays for the partner's kills | works |
 | Conquest missions | Each player gets their own; a guest's for a faction other than the commission's cannot complete, because the host refuses that capture | limitation |
 | Milestones | Per player; the host no longer counts the guest's battles (fix 6), but each player can still earn the same milestone once | small limitation, story points for a milestone can be paid twice over a campaign |
-| Stipend | Nexerelin pays it on each game; with the shared wallet it is paid twice | small limitation |
+| Stipend | Nexerelin pays it on each game; with the shared wallet the guest gives its own back at the month's end, so it lands once (issue #83) | works |
 | Colony manager | Its tick is removed on the guest; storage rebate and hard mode income multiplier for new colonies are host only | minor |
-| Nexerelin config files and LunaLib values | Not compared | must match by hand |
+| Nexerelin config files and LunaLib values | The values that touch something shared are compared at connect (`nexconfig` in the content fingerprint, issue #83) | works; host-only and per-player values are not compared |
 
 ### Every action for both players
 

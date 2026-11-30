@@ -42,6 +42,20 @@ class CoopContentFingerprintTest {
     }
 
     @Test
+    void nexerelinConfigIsItsOwnCategoryAndOnlyWhenPresent() {
+        String base = CoopContentFingerprint.compute(content(List.of("a"), List.of("w")));
+        assertEquals(base, CoopContentFingerprint.withNexConfig(base, List.of()));
+        String host = CoopContentFingerprint.withNexConfig(base, List.of("maxAgents=2", "baseTariffMult=0.6"));
+        String guest = CoopContentFingerprint.withNexConfig(base, List.of("maxAgents=3", "baseTariffMult=0.6"));
+        assertTrue(CoopContentFingerprint.diff(host, host).isEmpty());
+        List<String> lines = CoopContentFingerprint.diff(host, guest);
+        assertEquals(1, lines.size());
+        assertTrue(lines.get(0).startsWith("content " + CoopContentFingerprint.NEX_CONFIG_CATEGORY + ":"),
+                lines.get(0));
+        assertTrue(lines.get(0).contains("LunaLib"), lines.get(0));
+    }
+
+    @Test
     void anOlderPeerIsOneLine() {
         String fp = CoopContentFingerprint.compute(content(List.of("a"), List.of()));
         assertEquals(1, CoopContentFingerprint.diff(fp, CoopContentFingerprint.NOT_REPORTED).size());
