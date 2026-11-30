@@ -124,6 +124,81 @@ class CoopFleetTalkTest {
         assertTrue(sent.isEmpty());
     }
 
+    // ---- Fork #113: talking a fleet into leaving the guest alone ---------------------------------
+
+    @Test
+    void payingTheTitheIsReportedSoTheHostsFleetStopsToo() {
+        // LPTithePay: MakeOtherFleetNonHostile tithe true 30 on the guest's mirror.
+        CoopFleetTalk talk = new CoopFleetTalk();
+        FakeMirror mirror = new FakeMirror("pather_1");
+        List<String> sent = new ArrayList<>();
+        talk.reconcileGuest(Map.of(), List.of(mirror), EVENT, outbox(sent));
+        assertTrue(sent.isEmpty());
+
+        mirror.nonHostile.put("tithe", 30f);
+        talk.reconcileGuest(Map.of(), List.of(mirror), EVENT, outbox(sent));
+        mirror.nonHostile.put("tithe", 29.6f); // the expiry counting down is not news
+        talk.reconcileGuest(Map.of(), List.of(mirror), EVENT, outbox(sent));
+
+        assertEquals(List.of("pather_1:nh+|tithe|30.00|1"), sent);
+    }
+
+    @Test
+    void aReasonTakenOffOrPaidAgainIsReportedEachTime() {
+        CoopFleetTalk talk = new CoopFleetTalk();
+        FakeMirror mirror = new FakeMirror("pirate_1");
+        List<String> sent = new ArrayList<>();
+        mirror.nonHostile.put("pirateCargo", 30f);
+        talk.reconcileGuest(Map.of(), List.of(mirror), EVENT, outbox(sent));
+        mirror.nonHostile.remove("pirateCargo");
+        talk.reconcileGuest(Map.of(), List.of(mirror), EVENT, outbox(sent));
+        mirror.nonHostile.put("pirateCargo", 30f);
+        talk.reconcileGuest(Map.of(), List.of(mirror), EVENT, outbox(sent));
+
+        assertEquals(List.of("pirate_1:nh+|pirateCargo|30.00|1", "pirate_1:nh-|pirateCargo",
+                "pirate_1:nh+|pirateCargo|30.00|3"), sent);
+    }
+
+    @Test
+    void theDiffSetsExtendsAndClearsByReason() {
+        List<CoopFleetTalk.NonHostile> changes = CoopFleetTalk.nonHostileChanges(
+                Map.of("a", 10f, "b", 5f, "c", -1f), Map.of("a", 9.9f, "b", 20f, "d", -1f));
+        assertEquals(List.of(new CoopFleetTalk.NonHostile(true, "b", 20f),
+                new CoopFleetTalk.NonHostile(true, "d", -1f),
+                new CoopFleetTalk.NonHostile(false, "c", -1f)), changes);
+        assertEquals(List.of(new CoopFleetTalk.NonHostile(true, "a", -1f)),
+                CoopFleetTalk.nonHostileChanges(Map.of("a", 3f), Map.of("a", -1f)),
+                "a reason made permanent is news");
+        assertTrue(CoopFleetTalk.nonHostileChanges(Map.of("a|x", 1f), Map.of()).isEmpty(),
+                "a reason the wire cannot carry is never sent");
+    }
+
+    @Test
+    void theHostAppliesTheReasonAndAnOlderOutcomeStillWorks() {
+        FakeHostFleet fleet = new FakeHostFleet();
+        assertEquals("nh+", CoopFleetTalk.applyOutcome(fleet, "nh+|tithe|30.00|4"));
+        assertEquals("nh-", CoopFleetTalk.applyOutcome(fleet, "nh-|tithe"));
+        assertEquals("nh+", CoopFleetTalk.applyOutcome(fleet, "nh+|fwt|-1"));
+        assertEquals(List.of("nonHostile tithe true 30.0", "nonHostile tithe false -1.0",
+                "nonHostile fwt true -1.0"), fleet.calls);
+        assertEquals("unknown", CoopFleetTalk.applyOutcome(fleet, "nh+|tithe|soon"));
+        assertEquals("unknown", CoopFleetTalk.applyOutcome(fleet, "nh+||5"));
+        assertEquals("none", CoopFleetTalk.applyOutcome(new FakeHostFleet(), "undistress"));
+    }
+
+    @Test
+    void aGoneMirrorForgetsItsReasons() {
+        CoopFleetTalk talk = new CoopFleetTalk();
+        FakeMirror mirror = new FakeMirror("pather_1");
+        List<String> sent = new ArrayList<>();
+        mirror.nonHostile.put("tithe", 30f);
+        talk.reconcileGuest(Map.of(), List.of(mirror), EVENT, outbox(sent));
+        talk.reconcileGuest(Map.of(), List.of(), EVENT, outbox(sent));
+        talk.reconcileGuest(Map.of(), List.of(mirror), EVENT, outbox(sent));
+
+        assertEquals(2, sent.size(), "a mirror made again reports what it carries afresh");
+    }
+
     // ---- Guest: its own dialogs ----------------------------------------------------------------
 
     @Test
@@ -239,6 +314,12 @@ class CoopFleetTalkTest {
     private static final class FakeMirror implements CoopFleetTalk.MirrorMemory {
         final String id;
         final Map<String, Object> memory = new HashMap<>();
+        final Map<String, Float> nonHostile = new LinkedHashMap<>();
+
+        @Override
+        public Map<String, Float> nonHostileReasons() {
+            return nonHostile;
+        }
 
         FakeMirror(String id) {
             this.id = id;
@@ -268,6 +349,11 @@ class CoopFleetTalkTest {
     private static final class FakeHostFleet implements CoopFleetTalk.HostFleet {
         final Map<String, Object> memory = new HashMap<>();
         final List<String> calls = new ArrayList<>();
+
+        @Override
+        public void setNonHostile(String reason, boolean value, float days) {
+            calls.add("nonHostile " + reason + " " + value + " " + days);
+        }
 
         FakeHostFleet(String... keys) {
             for (String key : keys) {

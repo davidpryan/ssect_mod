@@ -1928,3 +1928,13 @@ game jars; **not run in a game**.
 | --- | --- | --- |
 | B4-50-1 | Guest, diagnostics on: let a pirate fleet engage the guest so the host inflates it while the guest's encounter dialog opens; destroy two of its ships and stay in the salvage screen for 20 s | guest log `Coop mirror roster rebuild held while the player's dialog is open`, then `Coop mirror frozen pending host battle reconciliation`; no `released from post-battle freeze` line until the host's `BATTLE_RESULT applied`; the two ships never reappear on the guest's map |
 | B4-50-2 | Same, but destroy the whole fleet | the fleet does not reappear on the guest's map after the dialog closes; the mirror is disposed when the host's next set leaves it out |
+
+Guest talks a host fleet into leaving it alone (fork #113). Compiled and unit-tested against the RC9
+game jars; **not run in a game**. Go-away assignments (`MakeOtherFleetGoAway`) and the other `$cfai_*`
+outcomes are not forwarded yet; only the non-hostile reasons are.
+
+| # | Check | Pass looks like |
+| --- | --- | --- |
+| B4-113-1 | A Luddic Path fleet stops the guest; the guest pays the tithe | guest log `Coop reported FLEET_TALK nh+\|tithe\|30.00\|<n> fleet=<id>`; host log `Coop FLEET_TALK nh+\|tithe... -> nh+`; on the host's map that fleet stops chasing the guest's mirror and does not engage the guest again over the next days |
+| B4-113-2 | A pirate fleet demands cargo; the guest hands it over | same lines with reason `pirateCargo` (or whatever rules.csv uses); the pirates do not catch the guest again |
+| B4-113-3 | Nexerelin or an old host without the fix | an old host logs `-> unknown` and nothing breaks |
