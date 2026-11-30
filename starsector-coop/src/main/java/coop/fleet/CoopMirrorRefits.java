@@ -37,6 +37,7 @@ public final class CoopMirrorRefits {
     private String lastSentBody;
     private long lastSentAt = Long.MIN_VALUE / 2;
     private long lastCheckAt = Long.MIN_VALUE / 2;
+    private String sessionId;
 
     /** Whether the sender should look at its fleet now. */
     public boolean dueForCheck(long now) {
@@ -66,7 +67,23 @@ public final class CoopMirrorRefits {
         return body;
     }
 
-    /** Forget what was sent, so the next check sends (a new session, or the toggle came back on). */
+    /**
+     * Tells the broadcast which session is live. A different id than last time forgets what was
+     * sent, so the next check sends the whole set: the partner of a new session holds none of it.
+     * (A resume keeps its id; the pump calls {@link #reset} on that edge.)
+     *
+     * @return true when the id changed and the broadcast was reset
+     */
+    public boolean noteSession(String sessionId) {
+        if (java.util.Objects.equals(this.sessionId, sessionId)) {
+            return false;
+        }
+        this.sessionId = sessionId;
+        reset();
+        return true;
+    }
+
+    /** Forget what was sent, so the next check sends (a new session, a resume, or the toggle came back on). */
     public void reset() {
         lastSentBody = null;
         lastSentAt = Long.MIN_VALUE / 2;
