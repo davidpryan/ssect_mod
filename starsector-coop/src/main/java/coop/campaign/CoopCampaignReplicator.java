@@ -7962,6 +7962,40 @@ public final class CoopCampaignReplicator
         }
     }
 
+    /**
+     * Issue #114: {@link #captureShipDetail} for a ship in the player's own live fleet, encoded, for
+     * the guest snapshot the host keeps. {@code ""} when the member cannot be read. Never throws.
+     */
+    public static String encodeLiveShipDetail(FleetMemberAPI member) {
+        try {
+            CoopShipDetail detail = captureShipDetail(member);
+            return detail == null ? "" : detail.encode();
+        } catch (RuntimeException | LinkageError ex) {
+            return "";
+        }
+    }
+
+    /**
+     * Issue #114: rebuilds one ship of a restored guest fleet from {@link #encodeLiveShipDetail},
+     * through the same {@link #createBaseMember} and {@link #applyShipDetail} the storage locker uses,
+     * then undoes the one thing that rebuild does for a locker and must not do for a live fleet: it
+     * leaves the ship mothballed. Returns null when even the hull cannot be resolved; throws when the
+     * detail is malformed or the refit cannot be applied, so the caller can name the ship.
+     */
+    public static FleetMemberAPI rebuildLiveShip(String encodedDetail) {
+        CoopShipDetail detail = CoopShipDetail.decode(encodedDetail);
+        FleetMemberAPI member = createBaseMember(detail);
+        if (member == null) {
+            return null;
+        }
+        applyShipDetail(member, detail);
+        if (member.getRepairTracker() != null) {
+            member.getRepairTracker().setMothballed(false);
+            member.getRepairTracker().setCR(detail.baseCR());
+        }
+        return member;
+    }
+
     /** Captures a derelict's variant before recovery has created a fleet member. */
     static CoopShipDetail captureWreckVariant(ShipVariantAPI variant) {
         return captureVariantDetail(Objects.requireNonNull(variant, "variant"),

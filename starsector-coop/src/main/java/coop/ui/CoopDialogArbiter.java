@@ -13,6 +13,8 @@ package coop.ui;
  *   <li>{@link #DESYNC} — the session ended for a named, unrecoverable reason.</li>
  *   <li>{@link #LOBBY} — the session exists and is waiting for the players to start it.</li>
  *   <li>{@link #CONNECTING} — the session does not exist yet.</li>
+ *   <li>{@link #RESTORE} — issue #114: a returning guest's "restore the fleet the host last saw?"
+ *   question. It waits for every dialog above and is asked again when the slot is free.</li>
  *   <li>{@link #MARK} — the log marker's note box, which is the only one of these a player asked
  *   for on purpose and the only one that is safe to simply not show.</li>
  *   <li>{@link #JOIN_BATTLE} — "join this battle" on the screen of the player who is not fighting;
@@ -29,6 +31,8 @@ public enum CoopDialogArbiter {
     DESYNC,
     LOBBY,
     CONNECTING,
+    /** Issue #114: restore the guest's fleet after a crash ({@code coop.ui.CoopGuestRestoreDialog}). */
+    RESTORE,
     MARK,
     /** Archon track: join any battle ({@code coop.joint.JoinBattleController}). */
     JOIN_BATTLE,

@@ -8,19 +8,23 @@ import com.fs.starfarer.api.campaign.SectorAPI;
 import com.fs.starfarer.api.characters.MutableCharacterStatsAPI;
 import com.fs.starfarer.api.characters.OfficerDataAPI;
 import com.fs.starfarer.api.characters.PersonAPI;
+import com.fs.starfarer.api.fleet.FleetMemberAPI;
+import coop.campaign.CoopCampaignReplicator;
 import coop.fleet.CoopFleetSnapshot;
 import coop.fleet.CoopFleetSnapshotFactory;
 import coop.fleet.CoopLocations;
 import coop.util.CoopLog;
 
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 
 /**
  * Captures the local player's campaign state into a {@link CoopGuestSnapshot} (Phase 16, guest side).
  *
  * <p>Every engine read is best-effort and independently guarded: this runs on a 30-second timer for a
- * write-only recovery artifact, so one unreadable cargo stack must cost that stack and nothing else.
+ * recovery artifact, so one unreadable cargo stack must cost that stack and nothing else.
  * A snapshot with a hole in it is still worth more than no snapshot.
  *
  * <p>The ship roster comes straight from {@link CoopFleetSnapshotFactory#captureMembers}, the same
@@ -156,13 +160,30 @@ public final class CoopGuestSnapshotFactory {
         } catch (RuntimeException | LinkageError ignored) {
             return ships;
         }
+        Map<String, FleetMemberAPI> live = liveMembersById(fleet);
         for (CoopFleetSnapshot.Member member : members) {
             ships.add(new CoopGuestSnapshot.Ship(member.fleetMemberId(), member.hullId(),
                     member.variantId(), member.shipName(), member.captainName(), member.cr(),
                     member.hullFraction(), member.dmodIds(), member.sModIds(),
-                    member.sModdedBuiltInIds()));
+                    member.sModdedBuiltInIds(),
+                    CoopCampaignReplicator.encodeLiveShipDetail(live.get(member.fleetMemberId()))));
         }
         return ships;
+    }
+
+    /** Issue #114: the fleet's members by id, so each ship's refit can ride its snapshot line. */
+    private static Map<String, FleetMemberAPI> liveMembersById(CampaignFleetAPI fleet) {
+        Map<String, FleetMemberAPI> byId = new HashMap<>();
+        try {
+            for (FleetMemberAPI member : fleet.getFleetData().getMembersListCopy()) {
+                if (member != null && member.getId() != null) {
+                    byId.put(member.getId(), member);
+                }
+            }
+        } catch (RuntimeException | LinkageError ignored) {
+            // No detail is still a snapshot: the restore falls back to the stock variant.
+        }
+        return byId;
     }
 
     private static List<CoopGuestSnapshot.Officer> captureOfficers(CampaignFleetAPI fleet) {

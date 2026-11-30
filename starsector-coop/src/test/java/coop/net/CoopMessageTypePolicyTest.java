@@ -96,7 +96,11 @@ class CoopMessageTypePolicyTest {
             CoopMessages.Type.CONVO_VIEW, CoopMessages.Type.CONVO_LISTEN, CoopMessages.Type.CONVO_SUGGEST,
             // Archon track partner cargo view: coalesced whole state kept across the drop edge, not
             // reliable (its producer resends it), logged at DEBUG.
-            CoopMessages.Type.CARGO_VIEW);
+            CoopMessages.Type.CARGO_VIEW,
+            // Issue #114: the host's restore offer to a returning guest. Reliable (sent once per
+            // rejoin), so it survives the drop edge; in no other table: not coalesced, not
+            // connection-scoped, not allowed during the grace window, logged at INFO.
+            CoopMessages.Type.GUEST_RESTORE_OFFER);
 
     // ---- table: CoopNetService.coalesceKey(Message) ------------------------------------------
     // Whitelist of whole-state snapshots that may supersede a queued copy of themselves; every
@@ -182,7 +186,9 @@ class CoopMessageTypePolicyTest {
             // ships. Nothing re-sends it, and losing it leaves the owner flying wrecks.
             CoopMessages.Type.ALLY_BATTLE_RESULT,
             // Archon track: the giver already removed the ship or cargo.
-            CoopMessages.Type.COOP_GIFT);
+            CoopMessages.Type.COOP_GIFT,
+            // Issue #114: sent once per rejoin; nothing sends it again.
+            CoopMessages.Type.GUEST_RESTORE_OFFER);
 
     // ---- table: CoopNetPump.allowedDuringReconnectGrace(Type) --------------------------------
     // The only vocabulary an unproven peer may speak while a reconnect grace window is open: the
@@ -266,7 +272,9 @@ class CoopMessageTypePolicyTest {
             // a suggestion do not survive: the drop closed the copy they were about.
             CoopMessages.Type.CONVO_VIEW,
             // Archon track: the partner's cargo as it stood, the best picture there is.
-            CoopMessages.Type.CARGO_VIEW);
+            CoopMessages.Type.CARGO_VIEW,
+            // Issue #114: reliable, and the host's copy of the guest's fleet outlives the socket.
+            CoopMessages.Type.GUEST_RESTORE_OFFER);
 
     // ---- table: CoopNetPump.isTerminalRejectType(Type) ---------------------------------------
     // The peer's verdicts on a join, dispatched a few lines early out of the pre-drop drain so

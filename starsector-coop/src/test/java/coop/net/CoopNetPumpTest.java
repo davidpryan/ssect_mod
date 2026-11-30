@@ -7931,6 +7931,62 @@ class CoopNetPumpTest {
         assertEquals(4242L, pump.sessionStatsForTest().player("guest-player").netWorthCredits());
     }
 
+    /**
+     * Issue #114: while a restore offer is out, the guest's snapshots describe the save's fleet and
+     * must not replace the copy offered; the snapshot that names the answer releases the hold.
+     */
+    @Test
+    void anOutstandingRestoreOfferHoldsBackGuestSnapshotsUntilAnswered() {
+        RecordingNetService service = new RecordingNetService(CoopConnectionRole.HOST);
+        CoopSessionState session = activeHostSession();
+        CoopNetPump pump = livePump(service, session, () -> 1000L);
+        try {
+            coop.save.CoopGuestSnapshot offered = new coop.save.CoopGuestSnapshot();
+            offered.setPlayerId("guest-player");
+            offered.setCapturedAtMillis(500L);
+            offered.setCredits(1d);
+            coop.save.CoopGuestSnapshotStore.publish(offered);
+            pump.hostRestoreForTest().stash(offered);
+            String offerId = coop.save.CoopGuestRestore.offerId(offered);
+
+            coop.save.CoopGuestSnapshot saveFleet = new coop.save.CoopGuestSnapshot();
+            saveFleet.setPlayerId("guest-player");
+            saveFleet.setCredits(2d);
+            service.inbound.add(CoopMessages.guestSnapshot("session-a", 8L, 1000L, saveFleet.encodeBody()));
+            pump.advance(0f);
+            assertSame(offered, coop.save.CoopGuestSnapshotStore.latest(),
+                    "an unanswered offer keeps the host's copy");
+
+            service.inbound.add(CoopMessages.guestSnapshot("session-a", 9L, 1000L, saveFleet.encodeBody(),
+                    offerId, coop.save.CoopGuestRestore.Outcome.KEPT.wire()));
+            pump.advance(0f);
+            assertEquals(2d, coop.save.CoopGuestSnapshotStore.latest().getCredits(), 1e-9,
+                    "the answer releases the hold");
+            assertNull(pump.hostRestoreForTest().outstandingOfferId());
+            assertTrue(pump.hostRestoreForTest().answered().contains(offerId));
+        } finally {
+            coop.save.CoopGuestSnapshotStore.clear();
+        }
+    }
+
+    /** Issue #114: the offer goes on the wire once the session is live, reliable, and only once. */
+    @Test
+    void aStashedRestoreOfferIsSentOnce() {
+        RecordingNetService service = new RecordingNetService(CoopConnectionRole.HOST);
+        CoopSessionState session = activeHostSession();
+        CoopNetPump pump = livePump(service, session, () -> 1000L);
+        coop.save.CoopGuestSnapshot offered = new coop.save.CoopGuestSnapshot();
+        offered.setPlayerId("guest-player");
+        offered.setCapturedAtMillis(500L);
+        pump.hostRestoreForTest().stash(offered);
+        pump.advance(0f);
+        pump.advance(0f);
+        long sent = service.sent.stream()
+                .filter(m -> m.type() == CoopMessages.Type.GUEST_RESTORE_OFFER).count();
+        assertEquals(1L, sent);
+        assertTrue(CoopMessages.isReliableOneShot(CoopMessages.Type.GUEST_RESTORE_OFFER));
+    }
+
     /** A player fleet whose membership a test can change between the two edges of a battle. */
     private static final class RecordingFleet {
         private final List<Object[]> members = new ArrayList<>();

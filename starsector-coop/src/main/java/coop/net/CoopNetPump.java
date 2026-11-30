@@ -164,6 +164,7 @@ public class CoopNetPump implements EveryFrameScript {
     private static final String FEED_SAVE_CAUGHT_UP = "saveCaughtUp";
     private static final String FEED_SAVE_ABANDONED = "saveAbandoned";
     private static final String FEED_SAVE_PAIRING = "savePairing";
+    private static final String FEED_GUEST_RESTORE = "guestRestore";
     private static final String FEED_PARTNER_LEFT = "partnerLeft";
     private static final String FEED_DESYNC = "desync";
     private static final String FEED_OPTIONS = "options";
@@ -603,6 +604,29 @@ public class CoopNetPump implements EveryFrameScript {
      */
     private final coop.ui.CoopDialogController markDialogs =
             new coop.ui.CoopDialogController("mark", this::nowMillis);
+    /**
+     * Issue #114: the returning guest's "restore the fleet the host last saw?" question. Ranked just
+     * above the marker box; asked again whenever a higher dialog pushes it off the screen.
+     */
+    private final coop.ui.CoopDialogController restoreDialogs =
+            new coop.ui.CoopDialogController("restore", this::nowMillis);
+    /** Issue #114, host: the restore offer made to the guest this session, if any. */
+    private final coop.save.CoopGuestRestore.HostState hostRestore = new coop.save.CoopGuestRestore.HostState();
+    /** Issue #114, guest: the restore offer on screen, and the answer later snapshots carry. */
+    private final coop.save.CoopGuestRestore.GuestState guestRestore = new coop.save.CoopGuestRestore.GuestState();
+    /** Issue #114, guest: the plan for the pending offer, built when it arrived. */
+    private coop.save.CoopGuestRestore.Plan guestRestorePlan;
+    /** Issue #114, guest: the dialog text for the pending offer. */
+    private String guestRestoreHeadline = "";
+    /**
+     * Issue #114, guest: the session id of the last snapshot this pump sent. A pump lives for one
+     * loaded game, so a snapshot sent under an earlier session id means this fleet has been live in
+     * co-op since the load: it is newer than anything the host kept, and no restore is offered over it.
+     */
+    private String lastGuestSnapshotSessionId = "";
+    private boolean guestLiveInEarlierSession;
+    /** Issue #114, guest: the loaded save's wall-clock stamp; a seam for tests. */
+    private LongSupplier guestSaveTimeSupplier = CoopGuestSnapshotStore::loadedSaveTimeOfCurrentSector;
     /** Archon track: the partner's tactical map; ranks below every other coop dialog. */
     private final coop.joint.JointMapController jointMap = new coop.joint.JointMapController(this::nowMillis);
     /** Archon track: join any battle, the player who is not fighting ({@code coop.joint.JoinBattleController}). */
@@ -1443,7 +1467,7 @@ public class CoopNetPump implements EveryFrameScript {
      */
     public java.util.List<coop.ui.CoopDialogController> coopDialogsForBridge() {
         return java.util.List.of(reconnectDialogs, desyncDialogs, lobbyDialogs, connectingDialogs,
-                markDialogs, joinBattle.dialogs(), jointMap.dialogs());
+                restoreDialogs, markDialogs, joinBattle.dialogs(), jointMap.dialogs());
     }
 
     /** Bridge-only: the same predicate the pump gates gameplay replication on. */
@@ -3781,10 +3805,13 @@ public class CoopNetPump implements EveryFrameScript {
         // Last of the dialog controllers: it yields to every other coop dialog, and it has
         // anything to do only on the handful of frames after the marker key was pressed.
         tickMarkDialog();
+        // Issue #114: the restore question, which outranks the marker box (CoopDialogArbiter).
+        tickGuestRestoreDialog();
         // Archon track: after the marker, because they yield to all of them; the join prompt first,
         // because the tactical map yields to it too (CoopDialogArbiter).
         boolean higherCoopDialog = reconnectDialogs.isRequested() || desyncDialogs.isRequested()
-                || lobbyDialogs.isRequested() || connectingDialogs.isRequested() || markDialogs.isRequested();
+                || lobbyDialogs.isRequested() || connectingDialogs.isRequested() || markDialogs.isRequested()
+                || restoreDialogs.isRequested();
         joinBattle.tick(battleBridge.remoteBattleId(), battleBridge.remoteStatus(), battleBridge.remoteStatusBody(),
                 higherCoopDialog);
         jointMap.tick(battleBridge.isRemoteBattleActive(), higherCoopDialog || joinBattle.isRequested());
@@ -3837,6 +3864,7 @@ public class CoopNetPump implements EveryFrameScript {
         t = profiler.split(SECTION_FLEET_SNAPSHOT_SEND, t);
         tickRespawnNotifier();
         t = profiler.split(SECTION_RESPAWN_NOTIFIER, t);
+        maybeSendGuestRestoreOffer();
         maybeSendGuestSnapshot();
         t = profiler.split(SECTION_GUEST_SNAPSHOT_SEND, t);
         tickSaveCheckpoint();
@@ -4691,6 +4719,12 @@ public class CoopNetPump implements EveryFrameScript {
         }
         // The slot is free, so the next guest owes its own seed-lock ack before it counts as one.
         guestSeedLockAcked = false;
+        // Issue #114: an unanswered restore offer goes with the session on both sides; the host can
+        // offer the same copy again when the guest comes back.
+        hostRestore.endSession();
+        guestRestore.endSession();
+        guestRestorePlan = null;
+        restoreDialogs.close();
         // 0.1.1: and the receiver's dedup ids go with the session that minted them. They are seqs
         // from ONE session's envelope counter, which the next session starts over, so carrying them
         // across would let a new session's first MARKET_TXN read as a duplicate of the old one's.
@@ -5027,6 +5061,9 @@ public class CoopNetPump implements EveryFrameScript {
                  CONVO_VIEW,
                  // Archon track: the partner's cargo as it stood, the best picture there is.
                  CARGO_VIEW,
+                 // Issue #114: reliable, and the host's copy of the guest's fleet is as true after
+                 // the drop as before it.
+                 GUEST_RESTORE_OFFER,
                  // 0.1.1, and the one member of isConnectionScopedControl that survives: a pre-drop
                  // ack is the partner saying it applied those seqs, which stays true after the drop.
                  // Honouring it is what stops the resume replaying messages that already landed.
@@ -5897,6 +5934,7 @@ public class CoopNetPump implements EveryFrameScript {
                 }
             }
             case GUEST_SNAPSHOT -> handleGuestSnapshot(message);
+            case GUEST_RESTORE_OFFER -> handleGuestRestoreOffer(message);
             case SAVE_CHECKPOINT -> handleSaveCheckpoint(message);
             case SAVE_CHECKPOINT_RESULT -> handleSaveCheckpointResult(message);
             case SESSION_LEAVE -> handleSessionLeave(message);
@@ -6898,6 +6936,7 @@ public class CoopNetPump implements EveryFrameScript {
         if (guestPairing != null) {
             announceSavePairing(hostPairing, guestPairing, true);
         }
+        maybeOfferGuestRestore();
         if (CoopDebug.diagnosticsEnabled()) {
             dumpCanonicalFingerprint("host seed lock accepted");
         }
@@ -8005,6 +8044,11 @@ public class CoopNetPump implements EveryFrameScript {
         if (now < nextGuestSnapshotAtMillis) {
             return;
         }
+        if (guestRestore.holdsSnapshots()) {
+            // Issue #114: this fleet is the save's, and the host is holding the newer copy it
+            // offered; it waits for the answer, which the first snapshot after it carries.
+            return;
+        }
         try {
             CoopGuestSnapshot snapshot = CoopGuestSnapshotFactory.capture(
                     sectorOrNull(),
@@ -8017,8 +8061,11 @@ public class CoopNetPump implements EveryFrameScript {
             if (snapshot == null) {
                 return;
             }
+            noteGuestSnapshotSession();
+            coop.save.CoopGuestRestore.Outcome answered = guestRestore.lastOutcome();
             CoopMessages.Message message = CoopMessages.guestSnapshot(
-                    sessionState.sessionId(), service.nextSeq(), now, snapshot.encodeBody());
+                    sessionState.sessionId(), service.nextSeq(), now, snapshot.encodeBody(),
+                    guestRestore.lastAnswerOfferId(), answered == null ? "" : answered.wire());
             service.send(message);
             log("outbound", message);
         } catch (RuntimeException | LinkageError ex) {
@@ -8036,6 +8083,27 @@ public class CoopNetPump implements EveryFrameScript {
         try {
             CoopGuestSnapshot snapshot = CoopGuestSnapshot.decodeBody(
                     CoopMessages.requiredPayloadString(message, "body"));
+            // Issue #114: while a restore offer is out, the guest's fleet is the save's, and the copy
+            // offered is the better one; only the snapshot that carries the answer releases it.
+            CoopMessages.Payload restorePayload = CoopMessages.payload(message);
+            String answerOffer = restorePayload.optionalString(coop.save.CoopGuestRestore.FIELD_ANSWER_OFFER, "");
+            String outstanding = hostRestore.outstandingOfferId();
+            if (!hostRestore.acceptSnapshot(answerOffer)) {
+                // Every 30 s at most, and only while the guest's dialog is open.
+                CoopLog.info(CoopNetPump.class, "Coop guest snapshot held back: restore offer "
+                        + outstanding + " is not answered yet");
+                return;
+            }
+            if (outstanding != null) {
+                String outcome = restorePayload.optionalString(coop.save.CoopGuestRestore.FIELD_ANSWER_OUTCOME, "");
+                CoopLog.info(CoopNetPump.class, "Coop guest restore offer " + outstanding
+                        + " answered outcome=" + outcome);
+                if (coop.save.CoopGuestRestore.Outcome.APPLIED.wire().equals(outcome)) {
+                    postFeed(FEED_GUEST_RESTORE, clockMillis.getAsLong(), "Co-op: " + remoteDisplayName()
+                            + " restored their fleet as it was before their game closed.", FEED_WARN_COLOR);
+                }
+            }
+            snapshot.setCampaignClock(currentSavePairingStamp().clockNow());
             CoopGuestSnapshotStore.publish(snapshot);
             // Phase 21 red-team item 12: the stats page's net-worth column is credits, and this is the
             // only place the guest's credits ever reach the host. Sampled from the snapshot cadence
@@ -8051,6 +8119,213 @@ public class CoopNetPump implements EveryFrameScript {
         } catch (RuntimeException ex) {
             CoopLog.warn(CoopNetPump.class, "Failed to apply GUEST_SNAPSHOT", ex);
         }
+    }
+
+    // ---- Issue #114: restore the guest's fleet after a crash --------------------------------------
+
+    /**
+     * Host, at the guest's seed-lock ack: offers the held snapshot of this guest
+     * ({@link coop.save.CoopGuestRestore#decide}); the guest judges whether it is newer than its save.
+     * Stashing it is what starts holding back the guest's own snapshots; the send waits for the
+     * session to be live. Never throws.
+     */
+    private void maybeOfferGuestRestore() {
+        try {
+            CoopGuestSnapshot latest = CoopGuestSnapshotStore.latest();
+            coop.save.CoopGuestRestore.Decision decision = coop.save.CoopGuestRestore.decide(latest,
+                    storedCampaignIdSupplier.get(), sessionState.remotePlayerId(), hostRestore.answered());
+            CoopLog.info(CoopNetPump.class, coop.save.CoopGuestRestore.decisionLine(decision, latest));
+            if (decision == coop.save.CoopGuestRestore.Decision.OFFER) {
+                hostRestore.stash(latest);
+            }
+        } catch (RuntimeException | LinkageError ex) {
+            CoopLog.warn(CoopNetPump.class, "Coop could not decide on a guest restore offer", ex);
+        }
+    }
+
+    /** Host: puts a stashed restore offer on the wire once the session is live. */
+    private void maybeSendGuestRestoreOffer() {
+        if (service.role() != CoopConnectionRole.HOST || !service.isConnected()
+                || !peerProvenForOutbound() || !isGameplaySessionActive()) {
+            return;
+        }
+        CoopGuestSnapshot offer = hostRestore.toSend();
+        if (offer == null) {
+            return;
+        }
+        try {
+            CoopMessages.Message message = CoopMessages.guestRestoreOffer(sessionState.sessionId(),
+                    service.nextSeq(), clockMillis.getAsLong(), coop.save.CoopGuestRestore.offerId(offer),
+                    offer.getCampaignClock(), offer.encodeBody());
+            service.send(message);
+            log("outbound", message);
+        } catch (RuntimeException | LinkageError ex) {
+            CoopLog.warn(CoopNetPump.class, "Failed to send the coop guest restore offer", ex);
+        } finally {
+            // Reliable once on the wire; a throw before that is not retried every frame.
+            hostRestore.markSent();
+        }
+    }
+
+    /**
+     * Guest: a restore offer. Refused for another campaign or player; answered at once with
+     * "nothing to restore" when it matches this fleet; otherwise the question goes on screen.
+     */
+    private void handleGuestRestoreOffer(CoopMessages.Message message) {
+        if (service.role() != CoopConnectionRole.GUEST || !isGameplaySessionActive()) {
+            return;
+        }
+        String offerId = "";
+        try {
+            CoopMessages.Payload payload = CoopMessages.payload(message);
+            offerId = payload.requiredString("offerId");
+            long snapshotClock = payload.requiredLong("snapshotClock");
+            CoopGuestSnapshot snapshot = CoopGuestSnapshot.decodeBody(payload.requiredString("body"));
+            if (!guestRestore.receive(offerId, snapshot)) {
+                return;
+            }
+            long savedAt = guestSaveTimeSupplier.getAsLong();
+            if (guestLiveInEarlierSession()) {
+                CoopLog.info(CoopNetPump.class, "Coop restore offer " + offerId + " ignored: this game"
+                        + " has been live in co-op since it was loaded, so its fleet is the newer one");
+                answerGuestRestore(coop.save.CoopGuestRestore.Outcome.NOT_NEWER);
+                return;
+            }
+            if (!coop.save.CoopGuestRestore.newerThanSave(snapshot, savedAt)) {
+                CoopLog.info(CoopNetPump.class, "Coop restore offer " + offerId + " is not newer than the"
+                        + " loaded save (savedAtMillis=" + savedAt + " capturedAtMillis="
+                        + snapshot.getCapturedAtMillis() + "); nothing asked");
+                answerGuestRestore(coop.save.CoopGuestRestore.Outcome.NOT_NEWER);
+                return;
+            }
+            String campaign = storedCampaignIdSupplier.get();
+            String player = sessionState.localPlayerId();
+            if (campaign == null || !campaign.trim().equals(snapshot.getCampaignId().trim())
+                    || player == null || !player.trim().equals(snapshot.getPlayerId().trim())) {
+                CoopLog.warn(CoopNetPump.class, "Coop refused restore offer " + offerId
+                        + ": it is not this campaign's or this player's (" + snapshot.summary() + ")");
+                answerGuestRestore(coop.save.CoopGuestRestore.Outcome.REFUSED);
+                return;
+            }
+            SectorAPI sector = sectorOrNull();
+            com.fs.starfarer.api.campaign.CampaignFleetAPI fleet = sector == null ? null : sector.getPlayerFleet();
+            coop.save.CoopGuestRestore.Plan plan = coop.save.CoopGuestRestore.plan(snapshot,
+                    coop.save.CoopGuestRestoreApplier.readCurrent(fleet),
+                    !coop.campaign.CoopSharedTreasury.isRunning());
+            CoopLog.info(CoopNetPump.class, "Coop restore offer " + offerId + " received snapshotClock="
+                    + snapshotClock + " plan: " + plan.summary());
+            if (plan.isEmpty()) {
+                answerGuestRestore(coop.save.CoopGuestRestore.Outcome.NOTHING_TO_RESTORE);
+                return;
+            }
+            guestRestorePlan = plan;
+            long minutes = Math.max(1L, (snapshot.getCapturedAtMillis() - savedAt) / 60_000L);
+            guestRestoreHeadline = remoteDisplayName() + " kept a copy of your fleet from about "
+                    + minutes + " minute(s) after the save your game loaded"
+                    + (snapshotClock > 0L ? " (" + coop.save.CoopSavePairingStore.formatDate(snapshotClock) + ")" : "")
+                    + ". Restoring it puts back what your fleet gained or lost since that save:";
+        } catch (RuntimeException | LinkageError ex) {
+            CoopLog.warn(CoopNetPump.class, "Failed to read GUEST_RESTORE_OFFER " + offerId, ex);
+            guestRestore.answerUnread(offerId, coop.save.CoopGuestRestore.Outcome.REFUSED);
+            guestRestorePlan = null;
+            nextGuestSnapshotAtMillis = 0L;
+        }
+    }
+
+    /** Guest: remembers the session each snapshot went out in; see {@link #lastGuestSnapshotSessionId}. */
+    private void noteGuestSnapshotSession() {
+        guestLiveInEarlierSession();
+        String current = sessionState.sessionId();
+        lastGuestSnapshotSessionId = current == null ? "" : current;
+    }
+
+    private boolean guestLiveInEarlierSession() {
+        String current = sessionState.sessionId();
+        if (!lastGuestSnapshotSessionId.isEmpty() && current != null
+                && !lastGuestSnapshotSessionId.equals(current)) {
+            guestLiveInEarlierSession = true;
+        }
+        return guestLiveInEarlierSession;
+    }
+
+    /** Guest: keeps the restore question on screen while an offer is pending and the slot allows. */
+    private void tickGuestRestoreDialog() {
+        if (!guestRestore.holdsSnapshots() || guestRestorePlan == null) {
+            if (restoreDialogs.isRequested()) {
+                restoreDialogs.close();
+            }
+            return;
+        }
+        boolean may = coop.ui.CoopDialogArbiter.mayRequest(coop.ui.CoopDialogArbiter.RESTORE,
+                reconnectDialogs.isRequested() ? coop.ui.CoopDialogArbiter.RECONNECT : null,
+                desyncDialogs.isRequested() ? coop.ui.CoopDialogArbiter.DESYNC : null,
+                lobbyDialogs.isRequested() ? coop.ui.CoopDialogArbiter.LOBBY : null,
+                connectingDialogs.isRequested() ? coop.ui.CoopDialogArbiter.CONNECTING : null);
+        if (!may) {
+            if (restoreDialogs.isRequested()) {
+                restoreDialogs.close();
+            }
+            return;
+        }
+        if (!restoreDialogs.isRequested()) {
+            restoreDialogs.request(new coop.ui.CoopGuestRestoreDialog(guestRestoreHeadline,
+                    guestRestorePlan.describe(),
+                    "Not restored: hull and CR of ships you still have, your position, missions,"
+                            + " contacts and storage." + (coop.campaign.CoopSharedTreasury.isRunning()
+                            ? " The shared wallet is already current and is not touched." : ""),
+                    this::onGuestRestoreAnswer));
+        }
+        restoreDialogs.tick();
+    }
+
+    /** Guest: the player answered the restore question. */
+    private void onGuestRestoreAnswer(boolean restore) {
+        coop.save.CoopGuestRestore.Plan plan = guestRestorePlan;
+        guestRestorePlan = null;
+        restoreDialogs.close();
+        if (!restore || plan == null) {
+            CoopLog.info(CoopNetPump.class, "Coop restore offer " + guestRestore.pendingOfferId()
+                    + " declined: keeping the save's fleet");
+            answerGuestRestore(coop.save.CoopGuestRestore.Outcome.KEPT);
+            return;
+        }
+        SectorAPI sector = sectorOrNull();
+        coop.save.CoopGuestRestoreApplier.Result result = coop.save.CoopGuestRestoreApplier.apply(
+                sector == null ? null : sector.getPlayerFleet(), plan);
+        CoopLog.info(CoopNetPump.class, "Coop restore offer " + guestRestore.pendingOfferId()
+                + " applied: " + result.summary());
+        postFeed(FEED_GUEST_RESTORE, clockMillis.getAsLong(), result.failures() == 0
+                ? "Co-op: your fleet is restored as the host last saw it."
+                : "Co-op: your fleet is restored, but " + result.failures()
+                        + " item(s) could not be; see starsector.log.", FEED_WARN_COLOR);
+        answerGuestRestore(coop.save.CoopGuestRestore.Outcome.APPLIED);
+    }
+
+    /** Guest: records the answer and sends a snapshot carrying it straight away. */
+    private void answerGuestRestore(coop.save.CoopGuestRestore.Outcome outcome) {
+        guestRestore.answer(outcome);
+        guestRestorePlan = null;
+        nextGuestSnapshotAtMillis = 0L;
+    }
+
+    /** Test read: the guest's restore state. */
+    coop.save.CoopGuestRestore.GuestState guestRestoreForTest() {
+        return guestRestore;
+    }
+
+    /** Test read: the host's restore state. */
+    coop.save.CoopGuestRestore.HostState hostRestoreForTest() {
+        return hostRestore;
+    }
+
+    /** Test seam: the loaded save's wall-clock stamp. */
+    void setGuestSaveTimeForTest(LongSupplier savedAt) {
+        this.guestSaveTimeSupplier = java.util.Objects.requireNonNull(savedAt, "savedAt");
+    }
+
+    /** Test seam: the player answers the restore question. */
+    void answerGuestRestoreForTest(boolean restore) {
+        onGuestRestoreAnswer(restore);
     }
 
     /**
@@ -11337,7 +11612,8 @@ public class CoopNetPump implements EveryFrameScript {
                 reconnectDialogs.isRequested() ? coop.ui.CoopDialogArbiter.RECONNECT : null,
                 desyncDialogs.isRequested() ? coop.ui.CoopDialogArbiter.DESYNC : null,
                 lobbyDialogs.isRequested() ? coop.ui.CoopDialogArbiter.LOBBY : null,
-                connectingDialogs.isRequested() ? coop.ui.CoopDialogArbiter.CONNECTING : null);
+                connectingDialogs.isRequested() ? coop.ui.CoopDialogArbiter.CONNECTING : null,
+                restoreDialogs.isRequested() ? coop.ui.CoopDialogArbiter.RESTORE : null);
     }
 
     /**

@@ -916,6 +916,16 @@ Co-op safety save (#115). All CR-S checks below are **not run**. Use disposable 
 | CR-S3 | `coop.safetySaveMinutes` 0, the host's game autosave set to 5 minutes, play 6 minutes | no `Coop safety save` line; when the game autosaves, an outbound `SAVE_CHECKPOINT` in the host log and `Coop coordinated autosave performed` on the guest (the timed autosave runs the save hooks). Record the answer either way |
 | CR-S4 | Guest's game autosave set to 5 minutes, safety save at 10, play 25 minutes | record whether the guest wrote any autosave other than the coordinated ones (does a coordinated autosave restart the guest's own timer?) |
 | CR-S5 | Due while the host is docked; then due while the guest is in a battle; then due with the game paused and idle | no save until the dock closes; none until the battle ends; none while paused with the date still; `coop.safetySaveMinutes` 0 never saves |
+Guest crash restore (#114). **Not run.** Shared wallet on (the Archon default). Kill the guest's game
+with the OS (not Quit) to stand in for a crash; let the host's reconnect window run out.
+
+| # | Check | Pass looks like |
+| --- | --- | --- |
+| GR1 | Save both; the guest docks, buys a refitted ship and 50 supplies and sells 10 fuel; wait 40 s; kill the guest; relaunch it, load its newest save, rejoin; choose "Restore my fleet as the host last saw it" | host log `Coop guest restore decision=OFFER`; guest dialog lists the ship and cargo changes; after the choice the ship is there with its weapons and D-mods, supplies and fuel match what was bought and sold, both wallets equal; guest log `applied: ... failures=0`; host log `answered outcome=applied` |
+| GR2 | Same crash, choose "Keep my save's fleet" (or ESC) | nothing changes in the guest fleet; host log `answered outcome=kept`; no second dialog in that session or after a link drop and resume |
+| GR3 | Normal rejoin: both quit through the menu after a co-op save, relaunch, rejoin | no dialog; guest log `is not newer than the loaded save` or `plan: ... ` with nothing to restore; host log `answered outcome=not_newer` (or `nothing_to_restore`) |
+| GR4 | GR1 with the shared wallet off | the guest's credits also return to what the host last saw |
+| GR5 | During GR1, the host saves while the guest's dialog is open | host log `guest snapshot held back`; the host save's `coop.guestFleetSnapshot` still holds the pre-crash fleet |
 
 | # | Check | Pass looks like |
 | --- | --- | --- |
