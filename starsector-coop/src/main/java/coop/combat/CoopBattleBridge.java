@@ -205,14 +205,16 @@ public final class CoopBattleBridge {
      * opponents, reported apart from them ({@link #takeAllyLosses}).
      */
     private final List<String> localBattleAllyFleetIds = new ArrayList<>();
-    /** Issue #51: the allies of the battle parked in {@link #pendingResult}. */
-    private List<String> pendingAllyFleetIds = List.of();
     /** Issue #51: the ally losses built with the last result, until the pump takes them. */
     private CoopBattleResult readyAllyLosses;
     /** Issue #51: the host policy's {@code coop.friendlyFleetsJoinGuestBattles}, read at battle start. */
     private java.util.function.BooleanSupplier friendlyFleetsJoin = () -> false;
-    /** The finished battle whose campaign result is waiting for the encounter dialog to close. */
-    private PendingResult pendingResult;
+    /**
+     * The finished battles whose campaign results are waiting for the encounter dialog to close,
+     * oldest first. More than one when vanilla's dialog ran another combat (pursue, continue the
+     * fight) before it closed (fork issue #22): each battle keeps its own result.
+     */
+    private final List<PendingResult> pendingResults = new ArrayList<>();
     /** Last {@link #notifyBattleConcluded} re-fire while the post-battle dialog held the result. */
     private long lastFreezeRefreshMillis;
 
@@ -523,7 +525,7 @@ public final class CoopBattleBridge {
                 // Not a pure edge: a battle can be opened from the combat frame without this method
                 // ever having seen an active session, and that battle still has to be released.
                 if (sessionWasActive || localBattleActive || remoteBattleActive
-                        || pendingEngage != null || pendingDialog != null || pendingResult != null
+                        || pendingEngage != null || pendingDialog != null || !pendingResults.isEmpty()
                         || !engageDialogFleetId.isEmpty() || !customsDialogFleetId.isEmpty()) {
                     onSessionEnded(sector);
                     sessionWasActive = false;
@@ -950,8 +952,9 @@ public final class CoopBattleBridge {
         // campaign result until vanilla has finished applying it behind the encounter dialog.
         notifyBattleConcluded(union(npcFleetIds, allyFleetIds), true);
         lastFreezeRefreshMillis = clock.getAsLong();
-        pendingResult = new PendingResult(battleId, outcome, npcFleetIds, clock.getAsLong());
-        pendingAllyFleetIds = allyFleetIds;
+        // Queued, never overwritten: a battle still parked from earlier in the same encounter dialog
+        // keeps its own result (fork issue #22).
+        pendingResults.add(new PendingResult(battleId, outcome, npcFleetIds, allyFleetIds, clock.getAsLong()));
     }
 
     /**
@@ -960,49 +963,99 @@ public final class CoopBattleBridge {
      * {@code BATTLE_END} time.
      */
     private void drivePendingResult(SectorAPI sector, long nowMillis) {
-        if (pendingResult == null) {
+        if (pendingResults.isEmpty()) {
             return;
         }
+        PendingResult oldest = pendingResults.get(0);
         if (sector == null) {
             // No world to read. Never build on the timeout path here: every fleet would look missing
             // and the host would despawn a set of live fleets on the strength of a null sector.
-            if (nowMillis - pendingResult.queuedAtMillis() > PENDING_ACTION_TIMEOUT_MILLIS) {
-                CoopLog.warn(CoopBattleBridge.class, "Coop discarded the battle result for battleId="
-                        + pendingResult.battleId() + ": no sector to read the outcome from");
-                pendingResult = null;
+            if (nowMillis - oldest.queuedAtMillis() > PENDING_ACTION_TIMEOUT_MILLIS) {
+                for (PendingResult parked : pendingResults) {
+                    CoopLog.warn(CoopBattleBridge.class, "Coop discarded the battle result for battleId="
+                            + parked.battleId() + ": no sector to read the outcome from");
+                }
+                pendingResults.clear();
             }
             return;
         }
         PendingResultAction action = pendingResultAction(isDialogOpen(sector), localBattleActive,
-                currentGameState() == GameState.CAMPAIGN, pendingResult.queuedAtMillis(), nowMillis);
+                currentGameState() == GameState.CAMPAIGN, oldest.queuedAtMillis(), nowMillis);
         switch (action) {
             case HOLD_AND_RENEW:
                 // The post-battle dialog is on screen — not a stuck state, however long the player
                 // browses salvage. Renew the parked clock so the timeout only measures what happens
                 // after the dialog closes, and keep the freeze/cooldown alive (class doc).
-                pendingResult = new PendingResult(pendingResult.battleId(), pendingResult.outcome(),
-                        pendingResult.npcFleetIds(), nowMillis);
+                for (int i = 0; i < pendingResults.size(); i++) {
+                    pendingResults.set(i, pendingResults.get(i).renewedAt(nowMillis));
+                }
                 if (nowMillis - lastFreezeRefreshMillis >= FREEZE_REFRESH_INTERVAL_MILLIS) {
                     lastFreezeRefreshMillis = nowMillis;
-                    notifyBattleConcluded(union(pendingResult.npcFleetIds(), pendingAllyFleetIds), true);
+                    notifyBattleConcluded(parkedFleetIds(), true);
                 }
                 return;
             case WAIT:
                 return;
             case BUILD_TIMED_OUT:
                 CoopLog.warn(CoopBattleBridge.class, "Coop building the battle result for battleId="
-                        + pendingResult.battleId() + " on the timeout path (no dialog open, but the"
+                        + oldest.battleId() + " on the timeout path (no dialog open, but the"
                         + " battle flag or game state never settled); the reported rosters may be"
                         + " pre-finalisation");
                 break;
             case BUILD:
                 break;
         }
-        PendingResult parked = pendingResult;
-        pendingResult = null;
+        List<PendingResult> parkedAll = latestBattleOwnsEachFleet(pendingResults);
+        pendingResults.clear();
+        for (PendingResult parked : parkedAll) {
+            dispatchResult(sector, parked);
+        }
+    }
+
+    /** Every fleet id the parked results name, opponents and allies. */
+    private List<String> parkedFleetIds() {
+        List<String> all = new ArrayList<>();
+        for (PendingResult parked : pendingResults) {
+            all = union(all, union(parked.npcFleetIds(), parked.allyFleetIds()));
+        }
+        return all;
+    }
+
+    /**
+     * Fork issue #22: the parked results, oldest first, with each fleet id kept only in the newest
+     * battle that names it. They are all read off the same post-dialog world, so that battle's report
+     * already carries the fleet's final state; reporting it in an earlier one as well would hand the
+     * host the same kill twice. Pure, for tests.
+     */
+    static List<PendingResult> latestBattleOwnsEachFleet(List<PendingResult> parked) {
+        List<PendingResult> out = new ArrayList<>(parked.size());
+        java.util.Set<String> laterNpc = new java.util.HashSet<>();
+        java.util.Set<String> laterAlly = new java.util.HashSet<>();
+        for (int i = parked.size() - 1; i >= 0; i--) {
+            PendingResult p = parked.get(i);
+            List<String> npc = new ArrayList<>();
+            for (String id : p.npcFleetIds()) {
+                if (!laterNpc.contains(id)) {
+                    npc.add(id);
+                }
+            }
+            List<String> allies = new ArrayList<>();
+            for (String id : p.allyFleetIds()) {
+                if (!laterAlly.contains(id)) {
+                    allies.add(id);
+                }
+            }
+            laterNpc.addAll(p.npcFleetIds());
+            laterAlly.addAll(p.allyFleetIds());
+            out.add(0, new PendingResult(p.battleId(), p.outcome(), List.copyOf(npc), List.copyOf(allies),
+                    p.queuedAtMillis()));
+        }
+        return out;
+    }
+
+    private void dispatchResult(SectorAPI sector, PendingResult parked) {
         CoopBattleResult result = buildResult(sector, parked);
-        List<String> allies = pendingAllyFleetIds;
-        pendingAllyFleetIds = List.of();
+        List<String> allies = parked.allyFleetIds();
         readyAllyLosses = allies.isEmpty() ? null : buildAllyLosses(sector, parked, allies);
         CoopLog.info(CoopBattleBridge.class, "Coop battle result ready battleId=" + result.battleId()
                 + " destroyed=" + result.destroyedFleetIds().size()
@@ -1619,16 +1672,15 @@ public final class CoopBattleBridge {
         killFeed.clear();
         localBattleNpcFleetIds.clear();
         localBattleAllyFleetIds.clear();
-        pendingAllyFleetIds = List.of();
         readyAllyLosses = null;
         remoteBattleNpcFleetIds.clear();
         remoteBattleAllyFleetIds = List.of();
         clearExpiredRemoteBattle();
-        if (pendingResult != null) {
+        for (PendingResult parked : pendingResults) {
             CoopLog.warn(CoopBattleBridge.class, discardedResultMessage(
-                    pendingResult.battleId(), localEnemySummary));
-            pendingResult = null;
+                    parked.battleId(), localEnemySummary));
         }
+        pendingResults.clear();
         pendingEngage = null;
         pendingDialog = null;
         // The handoff that queued this save is gone with the session; without the cancel the request
@@ -2077,7 +2129,10 @@ public final class CoopBattleBridge {
     }
 
     /** A finished battle whose campaign result is waiting for vanilla to finalise it (Phase 15). */
-    private record PendingResult(String battleId, String outcome, List<String> npcFleetIds,
-                                 long queuedAtMillis) {
+    record PendingResult(String battleId, String outcome, List<String> npcFleetIds,
+                         List<String> allyFleetIds, long queuedAtMillis) {
+        PendingResult renewedAt(long nowMillis) {
+            return new PendingResult(battleId, outcome, npcFleetIds, allyFleetIds, nowMillis);
+        }
     }
 }

@@ -1061,6 +1061,12 @@ describes.
 | IN8 | Copy `mods`, `mods/enabled_mods.json`, the launch file and `saves/common` before installing; then uninstall | all four match the copies again; no save changed; `coop-install-backup` is gone |
 | IN9 | Run the installer a second time and switch Host to Join | the same log grows; uninstall still returns to the state before the first run |
 
+Two combats in one encounter dialog (fork issue #22). **Not run.**
+
+| # | Check | Pass looks like |
+| --- | --- | --- |
+| PB1 | Guest attacks two host fleets together, wipes one out, then picks Pursue and fights the other before leaving the dialog | after the dialog closes the guest log has two `Coop BATTLE_RESULT sent` lines with different battle ids; the host log has two `BATTLE_RESULT applied` lines and despawns the fleet wiped out in the first fight; it does not come back on the guest's map |
+
 Guarded engine callbacks (#110). **Not run.** A co-op error in a listener, input listener, bare
 `advance()` or plugin load/save hook now costs one rate-limited `Coop <step> failed ... skipped it,
 the game carries on` warning (`coop.util.CoopGuard`) instead of the game. This check is a
