@@ -286,7 +286,17 @@ public record CoopWorldDelta(String entityId, Kind kind, boolean consumed,
          *
          * <p>{@link #latestWins() Latest-wins}: each salvage lowers the value again.
          */
-        DEBRIS_STATE;
+        DEBRIS_STATE,
+        /**
+         * Both ways (#16): a cargo pod a player only partly emptied, added cargo to, or stabilized.
+         * Vanilla keeps such a pod, so before this only the acting player's copy changed and the
+         * partner could take the same items again. {@code entityId} is the pod's consume key (its
+         * coop id for a replicated pod, else its worldgen engine id), and the payload is a whole
+         * {@link CoopPodState}. The host applies a guest's report and rebroadcasts it.
+         *
+         * <p>{@link #latestWins() Latest-wins}: a pod's contents can return to an earlier state.
+         */
+        POD_STATE;
 
         /**
          * Whether the {@link Ledger} should dedup this kind by <em>payload</em> rather than by the
@@ -294,7 +304,7 @@ public record CoopWorldDelta(String entityId, Kind kind, boolean consumed,
          * change repeatedly — including changing back to a value it already held.
          */
         public boolean latestWins() {
-            if (this == STORY_FLAG || this == DEBRIS_STATE) {
+            if (this == STORY_FLAG || this == DEBRIS_STATE || this == POD_STATE) {
                 return true;
             }
             return this == OBJECTIVE_OWNERSHIP || this == GATE_ACTIVATED || this == SURVEY

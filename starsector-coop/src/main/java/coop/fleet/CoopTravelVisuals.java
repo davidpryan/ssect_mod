@@ -111,8 +111,10 @@ public final class CoopTravelVisuals {
                 if (spec == null) {
                     continue;
                 }
-                mirror.addFloatingText(Misc.ucFirst(spec.getName().toLowerCase()),
-                        Misc.setAlpha(mirror.getIndicatorColor(), 255), 0.5f);
+                String label = CoopPartnerTravel.label(id, spec.getName());
+                if (!label.isEmpty()) {
+                    mirror.addFloatingText(label, Misc.setAlpha(mirror.getIndicatorColor(), 255), 0.5f);
+                }
                 String sound = spec.getWorldOn();
                 if (sound != null && !sound.isEmpty()) {
                     Global.getSoundPlayer().playSound(sound, 1f, 1f, mirror.getLocation(), mirror.getVelocity());
