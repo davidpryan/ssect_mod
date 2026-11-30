@@ -61,7 +61,9 @@ import java.util.Objects;
  *       per-player by construction: it is each client's own fleet.</li>
  *   <li><b>Storage fees at NPC markets</b> — those nodes also carry a {@code MarketAPI} in
  *       {@code custom}, which is exactly why the walk is anchored at {@code OUTPOSTS} and re-checks
- *       {@code isPlayerOwned()}.</li>
+ *       {@code isPlayerOwned()}. The one non-player-owned market node that is counted is one with
+ *       Nexerelin's {@link #NEX_AUTONOMOUS_NODE} child: an autonomous colony's income, which both
+ *       games pay like colony income.</li>
  *   <li><b>Admin salaries</b> ({@code MonthlyReport.ADMIN}) — the admins are on each client's own
  *       character data, so this is a personal cost like fleet upkeep, not a colony cost. Except under
  *       the Archon rule {@code coop.sharedAdmins}: then both clients hold the same roster and both are
@@ -72,6 +74,12 @@ import java.util.Objects;
  * </ul>
  */
 public final class CoopColonyIncome {
+
+    /**
+     * The child node Nexerelin writes under a colony node for an autonomous colony's (or, as a faction
+     * ruler, a ruled colony's) income ({@code ColonyManager.processAutonomousColonyIncome}, 0.12.3).
+     */
+    public static final String NEX_AUTONOMOUS_NODE = "autonomous";
 
     private CoopColonyIncome() {
     }
@@ -136,7 +144,10 @@ public final class CoopColonyIncome {
                 // with a String rather than a market. None of them is colony income.
                 continue;
             }
-            if (!market.isPlayerOwned()) {
+            // Nexerelin's autonomous-colony (and faction-ruler) income is paid by both games' economy
+            // ticks too (the guest keeps ColonyManager's event listener), so it is split the same way.
+            if (!market.isPlayerOwned() && (node.getChildren() == null
+                    || !node.getChildren().containsKey(NEX_AUTONOMOUS_NODE))) {
                 continue;
             }
             income += node.totalIncome;

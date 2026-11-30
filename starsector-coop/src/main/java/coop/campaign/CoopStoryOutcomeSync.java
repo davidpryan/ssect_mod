@@ -45,6 +45,12 @@ import coop.util.CoopLog;
  * finished partner's {@code $pk_completed} into a running copy would complete it a second time and
  * pay its reward twice.
  *
+ * <p><b>A link drop loses nothing</b> (#20). The replicator does not poll while the link is down, so
+ * a change made then is reported with its real {@code prev} once the link is back, and the host
+ * decides it. On the guest, a host value equal to what this game last reported, for a key it has
+ * changed since and not reported yet, is not written over that change
+ * ({@link Decision#LOCAL_PENDING}); the host's resume baseline used to revert the guest's choice.
+ *
  * <p>All memory access goes through {@link Engine}, so the decisions are unit-tested without a sector.
  */
 public final class CoopStoryOutcomeSync {
@@ -82,6 +88,11 @@ public final class CoopStoryOutcomeSync {
         PARKED,
         /** Host only: the guest changed a value the host no longer holds; the host answers. */
         CONFLICT,
+        /**
+         * Guest only: this game changed the key from the very value the host sent and has not
+         * reported that change yet; the next poll reports it and the host decides (#20).
+         */
+        LOCAL_PENDING,
         /** Not a shared outcome, or malformed. */
         REFUSED
     }
@@ -107,15 +118,24 @@ public final class CoopStoryOutcomeSync {
     }
 
     /**
-     * Session start or resume: the next poll sends a fresh baseline. Parked values are dropped (they
+     * Session start or teardown: the next poll sends a fresh baseline. Parked values are dropped (they
      * came from the old session's peer, which sends its own baseline again).
      */
     public void reset() {
+        rearm();
+        parked.clear();
+    }
+
+    /**
+     * A resume after a link drop (#62): the next poll sends a fresh baseline, as {@link #reset} does,
+     * but the partner's parked values are kept. The peer is the same session's, its own sync is not
+     * reset and sends no baseline, so a value dropped here would never arrive again.
+     */
+    public void rearm() {
         seeded = false;
         pollSeeded = false;
         lastPollMillis = 0L;
         snapshot.clear();
-        parked.clear();
         baselineQueue.clear();
     }
 
@@ -203,6 +223,18 @@ public final class CoopStoryOutcomeSync {
             CoopLog.info(CoopStoryOutcomeSync.class, "Coop STORY_FLAG parked " + change
                     + ": the " + family.id() + " mission is running on this game");
             return Decision.PARKED;
+        }
+        if (!host && seeded) {
+            // #20: a host value that is the one this game last reported, for a key changed here
+            // since and not reported yet (the host's resume baseline crossing it), is stale: the
+            // next poll reports the change and the host decides it like any other.
+            String reported = snapshot.getOrDefault(change.entityId(), CoopStoryOutcomes.ABSENT);
+            if (!reported.equals(current) && change.next().equals(reported)) {
+                CoopLog.info(CoopStoryOutcomeSync.class, "Coop STORY_FLAG " + change
+                        + " left for the host to decide: this game changed it to " + current
+                        + " and reports that next");
+                return Decision.LOCAL_PENDING;
+            }
         }
         if (host && !change.prev().equals(current)) {
             return Decision.CONFLICT;

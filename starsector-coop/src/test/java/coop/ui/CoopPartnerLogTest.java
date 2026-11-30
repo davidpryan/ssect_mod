@@ -5,6 +5,7 @@ import org.junit.jupiter.api.Test;
 import java.util.List;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /** Which partner moves {@link CoopPartnerLog} records, and which of them reach the feed. */
@@ -158,6 +159,73 @@ class CoopPartnerLogTest {
         assertEquals("Visited Jangala", visit.get(0).line());
         assertTrue(CoopPartnerLog.diff(here, doing(here, CoopPartnerStatus.Activity.IN_DIALOG, "Jangala"),
                 CoopPartnerStatus.Activity.IN_DIALOG, "corvus", true).isEmpty());
+    }
+
+    @Test
+    void aRepeatedFeedLineIsHeldBackForTheWindow() {
+        CoopPartnerLog log = new CoopPartnerLog();
+        String arrived = "Coop: Alice arrived in Corvus.";
+        String left = "Coop: Alice left Corvus.";
+        assertTrue(log.allowFeed(arrived, 1_000L));
+        assertTrue(log.allowFeed(left, 2_000L), "a different line is not held back");
+        assertFalse(log.allowFeed(arrived, 3_000L), "bouncing back in repeats nothing");
+        assertFalse(log.allowFeed(left, 4_000L));
+        assertFalse(log.allowFeed(arrived, 1_000L + CoopPartnerLog.FEED_REPEAT_MILLIS - 1));
+        assertTrue(log.allowFeed(arrived, 1_000L + CoopPartnerLog.FEED_REPEAT_MILLIS), "the window ends");
+        assertTrue(log.allowFeed("Coop: Alice arrived in Askonia.", 5_000L), "another system is news");
+    }
+
+    @Test
+    void theFeedGateIgnoresEmptyLinesAndEmptiesWithTheLog() {
+        CoopPartnerLog log = new CoopPartnerLog();
+        assertFalse(log.allowFeed("", 0L));
+        assertFalse(log.allowFeed(null, 0L));
+        assertTrue(log.allowFeed("Coop: Alice left Corvus.", 10L));
+        log.clear();
+        assertTrue(log.allowFeed("Coop: Alice left Corvus.", 20L), "a new session starts with no history");
+        // A clock that went backwards (a new process, a reset) never holds a line back for long.
+        assertTrue(log.allowFeed("Coop: Alice left Corvus.", 5L));
+    }
+
+    @Test
+    void theSameLineTwiceInARowIsOneEntryWithACount() {
+        CoopPartnerLog log = new CoopPartnerLog();
+        log.add("c.1", "Jumped to Corvus");
+        log.add("c.2", "Visited Jangala");
+        log.add("c.3", "Visited Jangala");
+        log.add("c.4", "Visited Jangala");
+        List<CoopPartnerLog.Entry> entries = log.entries();
+        assertEquals(2, entries.size());
+        assertEquals("Visited Jangala (x3)", entries.get(0).line());
+        assertEquals("c.4", entries.get(0).date(), "the merged entry carries the newest date");
+        assertEquals(3, entries.get(0).count());
+        assertEquals("Jumped to Corvus", entries.get(1).line());
+    }
+
+    @Test
+    void aDifferentLineInBetweenStartsANewEntry() {
+        CoopPartnerLog log = new CoopPartnerLog();
+        log.add("c.1", "Visited Jangala");
+        log.add("c.2", "Visited Ancyra");
+        log.add("c.3", "Visited Jangala");
+        List<CoopPartnerLog.Entry> entries = log.entries();
+        assertEquals(3, entries.size(), "the order of events is never rewritten");
+        assertEquals("Visited Jangala", entries.get(0).line());
+        assertEquals("Visited Ancyra", entries.get(1).line());
+        assertEquals("Visited Jangala", entries.get(2).line());
+    }
+
+    @Test
+    void mergedRepeatsDoNotPushOlderEntriesOut() {
+        CoopPartnerLog log = new CoopPartnerLog();
+        log.add("c.0", "Won the battle with Pirate Raiders");
+        for (int i = 0; i < CoopPartnerLog.CAPACITY * 2; i++) {
+            log.add("c." + (i + 1), "Visited Jangala");
+        }
+        List<CoopPartnerLog.Entry> entries = log.entries();
+        assertEquals(2, entries.size());
+        assertEquals("Visited Jangala (x" + (CoopPartnerLog.CAPACITY * 2) + ")", entries.get(0).line());
+        assertEquals("Won the battle with Pirate Raiders", entries.get(1).line());
     }
 
     @Test
