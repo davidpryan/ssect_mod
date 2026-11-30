@@ -96,6 +96,8 @@
 #   coop-mac.sh password APP PASSWORD|off [NAME]   the session password and player name, in
 #                                      <saves>/common/coop_options.json.data (same password on both)
 #   coop-mac.sh address                this Mac's addresses: Tailscale, then the same network
+#   coop-mac.sh saves   [APP]          which save to load to carry on or rejoin: each co-op campaign's
+#                                      newest save on this copy, from the game's own save index
 #   coop-mac.sh logs    [HOST_APP] [GUEST_APP]   collect both logs, the recordings and the newest test
 #                                      run's report folder (report.md, screenshots, bursts) into one zip
 #   coop-mac.sh help                   this list
@@ -852,6 +854,71 @@ print("Saved in:     " + path)
 PY
 }
 
+# Which save to load (issue #36): the game's own co-op save index, saves/common/coop_saves.json.data
+# next to the mods folder, newest campaign first, each campaign's newest save whose folder is still
+# there. The Windows launcher reads the same file (CoopSaveIndexReader). Reads only.
+show_saves() {
+  python3 - "$(dirname "$MODS")/saves" <<'PY'
+import json, os, sys, time
+saves = sys.argv[1]
+index = os.path.join(saves, "common", "coop_saves.json.data")
+def out(line=""): print(line)
+if not os.path.isfile(index):
+    out("No co-op saves yet: " + index + " is not there. The game writes it the first time a co-op")
+    out("game saves. To carry on a campaign from before, use Load Game and pick it by its character.")
+    sys.exit(0)
+try:
+    data = json.load(open(index, encoding="utf-8"))
+    rows = data.get("saves", [])
+    if not isinstance(rows, list): raise ValueError("no saves list")
+except Exception as ex:
+    out("Could not read " + index + " (" + str(ex).splitlines()[0][:80] + "). Nothing was changed.")
+    out("Use Load Game and pick your newest co-op save by its character and date.")
+    sys.exit(0)
+def num(v):
+    try: return int(v)
+    except Exception: return 0
+def text(v): return str(v).strip() if v is not None else ""
+newest = {}
+for r in rows:
+    if not isinstance(r, dict): continue
+    cid = text(r.get("campaignId"))
+    folder = text(r.get("saveDirName"))
+    if not cid: continue
+    if folder and not os.path.isdir(os.path.join(saves, folder)): continue
+    if cid not in newest or num(r.get("savedAtMillis")) > num(newest[cid].get("savedAtMillis")):
+        newest[cid] = r
+if not newest:
+    out("No co-op save in " + index + " is still in the saves folder.")
+    out("Use Load Game and pick your newest co-op save by its character and date.")
+    sys.exit(0)
+order = sorted(newest.values(), key=lambda r: num(r.get("savedAtMillis")), reverse=True)
+def describe(r):
+    when = num(r.get("savedAtMillis"))
+    saved = time.strftime("%Y-%m-%d %H:%M", time.localtime(when / 1000.0)) if when > 0 else "at an unknown time"
+    who = text(r.get("characterName")) or "(no name)"
+    date = text(r.get("gameDate")) or "an unknown game date"
+    role = text(r.get("role")).lower() or "none"
+    if role == "none": role = "no role"
+    seed = text(r.get("seedString"))
+    folder = text(r.get("saveDirName"))
+    lines = ["  %s, level %d, %s, saved %s" % (who, num(r.get("level")), date, saved),
+             "  played as %s%s%s" % (role, ", seed " + seed if seed else "",
+                                     ", folder saves/" + folder if folder else "")]
+    return lines
+out("To carry on your latest co-op campaign, use Load Game and pick:")
+for line in describe(order[0]): out(line)
+if len(order) > 1:
+    out("")
+    out("Older co-op campaigns on this copy, newest save of each:")
+    for r in order[1:]:
+        for line in describe(r): out(line)
+out("")
+out("Your partner loads their newest co-op save of the same campaign. If the two saves are from")
+out("different points, the game says which one to load when the session starts.")
+PY
+}
+
 # This Mac's IPv4 addresses, Tailscale's 100.64.0.0/10 range first, then the same network.
 show_addresses() {
   local ip kind lines=""
@@ -1205,6 +1272,7 @@ case "$cmd" in
   release) resolve_app "${1:-}"; make_release "${2:-}" ;;
   password) resolve_app "${1:-}"; set_password "${2:-}" "${3:-}" ;;
   address) show_addresses ;;
+  saves)   resolve_app "${1:-}"; show_saves ;;
   help|-h|--help) usage ;;
   *) die "unknown command '$cmd'. Run: coop-mac.sh help" ;;
 esac
