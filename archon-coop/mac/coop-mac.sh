@@ -714,8 +714,17 @@ build_cc() {
   local out; out="$(mktemp -d)"
   # Every game jar, because the mod touches two engine classes (combat Ship, util Pair) outside the API.
   local cp; cp="$(find "$CORE" -maxdepth 1 -name '*.jar' | tr '\n' ':')$luna"
+  # One array entry per source file, so a checkout path with a space stays one argument (bash 3.2:
+  # no mapfile, and an empty array is "unbound" under set -u, so it is counted by hand).
+  local srcs=() src n=0
+  while IFS= read -r src; do
+    [ -z "$src" ] || { srcs[n]="$src"; n=$((n + 1)); }
+  done <<EOF_SRCS
+$(find "$CC_SRC/src" -name '*.java')
+EOF_SRCS
+  [ "$n" -gt 0 ] || die "no Cooperative Combat sources under $CC_SRC/src. Run git pull"
   "$JAVA_HOME/bin/javac" -nowarn --release 17 -encoding UTF-8 -cp "$cp" -d "$out" \
-    $(find "$CC_SRC/src" -name '*.java') || die "Cooperative Combat did not compile; send the errors above"
+    "${srcs[@]}" || die "Cooperative Combat did not compile; send the errors above"
   local dest="$MODS/CoOpCombat"
   move_aside_same_id CoOpCombat "$dest"
   rm -rf "$dest"; mkdir -p "$dest/jars"
