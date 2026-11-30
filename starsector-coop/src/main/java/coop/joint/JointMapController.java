@@ -1,6 +1,7 @@
 package coop.joint;
 
 import coop.ui.CoopDialogController;
+import coop.ui.CoopLinkScreens;
 import coop.util.CoopLog;
 
 import java.util.function.LongSupplier;
@@ -23,6 +24,9 @@ public final class JointMapController {
     private final LongSupplier clock;
     private String pilotName = "";
     private JointMapDialog current;
+    /** Issue #116: false while the link to the fighting machine is down; the map stays shut. */
+    private boolean linkLive = true;
+    private final CoopLinkScreens.Screen linkScreen = this::onLinkChanged;
 
     public JointMapController(LongSupplier clock) {
         this.clock = clock == null ? System::currentTimeMillis : clock;
@@ -51,7 +55,9 @@ public final class JointMapController {
      */
     public void tick(boolean battleRunning, boolean otherDialogWanted) {
         try {
-            JointMapOffer.Action action = offer.tick(battleRunning, otherDialogWanted, dialogs.isRequested(),
+            // Issue #116: a dead link closes the map like a higher coop dialog does, so it comes back
+            // on a resume (a pump close is not the player's close).
+            JointMapOffer.Action action = offer.tick(battleRunning, otherDialogWanted || !linkLive, dialogs.isRequested(),
                     clock.getAsLong());
             switch (action) {
                 case REQUEST -> {
@@ -73,6 +79,28 @@ public final class JointMapController {
         } catch (RuntimeException | LinkageError ex) {
             CoopLog.warn(JointMapController.class, "Coop joint map tick failed", ex);
         }
+    }
+
+    /** Issue #116: what the pump registers with {@link CoopLinkScreens}. */
+    public CoopLinkScreens.Screen linkScreen() {
+        return linkScreen;
+    }
+
+    /** Link edge: a drop closes the map and its views and keeps them shut until the link is back. */
+    String onLinkChanged(CoopLinkScreens.Change change) {
+        if (change.to() == CoopLinkScreens.State.LIVE) {
+            linkLive = true;
+            return "";
+        }
+        linkLive = false;
+        if (!dialogs.isRequested()) {
+            return "";
+        }
+        dialogs.close();
+        current = null;
+        CoopLog.info(JointMapController.class, "Coop joint map closed: the link to the fighting machine is "
+                + change.to());
+        return "closed the battle map";
     }
 
     /** Takes the map down, e.g. when the session ends. */

@@ -196,4 +196,12 @@ class CoopMarketSyncGateTest {
                 "marketTradeCargo", "marketTradeShips", "marketRefit")));
         assertEquals(7, CoopMarketSyncGate.TRADE_OPTION_IDS.size());
     }
+
+    /** Issue #116: a timeout with the host away says why, instead of leaving "Syncing..." up. */
+    @Test
+    void aTimeoutWithTheHostAwayExplainsItself() {
+        assertNull(CoopMarketSyncGate.timeoutLine(true), "with the link up the timeout stays silent");
+        assertEquals(CoopMarketSyncGate.HOST_AWAY_TEXT, CoopMarketSyncGate.timeoutLine(false));
+        assertTrue(CoopMarketSyncGate.HOST_AWAY_TEXT.contains("Leaving works"));
+    }
 }

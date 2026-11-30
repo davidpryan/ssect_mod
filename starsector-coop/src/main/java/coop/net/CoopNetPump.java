@@ -126,6 +126,8 @@ public class CoopNetPump implements EveryFrameScript {
     private static final String FEED_DEGRADED = "degraded";
     private static final String FEED_DEGRADED_RECOVERED = "degradedRecovered";
     private static final String FEED_RECONNECT_WAIT = "reconnectWait";
+    /** Issue #116: what the partner screens did on a link edge. */
+    private static final String FEED_LINK_SCREENS = "linkScreens";
     private static final String FEED_RECONNECT_RESUMED = "reconnectResumed";
     private static final String FEED_RECONNECT_ENDED = "reconnectEnded";
     private static final String FEED_RECONNECT_EXTENDED = "reconnectExtended";
@@ -606,6 +608,12 @@ public class CoopNetPump implements EveryFrameScript {
     /** Archon track: join any battle, the player who is not fighting ({@code coop.joint.JoinBattleController}). */
     private final coop.joint.JoinBattleController joinBattle = new coop.joint.JoinBattleController(this::nowMillis);
     /**
+     * Issue #116: the one "the link to the partner changed" hook. Every screen that depends on the
+     * partner registers here and closes or explains itself on a drop, a resume and a session end;
+     * read once per frame by {@link #tickLinkScreens()}.
+     */
+    private final coop.ui.CoopLinkScreens linkScreens = new coop.ui.CoopLinkScreens(this::postLinkScreensNotice);
+    /**
      * Archon track, Listen in ({@code coop.convo}): the game side (reading this player's dialog, the
      * copy of the partner's, the key) and the two-sided core it serves. The id prefix is this run's
      * own, so a restarted game never reuses a conversation id the partner still remembers.
@@ -1052,6 +1060,10 @@ public class CoopNetPump implements EveryFrameScript {
                 new coop.campaign.CoopSharedKnowledgeLive(() -> service.role() == CoopConnectionRole.HOST));
         this.partnerInventory = new coop.campaign.CoopPartnerInventory(new coop.campaign.CoopPartnerInventoryLive());
         coop.campaign.CoopPartnerInventory.install(partnerInventory);
+        // Issue #116: the pump-owned partner screens; Partner Exchange registers itself when it opens.
+        coop.ui.CoopLinkScreens.install(linkScreens);
+        linkScreens.register(joinBattle.linkScreen());
+        linkScreens.register(jointMap.linkScreen());
         // The sweep asks only about fleets it would remove; with the policy off the answer is no.
         this.npcFleetSuppressor.setKeeper(questFleets::keepLocal);
         this.campaignReplicator = new CoopCampaignReplicator(service, sessionState, clockMillis);
@@ -3756,6 +3768,9 @@ public class CoopNetPump implements EveryFrameScript {
         t = profiler.split(SECTION_HANDSHAKE_MANIFEST, t);
         maybeSendSeedLockRequest();
         t = profiler.split(SECTION_SEED_LOCK_REQUEST, t);
+        // Issue #116: before every dialog controller, so a screen closed for a drop is already gone
+        // on the frame the reconnect dialog first asks for the slot.
+        tickLinkScreens();
         // Phase 21: before tickLobby so the lower-ranked lobby and connecting controllers see this
         // one's request on the same frame rather than one frame late.
         tickDesyncDialog();
@@ -11169,6 +11184,40 @@ public class CoopNetPump implements EveryFrameScript {
         public String partnerName() {
             return sessionState.remoteName();
         }
+    }
+
+    /**
+     * Issue #116: the link to the partner as the partner screens see it. RECONNECTING while the grace
+     * window is open (whatever socket sits in the slot, it has not resumed the session), LIVE while
+     * a session runs over a connected link, NONE otherwise.
+     */
+    private coop.ui.CoopLinkScreens.State partnerLinkState() {
+        if (reconnect.active()) {
+            return coop.ui.CoopLinkScreens.State.RECONNECTING;
+        }
+        return service.isConnected() && isGameplaySessionActive()
+                ? coop.ui.CoopLinkScreens.State.LIVE : coop.ui.CoopLinkScreens.State.NONE;
+    }
+
+    /** Issue #116: one read per frame; wrapped, a screen's close must never cost the frame. */
+    private void tickLinkScreens() {
+        try {
+            linkScreens.update(partnerLinkState(), sessionState.remoteName());
+        } catch (RuntimeException | LinkageError ex) {
+            CoopLog.warn(CoopNetPump.class, "Coop partner-screen link update failed", ex);
+        }
+    }
+
+    /** The one line for what the partner screens did on a link edge: feed and HUD. */
+    private void postLinkScreensNotice(String line) {
+        long now = clockMillis.getAsLong();
+        postFeed(FEED_LINK_SCREENS, now, "Co-op: " + line, FEED_WARN_COLOR);
+        coop.ui.CoopHudNotice.show("Co-op: " + line);
+    }
+
+    /** Test read: the partner-screen hook. */
+    coop.ui.CoopLinkScreens linkScreensForTest() {
+        return linkScreens;
     }
 
     /** The marker counter is per session: a new session id starts again at {@code #1}. */

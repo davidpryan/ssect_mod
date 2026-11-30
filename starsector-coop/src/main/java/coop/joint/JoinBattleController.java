@@ -2,6 +2,7 @@ package coop.joint;
 
 import coop.combat.CoopBattleStatus;
 import coop.ui.CoopDialogController;
+import coop.ui.CoopLinkScreens;
 import coop.util.CoopLog;
 
 import java.util.List;
@@ -38,6 +39,9 @@ public final class JoinBattleController {
     private long releaseSeq = -1L;
     private String loggedUnavailable = "";
     private JoinBattleDialog current;
+    /** Issue #116: false while the link to the fighting machine is down; the prompt stays shut. */
+    private boolean linkLive = true;
+    private final CoopLinkScreens.Screen linkScreen = this::onLinkChanged;
 
     public JoinBattleController(LongSupplier clock) {
         this.clock = clock == null ? System::currentTimeMillis : clock;
@@ -70,7 +74,10 @@ public final class JoinBattleController {
             }
             status = remoteStatus;
             boolean shipLost = trackFlownShip();
-            JoinBattleOffer.Action action = offer.tick(id, view.info(), enabled(), otherDialogWanted,
+            // Issue #116: with the link down the prompt closes and stays shut, the way it yields to a
+            // higher coop dialog, and comes back by itself on a resume (a pump close is not "Not this
+            // battle", so the offer is still wanted).
+            JoinBattleOffer.Action action = offer.tick(id, view.info(), enabled(), otherDialogWanted || !linkLive,
                     dialogs.isRequested(), shipLost, clock.getAsLong());
             if (offer.unavailable() && !id.isEmpty() && !loggedUnavailable.equals(id)) {
                 loggedUnavailable = id;
@@ -144,6 +151,34 @@ public final class JoinBattleController {
         } catch (RuntimeException ex) {
             return true;
         }
+    }
+
+    /** Issue #116: what the pump registers with {@link CoopLinkScreens}. */
+    public CoopLinkScreens.Screen linkScreen() {
+        return linkScreen;
+    }
+
+    /**
+     * Link edge: a drop closes the prompt (the battle view and the stream with it, which lets go of
+     * the ship: it sits idle, never AI-flown) and keeps it shut until the link is back.
+     */
+    String onLinkChanged(CoopLinkScreens.Change change) {
+        if (change.to() == CoopLinkScreens.State.LIVE) {
+            linkLive = true;
+            return "";
+        }
+        linkLive = false;
+        if (!dialogs.isRequested()) {
+            return "";
+        }
+        JoinBattleDialog open = current;
+        boolean flying = open != null && open.flyingOrViewing();
+        dialogs.close();
+        current = null;
+        CoopLog.info(JoinBattleController.class, "Coop join: prompt closed for battle " + battleId
+                + ", the link to the fighting machine is " + change.to());
+        return flying ? "closed the battle view (your ship holds still until you are back)"
+                : "closed the join-battle list";
     }
 
     /** Takes the prompt down, e.g. when the session ends. */

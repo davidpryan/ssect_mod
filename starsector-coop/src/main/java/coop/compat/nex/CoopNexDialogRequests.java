@@ -40,6 +40,18 @@ public final class CoopNexDialogRequests {
     public static final String SENT_LINE = "Co-op: sent to the host's game, which carries this out once"
             + " for both of you. The result reaches you in a moment.";
 
+    /**
+     * Issue #116: the line instead of {@link #SENT_LINE} while the host's game is not reachable (a
+     * drop, the reconnect window). The request is held (outbox, then the reliable replay on a resume).
+     */
+    public static final String HELD_LINE = "Co-op: the host's game is not connected right now. This"
+            + " request waits for the link to come back; check the result once you are reconnected.";
+
+    /** Which line a queued request gets. Pure, for tests. */
+    static String queuedLine(boolean hostReachable) {
+        return hostReachable ? SENT_LINE : HELD_LINE;
+    }
+
     /** Guest market ids to the host's (hidden bases differ). Set by the campaign replicator. */
     private static volatile UnaryOperator<String> wireIds = UnaryOperator.identity();
 
@@ -90,7 +102,7 @@ public final class CoopNexDialogRequests {
         }
         CoopNexActions.queue(action, fields);
         if (text != null && !RUN_ON_BOTH.contains(action)) {
-            para(text, SENT_LINE, Misc.getHighlightColor());
+            para(text, queuedLine(coop.ui.CoopLinkScreens.partnerLive()), Misc.getHighlightColor());
         }
         return true;
     }

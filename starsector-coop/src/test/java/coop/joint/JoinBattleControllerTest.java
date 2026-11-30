@@ -1,5 +1,6 @@
 package coop.joint;
 
+import coop.ui.CoopLinkScreens;
 import coop.combat.CoopBattleStatus;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
@@ -123,5 +124,41 @@ class JoinBattleControllerTest {
         assertEquals("You fly it on Sam's screen, through Parsec or Steam Remote Play, or at their keyboard, as"
                 + " Cooperative Combat's player 2. Fly with I. Both campaigns stay paused until the battle ends.",
                 JoinBattleDialog.howToFly("Sam", "Fly with I"));
+    }
+
+    // ---- issue #116: the link to the fighting machine ---------------------------------------------
+
+    private static CoopLinkScreens.Change change(CoopLinkScreens.State from, CoopLinkScreens.State to) {
+        return new CoopLinkScreens.Change(from, to, "Sam");
+    }
+
+    @Test
+    void aDropClosesThePromptKeepsItShutAndAResumeBringsItBack() {
+        JoinBattleController controller = new JoinBattleController(() -> now);
+        controller.tick("b1", status(CoopBattleStatus.ShipState.ALIVE), body(false), false);
+        assertTrue(controller.isRequested());
+
+        String did = controller.linkScreen().onLinkChanged(
+                change(CoopLinkScreens.State.LIVE, CoopLinkScreens.State.RECONNECTING));
+        assertEquals("closed the join-battle list", did);
+        assertFalse(controller.isRequested());
+        // The fighting machine's battle stays "running" for a while after a drop (it is sticky across
+        // the silence); the prompt must not come back on its own over a dead link.
+        controller.tick("b1", status(CoopBattleStatus.ShipState.ALIVE), body(false), false);
+        assertFalse(controller.isRequested());
+
+        assertEquals("", controller.linkScreen().onLinkChanged(
+                change(CoopLinkScreens.State.RECONNECTING, CoopLinkScreens.State.LIVE)));
+        controller.tick("b1", status(CoopBattleStatus.ShipState.ALIVE), body(false), false);
+        assertTrue(controller.isRequested(), "a pump close is not \"Not this battle\"");
+    }
+
+    @Test
+    void aDropWhileNothingIsOpenSaysNothing() {
+        JoinBattleController controller = new JoinBattleController(() -> now);
+        assertEquals("", controller.linkScreen().onLinkChanged(
+                change(CoopLinkScreens.State.LIVE, CoopLinkScreens.State.NONE)));
+        controller.tick("b1", status(CoopBattleStatus.ShipState.ALIVE), body(false), false);
+        assertFalse(controller.isRequested(), "no session, no prompt");
     }
 }

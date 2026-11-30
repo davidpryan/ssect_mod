@@ -197,4 +197,12 @@ class CoopExchangeTextTest {
                 + " officer. This is a look-only view.", CoopExchangeText.partnerShipsShown("Keito", 1));
         assertTrue(CoopExchangeText.partnerShipsShown("Keito", 12).contains("(12 ships)"));
     }
+
+    /** Issue #116: the words the exchange adds to the one link-change line. */
+    @Test
+    void closedForALinkDropReadsInsideTheLinkLine() {
+        org.junit.jupiter.api.Assertions.assertEquals(
+                "Lost the link to Sam: closed Partner Exchange (nothing more was sent).",
+                "Lost the link to Sam: " + CoopExchangeText.closedForLink() + ".");
+    }
 }

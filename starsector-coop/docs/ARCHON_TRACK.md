@@ -1404,3 +1404,15 @@ grant kind, shared wallet on and off; not yet run in a game.
 | --- | --- | --- |
 | CR-W1 | Note both wallets, cut the link or force-quit one game, have the other player earn and spend credits, let the reconnect window expire or press Give up, then reconnect. Run it once with the shared wallet on and once with it off | both wallets show the same correct value once the new session starts (shared wallet on: the noted balance plus what was earned minus what was spent; off: each player's own); at most one `Co-op:` feed line about credits, saying what went back to whose wallet or that a shared-wallet change is sent next session; the log has one `Coop session end settled N undelivered credit grant(s)` line and no `returned to the sender` |
 | CR-W2 | With separate wallets, cut the link right after sending the partner a gift from the co-op options page, then let the window expire | the sender's wallet is back to its noted value with one line `... credits went back to your wallet; <partner> did not get them.`; the partner's wallet is unchanged after the next session starts |
+Partner screens on a link drop (#116, under #107). Every screen that depends on the partner hears a
+drop, a resume and a session end through one hook, `coop.ui.CoopLinkScreens`; fake-screen unit tests
+only, not observed in a game.
+
+| # | Check | Pass looks like |
+| --- | --- | --- |
+| CR-M1 | Guest docked with the shop open; force-quit the host's game | guest can close the shop; a gate still waiting adds "The host is not connected, so the market could not sync..."; the reconnect dialog appears once the shop is closed; nothing bought twice or lost |
+| CR-M2 | Guest flying a ship from the battle view; force-quit the host's game | the battle view closes with the feed and HUD line "Co-op: Lost the link to <host>: closed the battle view (your ship holds still until you are back)." and the reconnect dialog takes the slot; the ship sits idle |
+| CR-M3 | Both docked at one station; force-quit the guest's game | the host can use every shop within the reconnect wait and after it ends |
+| CR-M4 | Guest has Partner Exchange open (and, separately, its ship picker open); cut the link | the exchange closes (after the picker, if one was up) with "closed Partner Exchange (nothing more was sent)"; no ship or cargo leaves the fleet; reconnect dialog shows next |
+| CR-M5 | Guest watches the partner's battle map; cut the link for 20 s and restore it within the grace | map closes on the drop and is offered again after the resume |
+| CR-M6 | Guest picks a forwarded Nexerelin option while the host is away (grace window) | dialog says "the host's game is not connected right now..."; the action runs once on the host after the resume |

@@ -76,6 +76,19 @@ public final class CoopMarketSyncGate {
     public static final String SYNCING_TEXT =
             "Syncing market inventory with the host...";
 
+    /**
+     * Issue #116: the line the dialog gets when the gate runs out of patience because the link to the
+     * host is down (a drop, or the reconnect window), so the player is not left reading "Syncing..."
+     * for an answer that cannot come. With the link up the timeout stays silent, as before.
+     */
+    public static final String HOST_AWAY_TEXT = "The host is not connected, so the market could not"
+            + " sync: the shop shows your own copy of its stock. Leaving works as usual.";
+
+    /** The line to add on timeout, or null for none. Pure, for tests. */
+    public static String timeoutLine(boolean linkUp) {
+        return linkUp ? null : HOST_AWAY_TEXT;
+    }
+
     private String marketId;
     private long armedAtMillis;
     private boolean announced;

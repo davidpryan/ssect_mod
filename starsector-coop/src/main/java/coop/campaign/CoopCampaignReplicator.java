@@ -2029,8 +2029,10 @@ public final class CoopCampaignReplicator
                 CoopLog.warn(CoopCampaignReplicator.class,
                         "Coop market sync gate timed out after " + CoopMarketSyncGate.TIMEOUT_MILLIS
                                 + " ms with no MARKET_SNAPSHOT market=" + marketSyncGate.pendingMarketId()
-                                + "; opening the trade screens against the local stock");
+                                + "; opening the trade screens against the local stock"
+                                + (service.isConnected() ? "" : " (the link to the host is down)"));
                 releaseMarketSyncGate("timeout");
+                addDialogLine(CoopMarketSyncGate.timeoutLine(service.isConnected()));
                 return;
             }
             if (!marketSyncGate.isBlocking(nowMillis)) {
@@ -2125,6 +2127,24 @@ public final class CoopCampaignReplicator
         CampaignUIAPI ui = sector == null ? null : sector.getCampaignUI();
         InteractionDialogAPI dialog = ui == null ? null : ui.getCurrentInteractionDialog();
         return dialog == null ? null : dialog.getOptionPanel();
+    }
+
+    /** One line in the open dialog's text panel; a null line or no dialog does nothing. */
+    private static void addDialogLine(String line) {
+        if (line == null) {
+            return;
+        }
+        try {
+            SectorAPI sector = Global.getSector();
+            CampaignUIAPI ui = sector == null ? null : sector.getCampaignUI();
+            InteractionDialogAPI dialog = ui == null ? null : ui.getCurrentInteractionDialog();
+            TextPanelAPI text = dialog == null ? null : dialog.getTextPanel();
+            if (text != null) {
+                text.addPara(line);
+            }
+        } catch (RuntimeException | LinkageError ex) {
+            CoopLog.warn(CoopCampaignReplicator.class, "Coop could not add a line to the dock dialog", ex);
+        }
     }
 
     private void announceMarketSyncing() {

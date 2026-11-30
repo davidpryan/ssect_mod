@@ -63,4 +63,26 @@ class JointMapControllerTest {
         assertArrayEquals(new float[]{1024f, 700f}, JointMapDialog.mapSize(0f, Float.NaN));
         assertArrayEquals(new float[]{400f, 300f}, JointMapDialog.mapSize(200f, 200f));
     }
+
+    // ---- issue #116 ---------------------------------------------------------------------------------
+
+    @Test
+    void aDropClosesTheMapAndAResumeBringsItBack() {
+        JointMapController map = controller("OWN_SHIPS");
+        map.onPartnerBattleJoined("Ayo");
+        map.tick(true, false);
+        assertTrue(map.isRequested());
+
+        String did = map.linkScreen().onLinkChanged(new coop.ui.CoopLinkScreens.Change(
+                coop.ui.CoopLinkScreens.State.LIVE, coop.ui.CoopLinkScreens.State.RECONNECTING, "Ayo"));
+        org.junit.jupiter.api.Assertions.assertEquals("closed the battle map", did);
+        assertFalse(map.isRequested());
+        map.tick(true, false);
+        assertFalse(map.isRequested(), "stays shut while the link is down");
+
+        map.linkScreen().onLinkChanged(new coop.ui.CoopLinkScreens.Change(
+                coop.ui.CoopLinkScreens.State.RECONNECTING, coop.ui.CoopLinkScreens.State.LIVE, "Ayo"));
+        map.tick(true, false);
+        assertTrue(map.isRequested());
+    }
 }

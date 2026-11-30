@@ -372,6 +372,10 @@ Owns: every wire type, since the enum lives here.
 - `CoopDialogArbiter` / `CoopDialogController` / `CoopDismissableDialog` - `showInteractionDialog`
   is exclusive, so one arbiter decides which coop dialog may ask for the slot and the controller
   owns the retry-until-shown / close-on-demand loop.
+- `CoopLinkScreens` - the one "link to the partner changed" hook (#116): the pump reads
+  LIVE / RECONNECTING / NONE once a frame (`tickLinkScreens`, before the dialog controllers) and
+  each partner screen (join-battle prompt and battle view, battle map, Partner Exchange) closes or
+  explains itself; what they did goes out as one feed and HUD line.
 - `CoopLinkHud` + `CoopBitmapFont` + `CoopHudState` / `CoopHudCorner` / `CoopHudNotice` - the
   always-on link line, drawn as textured quads because `CampaignUIRenderingListener` offers no
   text-draw call. `CoopTestRunNotice` is the test runner's row under it (bridge-only).
