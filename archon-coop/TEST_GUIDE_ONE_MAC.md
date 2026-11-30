@@ -203,7 +203,7 @@ In this order:
    **Pass:** no `left alone` line, and any `differ from the host this time` is followed by quiet or
    by `back in step`.
 2. **WS6.** The guest quits to the main menu, which ends the session; the host closes the
-   `the guest left the game.` notice and plays on alone. **Pass:** Shift is a hold in the host window.
+   `The guest left the game.` notice and plays on alone. **Pass:** Shift is a hold in the host window.
    Then the host quits to the main menu too, and the guest loads a save and presses **Cancel** on the
    connecting screen (no host is listening now). **Pass:** Shift is a hold in the guest window.
 3. Quit both games. Back up the guest copy's settings file:
