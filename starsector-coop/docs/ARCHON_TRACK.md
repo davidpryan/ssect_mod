@@ -897,6 +897,18 @@ both games must use the same current build. Use disposable save copies for recov
 | AS6 | Copies of an old pair with known guest-only supplies and a refitted stored ship; recover while disconnected before the patched connection, as described above | recovered cargo/ship stays in the guest fleet; host baseline does not sum duplicate stock; redeposit arrives once with the refit intact; untouched backup retains the original locker |
 | AS7 | On a fresh current host before docking, inspect the Corvus station's entity market and economy lookup | entity has `corvus_abandoned_station_market`, economy lookup is null; record both build identities and evidence; this confirms the code-inspection diagnosis in game |
 
+Networking leftovers (#87): timeline target ramp and half-width dead zone, state streams held during
+the partner's battle, wreck/slipstream sequence numbers, orbit log rate limit. Compiled and
+unit-tested on their own classes only (no RC9 jars in that container); **not run in a game**.
+
+| # | Check | Pass looks like |
+| --- | --- | --- |
+| N87-1 | Both games on one Mac, diagnostics on: the guest burns in a straight line for a minute, then the host's window goes to the background and back | the guest's icon on the host's map glides with no stop-and-go; burst traces (`tl.driftEma`) stay within about ±50 ms at 10 Hz (±25 ms at 20 Hz) once settled, not ±100 ms; no `tl.cursor` past `tl.latest` |
+| N87-2 | The host fights an NPC battle for a minute while the guest sits on the campaign map | guest log `Coop holding the state streams while the partner is in a battle` at the start and `Coop resumed the state streams: the partner's battle is over` at the end; after the battle the host's `Coop interpolation delay ->` does not jump up, the guest's icon glides at once, and no `Coop state stream switching to TCP fallback` line appears on either side |
+| N87-3 | Same with the roles swapped (the guest fights) | the host logs the same two lines; NPC fleets on the guest's map move again within a second of the battle ending |
+| N87-4 | Guest with diagnostics on, ten minutes in one system | `Coop ORBIT_SNAPSHOT applied` lines appear about once a minute per system (plus one at once whenever `snapped` changes), each with `(+N unchanged)`, not four a second |
+| N87-5 | Salvage a hyperspace wreck and ride a slipstream with both players present | the wreck goes from both maps once; slipstreams agree on both maps; no `Wreck exceeds TCP frame cap` or `Skipping stream above TCP frame cap` warning |
+
 | # | Check | Pass looks like |
 | --- | --- | --- |
 | 1 | Full `gradlew clean test build` on a machine with the game | green, including the two new test classes |
