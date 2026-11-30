@@ -1,5 +1,8 @@
 # The semi-automated test run (two windows on one Mac)
 
+The longer run on a seeded test campaign, which needs you for even less, is
+[TEST_RUN_FULL.md](TEST_RUN_FULL.md) (`coop-mac.sh fulltest`); this one stays as it is.
+
 You start both games and load the campaign. A runner in Terminal then drives the test through the
 mod's own **in-game test bridge**: the lobby presses, the session check, moving the fleets apart and
 Teleport to Partner, a test battle on the host (started by itself once you have deployed), the guest

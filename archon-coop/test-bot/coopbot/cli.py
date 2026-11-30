@@ -1,6 +1,7 @@
 """coopbot: checks, recordings and logs for a two-copy coop test, and the semi-automated test run.
 
   coopbot drive      run the semi-automated test through the mod's in-game test bridge (both games)
+  coopbot full       the expanded run on a test campaign: drive plus seeding, rule-off, refit, auto-deploy
   coopbot burst      record every frame both games draw for a few seconds, to measure jerkiness
   coopbot bridge     send one bridge command to one game and print the answer (for a look by hand)
   coopbot doctor     are both copies set up the same way (mods, classpath, roles, self-test switch)
@@ -22,6 +23,7 @@ import time
 
 from coopbot import __version__, analyze, bridge, buildcheck, checklist, doctor, drive, logscan, report, review, selftest
 from coopbot.util import BotError, say, stamp
+from coopbot import fullrun
 
 RUN_MARKER = " on: writing saves/common/coop_selftest_"
 GAME_START = "Starting Starsector"
@@ -306,6 +308,15 @@ def _drive_collector(directory, args):
     return collect
 
 
+def _run_options(args, directory):
+    """The options drive and full share, as Run keyword arguments."""
+    return dict(fight_seconds=args.fight_seconds, view=args.view, load_wait=args.load_wait,
+                connect_wait=args.connect_wait, teleport=not args.no_teleport,
+                collect=_drive_collector(directory, args), shots=not args.no_shots, shot_every=args.shot_every,
+                zip_report=not args.no_zip, bursts=not args.no_bursts, burst_seconds=args.burst_seconds,
+                burst_fps=args.burst_fps, campaign=not args.no_campaign)
+
+
 def cmd_drive(args):
     host = bridge.from_app("host", args.host, timeout=args.timeout)
     guest = bridge.from_app("guest", args.guest, timeout=args.timeout)
@@ -314,11 +325,22 @@ def cmd_drive(args):
     except ValueError as ex:
         raise BotError(str(ex))
     directory = _out(args, "drive")
-    run = drive.Run(host, guest, directory, fight_seconds=args.fight_seconds, view=args.view,
-                    load_wait=args.load_wait, connect_wait=args.connect_wait, teleport=not args.no_teleport,
-                    collect=_drive_collector(directory, args), shots=not args.no_shots,
-                    shot_every=args.shot_every, zip_report=not args.no_zip, bursts=not args.no_bursts,
-                    burst_seconds=args.burst_seconds, burst_fps=args.burst_fps, campaign=not args.no_campaign)
+    run = drive.Run(host, guest, directory, **_run_options(args, directory))
+    return run.run(steps)
+
+
+def cmd_full(args):
+    try:
+        steps = drive.parse_steps(args.steps, fullrun.FULL_STEP_ORDER)
+    except ValueError as ex:
+        raise BotError(str(ex))
+    if not 0 <= args.seed_credits <= fullrun.MAX_SEED_CREDITS:
+        raise BotError(f"--seed-credits must be 0 to {fullrun.MAX_SEED_CREDITS} (the game's limit for one seed)")
+    host = bridge.from_app("host", args.host, timeout=args.timeout)
+    guest = bridge.from_app("guest", args.guest, timeout=args.timeout)
+    directory = _out(args, "full")
+    run = fullrun.FullRun(host, guest, directory, test_campaign=args.test_campaign, seed_credits=args.seed_credits,
+                          fly=args.fly, **_run_options(args, directory))
     return run.run(steps)
 
 
@@ -367,21 +389,11 @@ def cmd_bridge(args):
     return 0
 
 
-def parser():
-    top = argparse.ArgumentParser(prog="coopbot", description=__doc__.split("\n\n")[0],
-                                  formatter_class=argparse.RawDescriptionHelpFormatter, epilog=__doc__)
-    top.add_argument("--version", action="version", version=f"coopbot {__version__}")
-    sub = top.add_subparsers(dest="command", required=True)
-
-    p = sub.add_parser("buildcheck", help="compare an installed mod's jar stamp with this checkout (reads only)")
-    p.add_argument("--installed", required=True, help="installed coop mod folder")
-    p.add_argument("--copy", default="game", help="copy name or path for the warning")
-    p.set_defaults(fn=cmd_buildcheck)
-
-    p = sub.add_parser("drive", help="run the semi-automated test through both games' test bridges")
+def _add_run_options(p, order):
+    """drive's options, which full shares."""
     _add_copies(p)
     p.add_argument("--steps", help="which steps, e.g. connect-battle or teleport,battle (default all: "
-                   + ", ".join(drive.STEP_ORDER) + ")")
+                   + ", ".join(order) + ")")
     p.add_argument("--view", choices=["view", "stream", "none"], default="view",
                    help="what the guest flies with once it has a ship: the battle view (default), Watch and fly, or none")
     p.add_argument("--fight-seconds", type=float, default=90.0,
@@ -409,7 +421,36 @@ def parser():
                         f"(default {drive.BURST_FPS:g}, 0 for none, at most 30)")
     p.add_argument("--timeout", type=float, default=6.0, help="seconds a game has to answer one command")
     p.add_argument("--out", help="folder for the report (default ./coopbot-reports)")
+
+
+def parser():
+    top = argparse.ArgumentParser(prog="coopbot", description=__doc__.split("\n\n")[0],
+                                  formatter_class=argparse.RawDescriptionHelpFormatter, epilog=__doc__)
+    top.add_argument("--version", action="version", version=f"coopbot {__version__}")
+    sub = top.add_subparsers(dest="command", required=True)
+
+    p = sub.add_parser("buildcheck", help="compare an installed mod's jar stamp with this checkout (reads only)")
+    p.add_argument("--installed", required=True, help="installed coop mod folder")
+    p.add_argument("--copy", default="game", help="copy name or path for the warning")
+    p.set_defaults(fn=cmd_buildcheck)
+
+    p = sub.add_parser("drive", help="run the semi-automated test through both games' test bridges")
+    _add_run_options(p, drive.STEP_ORDER)
     p.set_defaults(fn=cmd_drive)
+
+    p = sub.add_parser("full", help="the expanded run on a test campaign (needs coop-mac.sh bridge both full)")
+    _add_run_options(p, fullrun.FULL_STEP_ORDER)
+    p.add_argument("--test-campaign", choices=fullrun.CONSENT_CHOICES, default="ask",
+                   help="mark the loaded campaign as a test campaign, for good, so the run may seed it: ask in the "
+                        "Terminal (default), yes (it is a test save or a copy: coop-mac.sh testsave) or no "
+                        "(nothing is seeded). A campaign marked before needs no answer")
+    p.add_argument("--seed-credits", type=int, default=fullrun.SEED_CREDITS,
+                   help=f"credits the seed step gives the host (default {fullrun.SEED_CREDITS}, at most "
+                        f"{fullrun.MAX_SEED_CREDITS}; 0 for none). Supplies, fuel and two spare ships come too")
+    p.add_argument("--fly", choices=fullrun.FLY_CHOICES, default="ai",
+                   help="who flies the guest's ship in the battle: the test-only AI (default; nobody is asked) or "
+                        "you (the drive run's request in the guest window)")
+    p.set_defaults(fn=cmd_full)
 
     p = sub.add_parser("burst", help="record every frame both games draw for a few seconds (jerkiness)")
     _add_copies(p)

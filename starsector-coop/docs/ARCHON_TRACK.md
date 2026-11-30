@@ -1655,6 +1655,18 @@ Test runner fixes after the first Mac run, and the game side of the expanded run
 | FT7 | In a session past the lobby: `coopbot bridge host battle variants='["kite_Standard"]' autoDeploy=true unpause=true killEnemiesAfter=30 endAfter=40`, then press through the encounter | both fleets are on the field at once and no deployment screen opens; `coopbot bridge host combat` shows `autoDeploy: applied` and `deploymentDialog: false`; the host log has `Coop harness combat auto-deploy on` |
 | FT8 | A launch line with `-Dcoop.debug.bridge.verbs=test,campaign,full`, two copies on one Mac, session live: `coopbot bridge host testcampaign mark=true`, then `coopbot bridge host seed credits=1000000 'commodities={"supplies":500}'` | the mark is refused before the session is live; after it, the seed adds the credits and supplies, the guest's wallet follows (shared wallet on), and every later session on that campaign shows the orange "marked as a co-op test campaign" line; `seed` on an unmarked campaign is refused |
 
+The expanded test run's runner (`coopbot full`, `coop-mac.sh fulltest` and `testsave`, #59;
+archon-coop/TEST_RUN_FULL.md). Tested against the fake games only; not yet run in a game.
+
+| # | Check | Pass looks like |
+| --- | --- | --- |
+| FT9 | `coop-mac.sh testsave`, `bridge both full`, load the `(test copy)` save in both windows, `coop-mac.sh fulltest`, answer `y` | the testcampaign and seed steps pass; the original save still loads under its own name and has no orange test-campaign line |
+| FT10 | The same run's inventory, knowledge, rules and refit steps | inventory, rules and refit pass, knowledge passes or warns naming what differs; afterwards the host's Coop Options page shows Shared story points as it was before the run |
+| FT11 | The same run's battle and fly steps, nobody touching either window | the battle step says `auto-deploy applied` and no `YOUR TURN` comes up; the guest's ship moves and fires in the screenshots and the `battle-view-ai` burst; the host log has `Coop joint remote pilot` lines |
+| FT12 | The same run with shared experience on | battlexp passes: both games gained the same experience from the battle |
+| FT13 | The same run's shared and trade steps | the supplies gift sends up to 100 and each trade buys and sells 50 units, all passing |
+| FT14 | `coop-mac.sh logs` from the folder `fulltest` ran in | the Desktop zip holds `full-<time>/report.md` and `full-<time>/shots/` |
+
 
 Simulator keepalive and combat reconnect (#99, #119; unrun checks in #130 under #52).
 Fake-link unit tests and RC9 jar inspection are not in-game evidence.

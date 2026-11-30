@@ -127,6 +127,8 @@ AFTER_TODO = {
            "Leave) and close the loot screen with Escape",
            "finish the post-battle screens: Continue, then close the loot screen"),
 }
+# With auto-deploy, seconds the battle gets to show both fleets on the field before the person is asked.
+AUTO_DEPLOY_WAIT = 15.0
 # Tries at closing the loot screen before the runner asks the person to.
 LOOT_CLOSE_TRIES = 2
 # Seconds the runner presses through the host's encounter pages before it asks the person to.
@@ -170,6 +172,15 @@ class Console:
 
 
 class Run(CampaignSteps):
+    # The steps in order and what each game's screen calls them; a subclass (coopbot/fullrun.py) sets its own.
+    step_order = STEP_ORDER
+    step_titles = STEP_TITLES
+    # How the run names itself on each game's screen and in the report.
+    run_title = "Coop test run"
+    # The test battle opens with both fleets deployed and no deployment screen (battle autoDeploy=true, a
+    # full verb list build); the deploy request to the person is then only a fallback.
+    auto_deploy = False
+
     def __init__(self, host, guest, out_dir, console=None, clock=time.monotonic, sleep=time.sleep,
                  fight_seconds=90.0, view="view", every=1.0, load_wait=900.0, connect_wait=180.0,
                  teleport=True, collect=None, apps=None, shots=True, shot_every=SHOT_EVERY_SECONDS,
@@ -207,7 +218,7 @@ class Run(CampaignSteps):
         self._no_burst = {}
         self._burst_due = None
         self.zip_path = None
-        self.wanted = list(STEP_ORDER)
+        self.wanted = list(self.step_order)
         self._step = ""
         self._step_line = ""
         self._turn = None
@@ -239,7 +250,7 @@ class Run(CampaignSteps):
                     "shots": self.shots,
                     "bursts": [_burst_brief(b) for b in self.bursts],
                     "bridges": {"host": self.host.describe(), "guest": self.guest.describe()}})
-        lines = [f"# Coop test run, {self.started}", "",
+        lines = [f"# {self.run_title}, {self.started}", "",
                  f"- host bridge: {self.host.describe()}", f"- guest bridge: {self.guest.describe()}", "",
                  "| Step | Result | Detail |", "| --- | --- | --- |"]
         for s in self.steps:
@@ -329,10 +340,10 @@ class Run(CampaignSteps):
 
     def _announce(self, name):
         self._step = name
-        steps = [s for s in STEP_ORDER if s in self.wanted]
-        title = STEP_TITLES.get(name, name)
-        self._step_line = (f"Coop test run, step {steps.index(name) + 1} of {len(steps)}: {title}"
-                           if name in steps else f"Coop test run: {title}")
+        steps = [s for s in self.step_order if s in self.wanted]
+        title = self.step_titles.get(name, name)
+        self._step_line = (f"{self.run_title}, step {steps.index(name) + 1} of {len(steps)}: {title}"
+                           if name in steps else f"{self.run_title}: {title}")
         self._show_step_line()
 
     def _show_step_line(self):
@@ -538,11 +549,11 @@ class Run(CampaignSteps):
     # ---- the run ----------------------------------------------------------------------------------
 
     def run(self, steps=None):
-        wanted = steps or STEP_ORDER
+        wanted = steps or self.step_order
         self.wanted = list(wanted)
-        self.console.line(f"Coop test run. Report: {os.path.join(self.out_dir, 'report.md') if self.out_dir else '-'}")
+        self.console.line(f"{self.run_title}. Report: {os.path.join(self.out_dir, 'report.md') if self.out_dir else '-'}")
         try:
-            for name in STEP_ORDER:
+            for name in self.step_order:
                 if name not in wanted:
                     continue
                 self._announce(name)
@@ -568,7 +579,7 @@ class Run(CampaignSteps):
         self.console.line(f"Done: {passed} pass, {len(failed)} fail, "
                           f"{sum(s['status'] in (SKIP, WARN) for s in self.steps)} skipped or warned.")
         for b in self.bridges():
-            self._notice(b, f"Coop test run finished: {passed} pass, {len(failed)} fail. The report is in the "
+            self._notice(b, f"{self.run_title} finished: {passed} pass, {len(failed)} fail. The report is in the "
                             "runner's Terminal.", ttl=600)
         if self.out_dir:
             self.console.line(f"Report: {os.path.join(self.out_dir, 'report.md')}")
@@ -976,9 +987,10 @@ class Run(CampaignSteps):
         kill = self.fight_seconds
         # The enemies hit softly: the host's fleet sits idle, and in the first run it was wiped out and
         # respawned somewhere else, so every check after the battle looked at the wrong place.
+        extra = {"autoDeploy": True} if self.auto_deploy else {}
         data, why = self.host.poll("battle", variants=["kite_Standard", "kite_Standard"],
                                    killEnemiesAfter=kill, endAfter=kill + 10, killPartnerShips=0, unpause=True,
-                                   enemyDamage=ENEMY_DAMAGE)
+                                   enemyDamage=ENEMY_DAMAGE, **extra)
         if data is None:
             if "open dialog" in (why or ""):
                 why += " (a dialog is open on the host: the lobby, an encounter or a market screen)"
@@ -1001,6 +1013,23 @@ class Run(CampaignSteps):
         self.facts["battleRan"] = True
         self.shot("deployment")
         self._start_battle_shots()
+        auto = ""
+        if self.auto_deploy:
+            # Both fleets should be on the field already; the person deploys only if they are not.
+            deployed, how = self.wait(self._deployed, AUTO_DEPLOY_WAIT, self._combat_line)
+            report, _ = self.host.poll("combat")
+            auto = (report or {}).get("autoDeploy") or "not reported by this build"
+            if deployed and not deployed.get("ended"):
+                self.shot("battle-start")
+                how_deployed = ("both fleets deployed by themselves" if auto == "applied" else
+                                "the fleets are deployed, though the game does not say the auto-deploy applied")
+                return self.record("battle", PASS, f"battle running on the host, {how_deployed} (auto-deploy {auto}): "
+                                   f"{self._combat_line()}", report)
+            if how == "skip":
+                return self.record("battle", SKIP, f"skipped by you (auto-deploy {auto})", report)
+            self.console.line(f"      the fleets were not deployed by themselves (auto-deploy {auto}); asking the "
+                              "person to deploy")
+            auto = f" (auto-deploy {auto}, so the person deployed)"
         self.todo("host", "deploy your ships: pick them on the deployment screen and press Done/Deploy. The "
                   "runner starts the battle by itself (no need to press Space) and leaves the rest to the script",
                   short="deploy your ships and press Done; the battle then starts by itself")
@@ -1008,9 +1037,9 @@ class Run(CampaignSteps):
         report, _ = self.host.poll("combat")
         if deployed:
             self.shot("battle-start")
-            return self.record("battle", PASS, f"battle running on the host: {self._combat_line()}", report)
+            return self.record("battle", PASS, f"battle running on the host{auto}: {self._combat_line()}", report)
         return self.record("battle", FAIL if how == "timeout" else SKIP,
-                           f"the host's ships were not deployed: {self._combat_line()}", report)
+                           f"the host's ships were not deployed{auto}: {self._combat_line()}", report)
 
     def _press_engage(self):
         """One poll of the host's encounter: presses the engage option on screen, if any. True once the host
@@ -1114,7 +1143,12 @@ class Run(CampaignSteps):
                                f"the battle did not end in time: {self._combat_line()}")
         script, _ = self.host.poll("combatscript")
         return self.record("fly", PASS, "the battle ended" + (f": {script.get('lastRun')}" if script and
-                                                              script.get("lastRun") else ""), script)
+                                                              script.get("lastRun") else "") + self._fly_note(),
+                           script)
+
+    def _fly_note(self):
+        """More for the fly step's line (who flew); the drive run says nothing more."""
+        return ""
 
     def _open_view(self, text):
         """Opens the battle view (or stream) on the guest, or says where player 2 flies without one."""
@@ -1166,7 +1200,7 @@ class Run(CampaignSteps):
         # Only after a battle this run started: with none, any open dialog is something else (the
         # lobby, a market), and asking the person to close "post-battle screens" sends them looking
         # for one that is not there.
-        no_battle = "battle" in getattr(self, "wanted", STEP_ORDER) and not self.facts.get("battleRan")
+        no_battle = "battle" in getattr(self, "wanted", self.step_order) and not self.facts.get("battleRan")
         cleared = True
         self._after_done = []
         self._loot_tries = 0
@@ -1382,10 +1416,12 @@ def _brief_status(status):
             "date": (status.get("clock") or {}).get("date"), "fleet": status.get("playerFleet")}
 
 
-def parse_steps(text):
-    """'connect,battle-after' -> the named steps, a-b meaning every step from a to b."""
+def parse_steps(text, order=None):
+    """'connect,battle-after' -> the named steps, a-b meaning every step from a to b (of `order`, default
+    the drive run's)."""
+    order = list(order or STEP_ORDER)
     if not text:
-        return list(STEP_ORDER)
+        return list(order)
     out = []
     for part in text.split(","):
         part = part.strip()
@@ -1393,13 +1429,13 @@ def parse_steps(text):
             continue
         if "-" in part:
             a, b = (p.strip() for p in part.split("-", 1))
-            if a not in STEP_ORDER or b not in STEP_ORDER:
-                raise ValueError(f"unknown step in '{part}' (steps: {', '.join(STEP_ORDER)})")
-            out += STEP_ORDER[STEP_ORDER.index(a):STEP_ORDER.index(b) + 1]
-        elif part in STEP_ORDER:
+            if a not in order or b not in order:
+                raise ValueError(f"unknown step in '{part}' (steps: {', '.join(order)})")
+            out += order[order.index(a):order.index(b) + 1]
+        elif part in order:
             out.append(part)
         else:
-            raise ValueError(f"unknown step '{part}' (steps: {', '.join(STEP_ORDER)})")
+            raise ValueError(f"unknown step '{part}' (steps: {', '.join(order)})")
     return out
 
 
