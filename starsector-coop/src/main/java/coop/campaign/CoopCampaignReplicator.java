@@ -988,7 +988,9 @@ public final class CoopCampaignReplicator
             return;
         }
         try {
-            String personId = person.getId();
+            // The id both games know this person by: a contact the shared-contacts rule matched by
+            // name keeps the partner's id (#7).
+            String personId = CoopContactPeople.wireId(person);
             if (isHost()) {
                 float resulting = person.getRelToPlayer() != null ? person.getRelToPlayer().getRel() : delta;
                 repTable.put(CoopRepDelta.relationshipKey(CoopRepDelta.TargetType.PERSON, personId), resulting);
@@ -9247,12 +9249,9 @@ public final class CoopCampaignReplicator
         return sector == null ? null : sector.getPlayerFaction();
     }
 
+    /** The person a {@code REP_DELTA} names: important people, then contacts on markets (#7). */
     private PersonAPI findPerson(String personId) {
-        SectorAPI sector = Global.getSector();
-        if (sector == null || sector.getImportantPeople() == null) {
-            return null;
-        }
-        return sector.getImportantPeople().getPerson(personId);
+        return CoopContactPeople.find(Global.getSector(), personId);
     }
 
     private void send(CoopMessages.Message message) {
