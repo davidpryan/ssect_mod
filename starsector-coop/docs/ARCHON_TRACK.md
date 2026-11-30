@@ -1807,6 +1807,17 @@ with nothing. Compiled and unit-tested against the RC9 jars; not run in a game.
 | HS1 | Both flying; the host saves (Esc, Save) on a late-game sector | the guest's map stops while the host writes, HUD `paused by host saving`; guest log `Coop host stall over; the guest clock follows the host again`; afterwards both dates agree within a few hours and there is no `Coop clock guest ahead` WARN |
 | HS2 | The host opens refit, starts the Simulator, fights 60 seconds, leaves | the guest's map stops for the whole Simulator battle, HUD `paused by host's Simulator battle`; it runs again within a second of the host returning to refit |
 | HS3 | The guest saves, then runs the Simulator | the host's map keeps running both times; the guest's date catches up afterwards (a `Coop clock unpaused snap` WARN is fine) |
+The guest's raids and bombardments reach the host's vanilla crisis listeners (fork issue #111,
+`coop.colony.CoopHostileActReplay`): the Tri-Tachyon, Persean League and Luddic Church crisis
+factors and the playthrough log, with a null dialog. Missions and the protection deal's
+raid-for-valuables check are not told. Compiled and unit-tested against the RC9 jars; not run in
+a game.
+
+| # | Check | Pass looks like |
+| --- | --- | --- |
+| HA1 | Tri-Tachyon crisis running on the host's colony; the guest raids a Tri-Tachyon world to disrupt an industry | the host's Tri-Tachyon crisis intel shows an "... disrupted" factor; host log `Coop told 1 vanilla hostile-act listener call(s) about the partner's RAID_DISRUPT`; no error |
+| HA2 | Persean League crisis running; the guest tactically bombards Kazeron | the host's crisis meter drops by the Kazeron bombardment points, once |
+| HA3 | The host raids a market itself | its crisis factors change once, exactly as without the mod (the guest's rebroadcast does not tell them again) |
 Guest join jerk and lag spikes with record mode (issue #139). Record mode's heavy jobs are paced
 (`CoopRecordPacing`), the timeline files are smaller, the per-packet stream lines are off, a join's
 inbound burst is spread over frames (8 ms a frame past the first 64 messages), and record mode logs

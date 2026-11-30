@@ -4785,6 +4785,12 @@ public final class CoopCampaignReplicator
             replayGuard.begin();
             try {
                 CoopRaidOutcomeSync.applyToEngine(outcome);
+                if (isHost()) {
+                    // Fork issue #111: the colony crises are the host's, so its own vanilla
+                    // hostile-act listeners hear the guest's act. Inside the replay guard, so the
+                    // host's capture does not report it back as a new act.
+                    coop.colony.CoopHostileActReplay.replayOnEngine(outcome);
+                }
             } catch (RuntimeException | LinkageError ex) {
                 CoopLog.warn(CoopCampaignReplicator.class, "Failed to apply RAID_RESULT", ex);
             } finally {
