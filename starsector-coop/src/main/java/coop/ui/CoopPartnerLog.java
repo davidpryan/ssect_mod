@@ -50,11 +50,26 @@ public final class CoopPartnerLog {
         }
     }
 
-    /** A dated log entry. */
-    public record Entry(String date, String line) {
+    /**
+     * A dated log entry.
+     *
+     * @param base  the line as first logged
+     * @param count how many times in a row it was logged, at least 1
+     */
+    public record Entry(String date, String base, int count) {
         public Entry {
             date = date == null ? "" : date;
-            line = line == null ? "" : line;
+            base = base == null ? "" : base;
+            count = Math.max(1, count);
+        }
+
+        public Entry(String date, String line) {
+            this(date, line, 1);
+        }
+
+        /** The line as the page shows it: {@code Visited Jangala}, or {@code Visited Jangala (x3)}. */
+        public String line() {
+            return count <= 1 ? base : base + " (x" + count + ")";
         }
     }
 
@@ -69,9 +84,19 @@ public final class CoopPartnerLog {
     /** Feed line to the wall clock it was last posted at. */
     private final Map<String, Long> feedPostedAt = new HashMap<>();
 
-    /** Adds one entry at the front, dropping the oldest past {@link #CAPACITY}. */
+    /**
+     * Adds one entry at the front, dropping the oldest past {@link #CAPACITY}. A line identical to the
+     * newest entry's is merged into it instead, as {@code Visited Jangala (x3)} with the newer date,
+     * so a partner docking at one market again and again does not push everything else out.
+     */
     public synchronized void add(String date, String line) {
         if (line == null || line.isEmpty()) {
+            return;
+        }
+        Entry newest = entries.peekFirst();
+        if (newest != null && newest.base().equals(line)) {
+            entries.removeFirst();
+            entries.addFirst(new Entry(date, line, newest.count() + 1));
             return;
         }
         entries.addFirst(new Entry(date, line));
