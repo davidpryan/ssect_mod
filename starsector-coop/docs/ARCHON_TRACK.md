@@ -1250,6 +1250,15 @@ campaign viewport's visible rectangle onto the UI's screen size), which check 68
 | 70 | Intel (E), Coop, **Coop Partner** | the entry reads `Partner: <name>`; selecting it shows the map at their fleet with an arrow from yours, the Where / Doing / Fleet lines and a dated Recent list (jumps, battles, visits) |
 | 71 | Partner jumps into your system, then out; then switch each of the four Partner rows off on Coop Options | feed lines `Coop: <name> arrived in <system>.` and `... left <system>.`; each switch removes its helper within half a second and nothing else changes |
 
+The partner's fleet on your map (fork issues #8 and later): what the partner's own game shows on
+their fleet, shown on their mirror too. Compiled and unit-tested against the RC9 game jars; **not
+run** in a game.
+
+| # | Check | Pass looks like |
+| --- | --- | --- |
+| PT1 | Same system, partner's fleet on screen: the partner turns on Sustained Burn, later Go Dark, then Emergency Burn (fork #8) | on your screen a `Sustained burn` / `Go dark` / `Emergency burn` label rises over their fleet as each switches on, with the ability's sound; their engine flares stretch while burning (orange trails for Emergency Burn) and dim with no trails while dark; each fades within about a second when switched off |
+| PT2 | Same, with the partner off screen or in another system | no label and no sound; when they come into view still burning, their engines already show it |
+
 A shared dock that turns hostile (#80): the host asks again every frame whether each station a
 player is at is still shareable; when one turns hostile (a raid, an attack on the station), every
 player there but the one who started it is undocked with `<partner> started a fight at <market>; you

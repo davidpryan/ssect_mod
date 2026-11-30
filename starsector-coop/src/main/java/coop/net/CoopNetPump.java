@@ -7999,7 +7999,8 @@ public class CoopNetPump implements EveryFrameScript {
                     localSenderToken(),
                     CoopMessages.Type.FLEET_SNAPSHOT,
                     streamClock.nextEpoch(), stamp,
-                    CoopFleetSnapshot.Tick.of(snapshot).encode());
+                    CoopFleetSnapshot.Tick.of(snapshot,
+                            coop.fleet.CoopTravelVisuals.capture(sector.getPlayerFleet())).encode());
             sendStateDatagram(datagram);
             if (coop.debug.CoopTestBurst.recording()) {
                 coop.debug.CoopTestBurst.event("snapshot.out", "sentGameTimeMillis", stamp, "x", snapshot.x(),
@@ -9167,6 +9168,7 @@ public class CoopNetPump implements EveryFrameScript {
         double sampleTimeSeconds = section.sentGameTimeMillis() / 1000.0;
         motionTimeline.noteSample(sampleTimeSeconds);
         fleetMirror.apply(snapshot, localPlayerFactionId(), sampleTimeSeconds);
+        fleetMirror.applyTravel(tick.travel());
     }
 
     private void handleNpcFleetMotion(CoopMessages.DatagramSection section,
