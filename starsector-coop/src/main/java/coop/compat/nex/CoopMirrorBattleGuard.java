@@ -78,7 +78,7 @@ public final class CoopMirrorBattleGuard {
             List<CampaignFleetAPI> fleets = new ArrayList<>(battle.getBothSides());
             List<FleetFacts> facts = new ArrayList<>(fleets.size());
             for (CampaignFleetAPI fleet : fleets) {
-                facts.add(factsOf(fleet, player, target));
+                facts.add(factsOf(fleet, player, target, battle));
             }
             for (int index : toEject(facts)) {
                 CampaignFleetAPI fleet = fleets.get(index);
@@ -101,12 +101,25 @@ public final class CoopMirrorBattleGuard {
     }
 
     private static FleetFacts factsOf(CampaignFleetAPI fleet, CampaignFleetAPI player,
-                                      SectorEntityToken target) {
+                                      SectorEntityToken target, BattleAPI battle) {
         MemoryAPI memory = fleet == null ? null : fleet.getMemoryWithoutUpdate();
         boolean mirror = memory != null && (memory.getBoolean(CoopMirrorTags.PLAYER_MIRROR_TAG)
                 || memory.contains(CoopMirrorTags.NPC_MIRROR_TAG));
         boolean ally = memory != null && memory.getBoolean(CoopMirrorTags.ALLY_ALLOWED_FLAG);
+        // Issue #51: a friendly NPC mirror coop.friendlyFleetsJoinGuestBattles opened to the pull-in
+        // stays, but only on the player's own side; on the other side it is ejected as before.
+        if (!ally && memory != null && memory.getBoolean(CoopMirrorTags.NPC_JOIN_ALLOWED_FLAG)) {
+            ally = onPlayerSide(battle, fleet, player);
+        }
         return new FleetFacts(fleet == player, fleet != null && fleet == target, mirror, ally);
+    }
+
+    private static boolean onPlayerSide(BattleAPI battle, CampaignFleetAPI fleet, CampaignFleetAPI player) {
+        try {
+            return battle != null && fleet != null && player != null && battle.isOnPlayerSide(fleet);
+        } catch (RuntimeException | LinkageError ex) {
+            return false;
+        }
     }
 
     private static SectorEntityToken dialogTarget(SectorAPI sector) {

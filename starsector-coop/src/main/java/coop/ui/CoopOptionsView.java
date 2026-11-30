@@ -155,6 +155,8 @@ public record CoopOptionsView(List<Section> sections) {
         LABELS.put(CoopOptionsRegistry.JOINT_MODE, "Partner commands own ships in battle");
         LABELS.put(CoopOptionsRegistry.JOINT_CP, "Command points for partner orders");
         LABELS.put(CoopOptionsRegistry.JOINT_COMMAND, "Joint command in battle (experimental)");
+        LABELS.put(CoopOptionsRegistry.FRIENDLY_FLEETS_JOIN_GUEST_BATTLES,
+                "Friendly fleets join the guest's battles (experimental)");
         LABELS.put(CoopOptionsRegistry.NEXERELIN_COMPAT, "Nexerelin support (share market owners)");
         LABELS.put(CoopOptionsRegistry.SHARED_MISSIONS, "Shared missions and bounties");
         LABELS.put(CoopOptionsRegistry.GUEST_QUESTS, "Guest's own quests and bounties");

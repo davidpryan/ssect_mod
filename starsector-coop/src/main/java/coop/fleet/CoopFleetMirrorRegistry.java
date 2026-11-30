@@ -109,6 +109,13 @@ public final class CoopFleetMirrorRegistry {
     private double dialogDeferredSampleTimeSeconds;
     /** Guards the "rebuild held" line so a 1 Hz set cadence cannot flood the log through a dialog. */
     private String dialogHeldLoggedHash;
+    /**
+     * Issue #51: the friendly mirrors on the player's side of the battle the open encounter dialog
+     * formed, held from structural rebuilds like {@link #dialogMirrorId}, with the newest held
+     * snapshot per fleet. The battle bridge's post-battle freeze takes over at the first combat frame.
+     */
+    private final Map<String, HeldSnapshot> dialogAllyHeld = new LinkedHashMap<>();
+    private long dialogAllyHoldStartedAtMillis;
 
     public CoopFleetMirrorRegistry() {
         this(CoopFleetMirror::new);
@@ -173,6 +180,19 @@ public final class CoopFleetMirrorRegistry {
                 }
                 continue;
             }
+            HeldSnapshot allyHold = dialogAllyHeld.get(id);
+            if (allyHold != null && shouldHoldForDialog(id, dialogAllyHoldStartedAtMillis, id,
+                    lastAppliedHash.get(id), snapshot.fleetHash(), nowMillis)) {
+                // Issue #51: this friendly mirror is in the battle the open dialog formed; a rebuild
+                // now would change the ships the battle already counted. Apply it when the hold ends.
+                if (allyHold.snapshot() == null) {
+                    CoopLog.info(CoopFleetMirrorRegistry.class, "Coop mirror roster rebuild held while"
+                            + " it is in the player's battle coopFleetId=" + id
+                            + " fleetHash=" + snapshot.fleetHash());
+                }
+                dialogAllyHeld.put(id, new HeldSnapshot(snapshot, sampleTimeSeconds));
+                continue;
+            }
             CoopNpcMirror mirror = mirrors.get(id);
             if (mirror == null) {
                 mirror = Objects.requireNonNull(mirrorFactory.get(), "mirrorFactory.get()");
@@ -193,6 +213,7 @@ public final class CoopFleetMirrorRegistry {
             CoopNpcMirror mirror = mirrors.remove(id);
             pendingReconcile.remove(id);
             lastAppliedHash.remove(id);
+            dialogAllyHeld.remove(id);
             if (id.equals(dialogMirrorId)) {
                 // The host says the fleet is gone: there is nothing left to hold a rebuild for, and
                 // keeping the id would let a later mirror reusing it inherit the hold.
@@ -282,6 +303,69 @@ public final class CoopFleetMirrorRegistry {
             dialogMirrorId = targetId;
             dialogHoldStartedAtMillis = nowMillis;
         }
+    }
+
+    /**
+     * Issue #51: which friendly mirrors stand in the battle the local player's open encounter dialog
+     * formed (empty when there is no such dialog). Driven once per frame by the guest pump. A mirror
+     * that leaves the set has its held snapshot applied, or handed to its post-battle freeze if one
+     * stands, exactly as {@link #noteDialogInteraction}'s hold does; the same cap applies.
+     */
+    public void noteDialogBattleAllies(java.util.Collection<String> allyIds, long nowMillis) {
+        Set<String> wanted = new java.util.LinkedHashSet<>();
+        if (allyIds != null) {
+            for (String id : allyIds) {
+                if (id != null && mirrors.containsKey(id)) {
+                    wanted.add(id);
+                }
+            }
+        }
+        boolean capped = !dialogAllyHeld.isEmpty()
+                && nowMillis - dialogAllyHoldStartedAtMillis >= DIALOG_HOLD_CAP_MILLIS;
+        for (String id : new ArrayList<>(dialogAllyHeld.keySet())) {
+            if (capped || !wanted.contains(id)) {
+                releaseAllyHold(id, capped ? "cap" : "closed");
+            }
+        }
+        if (capped) {
+            return;
+        }
+        if (dialogAllyHeld.isEmpty() && !wanted.isEmpty()) {
+            dialogAllyHoldStartedAtMillis = nowMillis;
+        }
+        for (String id : wanted) {
+            dialogAllyHeld.putIfAbsent(id, new HeldSnapshot(null, 0.0));
+        }
+    }
+
+    /** Issue #51: the friendly mirrors currently held by an open battle dialog (tests/diagnostics). */
+    public Set<String> dialogHeldAllyIds() {
+        return new java.util.LinkedHashSet<>(dialogAllyHeld.keySet());
+    }
+
+    private void releaseAllyHold(String id, String reason) {
+        HeldSnapshot held = dialogAllyHeld.remove(id);
+        if (held == null || held.snapshot() == null) {
+            return;
+        }
+        CoopNpcMirror mirror = mirrors.get(id);
+        if (mirror == null) {
+            return;
+        }
+        PendingReconcile pending = pendingReconcile.get(id);
+        if (pending != null) {
+            // The battle started and froze this mirror: the held snapshot predates the battle, so
+            // the freeze's own release conditions decide its fate.
+            pendingReconcile.put(id, new PendingReconcile(pending.markHash(), pending.markedAtMillis(),
+                    held.snapshot(), held.sampleTimeSeconds()));
+            CoopLog.info(CoopFleetMirrorRegistry.class, "Coop ally mirror rebuild released (" + reason
+                    + ") into the post-battle freeze coopFleetId=" + id);
+            return;
+        }
+        mirror.applySnapshot(held.snapshot(), held.sampleTimeSeconds());
+        lastAppliedHash.put(id, held.snapshot().fleetHash());
+        CoopLog.info(CoopFleetMirrorRegistry.class, "Coop ally mirror rebuild released (" + reason
+                + ") coopFleetId=" + id + " fleetHash=" + held.snapshot().fleetHash());
     }
 
     /** The mirror currently shielded from structural rebuilds by an open dialog (tests/diagnostics). */
@@ -482,6 +566,7 @@ public final class CoopFleetMirrorRegistry {
         dialogDeferredSnapshot = null;
         dialogDeferredSampleTimeSeconds = 0.0;
         dialogHeldLoggedHash = null;
+        dialogAllyHeld.clear();
     }
 
     public int size() {
@@ -513,6 +598,9 @@ public final class CoopFleetMirrorRegistry {
      * skipped for this fleet (null until one arrives), kept so {@link #expirePendingReconcile} can
      * apply the host's last word rather than waiting for a set that may never come.
      */
+    private record HeldSnapshot(CoopNpcFleetSnapshot snapshot, double sampleTimeSeconds) {
+    }
+
     private record PendingReconcile(String markHash, long markedAtMillis,
                                     CoopNpcFleetSnapshot deferredSnapshot,
                                     double deferredSampleTimeSeconds) {

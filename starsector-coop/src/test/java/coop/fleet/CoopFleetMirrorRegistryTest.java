@@ -700,6 +700,86 @@ class CoopFleetMirrorRegistryTest {
         assertEquals(List.of("a"), new ArrayList<>(registry.pendingReconcileIds()));
     }
 
+    // ---- issue #51: friendly mirrors in the player's battle dialog ---------------------------------
+
+    @Test
+    void aFriendlyMirrorInTheBattleDialogHoldsItsRebuildUntilTheDialogCloses() {
+        CoopFleetMirrorRegistry registry = newRegistry();
+        registry.applySet(set(fleet("enemy", "corvus", "wolf"), fleet("ally", "corvus", "lasher")),
+                0.0, 1000L);
+        FakeMirror ally = creationOrder.get(1);
+
+        registry.noteDialogBattleAllies(List.of("ally"), 2000L);
+        registry.applySet(set(fleet("enemy", "corvus", "wolf"), fleet("ally", "corvus", "hound")),
+                3.0, 2100L);
+        assertEquals(1, ally.snapshotApplies, "no rebuild under the battle the dialog formed");
+        assertEquals(java.util.Set.of("ally"), registry.dialogHeldAllyIds());
+
+        registry.noteDialogBattleAllies(List.of(), 2200L);
+        assertEquals(2, ally.snapshotApplies);
+        assertEquals("hound", ally.lastSnapshot.members().get(0).hullId());
+        assertTrue(registry.dialogHeldAllyIds().isEmpty());
+    }
+
+    @Test
+    void aHealthOnlyUpdateOfAFriendlyMirrorStillLandsDuringTheDialog() {
+        CoopFleetMirrorRegistry registry = newRegistry();
+        registry.applySet(set(fleet("ally", "corvus", "lasher")), 0.0, 1000L);
+        FakeMirror ally = creationOrder.get(0);
+
+        registry.noteDialogBattleAllies(List.of("ally"), 2000L);
+        registry.applySet(set(fleet("ally", "corvus", "lasher")), 4.0, 2100L);
+
+        assertEquals(2, ally.snapshotApplies);
+    }
+
+    @Test
+    void theHeldRebuildOfAFriendlyMirrorIsHandedToThePostBattleFreezeNotApplied() {
+        // The battle started (the bridge froze the ally) before the dialog hold ended: the held
+        // snapshot predates the battle, so applying it would bring back ships the ally lost in it.
+        CoopFleetMirrorRegistry registry = newRegistry();
+        registry.applySet(set(fleet("ally", "corvus", "lasher")), 0.0, 1000L);
+        FakeMirror ally = creationOrder.get(0);
+        registry.noteDialogBattleAllies(List.of("ally"), 2000L);
+        registry.applySet(set(fleet("ally", "corvus", "hound")), 0.0, 2100L);
+
+        registry.markPendingReconcile("ally", 2200L);
+        registry.noteDialogBattleAllies(List.of(), 2300L);
+
+        assertEquals(1, ally.snapshotApplies, "the freeze, not the dialog hold, decides now");
+        assertEquals(java.util.Set.of("ally"), registry.pendingReconcileIds());
+    }
+
+    @Test
+    void theFriendlyMirrorDialogHoldBreaksAtTheCap() {
+        CoopFleetMirrorRegistry registry = newRegistry();
+        registry.applySet(set(fleet("ally", "corvus", "lasher")), 0.0, 1000L);
+        FakeMirror ally = creationOrder.get(0);
+        registry.noteDialogBattleAllies(List.of("ally"), 2000L);
+        registry.applySet(set(fleet("ally", "corvus", "hound")), 0.0, 2100L);
+
+        registry.noteDialogBattleAllies(List.of("ally"),
+                2000L + CoopFleetMirrorRegistry.DIALOG_HOLD_CAP_MILLIS);
+
+        assertEquals(2, ally.snapshotApplies);
+        assertTrue(registry.dialogHeldAllyIds().isEmpty());
+    }
+
+    @Test
+    void unknownIdsAreNotHeldAndOtherMirrorsRebuildNormally() {
+        CoopFleetMirrorRegistry registry = newRegistry();
+        registry.applySet(set(fleet("ally", "corvus", "lasher"), fleet("other", "corvus", "wolf")),
+                0.0, 1000L);
+        FakeMirror other = creationOrder.get(1);
+
+        registry.noteDialogBattleAllies(List.of("ally", "nobody"), 2000L);
+        registry.applySet(set(fleet("ally", "corvus", "lasher"), fleet("other", "corvus", "hound")),
+                0.0, 2100L);
+
+        assertEquals(java.util.Set.of("ally"), registry.dialogHeldAllyIds());
+        assertEquals(2, other.snapshotApplies);
+    }
+
     /** Phase 14b sensor identity fixture: profile + the three detected-range aggregates + strength. */
     private static CoopSensorSync.Profile sensors(float profile, float strength) {
         return new CoopSensorSync.Profile(profile, 0f, 0f, 1f, strength);

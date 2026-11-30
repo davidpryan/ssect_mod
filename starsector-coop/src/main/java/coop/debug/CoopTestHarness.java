@@ -125,6 +125,7 @@ public final class CoopTestHarness {
             CoopOptionsRegistry.SHARED_MAP_KNOWLEDGE, CoopOptionsRegistry.SHARED_TOPOGRAPHY,
             CoopOptionsRegistry.SHARED_FACTION_IDENTITY, CoopOptionsRegistry.SHARED_FLEET_DOCTRINE,
             CoopOptionsRegistry.SHARED_CONTACTS, CoopOptionsRegistry.JOINT_COMMAND,
+            CoopOptionsRegistry.FRIENDLY_FLEETS_JOIN_GUEST_BATTLES,
             CoopOptionsRegistry.LISTEN_IN, CoopOptionsRegistry.PARTNER_INVENTORY,
             CoopOptionsRegistry.GUEST_SUPPORT_FLEETS};
 

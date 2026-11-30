@@ -285,6 +285,14 @@ public final class CoopOptionsRegistry {
     /** Archon track, experimental: the fighting player commands the partner's ships in a joint battle. */
     public static final String JOINT_COMMAND = "coop.jointCommand";
     /**
+     * Issue #51, experimental: friendly host fleets near the guest (patrols, task forces, a support
+     * fleet) can join the guest's own battles on the guest's game; the guest reports their losses
+     * with its battle result and the host applies them once, holding the real fleets in place until
+     * then. Read by {@code coop.combat.CoopGuestBattleAllies} and
+     * {@code coop.combat.CoopPartnerBattleAllyHold}. Off until its live checks pass.
+     */
+    public static final String FRIENDLY_FLEETS_JOIN_GUEST_BATTLES = "coop.friendlyFleetsJoinGuestBattles";
+    /**
      * Archon track: Nexerelin support. Market owners, sizes and new NPC colonies are copied from the
      * host, the guest stops running Nexerelin's world sims, and mirrors pulled into a battle are put
      * back out. Read by {@code coop.compat.nex.CoopNexCompat}.
@@ -577,6 +585,14 @@ public final class CoopOptionsRegistry {
                 "Experimental. true lets the player fighting a battle order the partner's allied ships"
                         + " from the tactical map, as if they were their own. Read once when each"
                         + " battle starts. false leaves the partner's ships to the allied admiral."));
+        options.add(boolOption(FRIENDLY_FLEETS_JOIN_GUEST_BATTLES, Tier.POLICY, "false", "Archon track",
+                "next battle", ApplyBoundary.IMMEDIATE,
+                "Experimental. true lets friendly host fleets near the guest (patrols, task forces,"
+                        + " a support fleet) join a battle the guest fights, on the guest's game, the"
+                        + " way they join the host's. The guest's battle result carries their losses and"
+                        + " the host applies them to the real fleets once; until then the host holds"
+                        + " those fleets in place. false keeps every host fleet out of the guest's"
+                        + " battles. Off until its in-game checks pass."));
         options.add(boolOption(NEXERELIN_COMPAT, Tier.POLICY, "true", "Archon track",
                 "immediately", ApplyBoundary.IMMEDIATE,
                 "true makes a campaign with Nexerelin playable in co-op: market owners, market sizes"

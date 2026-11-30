@@ -122,7 +122,10 @@ public final class CoopCustomsDialogStaging {
             return "no-memory";
         }
         StringBuilder out = new StringBuilder();
-        boolean allyAllowed = CoopNpcThreatWatcher.allyAllowed(mirror);
+        // Issue #51: a friendly NPC mirror CoopGuestBattleAllies opened to the guest's pull-in is
+        // restored to that posture too; the allies pass closes it again once it is out of range.
+        boolean allyAllowed = CoopNpcThreatWatcher.allyAllowed(mirror)
+                || mem.getBoolean(coop.fleet.CoopMirrorTags.NPC_JOIN_ALLOWED_FLAG);
         if (allyAllowed) {
             unsetFlag(mem, out, MemFlags.FLEET_IGNORES_OTHER_FLEETS);
         } else {

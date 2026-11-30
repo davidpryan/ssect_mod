@@ -498,7 +498,7 @@ Owns: every wire type, since the enum lives here.
   `CoopFastForwardLock` owns every `MethodHandles` touch of the engine's fast-forward state;
   `CoopFastForwardKeys` turns either player's fast-forward key (tap or hold) into a speed request;
   `CoopClockReconciler` converges the guest's clock. Owns `TIME_SNAPSHOT`, `PAUSE_INTENT`.
-- **`coop.combat`** (18) - own-fleet battles plus the Phase 33 AI ally. `CoopBattleBridge`;
+- **`coop.combat`** (22) - own-fleet battles plus the Phase 33 AI ally. `CoopBattleBridge`;
   `CoopBattleStatus` + `CoopBattleStatusCombatPlugin`; `CoopPartnerPilot` +
   `CoopPartnerPilotCombatPlugin` (Archon track: tags the partner's ships for the Cooperative Combat
   fork and deploys the partner's flagship; inert unless `CoOpCombat` is enabled or
@@ -514,7 +514,13 @@ Owns: every wire type, since the enum lives here.
   `CoopPreBattleAutosave`. Phase 33: `CoopAllyBattleJoin` and `CoopAllyBattleOutcome` are what the
   partner's mirror hands the pump when vanilla pulls it into a fight and when that fight ends;
   `CoopAllyLossApplier` is the one place allowed to remove ships from, or write hull and CR on, the
-  local player's real fleet. Owns `BATTLE_BEGIN`, `BATTLE_STATUS`, `BATTLE_END`, `BATTLE_RESULT`,
+  local player's real fleet. Issue #51 (`coop.friendlyFleetsJoinGuestBattles`, off by default):
+  `CoopGuestBattleAllies` (guest) clears the pull-in flag on friendly NPC mirrors in join range and
+  marks them `CoopMirrorTags.NPC_JOIN_ALLOWED_FLAG`; the bridge names the player-side mirrors in
+  `BATTLE_BEGIN`'s optional `allyFleetIds`, freezes them with the opponents and reports their losses
+  in `BATTLE_RESULT`'s optional `allyBody` (reconciled under `<battleId>#allies`, never credited as
+  kills); `CoopPartnerBattleAllyHold` + `CoopHeldFleetPinner` hold the host's real fleets in place
+  until that result. Owns `BATTLE_BEGIN`, `BATTLE_STATUS`, `BATTLE_END`, `BATTLE_RESULT`,
   `ENGAGE_GUEST`, `DIALOG_BEGIN`, `ALLY_BATTLE_JOIN`, `ALLY_BATTLE_RESULT`.
 - **`coop.colony`** (19) - shared player faction. `CoopColonySync` (found/abandon),
   `CoopColonyManagement` (industries, construction queue, toggles), `CoopColonyIncome`,
