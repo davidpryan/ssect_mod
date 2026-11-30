@@ -92,7 +92,7 @@ ss_status(instance: "guest")
 `pause.blockingScreenOpen` is the local screen state, on both roles: a core tab, a dialog or the in-game menu open on either client holds the shared clock. On the host the block also carries the coordinator's intent breakdown, which is the OR that decides the clock:
 
 ```
-"pause": { "blockingScreenOpen": false, "hostIntent": false, "guestIntent": true,
+"pause": { "blockingScreenOpen": false, "hostIntent": false, "hostScreenIntent": false, "guestIntent": true,
            "guestKeyIntent": false, "guestScreenIntent": true,
            "eitherInCombat": false, "effective": true }
 ```
@@ -423,7 +423,7 @@ When the clock does not move, the result carries a `stall` object naming what he
              "pause": { "host": { ... }, "guest": { ... } } } }
 ```
 
-It polls `status` on both instances and reads the pause blocks, before the re-pause rather than after, so the host's own re-pause intent is not the answer to every stalled advance. `reason` is the first true term of the host's OR (`hostIntent`, `guestScreenIntent`, `guestKeyIntent`, `eitherInCombat`), then an open screen on either client, then `unknown` when neither pause block explains it — which is itself the finding, since it means something outside the coordinator is holding the clock. An unreachable instance is reported under `stall.unreachable` and does not sink the diagnosis.
+It polls `status` on both instances and reads the pause blocks, before the re-pause rather than after, so the host's own re-pause intent is not the answer to every stalled advance. `reason` is the first true term of the host's OR (`hostIntent`, `hostScreenIntent`, `guestScreenIntent`, `guestKeyIntent`, `eitherInCombat`), then an open screen on either client, then `unknown` when neither pause block explains it — which is itself the finding, since it means something outside the coordinator is holding the clock. An unreachable instance is reported under `stall.unreachable` and does not sink the diagnosis.
 
 ## What this will not do
 
