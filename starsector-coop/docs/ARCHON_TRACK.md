@@ -990,6 +990,12 @@ ended.` with Close, and the copy goes by itself after 2.5 s. The partner's battl
 
 ## Live checks still owed
 
+Exploration sync (fork #15-#18). All EX checks below are **not run**. Use disposable save copies.
+
+| # | Check | Pass looks like |
+| --- | --- | --- |
+| EX1 | In hyperspace, the host jettisons cargo; the guest sees the pods; the host picks them all back up (fork #15) | host log `Coop salvage CONSUME reported entity=<host id>:...`; the guest's pods disappear; nothing can be taken twice. Repeat with the guest taking them first: the host's original disappears |
+
 Abandoned-station storage (#111, [live-check #129](https://github.com/whryan/ssect_mod/issues/129)).
 All AS checks below are **not run**. Ask william before installation/setup or driving shared games;
 both games must use the same current build. Use disposable save copies for recovery and link cuts.

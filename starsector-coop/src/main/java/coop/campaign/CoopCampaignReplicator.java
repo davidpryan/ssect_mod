@@ -7092,9 +7092,7 @@ public final class CoopCampaignReplicator
             SectorAPI sector = Global.getSector();
             CampaignFleetAPI player = sector == null ? null : sector.getPlayerFleet();
             LocationAPI location = player == null ? null : player.getContainingLocation();
-            if (location == null || location.isHyperspace()) {
-                // Nothing to watch in hyperspace; drop the baseline so re-entering a system re-seeds
-                // it rather than reporting the whole previous system as "salvaged".
+            if (location == null) {
                 trackedSalvageables.clear();
                 watchedLocationId = null;
                 return;
@@ -7103,7 +7101,12 @@ public final class CoopCampaignReplicator
             Set<String> current = salvageScanScratch;
             current.clear();
             constructionScratch.clear();
-            for (SectorEntityToken entity : location.getAllEntities()) {
+            if (location.isHyperspace()) {
+                // #15: hyperspace watches only the cargo pods this mod replicated (see
+                // hyperspaceConsumeKey). Pods dropped there are SPAWNed to the partner, and without
+                // this their pickup or decay never reached the other game.
+                collectHyperspaceConsumeKeys(location, current);
+            } else for (SectorEntityToken entity : location.getAllEntities()) {
                 // One getMemoryWithoutUpdate() per entity, not two — the call allocates a Memory for
                 // entities that lack one, so the old track-then-key pair did that twice over the whole
                 // location every frame.
@@ -7751,6 +7754,42 @@ public final class CoopCampaignReplicator
             }
         }
         return CoopEntityIds.keyOf(entity);
+    }
+
+    /**
+     * #15: the consume keys of the cargo pods this mod replicated into hyperspace.
+     *
+     * <p>Only coop-tagged pods, keyed by their coop id. Two things rule out the system walk here:
+     * hyperspace holds a large share of the sector's entities, and reading each one's memory
+     * allocates a saved Memory for those without one; and anything else there keys on a runtime
+     * engine id, which names something different (or nothing) on the partner's game. The floating
+     * wrecks have their own host-owned sync ({@code CoopWreckWorld}), which leaves pods out.
+     */
+    private void collectHyperspaceConsumeKeys(LocationAPI hyperspace, Set<String> out) {
+        List<CustomCampaignEntityAPI> customs = hyperspace.getCustomEntities();
+        if (customs == null) {
+            return;
+        }
+        for (CustomCampaignEntityAPI entity : customs) {
+            String key = hyperspaceConsumeKey(entity);
+            if (key != null) {
+                out.add(key);
+            }
+        }
+    }
+
+    /** The coop id of a replicated cargo pod in hyperspace, or null for anything else. */
+    static String hyperspaceConsumeKey(SectorEntityToken entity) {
+        if (entity == null || entity instanceof CampaignFleetAPI
+                || !Entities.CARGO_PODS.equals(entity.getCustomEntityType())) {
+            return null;
+        }
+        MemoryAPI memory = entity.getMemoryWithoutUpdate();
+        Object coopId = memory == null ? null : memory.get(CoopWorldEntitySpawn.COOP_ENTITY_TAG);
+        if (coopId == null || String.valueOf(coopId).isBlank()) {
+            return null;
+        }
+        return String.valueOf(coopId);
     }
 
     /** Pure decision function (unit-tested) behind {@link #consumeKeyIfTracked}. */
