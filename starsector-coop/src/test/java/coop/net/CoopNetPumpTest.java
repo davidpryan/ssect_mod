@@ -3929,6 +3929,40 @@ class CoopNetPumpTest {
         assertEquals(CoopHudState.STATUS_RECONNECTING, pump.hudState(false).status());
     }
 
+    /**
+     * Issue #116: the partner screens hear the drop on the frame it happens (grace window open), the
+     * end of the window, and nothing in between; a screen that closed for the drop gets one line.
+     */
+    @Test
+    void partnerScreensHearTheDropTheGraceWindowAndTheSessionEnd() {
+        RecordingNetService service = new RecordingNetService(CoopConnectionRole.HOST);
+        AtomicLong now = new AtomicLong(1000L);
+        CoopNetPump pump = activeHostPump(service, now::get);
+        List<coop.ui.CoopLinkScreens.Change> seen = new ArrayList<>();
+        pump.linkScreensForTest().register(change -> {
+            seen.add(change);
+            return change.lost() ? "closed the fake screen" : "";
+        });
+        pump.advance(0f);
+        assertEquals(coop.ui.CoopLinkScreens.State.LIVE, pump.linkScreensForTest().state());
+        assertTrue(coop.ui.CoopLinkScreens.partnerLive());
+
+        service.connected = false;
+        pump.advance(0f);
+        assertEquals(coop.ui.CoopLinkScreens.State.RECONNECTING, pump.linkScreensForTest().state(),
+                "the drop opens the grace window, and the screens hear it on that frame");
+        assertTrue(seen.get(seen.size() - 1).lost());
+        assertFalse(coop.ui.CoopLinkScreens.partnerLive());
+        int heard = seen.size();
+        pump.advance(0f);
+        assertEquals(heard, seen.size(), "one call per edge, not per frame");
+
+        now.set(1000L + 61_000L);
+        pump.advance(0f);
+        assertEquals(coop.ui.CoopLinkScreens.State.NONE, pump.linkScreensForTest().state());
+        assertTrue(seen.get(seen.size() - 1).ended());
+    }
+
     @Test
     void hudStateReportsARejectedHandshake() {
         RecordingNetService service = new RecordingNetService(CoopConnectionRole.GUEST);

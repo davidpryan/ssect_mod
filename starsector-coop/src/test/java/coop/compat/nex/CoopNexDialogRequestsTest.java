@@ -66,4 +66,12 @@ class CoopNexDialogRequestsTest {
         CoopNexCompat.publishForwardFlag(null, true);
         CoopNexCompat.publishForwardFlag(ApiProxies.sectorWithMemory(null), true);
     }
+
+    /** Issue #116: a request made while the host is away says it waits, not "in a moment". */
+    @Test
+    void aRequestWhileTheHostIsAwaySaysItWaits() {
+        assertEquals(CoopNexDialogRequests.SENT_LINE, CoopNexDialogRequests.queuedLine(true));
+        assertEquals(CoopNexDialogRequests.HELD_LINE, CoopNexDialogRequests.queuedLine(false));
+        assertFalse(CoopNexDialogRequests.HELD_LINE.contains("in a moment"));
+    }
 }

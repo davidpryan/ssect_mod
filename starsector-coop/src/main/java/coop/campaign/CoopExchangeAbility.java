@@ -205,17 +205,30 @@ public class CoopExchangeAbility extends BaseDurationAbility {
         return new CoopGift.Stack(stack.getType().name(), id, data, stack.getSize());
     }
 
-    private static final class ExchangeDialog implements InteractionDialogPlugin {
+    /**
+     * Issue #116: the exchange registers with {@link coop.ui.CoopLinkScreens} while it is open. A
+     * drop closes it so the reconnect dialog can take the slot; with a picker or the look-only cargo
+     * screen up it closes as soon as that goes. Nothing is half-done either way: a gift leaves this
+     * fleet only once its send went through ({@link CoopGift#give}), and a pick confirmed after the
+     * drop is refused there with a line.
+     */
+    private static final class ExchangeDialog implements InteractionDialogPlugin, coop.ui.CoopLinkScreens.Screen {
         private static final Object SHIP = "coop.exchange.ship";
         private static final Object CARGO = "coop.exchange.cargo";
         private static final Object LEAVE = "coop.exchange.leave";
         private static final Object VIEW_SHIPS = "coop.exchange.viewShips";
         private static final Object VIEW_CARGO = "coop.exchange.viewCargo";
         private InteractionDialogAPI dialog;
+        /** A picker or the look-only cargo screen is up over the dialog. */
+        private boolean pickerOpen;
+        /** The link dropped: close at the first moment no picker is up. */
+        private boolean closeForLink;
+        private boolean gone;
 
         @Override
         public void init(InteractionDialogAPI dialog) {
             this.dialog = dialog;
+            coop.ui.CoopLinkScreens.registerWithCurrent(this);
             dialog.getTextPanel().addPara(CoopPartnerInventory.viewOn()
                     ? CoopExchangeText.introWithViews(partnerName()) : CoopExchangeText.intro(partnerName()));
             options();
@@ -238,7 +251,7 @@ public class CoopExchangeAbility extends BaseDurationAbility {
         public void optionSelected(String optionText, Object optionData) {
             try {
                 if (optionData == LEAVE) {
-                    dialog.dismiss();
+                    leave();
                 } else if (optionData == SHIP) {
                     pickShip();
                 } else if (optionData == CARGO) {
@@ -271,10 +284,12 @@ public class CoopExchangeAbility extends BaseDurationAbility {
                         + " ship stay with you.");
                 return;
             }
+            pickerOpen = true;
             dialog.showFleetMemberPickerDialog("Give ships to " + CoopExchangeText.partner(partnerName()),
                     "Give", "Cancel", 3, 7, 58f, true, true, pool, new FleetMemberPickerListener() {
                         @Override
                         public void pickedFleetMembers(List<FleetMemberAPI> members) {
+                            pickerClosed();
                             if (members == null || members.isEmpty()) {
                                 return;
                             }
@@ -283,6 +298,7 @@ public class CoopExchangeAbility extends BaseDurationAbility {
 
                         @Override
                         public void cancelledFleetMemberPicking() {
+                            pickerClosed();
                         }
                     });
         }
@@ -335,11 +351,13 @@ public class CoopExchangeAbility extends BaseDurationAbility {
                 }
             }
             copy.sort();
+            pickerOpen = true;
             dialog.showCargoPickerDialog("Send cargo to " + CoopExchangeText.partner(partnerName()), "Send",
                     "Cancel", true, 310f, copy,
                     new CargoPickerListener() {
                         @Override
                         public void pickedCargo(CargoAPI picked) {
+                            pickerClosed();
                             if (picked == null || picked.isEmpty()) {
                                 return;
                             }
@@ -348,6 +366,7 @@ public class CoopExchangeAbility extends BaseDurationAbility {
 
                         @Override
                         public void cancelledCargoSelection() {
+                            pickerClosed();
                         }
 
                         @Override
@@ -390,10 +409,12 @@ public class CoopExchangeAbility extends BaseDurationAbility {
             final String note = CoopExchangeText.partnerCargoNote(partnerName(),
                     CoopPartnerInventory.summary(view.hold()),
                     CoopPartnerInventory.age(view.receivedAtMillis(), System.currentTimeMillis()));
+            pickerOpen = true;
             dialog.showCargoPickerDialog(CoopExchangeText.partnerCargoTitle(partnerName()), "Close", "Back",
                     true, 310f, copy, new CargoPickerListener() {
                         @Override
                         public void pickedCargo(CargoAPI picked) {
+                            pickerClosed();
                             if (picked != null && !picked.isEmpty()) {
                                 dialog.getTextPanel().addPara(CoopExchangeText.partnerCargoNothingTaken(partnerName()));
                             }
@@ -401,6 +422,7 @@ public class CoopExchangeAbility extends BaseDurationAbility {
 
                         @Override
                         public void cancelledCargoSelection() {
+                            pickerClosed();
                         }
 
                         @Override
@@ -462,7 +484,55 @@ public class CoopExchangeAbility extends BaseDurationAbility {
         }
 
         @Override public void optionMousedOver(String optionText, Object optionData) { }
-        @Override public void advance(float amount) { }
+        @Override
+        public void advance(float amount) {
+            if (closeForLink && !pickerOpen) {
+                leave();
+            }
+        }
+
+        // ---- issue #116: the link to the partner ---------------------------------------------
+
+        @Override
+        public String onLinkChanged(coop.ui.CoopLinkScreens.Change change) {
+            if (gone || !change.lost()) {
+                return "";
+            }
+            closeForLink = true;
+            if (!pickerOpen) {
+                leave();
+            }
+            return CoopExchangeText.closedForLink();
+        }
+
+        @Override
+        public boolean isGone() {
+            return gone;
+        }
+
+        private void pickerClosed() {
+            pickerOpen = false;
+        }
+
+        /** Takes the dialog down and stops listening. Idempotent; never throws. */
+        private void leave() {
+            if (gone) {
+                return;
+            }
+            gone = true;
+            coop.ui.CoopLinkScreens screens = coop.ui.CoopLinkScreens.current();
+            if (screens != null) {
+                screens.unregister(this);
+            }
+            try {
+                if (dialog != null) {
+                    dialog.dismiss();
+                }
+            } catch (RuntimeException | LinkageError ex) {
+                CoopLog.warn(CoopExchangeAbility.class, "Coop partner exchange could not be closed", ex);
+            }
+        }
+
         @Override public void backFromEngagement(EngagementResultAPI battleResult) { }
         @Override public Object getContext() { return null; }
         @Override public Map<String, MemoryAPI> getMemoryMap() { return null; }

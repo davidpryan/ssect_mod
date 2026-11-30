@@ -139,6 +139,14 @@ public final class CoopExchangeText {
                 + " Partner Exchange." + (summary == null || summary.isEmpty() ? "" : "\n\n" + summary);
     }
 
+    /**
+     * Issue #116: what closing the exchange for a link drop did, for the one link-change line
+     * ({@code CoopLinkScreens}): "Lost the link to Sam: closed Partner Exchange (nothing more was sent)."
+     */
+    public static String closedForLink() {
+        return "closed Partner Exchange (nothing more was sent)";
+    }
+
     /** After a pick in the look-only cargo screen. */
     public static String partnerCargoNothingTaken(String partnerName) {
         return "Nothing was taken: that was a copy of " + possessive(partnerName) + " cargo.";

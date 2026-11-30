@@ -558,4 +558,9 @@ public final class JoinBattleDialog implements InteractionDialogPlugin, CoopDism
     Page page() {
         return page;
     }
+
+    /** Issue #116: on the flying page, or the battle view or the stream is up. */
+    boolean flyingOrViewing() {
+        return page == Page.FLYING || view.isOpen() || stream != null && stream.isShowing();
+    }
 }

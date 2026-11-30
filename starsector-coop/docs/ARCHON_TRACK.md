@@ -1376,3 +1376,16 @@ comparison; a rejected connect names both builds in the feed. Not observed in a 
 | BLD2 | Install one clean build in both copies with old `coopbot-reports/` still present, then run `drive` | both `hello.build` stamps match the checkout without `-dirty` |
 | BLD3 | Re-run the hand checks previously made on the old PR #31 build | only checks observed passing on the current build are ticked under #52 |
 | BLD4 | Connect different builds, then matching builds | different: refused as before, both feeds name host and guest builds with `COOP-MODS` and the reinstall/restart remedy; matching: no mismatch feed |
+
+Partner screens on a link drop (#116, under #107). Every screen that depends on the partner hears a
+drop, a resume and a session end through one hook, `coop.ui.CoopLinkScreens`; fake-screen unit tests
+only, not observed in a game.
+
+| # | Check | Pass looks like |
+| --- | --- | --- |
+| CR-M1 | Guest docked with the shop open; force-quit the host's game | guest can close the shop; a gate still waiting adds "The host is not connected, so the market could not sync..."; the reconnect dialog appears once the shop is closed; nothing bought twice or lost |
+| CR-M2 | Guest flying a ship from the battle view; force-quit the host's game | the battle view closes with the feed and HUD line "Co-op: Lost the link to <host>: closed the battle view (your ship holds still until you are back)." and the reconnect dialog takes the slot; the ship sits idle |
+| CR-M3 | Both docked at one station; force-quit the guest's game | the host can use every shop within the reconnect wait and after it ends |
+| CR-M4 | Guest has Partner Exchange open (and, separately, its ship picker open); cut the link | the exchange closes (after the picker, if one was up) with "closed Partner Exchange (nothing more was sent)"; no ship or cargo leaves the fleet; reconnect dialog shows next |
+| CR-M5 | Guest watches the partner's battle map; cut the link for 20 s and restore it within the grace | map closes on the drop and is offered again after the resume |
+| CR-M6 | Guest picks a forwarded Nexerelin option while the host is away (grace window) | dialog says "the host's game is not connected right now..."; the action runs once on the host after the resume |
