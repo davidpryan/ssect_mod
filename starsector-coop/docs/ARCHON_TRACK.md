@@ -1822,6 +1822,15 @@ with nothing. Compiled and unit-tested against the RC9 jars; not run in a game.
 | HS1 | Both flying; the host saves (Esc, Save) on a late-game sector | the guest's map stops while the host writes, HUD `paused by host saving`; guest log `Coop host stall over; the guest clock follows the host again`; afterwards both dates agree within a few hours and there is no `Coop clock guest ahead` WARN |
 | HS2 | The host opens refit, starts the Simulator, fights 60 seconds, leaves | the guest's map stops for the whole Simulator battle, HUD `paused by host's Simulator battle`; it runs again within a second of the host returning to refit |
 | HS3 | The guest saves, then runs the Simulator | the host's map keeps running both times; the guest's date catches up afterwards (a `Coop clock unpaused snap` WARN is fine) |
+The partner's battle reaches two vanilla global listeners that are not intel (fork issue #112):
+the Tri-Tachyon commerce-raiding factor and the pirate base protection deal
+(`CoopMissionRules.GLOBAL_NON_INTEL_TOLD`). Compiled and unit-tested against the RC9 jars; not run
+in a game.
+
+| # | Check | Pass looks like |
+| --- | --- | --- |
+| GL1 | Tri-Tachyon commerce raiding active on the host's colony; the guest destroys a commerce raider | the host's Tri-Tachyon crisis intel shows the new "commerce raiders destroyed" points; the host log has no listener error for the partner battle |
+| GL2 | The host has a protection deal with a pirate base; the guest attacks one of that base's fleets in its system | the deal ends on the host (intel update "deal broken"), with the reputation hit, once, on both games |
 Guest join jerk and lag spikes with record mode (issue #139). Record mode's heavy jobs are paced
 (`CoopRecordPacing`), the timeline files are smaller, the per-packet stream lines are off, a join's
 inbound burst is spread over frames (8 ms a frame past the first 64 messages), and record mode logs
