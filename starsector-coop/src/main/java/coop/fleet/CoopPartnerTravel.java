@@ -29,9 +29,14 @@ public final class CoopPartnerTravel {
     public static final String EMERGENCY_BURN = "emergency_burn";
     public static final String GO_DARK = "go_dark";
     public static final String SENSOR_BURST = "sensor_burst";
+    /**
+     * Follow Partner (fork #72): nothing to draw, but the partner's HUD line says "following you".
+     * Literal rather than {@code CoopFollowPartnerAbility.ABILITY_ID} so this class stays engine-free.
+     */
+    public static final String FOLLOW = "coop_follow";
 
     /** The ids that ride the tick, in the order they are read. */
-    public static final List<String> IDS = List.of(SUSTAINED_BURN, EMERGENCY_BURN, GO_DARK, SENSOR_BURST);
+    public static final List<String> IDS = List.of(SUSTAINED_BURN, EMERGENCY_BURN, GO_DARK, SENSOR_BURST, FOLLOW);
 
     /** Marks the tick's travel field. */
     public static final char WIRE_PREFIX = 'T';
@@ -98,6 +103,46 @@ public final class CoopPartnerTravel {
             }
         }
         return out;
+    }
+
+    /**
+     * The HUD's words for a running set, most telling first: "following you", then the burn, then
+     * "running dark", comma-joined; "" when nothing worth saying runs. Sensor Burst is a blink, not a
+     * mode, so it gets the floating label and no words here.
+     */
+    public static String describe(Set<String> running) {
+        if (running == null || running.isEmpty()) {
+            return "";
+        }
+        List<String> parts = new java.util.ArrayList<>(3);
+        if (running.contains(FOLLOW)) {
+            parts.add("following you");
+        }
+        if (running.contains(EMERGENCY_BURN)) {
+            parts.add("emergency burn");
+        } else if (running.contains(SUSTAINED_BURN)) {
+            parts.add("sustained burn");
+        }
+        if (running.contains(GO_DARK)) {
+            parts.add("running dark");
+        }
+        return String.join(", ", parts);
+    }
+
+    /**
+     * The floating label over the partner's fleet as an ability switches on: vanilla's
+     * ({@code Misc.ucFirst(name.toLowerCase())}), except Follow Partner, whose own name would read as
+     * an order over their fleet; it says "Following you" instead.
+     */
+    public static String label(String id, String specName) {
+        if (FOLLOW.equals(id)) {
+            return "Following you";
+        }
+        if (specName == null || specName.isBlank()) {
+            return "";
+        }
+        String lower = specName.trim().toLowerCase(java.util.Locale.ROOT);
+        return Character.toUpperCase(lower.charAt(0)) + lower.substring(1);
     }
 
     private static Set<String> filter(Collection<String> ids) {

@@ -4868,6 +4868,70 @@ class CoopNetPumpTest {
     }
 
     /**
+     * The host half of net-fix-2. The guest's request and its socket's FIN are read in one poll, so
+     * the request is dispatched with no connection under it. Accepting it resumed the session for
+     * nobody: the hold came off, the window closed, and the guest's next socket was told "no
+     * reconnect grace window is open".
+     */
+    @Test
+    void aResumeRequestWhoseSocketIsAlreadyGoneLeavesTheWindowOpen() {
+        RecordingNetService service = new RecordingNetService(CoopConnectionRole.HOST);
+        CoopSessionState session = activeHostSession();
+        AtomicLong now = new AtomicLong(1000L);
+        CoopNetPump pump = hostInGraceWindow(service, session, now);
+
+        service.dropWhenDrained = true;
+        service.inbound.add(CoopMessages.sessionResumeRequest("session-a", 9L, now.get(),
+                "guest-player"));
+        pump.advance(0f);
+
+        assertFalse(service.connected, "the request was the socket's last frame");
+        assertTrue(pump.reconnectCoordinatorForTest().hostWaiting(),
+                "a request with no connection under it must not resume the session");
+        assertEquals(0, countOf(service, CoopMessages.Type.SESSION_RESUME_ACCEPT));
+        assertTrue(pump.pauseCoordinatorForBridge().reconnectHold());
+
+        // The guest's next socket asks again, and that one is accepted.
+        service.dropWhenDrained = false;
+        service.connected = true;
+        service.connectionGeneration = 1L;
+        pump.advance(0f);
+        service.inbound.add(CoopMessages.sessionResumeRequest("session-a", 10L, now.get(),
+                "guest-player"));
+        pump.advance(0f);
+
+        assertFalse(pump.reconnectCoordinatorForTest().active());
+        assertEquals(1, countOf(service, CoopMessages.Type.SESSION_RESUME_ACCEPT));
+    }
+
+    /**
+     * Same rule when the slot has already been handed to a replacement socket: the request names the
+     * connection that died, and accepting it would mark the replacement proven through
+     * setExpectedSessionToken without that socket having said anything.
+     */
+    @Test
+    void aResumeRequestFromAReplacedConnectionDoesNotProveItsReplacement() {
+        RecordingNetService service = new RecordingNetService(CoopConnectionRole.HOST);
+        CoopSessionState session = activeHostSession();
+        AtomicLong now = new AtomicLong(1000L);
+        CoopNetPump pump = hostInGraceWindow(service, session, now);
+        pump.advance(0f);
+        int tokensBefore = service.expectedTokens.size();
+
+        service.connectionGeneration = 2L;
+        service.inbound.add(CoopMessages.sessionResumeRequest("session-a", 9L, now.get(),
+                "guest-player"));
+        service.inboundGenerations.add(1L);
+        pump.advance(0f);
+
+        assertTrue(pump.reconnectCoordinatorForTest().hostWaiting());
+        assertEquals(0, countOf(service, CoopMessages.Type.SESSION_RESUME_ACCEPT));
+        assertTrue(service.expectedTokens.subList(tokensBefore, service.expectedTokens.size())
+                        .stream().allMatch(java.util.Objects::isNull),
+                "no session token, so nothing in the slot was proven: " + service.expectedTokens);
+    }
+
+    /**
      * Regression guard for the in-JVM path the relaunch rejoin sits next to: a guest whose process
      * survived still resumes the held session, and must not be handed a fresh lobby round instead.
      */
@@ -7289,6 +7353,9 @@ class CoopNetPumpTest {
         now.addAndGet(1_000L);
         service.inbound.add(CoopMessages.sessionResumeRequest("session-a", 30L, now.get(),
                 "guest-player"));
+        // Framed off the replacement socket, so the transport stamps it with that socket's
+        // generation (fork #32: the host only accepts a request from the live connection).
+        service.inboundGenerations.add(service.generation);
         pump.advance(0f);
 
         assertEquals(1, countOfType(service, CoopMessages.Type.SESSION_RESUME_ACCEPT),
@@ -8617,13 +8684,15 @@ class CoopNetPumpTest {
             pump.advance(0f);
         }
         assertTrue(sector.paused, "the guest must not run on ahead of a host that is not advancing");
-        assertTrue(pump.pauseCoordinatorForBridge().hostPauseIntent());
+        assertTrue(pump.pauseCoordinatorForBridge().hostScreenPauseIntent());
+        assertFalse(pump.pauseCoordinatorForBridge().hostPauseIntent(), "nobody pressed pause");
+        assertEquals("your screen", pump.hudState(true).pauseHolder());
 
         // Closing the screen gives the clock back.
         ui.coreTab = null;
         pump.advance(0f);
         assertFalse(sector.paused);
-        assertFalse(pump.pauseCoordinatorForBridge().hostPauseIntent());
+        assertFalse(pump.pauseCoordinatorForBridge().hostScreenPauseIntent());
     }
 
     @Test
@@ -8641,7 +8710,115 @@ class CoopNetPumpTest {
         pump.advance(0f);
 
         assertTrue(sector.paused);
-        assertTrue(pump.pauseCoordinatorForBridge().hostPauseIntent());
+        assertTrue(pump.pauseCoordinatorForBridge().effectivePaused());
+        assertTrue(pump.pauseCoordinatorForBridge().hostScreenPauseIntent());
+        assertFalse(pump.pauseCoordinatorForBridge().hostPauseIntent(),
+                "fork issue #25: the dialog is the host's screen, not a pressed pause key");
+        assertEquals("your screen", pump.hudState(true).pauseHolder());
+
+        // Closing it (vanilla un-pauses as the dialog goes) gives the clock back to both.
+        ui.target = null;
+        sector.paused = false;
+        pump.advance(0f);
+        assertFalse(sector.paused);
+        assertFalse(pump.pauseCoordinatorForBridge().effectivePaused());
+    }
+
+    // ---- Fork issue #25: the host's pausing screen is a level ----------------------------------
+
+    @Test
+    void aHostDialogOpenedDuringAGuestPauseKeepsTheWorldPausedWhenTheGuestUnpauses() {
+        RecordingNetService service = new RecordingNetService(CoopConnectionRole.HOST);
+        RecordingCampaignUi ui = new RecordingCampaignUi(null);
+        RecordingSector sector = new RecordingSector(false, ui);
+        Global.setSector(sector.proxy());
+        CoopNetPump pump = livePump(service, activeHostSession(), new AtomicLong(1000L)::get);
+        advancePastTheHeadlessLobbyValve(pump);
+
+        // The guest presses pause.
+        pump.pauseCoordinatorForBridge().applyGuestKeyPauseIntent(true, 1L);
+        pump.advance(0f);
+        assertTrue(sector.paused);
+
+        // The host opens a derelict's dialog: the clock is already paused, so vanilla makes no edge.
+        ui.target = new RecordingEntity("derelict-1", "Derelict");
+        pump.advance(0f);
+
+        // The guest presses pause again. Before the fix this unpaused the world under the host's
+        // dialog.
+        pump.pauseCoordinatorForBridge().applyGuestKeyPauseIntent(false, 2L);
+        pump.advance(0f);
+        assertTrue(sector.paused, "the host's dialog still pauses both");
+        assertEquals("your screen", pump.hudState(true).pauseHolder());
+
+        ui.target = null;
+        pump.advance(0f);
+        assertFalse(sector.paused, "closing the dialog gives the clock back");
+    }
+
+    @Test
+    void aHostDialogOpenedUnderTheGuestsScreenKeepsTheWorldPausedWhenTheGuestCloses() {
+        // The same shape as a battle ending with the host back in its post-battle dialog: the clock
+        // was already paused by something else when the host's dialog appeared, so vanilla made no
+        // edge. (Combat itself is the battle bridge's to write each frame, so the guest's screen
+        // stands in for it here.)
+        RecordingNetService service = new RecordingNetService(CoopConnectionRole.HOST);
+        RecordingCampaignUi ui = new RecordingCampaignUi(null);
+        RecordingSector sector = new RecordingSector(false, ui);
+        Global.setSector(sector.proxy());
+        CoopNetPump pump = livePump(service, activeHostSession(), new AtomicLong(1000L)::get);
+        advancePastTheHeadlessLobbyValve(pump);
+
+        pump.pauseCoordinatorForBridge().applyGuestScreenPauseIntent(true, 1L);
+        pump.advance(0f);
+        assertTrue(sector.paused);
+
+        ui.target = new RecordingEntity("fleet-1", "Pirate fleet");
+        pump.advance(0f);
+        pump.pauseCoordinatorForBridge().applyGuestScreenPauseIntent(false, 2L);
+        pump.advance(0f);
+
+        assertTrue(sector.paused, "the world must not run under the host's dialog");
+        assertEquals("your screen", pump.hudState(true).pauseHolder());
+    }
+
+    @Test
+    void theHostLeavesItsClockToVanillaUnderItsOwnPausingDialog() {
+        RecordingNetService service = new RecordingNetService(CoopConnectionRole.HOST);
+        RecordingCampaignUi ui = new RecordingCampaignUi(null);
+        RecordingSector sector = new RecordingSector(false, ui);
+        Global.setSector(sector.proxy());
+        CoopNetPump pump = livePump(service, activeHostSession(), new AtomicLong(1000L)::get);
+        advancePastTheHeadlessLobbyValve(pump);
+
+        ui.target = new RecordingEntity("derelict-1", "Derelict");
+        sector.paused = true;
+        pump.advance(0f);
+
+        // Vanilla un-pauses for a frame to process a screen transition inside the dialog. The pump
+        // must not fight it (the trade-tab blank-options freeze), and must not read it as the end
+        // of the shared pause.
+        sector.paused = false;
+        pump.advance(0f);
+        assertFalse(sector.paused, "vanilla owns the clock under the host's own dialog");
+        assertTrue(pump.pauseCoordinatorForBridge().effectivePaused());
+
+        sector.paused = true;
+        pump.advance(0f);
+        assertTrue(sector.paused);
+        assertFalse(pump.pauseCoordinatorForBridge().hostPauseIntent());
+    }
+
+    @Test
+    void theGuestReadsTheHostsPausingScreenAsTheHostsScreen() {
+        RecordingNetService service = new RecordingNetService(CoopConnectionRole.GUEST);
+        CoopNetPump pump = activeGuestPump(service, () -> 1000L);
+
+        service.inbound.add(CoopMessages.timeSnapshot("session-a", 7L,
+                true, false, 222333444L, 17L, 900L, "host screen"));
+        pump.advance(0f);
+
+        assertEquals("host's screen", pump.hudState(true).pauseHolder());
     }
 
     @Test
@@ -9443,6 +9620,41 @@ class CoopNetPumpTest {
         assertEquals(List.of("session-end"), service.drainCauses);
         assertTrue(intelEventContaining("never reached"),
                 "the player is owed the count: " + intelEvents());
+    }
+
+    /**
+     * The other half of the same edge: what the reconnect write gate was still holding in the queue
+     * when the window closed never reached a socket at all. It used to stay queued past the end of
+     * the session, missing from the loss line, and was then written onto the next socket ahead of its
+     * lobby round, where the receiver acknowledged and dropped it as pre-session traffic.
+     */
+    @Test
+    void aSessionEndAlsoWritesOffWhatTheGraceGateHeldInTheQueue() {
+        RecordingNetService service = new RecordingNetService(CoopConnectionRole.HOST);
+        AtomicLong now = new AtomicLong(1000L);
+        CoopNetPump pump = livePump(service, activeHostSession(), now::get);
+        pump.advance(0f);
+        service.connected = false;
+        pump.advance(0f);
+        assertTrue(pump.reconnectCoordinatorForTest().hostWaiting());
+
+        // Queued on the real peer while the gate held session traffic for the resume.
+        java.util.LinkedList<CoopMessages.Message> queue = ((CoopNetService) service).peerForTest(0).outbound();
+        queue.add(CoopMessages.marketTxn("session-a", 901L, 1000L, "market-a", "open_market", "buy",
+                "fuel", 10, 5f, "host-player"));
+        queue.add(CoopMessages.marketTxn("session-a", 902L, 1000L, "market-a", "open_market", "buy",
+                "fuel", 10, 5f, "host-player"));
+        queue.add(new CoopMessages.Message(CoopMessages.Type.WORLD_DELTA, "session-a", 903L, 1000L, "{}"));
+        queue.add(CoopMessages.lobbyReject(904L, 1000L, "held for the next socket's own round"));
+
+        pump.reconnectCoordinatorForTest().end("the grace ran out");
+        pump.advance(0f);
+
+        assertEquals(List.of(CoopMessages.Type.LOBBY_REJECT),
+                ((CoopNetService) service).peerForTest(0).outbound().stream().map(CoopMessages.Message::type).toList(),
+                "nothing of the ended session may be written onto the next socket");
+        assertTrue(intelEventContaining("(MARKET_TXN×2, WORLD_DELTA×1)"),
+                "the unsent actions are counted with the rest: " + intelEvents());
     }
 
     /**

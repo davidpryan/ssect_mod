@@ -645,25 +645,35 @@ public class CoopOptionsPage extends BaseIntelPlugin {
      * amount itself is sendable is not decided here, because the amount is in the text field and
      * only a press reads it - see {@link #parseAmount}.
      *
-     * <p>An unreadable wallet ({@code credits < 0}) disables Send and says so (credit red-team P2-4).
+     * <p>An unreadable wallet ({@link coop.campaign.CoopCreditTransfer#NO_WALLET}) disables Send and
+     * says so (credit red-team P2-4). A wallet in debt reads negative and is shown as it is, with
+     * Send disabled because there is nothing to send; it used to share the {@code < 0} test with
+     * "unreadable" and told a player in debt that the wallet could not be read.
      * It used to leave the button live on the reasoning that the real cover check is in {@code send};
      * that is true, but {@code send} answers it with "not enough credits, 25,000 needed, 0
      * available" on a page that shows no balance at all, so the player got an enabled button that
      * always failed with a message contradicting what was in front of them.
      *
      * @param canSend the transfer's own answer for "is there a session with a connected peer"
-     * @param credits the local player's credits, negative when unreadable
+     * @param credits the local player's credits (negative in debt), or {@code NO_WALLET} when
+     *                unreadable
      */
     static CreditRow creditRow(boolean canSend, long credits) {
-        String walletText = credits < 0 ? ""
+        boolean unreadable = credits == coop.campaign.CoopCreditTransfer.NO_WALLET;
+        String walletText = unreadable ? ""
                 : coop.campaign.CoopCreditTransfer.format(credits);
         if (!canSend) {
             return new CreditRow(walletText,
                     "No co-op session; there is nobody to send credits to.", false);
         }
-        if (credits < 0) {
+        if (unreadable) {
             return new CreditRow(walletText,
                     "Your wallet could not be read; credits cannot be sent right now.", false);
+        }
+        if (credits <= 0) {
+            return new CreditRow(walletText, credits < 0
+                    ? "Your wallet is in debt; there are no credits to send."
+                    : "Your wallet is empty; there are no credits to send.", false);
         }
         return new CreditRow(walletText, "", true);
     }
@@ -673,10 +683,10 @@ public class CoopOptionsPage extends BaseIntelPlugin {
         try {
             coop.campaign.CoopCreditTransfer transfer = coop.campaign.CoopCreditTransfer.active();
             return creditRow(transfer != null && transfer.canSend(),
-                    transfer == null ? -1L : transfer.credits());
+                    transfer == null ? coop.campaign.CoopCreditTransfer.NO_WALLET : transfer.credits());
         } catch (RuntimeException | LinkageError ex) {
             logRenderFailureOnce(ex);
-            return creditRow(false, -1L);
+            return creditRow(false, coop.campaign.CoopCreditTransfer.NO_WALLET);
         }
     }
 
@@ -694,7 +704,8 @@ public class CoopOptionsPage extends BaseIntelPlugin {
      * again - this only decides what the page says before it gets there.
      *
      * @param typed   the raw field text
-     * @param credits the local balance, or negative when the wallet could not be read (no cover check)
+     * @param credits the local balance (negative in debt), or {@code NO_WALLET} when the wallet could
+     *                not be read (no cover check)
      */
     static TypedAmount parseAmount(String typed, long credits) {
         String text = typed == null ? "" : typed.trim();
@@ -736,9 +747,9 @@ public class CoopOptionsPage extends BaseIntelPlugin {
                     + coop.campaign.CoopCreditTransfer.format(
                             coop.campaign.CoopCreditTransfer.MAX_AMOUNT) + " credits.");
         }
-        if (credits >= 0L && value > credits) {
-            return new TypedAmount(0, "You have only "
-                    + coop.campaign.CoopCreditTransfer.format(credits) + " credits.");
+        if (credits != coop.campaign.CoopCreditTransfer.NO_WALLET && value > credits) {
+            return new TypedAmount(0, credits <= 0L ? "You have no credits to send."
+                    : "You have only " + coop.campaign.CoopCreditTransfer.format(credits) + " credits.");
         }
         return new TypedAmount((int) value, "");
     }
@@ -835,10 +846,10 @@ public class CoopOptionsPage extends BaseIntelPlugin {
         long credits;
         try {
             coop.campaign.CoopCreditTransfer transfer = coop.campaign.CoopCreditTransfer.active();
-            credits = transfer == null ? -1L : transfer.credits();
+            credits = transfer == null ? coop.campaign.CoopCreditTransfer.NO_WALLET : transfer.credits();
         } catch (RuntimeException | LinkageError ex) {
             logRenderFailureOnce(ex);
-            credits = -1L;
+            credits = coop.campaign.CoopCreditTransfer.NO_WALLET;
         }
         return parseAmount(typed, credits);
     }

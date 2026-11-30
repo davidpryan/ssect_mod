@@ -105,6 +105,13 @@ public final class CoopOptionsPolicy {
     private final Map<String, String> applied = new LinkedHashMap<>();
 
     private int version;
+    /**
+     * True when {@link #version} is a number the host sent ({@link #applySnapshot}), and so a lower
+     * snapshot version really is an older one. False when it came from this client's own campaign:
+     * a client that ran as its own authority (no role yet, or solo) seeds from its own save, and that
+     * save's counter says nothing about the order of the host's snapshots.
+     */
+    private boolean versionFromHost;
     private boolean seeded;
     private String lastChangedKey = "";
     private boolean persistFailureLogged;
@@ -420,6 +427,7 @@ public final class CoopOptionsPolicy {
             wroteAnything |= migrateArchonRules(data);
         }
         version = storedVersion == null ? FIRST_VERSION : Math.max(FIRST_VERSION, storedVersion);
+        versionFromHost = false;
         seeded = true;
         if (wroteAnything || storedVersion == null) {
             persist();
@@ -490,13 +498,15 @@ public final class CoopOptionsPolicy {
      * rather than keeping whatever this client happened to hold, so two clients can never disagree
      * about a key because one of them remembers an older session.
      *
-     * <p><b>Stale snapshots.</b> {@code snapshotVersion} below the version already held is refused
-     * outright. This is the guard the plan asks for around a resume: the host re-sends on resume,
-     * and a datagram-era reordering or a late duplicate must not walk the policy backwards.
+     * <p><b>Stale snapshots.</b> {@code snapshotVersion} below the version already held from an
+     * earlier snapshot is refused outright. This is the guard the plan asks for around a resume: the
+     * host re-sends on resume, and a datagram-era reordering or a late duplicate must not walk the
+     * policy backwards. A version this client seeded from its own save while it was its own
+     * authority is not the host's counter, so the first snapshot replaces it whatever its number.
      */
     public synchronized SnapshotResult applySnapshot(Map<String, String> values, int snapshotVersion,
                                                      String changedKey) {
-        if (snapshotVersion < version) {
+        if (versionFromHost && snapshotVersion < version) {
             CoopLog.warn(CoopOptionsPolicy.class, "Ignoring a stale OPTIONS_SNAPSHOT (v"
                     + snapshotVersion + " behind the held v" + version + ")");
             return new SnapshotResult(false, version, List.of());
@@ -516,6 +526,7 @@ public final class CoopOptionsPolicy {
             }
         }
         version = snapshotVersion;
+        versionFromHost = true;
         seeded = true;
         lastChangedKey = changedKey == null ? "" : changedKey;
         return new SnapshotResult(true, version, changed);
@@ -554,6 +565,7 @@ public final class CoopOptionsPolicy {
     public synchronized void clearSyncedView() {
         resetToRegistryDefaults();
         version = 0;
+        versionFromHost = false;
         seeded = false;
         lastChangedKey = "";
     }

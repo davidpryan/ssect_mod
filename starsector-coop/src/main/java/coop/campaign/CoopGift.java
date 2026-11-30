@@ -160,6 +160,8 @@ public final class CoopGift {
             sent.remove(sent.keySet().iterator().next());
         }
         removeFromGiver.run();
+        // The partner's look at this hold, and this side's, should not wait for the next poll (fork #75).
+        CoopPartnerInventory.refreshSoon();
         return true;
     }
 
@@ -265,6 +267,7 @@ public final class CoopGift {
         }
         pending.remove(key);
         markApplied(key);
+        CoopPartnerInventory.refreshSoon();
         if (p.refund) {
             engine.notifyPlayer("A gift could not reach your partner; it is back with you");
         }

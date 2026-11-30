@@ -46,7 +46,17 @@ public final class CoopStoryOutcomes {
         /** Sector memory, {@code $global} in rules. */
         GLOBAL("g"),
         /** The player character's memory, {@code $player} in rules. */
-        PLAYER("p");
+        PLAYER("p"),
+        /**
+         * A market's memory, {@code $market} in rules (#43). The key is {@code <market id>:<$key>}
+         * ({@link #heldKey}); market ids are gen-time, the same on both games.
+         */
+        MARKET("m"),
+        /**
+         * An important person's memory, {@code $person} in rules (#43). The key is
+         * {@code <person id>:<$key>}; story people (Kanta, Baird, ...) have fixed ids.
+         */
+        PERSON("q");
 
         private final String wire;
 
@@ -56,6 +66,11 @@ public final class CoopStoryOutcomes {
 
         public String wire() {
             return wire;
+        }
+
+        /** Whether a key in this scope names its holder ({@code <id>:<$key>}). */
+        public boolean held() {
+            return this == MARKET || this == PERSON;
         }
 
         static Scope fromWire(String wire) {
@@ -217,22 +232,61 @@ public final class CoopStoryOutcomes {
         return new Family(id, refKey, prefixes, extraKeys);
     }
 
-    /** The story mission {@code key} belongs to, or null. Only sector memory has families. */
+    /**
+     * The story mission {@code key} belongs to, or null. Sector memory has families, and so do
+     * market and person memory (#43), where only a family's keys are shared; the player's memory
+     * has none.
+     */
     public static Family familyOf(Scope scope, String key) {
-        if (scope != Scope.GLOBAL || key == null) {
+        if (scope == null || scope == Scope.PLAYER || key == null) {
+            return null;
+        }
+        String memoryKey = scope.held() ? memoryKey(key) : key;
+        if (memoryKey == null) {
             return null;
         }
         for (Family family : FAMILIES) {
-            if (family.covers(key)) {
+            if (family.covers(memoryKey)) {
                 return family;
             }
         }
         return null;
     }
 
+    /** A market or person key: {@code <holder id>:<$key>}. */
+    public static String heldKey(String holderId, String memoryKey) {
+        return holderId + ":" + memoryKey;
+    }
+
+    /**
+     * The holder id of a market or person key, or null when it is not one. The split is at the
+     * first {@code :$}: memory keys start with {@code $}, and ids never hold one.
+     */
+    public static String holderId(String heldKey) {
+        int at = heldKey == null ? -1 : heldKey.indexOf(":$");
+        return at <= 0 ? null : heldKey.substring(0, at);
+    }
+
+    /** The memory key of a market or person key, or null when it is not one. */
+    public static String memoryKey(String heldKey) {
+        int at = heldKey == null ? -1 : heldKey.indexOf(":$");
+        if (at <= 0 || heldKey.length() < at + 3) {
+            return null;
+        }
+        return heldKey.substring(at + 1);
+    }
+
     /** Whether {@code key} in {@code scope} is a shared story outcome: the whole allow-list. */
     public static boolean allowed(Scope scope, String key) {
-        if (scope == null || key == null || !key.startsWith("$") || key.length() < 2) {
+        if (scope == null || key == null) {
+            return false;
+        }
+        if (scope.held()) {
+            String memoryKey = memoryKey(key);
+            return memoryKey != null && allowed(Scope.GLOBAL, memoryKey)
+                    && !GLOBAL_KEYS.contains(memoryKey) && familyOf(scope, key) != null;
+        }
+        if (!key.startsWith("$") || key.length() < 2) {
             return false;
         }
         for (String suffix : NEVER_SUFFIXES) {
@@ -243,12 +297,13 @@ public final class CoopStoryOutcomes {
         return switch (scope) {
             case PLAYER -> PLAYER_KEYS.contains(key);
             case GLOBAL -> GLOBAL_KEYS.contains(key) || familyOf(scope, key) != null;
+            case MARKET, PERSON -> false;
         };
     }
 
     // ---- Wire form ---------------------------------------------------------------------------
 
-    /** The delta's entity id for one key: {@code coop:story:<g|p>:<key>}. */
+    /** The delta's entity id for one key: {@code coop:story:<g|p|m|q>:<key>}. */
     public static String entityId(Scope scope, String key) {
         return ENTITY_PREFIX + scope.wire() + ":" + key;
     }

@@ -188,17 +188,37 @@ public final class CoopMissionRules {
      */
     public static boolean sameContract(String localGiverId, String localSpec, String localMapEntityId,
                                        CoopSharedMission partner) {
+        return sameContract(localGiverId, "", localSpec, localMapEntityId, partner);
+    }
+
+    /**
+     * {@link #sameContract(String, String, String, CoopSharedMission)}, with the giver also matched
+     * by name (#56): market people and contacts are minted per engine ({@code Misc.genUID()} is a
+     * per-sector counter), so the same officer usually has a different person id on each game, and
+     * an id-only match let both players run and be paid for one job.
+     */
+    public static boolean sameContract(String localGiverId, String localGiverName, String localSpec,
+                                       String localMapEntityId, CoopSharedMission partner) {
         if (partner == null || !partner.isActive() || partner.kind() == CoopSharedMission.Kind.STORY) {
             return false;
         }
         if (localGiverId == null || localGiverId.isEmpty() || localSpec == null || localSpec.isEmpty()) {
             return false;
         }
-        if (!localGiverId.equals(partner.giverId()) || !localSpec.equals(partner.missionSpec())) {
+        if (!localSpec.equals(partner.missionSpec())) {
+            return false;
+        }
+        if (!localGiverId.equals(partner.giverId()) && !sameName(localGiverName, partner.giverName())) {
             return false;
         }
         String here = localMapEntityId == null ? "" : localMapEntityId;
         return here.isEmpty() || partner.mapEntityId().isEmpty() || here.equals(partner.mapEntityId());
+    }
+
+    private static boolean sameName(String a, String b) {
+        String x = a == null ? "" : a.trim().replaceAll("\\s+", " ").toLowerCase(Locale.ROOT);
+        String y = b == null ? "" : b.trim().replaceAll("\\s+", " ").toLowerCase(Locale.ROOT);
+        return !x.isEmpty() && x.equals(y);
     }
 
     /**

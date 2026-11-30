@@ -13,7 +13,10 @@ import java.util.Objects;
 
 import com.fs.starfarer.api.Global;
 import com.fs.starfarer.api.campaign.SectorAPI;
+import com.fs.starfarer.api.campaign.econ.MarketAPI;
 import com.fs.starfarer.api.campaign.rules.MemoryAPI;
+import com.fs.starfarer.api.characters.ImportantPeopleAPI;
+import com.fs.starfarer.api.characters.PersonAPI;
 
 import coop.campaign.CoopStoryOutcomes.Change;
 import coop.campaign.CoopStoryOutcomes.Family;
@@ -45,6 +48,12 @@ import coop.util.CoopLog;
  * finished partner's {@code $pk_completed} into a running copy would complete it a second time and
  * pay its reward twice.
  *
+ * <p><b>A link drop loses nothing</b> (#20). The replicator does not poll while the link is down, so
+ * a change made then is reported with its real {@code prev} once the link is back, and the host
+ * decides it. On the guest, a host value equal to what this game last reported, for a key it has
+ * changed since and not reported yet, is not written over that change
+ * ({@link Decision#LOCAL_PENDING}); the host's resume baseline used to revert the guest's choice.
+ *
  * <p>All memory access goes through {@link Engine}, so the decisions are unit-tested without a sector.
  */
 public final class CoopStoryOutcomeSync {
@@ -70,6 +79,16 @@ public final class CoopStoryOutcomeSync {
         void set(Scope scope, String key, Object value, float expireDays);
 
         void unset(Scope scope, String key);
+
+        /**
+         * Whether the memory a key lives in exists here: always for sector and character memory;
+         * for a market or person key (#43), whether this game has that market or person. A change
+         * for a holder this game lacks is refused, so it is neither recorded as written nor
+         * answered with "absent".
+         */
+        default boolean holds(Scope scope, String key) {
+            return true;
+        }
     }
 
     /** What became of a received change. */
@@ -82,6 +101,11 @@ public final class CoopStoryOutcomeSync {
         PARKED,
         /** Host only: the guest changed a value the host no longer holds; the host answers. */
         CONFLICT,
+        /**
+         * Guest only: this game changed the key from the very value the host sent and has not
+         * reported that change yet; the next poll reports it and the host decides (#20).
+         */
+        LOCAL_PENDING,
         /** Not a shared outcome, or malformed. */
         REFUSED
     }
@@ -107,15 +131,24 @@ public final class CoopStoryOutcomeSync {
     }
 
     /**
-     * Session start or resume: the next poll sends a fresh baseline. Parked values are dropped (they
+     * Session start or teardown: the next poll sends a fresh baseline. Parked values are dropped (they
      * came from the old session's peer, which sends its own baseline again).
      */
     public void reset() {
+        rearm();
+        parked.clear();
+    }
+
+    /**
+     * A resume after a link drop (#62): the next poll sends a fresh baseline, as {@link #reset} does,
+     * but the partner's parked values are kept. The peer is the same session's, its own sync is not
+     * reset and sends no baseline, so a value dropped here would never arrive again.
+     */
+    public void rearm() {
         seeded = false;
         pollSeeded = false;
         lastPollMillis = 0L;
         snapshot.clear();
-        parked.clear();
         baselineQueue.clear();
     }
 
@@ -188,7 +221,8 @@ public final class CoopStoryOutcomeSync {
      * {@link #answer(Change)}.
      */
     public Decision receive(Change change, boolean host) {
-        if (change == null || !CoopStoryOutcomes.allowed(change.scope(), change.key())) {
+        if (change == null || !CoopStoryOutcomes.allowed(change.scope(), change.key())
+                || !engine.holds(change.scope(), change.key())) {
             return Decision.REFUSED;
         }
         String current = readValue(change.scope(), change.key());
@@ -203,6 +237,18 @@ public final class CoopStoryOutcomeSync {
             CoopLog.info(CoopStoryOutcomeSync.class, "Coop STORY_FLAG parked " + change
                     + ": the " + family.id() + " mission is running on this game");
             return Decision.PARKED;
+        }
+        if (!host && seeded) {
+            // #20: a host value that is the one this game last reported, for a key changed here
+            // since and not reported yet (the host's resume baseline crossing it), is stale: the
+            // next poll reports the change and the host decides it like any other.
+            String reported = snapshot.getOrDefault(change.entityId(), CoopStoryOutcomes.ABSENT);
+            if (!reported.equals(current) && change.next().equals(reported)) {
+                CoopLog.info(CoopStoryOutcomeSync.class, "Coop STORY_FLAG " + change
+                        + " left for the host to decide: this game changed it to " + current
+                        + " and reports that next");
+                return Decision.LOCAL_PENDING;
+            }
         }
         if (host && !change.prev().equals(current)) {
             return Decision.CONFLICT;
@@ -337,52 +383,129 @@ public final class CoopStoryOutcomeSync {
         return new Engine() {
             @Override
             public Collection<String> keys(Scope scope) {
+                if (scope.held()) {
+                    return heldKeys(scope);
+                }
                 MemoryAPI memory = memory(scope);
                 return memory == null ? List.of() : memory.getKeys();
             }
 
             @Override
             public Object get(Scope scope, String key) {
-                MemoryAPI memory = memory(scope);
-                return memory == null ? null : memory.get(key);
+                MemoryAPI memory = memory(scope, key);
+                return memory == null ? null : memory.get(local(scope, key));
             }
 
             @Override
             public float expire(Scope scope, String key) {
-                MemoryAPI memory = memory(scope);
-                return memory == null ? 0f : memory.getExpire(key);
+                MemoryAPI memory = memory(scope, key);
+                return memory == null ? 0f : memory.getExpire(local(scope, key));
             }
 
             @Override
             public void set(Scope scope, String key, Object value, float expireDays) {
-                MemoryAPI memory = memory(scope);
+                MemoryAPI memory = memory(scope, key);
                 if (memory == null) {
                     return;
                 }
                 if (expireDays > 0f) {
-                    memory.set(key, value, expireDays);
+                    memory.set(local(scope, key), value, expireDays);
                 } else {
-                    memory.set(key, value);
+                    memory.set(local(scope, key), value);
                 }
             }
 
             @Override
             public void unset(Scope scope, String key) {
-                MemoryAPI memory = memory(scope);
+                MemoryAPI memory = memory(scope, key);
                 if (memory != null) {
-                    memory.unset(key);
+                    memory.unset(local(scope, key));
                 }
+            }
+
+            @Override
+            public boolean holds(Scope scope, String key) {
+                return !scope.held() || memory(scope, key) != null;
             }
         };
     }
 
-    /** Sector memory or character memory, or null outside a campaign. */
+    /** The key inside its memory: the part after the holder id for a market or person key. */
+    private static String local(Scope scope, String key) {
+        return scope.held() ? CoopStoryOutcomes.memoryKey(key) : key;
+    }
+
+    /** The memory a key lives in: sector, character, or the named market's or person's (#43). */
+    static MemoryAPI memory(Scope scope, String key) {
+        if (!scope.held()) {
+            return memory(scope);
+        }
+        String holder = CoopStoryOutcomes.holderId(key);
+        SectorAPI sector = Global.getSector();
+        if (holder == null || sector == null) {
+            return null;
+        }
+        if (scope == Scope.MARKET) {
+            MarketAPI market = sector.getEconomy() == null ? null : sector.getEconomy().getMarket(holder);
+            return market == null ? null : market.getMemoryWithoutUpdate();
+        }
+        ImportantPeopleAPI people = sector.getImportantPeople();
+        PersonAPI person = people == null ? null : people.getPerson(holder);
+        return person == null ? null : person.getMemoryWithoutUpdate();
+    }
+
+    /**
+     * Every story-family key on the economy's markets or on important people, as
+     * {@code <holder id>:<$key>}. Filtered here, so a poll does not build a list of every key of
+     * every market.
+     */
+    static List<String> heldKeys(Scope scope) {
+        List<String> out = new ArrayList<>();
+        SectorAPI sector = Global.getSector();
+        if (sector == null) {
+            return out;
+        }
+        if (scope == Scope.MARKET) {
+            if (sector.getEconomy() == null) {
+                return out;
+            }
+            for (MarketAPI market : sector.getEconomy().getMarketsCopy()) {
+                if (market != null && market.getId() != null) {
+                    addHeld(out, market.getId(), market.getMemoryWithoutUpdate());
+                }
+            }
+        } else if (sector.getImportantPeople() != null) {
+            for (ImportantPeopleAPI.PersonDataAPI data : sector.getImportantPeople().getPeopleCopy()) {
+                PersonAPI person = data == null ? null : data.getPerson();
+                if (person != null && person.getId() != null) {
+                    addHeld(out, person.getId(), person.getMemoryWithoutUpdate());
+                }
+            }
+        }
+        return out;
+    }
+
+    private static void addHeld(List<String> out, String holder, MemoryAPI memory) {
+        if (memory == null || holder.contains("$")) {
+            return;
+        }
+        for (String key : memory.getKeys()) {
+            if (key != null && CoopStoryOutcomes.familyOf(Scope.GLOBAL, key) != null) {
+                out.add(CoopStoryOutcomes.heldKey(holder, key));
+            }
+        }
+    }
+
+    /** Sector memory or character memory, or null outside a campaign (or for a held scope). */
     static MemoryAPI memory(Scope scope) {
         SectorAPI sector = Global.getSector();
         if (sector == null) {
             return null;
         }
-        return scope == Scope.GLOBAL ? sector.getMemoryWithoutUpdate()
-                : sector.getPlayerMemoryWithoutUpdate();
+        return switch (scope) {
+            case GLOBAL -> sector.getMemoryWithoutUpdate();
+            case PLAYER -> sector.getPlayerMemoryWithoutUpdate();
+            case MARKET, PERSON -> null;
+        };
     }
 }

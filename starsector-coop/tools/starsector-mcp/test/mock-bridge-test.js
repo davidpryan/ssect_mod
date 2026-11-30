@@ -2385,6 +2385,27 @@ test('a stalled advance names the guest screen that is holding the clock', async
   assert.equal(result.startDate, 'day 3, month 2, cycle 206', 'the existing fields are unchanged');
 });
 
+test('a host screen that pauses both is named as the stall reason (fork issue #25)', async (t) => {
+  const hostBridge = new MockBridge((request) => {
+    if (request.cmd === 'pause') {
+      return { ok: true, data: {} };
+    }
+    return { ok: true, data: statusFor('HOST', { ...HOST_PAUSE, guestIntent: false, guestScreenIntent: false,
+      hostScreenIntent: true }) };
+  });
+  await hostBridge.start();
+  const bridges = bridgesFor(hostBridge.port, await freePort());
+  t.after(async () => {
+    bridges.closeAll();
+    await hostBridge.stop();
+  });
+
+  const result = await ssAdvanceDays(bridges, 1, { pollMs: 1, timeoutSeconds: 1 });
+
+  assert.deepEqual(result.stall.instance, 'host');
+  assert.equal(result.stall.reason, 'hostScreenIntent');
+});
+
 test('the host intent wins the stall diagnosis over a screen, and is read before the re-pause', async (t) => {
   const pauseCalls = [];
   const hostBridge = new MockBridge((request) => {

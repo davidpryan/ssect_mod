@@ -335,7 +335,8 @@ public final class CoopSharedMissions {
             CoopSharedMission keep = own;
             if (own.isActive() && !own.giverId().isEmpty() && !handedBack.contains(own.id())) {
                 for (CoopSharedMission theirs : partner) {
-                    if (!CoopMissionRules.sameContract(own.giverId(), own.missionSpec(), own.mapEntityId(), theirs)
+                    if (!CoopMissionRules.sameContract(own.giverId(), own.giverName(), own.missionSpec(),
+                            own.mapEntityId(), theirs)
                             || CoopMissionRules.keepLocalCopy(own.acceptedAt(), theirs.acceptedAt(), link.isHost())) {
                         continue;
                     }

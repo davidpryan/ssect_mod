@@ -33,6 +33,7 @@ Java mod for Starsector 0.98.5a-RC5 that runs one shared campaign across two cli
 - Never store transport objects in saved state; `CoopNetPump` is a transient script.
 - `InputEventAPI` control names are enum constants (`GENERAL_PAUSE`, not `PAUSE`); a wrong name passes the mocked tests and crashes the game.
 - Seeds are gen-time only. Runtime randomness is replicated from the host or suppressed on the guest, never re-seeded.
+- `CoopEngineRulesStaticCheckTest` checks the rules above across the whole tree; fix the code when it fires, and add an allow-list entry only for a reviewed exception, with its reason.
 - Forks under `forks/` are re-applied on an engine update by copying the vanilla source over byte-identically and re-applying only the `COOP FORK` hunks; `CoopPresenceRegistry.PINNED_VERSION` is the one constant to bump.
 
 ## Smoke sessions

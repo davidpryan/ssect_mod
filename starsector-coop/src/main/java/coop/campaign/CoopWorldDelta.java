@@ -276,7 +276,27 @@ public record CoopWorldDelta(String entityId, Kind kind, boolean consumed,
          * ({@link CoopStoryOutcomeSync#receive}). {@link #latestWins() Latest-wins} on the payload,
          * so a key that changes back and forth applies each change once.
          */
-        STORY_FLAG;
+        STORY_FLAG,
+        /**
+         * Both ways (#17): a debris field was salvaged (the Scavenge ability) on the sending game.
+         * Vanilla leaves the field in place and only lowers {@code params.density}, which scales
+         * every later salvage, so before this the partner's copy stayed full. {@code entityId} is
+         * the field's engine id (worldgen fields match across games) and the payload is the new
+         * density, three decimals. The apply is min-wins.
+         *
+         * <p>{@link #latestWins() Latest-wins}: each salvage lowers the value again.
+         */
+        DEBRIS_STATE,
+        /**
+         * Both ways (#16): a cargo pod a player only partly emptied, added cargo to, or stabilized.
+         * Vanilla keeps such a pod, so before this only the acting player's copy changed and the
+         * partner could take the same items again. {@code entityId} is the pod's consume key (its
+         * coop id for a replicated pod, else its worldgen engine id), and the payload is a whole
+         * {@link CoopPodState}. The host applies a guest's report and rebroadcasts it.
+         *
+         * <p>{@link #latestWins() Latest-wins}: a pod's contents can return to an earlier state.
+         */
+        POD_STATE;
 
         /**
          * Whether the {@link Ledger} should dedup this kind by <em>payload</em> rather than by the
@@ -284,7 +304,7 @@ public record CoopWorldDelta(String entityId, Kind kind, boolean consumed,
          * change repeatedly — including changing back to a value it already held.
          */
         public boolean latestWins() {
-            if (this == STORY_FLAG) {
+            if (this == STORY_FLAG || this == DEBRIS_STATE || this == POD_STATE) {
                 return true;
             }
             return this == OBJECTIVE_OWNERSHIP || this == GATE_ACTIVATED || this == SURVEY

@@ -3704,15 +3704,17 @@ public class CoopNetPump implements EveryFrameScript {
             return coop.ui.CoopPartnerSignals.none();
         }
         String interaction = "";
+        String interactionId = "";
         String localPlayerId = sessionState.localPlayerId();
         if (localPlayerId != null && !localPlayerId.isEmpty()) {
             CoopInteractionClaim claim = interactionGate.blockingClaimFor(localPlayerId);
             if (claim != null && claim.entityName() != null) {
                 interaction = claim.entityName();
+                interactionId = claim.entityId();
             }
         }
         return new coop.ui.CoopPartnerSignals(service.role(), true, sessionState.remoteName(),
-                interaction, hud.pauseHolder());
+                interaction, hud.pauseHolder(), fleetMirror.travel(), interactionId);
     }
 
     /**
@@ -3725,6 +3727,13 @@ public class CoopNetPump implements EveryFrameScript {
         // as the holder while the world is held for a reconnect would be a lie.
         if (pauseCoordinator.reconnectHold()) {
             return CoopHudState.HOLDER_RECONNECT;
+        }
+        // Fork issue #25: the screen first. It is what the host is looking at, and a pause key
+        // pressed before it opened is still there to read once it closes.
+        // Only while the clock really is paused: under the host's own dialog vanilla owns it (see
+        // syncHostSharedPause), and a dialog that does not pause must not read "paused by".
+        if (pauseCoordinator.hostScreenPauseIntent() && hostEffectivePauseApplied) {
+            return CoopHudState.HOLDER_HOST_SCREEN;
         }
         if (pauseCoordinator.hostPauseIntent()) {
             return CoopHudState.HOLDER_HOST;
@@ -4772,10 +4781,14 @@ public class CoopNetPump implements EveryFrameScript {
         // payout is refunded, a shared-wallet change is kept for the next session, a whole-balance
         // sync is dropped. The settlement decides, logs each kind and writes one feed line.
         campaignReplicator.beginGrantSettlement();
-        java.util.Map<CoopMessages.Type, Integer> lost;
+        java.util.Map<CoopMessages.Type, Integer> lost = new java.util.LinkedHashMap<>();
         try {
-            service.discardOutboundCreditsGrants();
-            lost = service.drainUnackedReliable("session-end");
+            // Not grants only: whatever the reconnect write gate was still holding when the window
+            // closed belongs to this session too. Left queued it was written onto the next socket,
+            // dropped there as pre-session traffic, and missing from the loss line below.
+            lost.putAll(service.discardOutboundSessionTraffic("session-end"));
+            service.drainUnackedReliable("session-end")
+                    .forEach((type, count) -> lost.merge(type, count, Integer::sum));
         } finally {
             campaignReplicator.finishGrantSettlement(sessionState.remoteName());
         }
@@ -4783,7 +4796,7 @@ public class CoopNetPump implements EveryFrameScript {
         if (lostActions > 0) {
             String types = CoopNetService.describeTypeCounts(lost);
             CoopLog.warn(CoopNetPump.class, "Coop lost " + lostActions + " reliable message(s) that"
-                    + " reached the socket but were never acknowledged before the session ended ("
+                    + " were never delivered or never acknowledged before the session ended ("
                     + types + "); the two campaigns have diverged by exactly those actions");
             postFeed(FEED_RELIABLE_LOST, clockMillis.getAsLong(), "Co-op: " + lostActions
                     + " action(s) never reached " + remoteDisplayName() + " before the session"
@@ -4913,6 +4926,22 @@ public class CoopNetPump implements EveryFrameScript {
      */
     private void handleSessionResumeRequest(CoopMessages.Message message) {
         if (service.role() != CoopConnectionRole.HOST) {
+            return;
+        }
+        // The host half of net-fix-2 (the guest's accept handler has had it since then). A request
+        // can reach this handler after the socket that carried it is gone: it was read in the same
+        // poll as that socket's FIN, or the slot has since been handed to a replacement. Accepting
+        // it resumed the session with nobody on the far end, or - through setExpectedSessionToken,
+        // which proves whatever socket is in the slot - proved a replacement that authenticated
+        // nothing and handed it the rebroadcast and the reliable replay. Ignored instead: the window
+        // keeps running, and the guest asks again on its next socket (resumeRequestDue rearms on
+        // every channel-down edge).
+        if (!service.isConnected()
+                || dispatchingConnectionGeneration != service.connectionGeneration()) {
+            CoopLog.info(CoopNetPump.class, "Coop ignoring SESSION_RESUME_REQUEST from connection "
+                    + dispatchingConnectionGeneration + ": the live connection is "
+                    + (service.isConnected() ? String.valueOf(service.connectionGeneration()) : "none")
+                    + "; the reconnect window keeps running");
             return;
         }
         // Red-team B1: with no session id there is nothing a resume could restore. The coordinator
@@ -7365,12 +7394,13 @@ public class CoopNetPump implements EveryFrameScript {
             if (situation == coop.time.CoopPauseSituations.Situation.NONE) {
                 hostLocalScreenRepauses = 0;
                 hostScreenStallFrames = 0;
-                if (hostScreenStallFallback) {
-                    // The screen the fallback held the world for has closed: give the clock back.
-                    hostScreenStallFallback = false;
-                    pauseCoordinator.setHostPauseIntent(false);
-                }
+                // The screen the fallback held the world for has closed: give the clock back.
+                hostScreenStallFallback = false;
             }
+            // Fork issue #25: whether the host's screen pauses the partner is a level, read every
+            // frame like the guest's, not only off a vanilla pause edge.
+            boolean screenPausesPartner = situation != coop.time.CoopPauseSituations.Situation.NONE
+                    && coop.time.CoopPauseSituations.pausesPartner(situation, optionsPolicy::applied);
             // Phase 20 live QA (F2): the clock may still be paused by the pump's own no-session hold,
             // and that pause belongs to coop, not to the host player. Consumed here, on the first
             // active frame, because this is the only place that decides what the pause means.
@@ -7395,13 +7425,18 @@ public class CoopNetPump implements EveryFrameScript {
                 // alternative -- seeding true -- is the F2 latch, and a session stuck paused with no
                 // player able to say why is far worse than a lost keystroke.
                 pauseCoordinator.setHostPauseIntent(
-                        observed && !releasedCoopHold && !coopHoldPaused);
+                        observed && !releasedCoopHold && !coopHoldPaused && !screenPausesPartner);
                 hostSharedPauseInitialized = true;
             } else if (observed != hostEffectivePauseApplied) {
                 // The clock changed without us setting it AND not via the pause key (that is consumed
                 // by CoopHostPauseInputListener and routed to onHostPauseKey). So this is vanilla
                 // auto-pause: a screen the host opened, or combat/messages.
-                if (observed && isHostLocalScreenPause(situation, optionsPolicy::applied)) {
+                if (observed && screenPausesPartner) {
+                    // Fork issue #25: vanilla paused for a screen that pauses both. The screen level
+                    // below holds the world for exactly as long as the screen is open, so this is
+                    // not the host pressing pause. (An un-pause edge still clears the host's intent,
+                    // as it always has.)
+                } else if (observed && isHostLocalScreenPause(situation, optionsPolicy::applied)) {
                     // Issue #142: the host opened a screen that does not pause the partner (by
                     // default a personal screen or a quick action). Vanilla paused the host's own
                     // engine for it; that is not a pause for both, so it is not recorded as the
@@ -7411,6 +7446,7 @@ public class CoopNetPump implements EveryFrameScript {
                     pauseCoordinator.setHostPauseIntent(observed);
                 }
             }
+            pauseCoordinator.setHostScreenPauseIntent(screenPausesPartner || hostScreenStallFallback);
             boolean runningUnderScreen = !hostScreenStallFallback && !pauseCoordinator.effectivePaused()
                     && isHostLocalScreenPause(situation, optionsPolicy::applied);
             if (!runningUnderScreen) {
@@ -7421,16 +7457,22 @@ public class CoopNetPump implements EveryFrameScript {
                 // is not advancing, and the reconciler never rewinds. Fall back to the old rule (a
                 // pause for both) until the screen closes.
                 hostScreenStallFallback = true;
-                pauseCoordinator.setHostPauseIntent(true);
+                pauseCoordinator.setHostScreenPauseIntent(true);
                 CoopLog.warn(CoopNetPump.class, "Coop host: the clock did not advance under "
                         + coop.time.CoopPauseSituations.describe(situation) + " for "
                         + HOST_SCREEN_STALL_FRAMES + " frames; pausing both players until it closes");
             }
             boolean effective = pauseCoordinator.effectivePaused();
-            if (observed != effective) {
+            // Fork issue #25: under the host's own dialog that pauses both, vanilla owns the host's
+            // clock, the same exemption the guest has in maybeApplyTimeSnapshot. A market dialog
+            // briefly un-pauses to process trade-tab transitions; forcing it there is the
+            // blank-options freeze. The level above still keeps the pause shared, and the edge
+            // check compares against what the clock really shows.
+            boolean vanillaOwnsClock = screenPausesPartner && isGuestInteractionDialogOpen();
+            if (!vanillaOwnsClock && observed != effective) {
                 sector.setPaused(effective);
             }
-            hostEffectivePauseApplied = effective;
+            hostEffectivePauseApplied = vanillaOwnsClock ? observed : effective;
             // Record what the host clock now shows so the host pause key resolves against it.
             pauseCoordinator.setObservedPaused(effective);
         } catch (RuntimeException | LinkageError ex) {
@@ -7790,6 +7832,7 @@ public class CoopNetPump implements EveryFrameScript {
         }
     }
 
+    /** Whether this game has an interaction dialog open. Reads the local UI only, so the host uses it too. */
     private boolean isGuestInteractionDialogOpen() {
         try {
             SectorAPI sector = Global.getSector();
