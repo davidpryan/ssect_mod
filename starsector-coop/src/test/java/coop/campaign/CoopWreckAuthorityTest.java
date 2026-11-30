@@ -62,6 +62,23 @@ class CoopWreckAuthorityTest {
         assertTrue(f.net.sent.isEmpty());
     }
 
+    @Test void idlePollMintsNoSequenceNumbersAndSentSeqsFollowSendOrder() {
+        // #87: an unchanged 250 ms poll used to mint one seq per wreck plus one for the manifest.
+        Fixture f = new Fixture();
+        f.world.host = List.of(wreck("a"), wreck("b"));
+        f.authority.tickHost();
+        long before = f.net.nextSeq();
+        f.net.sent.clear();
+        f.now.set(250); f.authority.tickHost();
+        f.now.set(500); f.authority.tickHost();
+        assertTrue(f.net.sent.isEmpty());
+        assertEquals(before + 1, f.net.nextSeq(), "an idle poll must not consume sequence numbers");
+        f.world.host = List.of(wreck("a"));
+        f.now.set(750); f.authority.tickHost();
+        assertEquals(List.of(CoopMessages.Type.WRECK_REMOVE), f.types());
+        assertEquals(before + 2, f.net.sent.get(0).seq(), "only the sent message takes a seq");
+    }
+
     @Test void legacyCleanupWaitsForEverySuccessfullyAppliedRecord() {
         Fixture f = new Fixture(); f.world.legacy.add("local-only");
         f.authority.applySet(ids("a", "b"));

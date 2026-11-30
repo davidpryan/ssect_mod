@@ -81,10 +81,8 @@ public final class CoopWreckAuthority {
                 throw new IllegalArgumentException("Too many host wrecks: " + records.size());
             }
             Set<String> consumed = world.consumedIds();
-            // Allocate the manifest envelope before its records so sequence order matches TCP order.
-            long manifestSeq = service.nextSeq();
             Map<String, String> current = new LinkedHashMap<>();
-            Map<String, CoopMessages.Message> adds = new LinkedHashMap<>();
+            Map<String, Long> revisions = new LinkedHashMap<>();
             // Validate the ENTIRE transaction before publishing its manifest. A failed record must
             // never turn a partial capture into authority to delete a guest's existing salvage.
             for (CoopWreckRecord record : records) {
@@ -96,23 +94,32 @@ public final class CoopWreckAuthority {
                 if (current.putIfAbsent(record.id(), encoded) != null) {
                     throw new IllegalArgumentException("Duplicate host wreck id: " + record.id());
                 }
-                CoopMessages.Message message = CoopMessages.wreckAdd(session.sessionId(),
-                        service.nextSeq(), now, encoded, world.revision(record.id()));
-                if (!CoopSlipstreamAuthority.fitsFrame(message)) {
+                long revision = world.revision(record.id());
+                // Probe with the widest possible seq so the frame check holds for any real one.
+                if (!CoopSlipstreamAuthority.fitsFrame(CoopMessages.wreckAdd(session.sessionId(),
+                        Long.MAX_VALUE, now, encoded, revision))) {
                     throw new IllegalArgumentException("Wreck exceeds TCP frame cap: " + record.id());
                 }
-                adds.put(record.id(), message);
+                revisions.put(record.id(), revision);
             }
+            // Sequence numbers are minted only for messages that are actually sent (#87): an idle
+            // 250 ms poll used to burn one per wreck plus one for a manifest nobody received.
+            // Minting at send time also keeps sequence order equal to TCP order, which the guest's
+            // lifecycle check (manifest before its records) relies on.
             if (fullBroadcast || now >= nextFullSet) {
-                service.send(CoopMessages.wreckSet(session.sessionId(), manifestSeq, now,
+                service.send(CoopMessages.wreckSet(session.sessionId(), service.nextSeq(), now,
                         CoopWreckRecord.encodeIds(current.keySet())));
-                adds.values().forEach(service::send);
+                for (var entry : current.entrySet()) {
+                    service.send(CoopMessages.wreckAdd(session.sessionId(), service.nextSeq(), now,
+                            entry.getValue(), revisions.get(entry.getKey())));
+                }
                 fullBroadcast = false;
                 nextFullSet = now + FULL_SET_INTERVAL_MILLIS;
             } else {
                 for (var entry : current.entrySet()) {
                     if (!entry.getValue().equals(knownHost.get(entry.getKey()))) {
-                        service.send(adds.get(entry.getKey()));
+                        service.send(CoopMessages.wreckAdd(session.sessionId(), service.nextSeq(), now,
+                                entry.getValue(), revisions.get(entry.getKey())));
                     }
                 }
                 for (String id : knownHost.keySet()) {

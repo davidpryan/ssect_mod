@@ -70,14 +70,14 @@ public final class CoopSlipstreamAuthority {
                 throw new IllegalArgumentException("Too many host slipstreams: " + captured.size());
             }
             Map<String, CoopSlipstreamRecord> current = new LinkedHashMap<>();
-            Map<String, CoopMessages.Message> adds = new LinkedHashMap<>();
+            Map<String, String> encodedById = new LinkedHashMap<>();
             for (CoopSlipstreamRecord record : captured) {
                 if (current.containsKey(record.hostId())) {
                     throw new IllegalArgumentException("Duplicate host stream id: " + record.hostId());
                 }
-                CoopMessages.Message add = CoopMessages.streamAdd(session.sessionId(),
-                        service.nextSeq(), now, record.encode());
-                if (!fitsFrame(add)) {
+                String encoded = record.encode();
+                // Probe with the widest possible seq; the real one is minted only when sent (#87).
+                if (!fitsFrame(CoopMessages.streamAdd(session.sessionId(), Long.MAX_VALUE, now, encoded))) {
                     if (oversizeWarnings.add(record.hostId())) {
                         CoopLog.warn(CoopSlipstreamAuthority.class,
                                 "Skipping stream above TCP frame cap: " + record.hostId());
@@ -86,14 +86,15 @@ public final class CoopSlipstreamAuthority {
                 }
                 oversizeWarnings.remove(record.hostId());
                 current.put(record.hostId(), record);
-                adds.put(record.hostId(), add);
+                encodedById.put(record.hostId(), encoded);
             }
             if (fullBroadcast) {
                 // One campaign frame, ordered TCP: manifest first, then every complete record.
                 service.send(CoopMessages.streamSet(session.sessionId(), service.nextSeq(), now,
                         CoopSlipstreamRecord.encodeIds(current.keySet())));
                 for (CoopSlipstreamRecord record : current.values()) {
-                    service.send(adds.get(record.hostId()));
+                    service.send(CoopMessages.streamAdd(session.sessionId(), service.nextSeq(), now,
+                            encodedById.get(record.hostId())));
                     world.published(record);
                 }
                 fullBroadcast = false;
@@ -106,7 +107,8 @@ public final class CoopSlipstreamAuthority {
                         // A full checkpoint keeps native counters, live faders and surge cursor on
                         // the same committed grid tick. A compact DESPAWN alone cannot do that.
                         // previous-active also publishes the final settled state exactly once.
-                        service.send(adds.get(record.hostId()));
+                        service.send(CoopMessages.streamAdd(session.sessionId(), service.nextSeq(), now,
+                                encodedById.get(record.hostId())));
                         world.published(record);
                     }
                 }
