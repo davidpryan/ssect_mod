@@ -1804,3 +1804,9 @@ Update check and support link (fork issue #3). All LK checks are **not run**.
 | --- | --- | --- |
 | LK1 | Refuse a session on purpose (for example a guest with a different seed), then press `Open support thread` on the dialog | the browser opens `https://github.com/whryan/ssect_mod/issues`; the dialog stays up |
 | LK2 | Windows: open the Coop Launcher while `whryan/ssect_mod` has no release | the install check reads `Update check: unavailable (no release published yet)`, never an upstream `Update available` |
+Which save to load on a Mac (fork issue #36, `coop-mac.sh saves`). All SV checks are **not run**.
+
+| # | Check | Pass looks like |
+| --- | --- | --- |
+| SV1 | On a Mac with two co-op campaigns played, run `./archon-coop/mac/coop-mac.sh saves` | the first entry is the newest save of the campaign played last; its character, level and game date match the top matching row in Load Game |
+| SV2 | Host and guest each run it, then load what it names | the session starts with no "saves are from different points" message |
