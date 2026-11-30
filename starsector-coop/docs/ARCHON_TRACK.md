@@ -1850,6 +1850,12 @@ Update check and support link (fork issue #3). All LK checks are **not run**.
 | LK1 | Refuse a session on purpose (for example a guest with a different seed), then press `Open support thread` on the dialog | the browser opens `https://github.com/whryan/ssect_mod/issues`; the dialog stays up |
 | LK2 | Windows: open the Coop Launcher while `whryan/ssect_mod` has no release | the install check reads `Update check: unavailable (no release published yet)`, never an upstream `Update available` |
 
+Nexerelin autonomous-colony income split (fork issue #54). All NA checks are **not run**.
+
+| # | Check | Pass looks like |
+| --- | --- | --- |
+| NA1 | Nexerelin on, shared wallet on, one autonomous colony (granted autonomy) and one governed colony; let a month end | both logs `Coop colony income split ... colonies=2`; the wallet rises once by the host's report total (colony net plus the autonomous tax), not by the tax twice |
+| NA2 | Same with the shared wallet off | each player keeps half of the autonomous tax (banner `kept X of Y`) |
 Which save to load on a Mac (fork issue #36, `coop-mac.sh saves`). All SV checks are **not run**.
 
 | # | Check | Pass looks like |
