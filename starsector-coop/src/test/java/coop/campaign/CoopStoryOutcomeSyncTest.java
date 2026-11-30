@@ -387,6 +387,70 @@ class CoopStoryOutcomeSyncTest {
         assertNull(pair.hostMemory.get(Scope.PLAYER, "$ethosCynical"));
     }
 
+    // ---- #43: market and person memory ------------------------------------------------------
+
+    @Test
+    void aMarketsAndAPersonsStoryKeysArePolledLikeSectorKeys() {
+        FakeMemory memory = new FakeMemory();
+        memory.put(Scope.MARKET, "chicomoztoc:$affk_bombardedColony", true, 180f);
+        memory.put(Scope.MARKET, "chicomoztoc:$tradeDisrupted", true, 0f);
+        memory.put(Scope.PERSON, "baird:$gaKA_toldAboutGargoyle", true, 0f);
+        memory.put(Scope.PERSON, "baird:$affk_ref", new Object(), 0f);
+        CoopStoryOutcomeSync sync = new CoopStoryOutcomeSync(memory);
+
+        List<Send> sends = sync.poll(T0, true);
+
+        assertEquals(2, sends.size(), sends.toString());
+        assertTrue(sends.stream().anyMatch(s -> s.change().entityId()
+                .equals("coop:story:m:chicomoztoc:$affk_bombardedColony")
+                && s.change().expireDays() == 180f));
+        assertTrue(sends.stream().anyMatch(s -> s.change().entityId()
+                .equals("coop:story:q:baird:$gaKA_toldAboutGargoyle")));
+    }
+
+    @Test
+    void aRunningMissionFreezesItsMarketKeysToo() {
+        FakeMemory memory = new FakeMemory();
+        memory.put(Scope.GLOBAL, "$affk_ref", new Object(), 0f);
+        CoopStoryOutcomeSync sync = new CoopStoryOutcomeSync(memory);
+        sync.poll(T0, true);
+        memory.put(Scope.MARKET, "chicomoztoc:$affk_target", true, 0f);
+        assertTrue(sync.poll(T0 + STEP, true).isEmpty(), "running here: not sent");
+
+        Change partner = new Change(Scope.MARKET, "chicomoztoc:$affk_completed", "-", "b:true", 0f);
+        assertEquals(Decision.PARKED, sync.receive(partner, true));
+        memory.remove(Scope.GLOBAL, "$affk_ref");
+        memory.remove(Scope.MARKET, "chicomoztoc:$affk_target");
+        sync.poll(T0 + 2 * STEP, true);
+        assertEquals(true, memory.get(Scope.MARKET, "chicomoztoc:$affk_completed"), "applied once it ended");
+    }
+
+    @Test
+    void aChangeForAMarketThisGameLacksIsRefusedAndNeverAnsweredAbsent() {
+        FakeMemory memory = new FakeMemory();
+        memory.missingHolders.add("guest_colony");
+        CoopStoryOutcomeSync sync = new CoopStoryOutcomeSync(memory);
+        sync.poll(T0, true);
+
+        assertEquals(Decision.REFUSED, sync.receive(
+                new Change(Scope.MARKET, "guest_colony:$affk_completed", "b:false", "b:true", 0f), true));
+        assertEquals(0, memory.writes);
+        assertTrue(sync.poll(T0 + STEP, true).isEmpty(), "nothing recorded, so no 'gone' is sent back");
+    }
+
+    @Test
+    void aMarketOutcomeReachesThePartnerOnce() {
+        Pair pair = new Pair();
+        pair.run(1);
+        pair.guestMemory.put(Scope.MARKET, "chicomoztoc:$affk_bombardedColony", true, 180f);
+        pair.run(3);
+
+        assertEquals(true, pair.hostMemory.get(Scope.MARKET, "chicomoztoc:$affk_bombardedColony"));
+        assertEquals(1, pair.hostMemory.writes);
+        assertEquals(0, pair.guestMemory.writes, "no echo back to the guest");
+        assertEquals(pair.hostMemory.shared(), pair.guestMemory.shared());
+    }
+
     /**
      * Two games wired the way the replicator wires them: each poll's sends go through the sender's
      * ledger (forced ones past it), the host decides a guest change before its ledger and answers a
@@ -462,6 +526,8 @@ class CoopStoryOutcomeSyncTest {
     static final class FakeMemory implements CoopStoryOutcomeSync.Engine {
         final Map<Scope, Map<String, Object>> values = new EnumMap<>(Scope.class);
         final Map<String, Float> expiries = new HashMap<>();
+        /** Market and person ids this game does not have (#43). */
+        final java.util.Set<String> missingHolders = new java.util.HashSet<>();
         int writes;
 
         FakeMemory() {
@@ -522,6 +588,11 @@ class CoopStoryOutcomeSyncTest {
         public void unset(Scope scope, String key) {
             remove(scope, key);
             writes++;
+        }
+
+        @Override
+        public boolean holds(Scope scope, String key) {
+            return !scope.held() || !missingHolders.contains(CoopStoryOutcomes.holderId(key));
         }
     }
 }

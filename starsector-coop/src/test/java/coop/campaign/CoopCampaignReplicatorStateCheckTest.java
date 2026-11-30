@@ -1,8 +1,14 @@
 package coop.campaign;
 
 import com.fs.starfarer.api.Global;
+import com.fs.starfarer.api.campaign.CharacterDataAPI;
 import com.fs.starfarer.api.campaign.FactionAPI;
 import com.fs.starfarer.api.campaign.SectorAPI;
+import com.fs.starfarer.api.campaign.econ.EconomyAPI;
+import com.fs.starfarer.api.campaign.econ.Industry;
+import com.fs.starfarer.api.campaign.econ.MarketAPI;
+import com.fs.starfarer.api.campaign.econ.MarketConditionAPI;
+import com.fs.starfarer.api.campaign.rules.MemoryAPI;
 import coop.config.CoopOptionsPolicy;
 import coop.net.CoopConnectionRole;
 import coop.net.CoopMessages;
@@ -314,6 +320,75 @@ class CoopCampaignReplicatorStateCheckTest {
                 "and its first digest waits a full interval again");
     }
 
+    // ---- fork issue #45: commission and market conditions ------------------------------------
+
+    @Test
+    void aCommissionTheGuestLostIsRepairedByTheHostsBaseline() {
+        hostSector.withCharacterMemory().put(CoopCommissionSync.MEMORY_KEY, HEG);
+        guestSector.withCharacterMemory();
+        startSession();
+
+        oneDigest();
+        Map<CoopStateDigest.Domain, String> digest = CoopStateDigest.decode(CoopMessages.requiredPayloadString(
+                last(hostService, CoopMessages.Type.STATE_DIGEST), "digest"));
+        assertEquals(HEG, digest.get(CoopStateDigest.Domain.COMMISSION), digest.toString());
+        oneDigest();
+        CoopMessages.Message repair = last(guestService, CoopMessages.Type.STATE_REPAIR);
+        assertEquals("cm", CoopMessages.requiredPayloadString(repair, "domains"));
+
+        Global.setSector(hostSector.proxy());
+        host.tickWorldDeltas(); // this session's first poll: the baseline
+        int before = commissionDeltas(hostService).size();
+        now.addAndGet(CoopCommissionSync.POLL_INTERVAL_MILLIS);
+        host.tickWorldDeltas();
+        assertEquals(before, commissionDeltas(hostService).size(), "unchanged, so nothing new without a repair");
+
+        toHost(CoopMessages.Type.STATE_REPAIR);
+        Global.setSector(hostSector.proxy());
+        now.addAndGet(CoopCommissionSync.POLL_INTERVAL_MILLIS);
+        host.tickWorldDeltas();
+        assertEquals(before + 1, commissionDeltas(hostService).size(), "the repair re-sends the baseline");
+    }
+
+    @Test
+    void marketConditionsThatDifferAreLoggedOnceAndNeverRepaired() {
+        hostSector.withMarket("jangala", List.of("habitable", "shipping_disruption"), List.of("spaceport"));
+        guestSector.withMarket("jangala", List.of("habitable"), List.of());
+        startSession();
+        LogCapture guestLog = LogCapture.attach(CoopCampaignReplicator.class);
+        try {
+            for (int i = 0; i < 6; i++) {
+                oneDigest();
+            }
+            assertTrue(ofType(guestService, CoopMessages.Type.STATE_REPAIR).isEmpty(),
+                    "log only: nothing is asked of the host " + guestService.sent);
+            assertEquals(1L, guestLog.messages.stream().filter(m -> m.contains("log only") && m.contains("mc"))
+                    .count(), guestLog.messages.toString());
+        } finally {
+            guestLog.detach();
+        }
+    }
+
+    @Test
+    void marketConditionsInAnyOrderMatch() {
+        assertEquals(
+                CoopStateDigest.hashMarketConditions(Map.of("a", List.of("x", "y")), Map.of("a", List.of("i", "j"))),
+                CoopStateDigest.hashMarketConditions(Map.of("a", List.of("y", "x")), Map.of("a", List.of("j", "i"))));
+        assertTrue(!CoopStateDigest.hashMarketConditions(Map.of("a", List.of("x")), Map.of()).equals(
+                CoopStateDigest.hashMarketConditions(Map.of("a", List.of("x")), Map.of("a", List.of("i")))),
+                "a disrupted industry counts");
+    }
+
+    private static List<CoopMessages.Message> commissionDeltas(RecordingNetService service) {
+        List<CoopMessages.Message> out = new ArrayList<>();
+        for (CoopMessages.Message message : ofType(service, CoopMessages.Type.WORLD_DELTA)) {
+            if (CoopWorldDelta.Kind.COMMISSION.name().equals(CoopMessages.requiredPayloadString(message, "kind"))) {
+                out.add(message);
+            }
+        }
+        return out;
+    }
+
     // ---- Fakes --------------------------------------------------------------------------------
 
     /** Factions whose relations live in one symmetric map; no markets, no systems. */
@@ -321,6 +396,53 @@ class CoopCampaignReplicatorStateCheckTest {
         private final Map<String, Float> values = new HashMap<>();
         private final Map<String, FactionAPI> factions = new LinkedHashMap<>();
         private SectorAPI proxy;
+        private Map<String, Object> memory;
+        private final List<MarketAPI> markets = new ArrayList<>();
+
+        Map<String, Object> withCharacterMemory() {
+            if (memory == null) {
+                memory = new HashMap<>();
+            }
+            return memory;
+        }
+
+        void withMarket(String id, List<String> conditions, List<String> disrupted) {
+            List<MarketConditionAPI> conds = new ArrayList<>();
+            for (String c : conditions) {
+                conds.add(fake(MarketConditionAPI.class, m -> "getId".equals(m) ? c : null));
+            }
+            List<Industry> industries = new ArrayList<>();
+            for (String i : disrupted) {
+                industries.add(fake(Industry.class, m -> switch (m) {
+                    case "getId" -> i;
+                    case "isDisrupted" -> true;
+                    default -> null;
+                }));
+            }
+            markets.add(fake(MarketAPI.class, m -> switch (m) {
+                case "getId" -> id;
+                case "getConditions" -> conds;
+                case "getIndustries" -> industries;
+                default -> null;
+            }));
+        }
+
+        private MemoryAPI memoryProxy() {
+            return fake(MemoryAPI.class, (name, args) -> switch (name) {
+                case "getString" -> (String) memory.get(String.valueOf(args[0]));
+                case "get" -> memory.get(String.valueOf(args[0]));
+                case "contains" -> memory.containsKey(String.valueOf(args[0]));
+                case "set" -> {
+                    memory.put(String.valueOf(args[0]), args[1]);
+                    yield null;
+                }
+                case "unset" -> {
+                    memory.remove(String.valueOf(args[0]));
+                    yield null;
+                }
+                default -> null;
+            });
+        }
 
         FakeSector(String... ids) {
             for (String id : ids) {
@@ -367,6 +489,10 @@ class CoopCampaignReplicatorStateCheckTest {
                             case "getPlayerFaction" -> factions.get(PLAYER);
                             case "getStarSystems" -> new ArrayList<>();
                             case "getPersistentData" -> new HashMap<String, Object>();
+                            case "getCharacterData" -> memory == null ? null : fake(CharacterDataAPI.class,
+                                    m2 -> "getMemoryWithoutUpdate".equals(m2) ? memoryProxy() : null);
+                            case "getEconomy" -> markets.isEmpty() ? null : fake(EconomyAPI.class,
+                                    m2 -> "getMarketsCopy".equals(m2) ? new ArrayList<>(markets) : null);
                             case "toString" -> "Sector";
                             case "hashCode" -> System.identityHashCode(p);
                             case "equals" -> p == a[0];
@@ -375,5 +501,32 @@ class CoopCampaignReplicatorStateCheckTest {
             }
             return proxy;
         }
+    }
+
+    private interface Answer {
+        Object answer(String method, Object[] args);
+    }
+
+    private static <T> T fake(Class<T> type, java.util.function.Function<String, Object> answers) {
+        return fake(type, (name, args) -> answers.apply(name));
+    }
+
+    @SuppressWarnings("unchecked")
+    private static <T> T fake(Class<T> type, Answer answers) {
+        return (T) Proxy.newProxyInstance(type.getClassLoader(), new Class<?>[]{type}, (p, m, a) -> {
+            Object[] args = a == null ? new Object[0] : a;
+            switch (m.getName()) {
+                case "toString":
+                    return "Fake" + type.getSimpleName();
+                case "hashCode":
+                    return System.identityHashCode(p);
+                case "equals":
+                    return p == args[0];
+                default:
+                    break;
+            }
+            Object value = answers.answer(m.getName(), args);
+            return value == null ? defaultValue(m.getReturnType()) : value;
+        });
     }
 }
