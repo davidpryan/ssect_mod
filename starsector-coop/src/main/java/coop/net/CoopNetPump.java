@@ -364,6 +364,8 @@ public class CoopNetPump implements EveryFrameScript {
             new CoopStreamCadence(FLEET_SNAPSHOT_INTERVAL_MILLIS);
     private long nextGuestSnapshotAtMillis;
     private CoopTimeLock.TimeSnapshot latestTimeSnapshot;
+    /** Fork issue #10: guest only; the host announced a stall and its clock is not advancing. */
+    private final coop.time.CoopHostStallHold hostStallHold = new coop.time.CoopHostStallHold();
     private final CoopSaveCheckpoint saveCheckpoint = new CoopSaveCheckpoint();
     /** #115: the host's timed co-op safety save; each one is paired through {@link #saveCheckpoint}. */
     private final coop.save.CoopSafetySave safetySave = new coop.save.CoopSafetySave();
@@ -3639,7 +3641,12 @@ public class CoopNetPump implements EveryFrameScript {
                 // so it would otherwise attribute its own press to the host. The host ships the
                 // holder in the 5 Hz TIME_SNAPSHOT; the pre-field fallback is "it came from the host".
                 String fromHost = latestTimeSnapshot == null ? "" : latestTimeSnapshot.pausedBy();
-                if (fromHost != null && !fromHost.isEmpty()) {
+                if (hostStallHold.holding(clockMillis.getAsLong())) {
+                    // Fork issue #10: no snapshot names this one; the host's stall notice does.
+                    rawHolder = CoopStallNotice.REASON_SIMULATOR.equals(hostStallHold.reason())
+                            ? CoopHudState.HOLDER_HOST_SIMULATOR
+                            : CoopHudState.HOLDER_HOST_SAVING;
+                } else if (fromHost != null && !fromHost.isEmpty()) {
                     rawHolder = fromHost;
                 } else if (pauseCoordinator.observedPaused()) {
                     rawHolder = CoopHudState.HOLDER_HOST;
@@ -3705,7 +3712,7 @@ public class CoopNetPump implements EveryFrameScript {
             }
         }
         return new coop.ui.CoopPartnerSignals(service.role(), true, sessionState.remoteName(),
-                interaction, hud.pauseHolder());
+                interaction, hud.pauseHolder(), fleetMirror.travel());
     }
 
     /**
@@ -4748,6 +4755,7 @@ public class CoopNetPump implements EveryFrameScript {
     private void endSessionAfterDrop() {
         lastPeerStallReason = "";
         lastPeerStallAtMillis = 0L;
+        hostStallHold.reset();
         boolean changed = sessionState.onChannelDisconnected();
         latestTimeSnapshot = null;
         // Credit red-team P1-1: past this edge peerProvenForOutbound() goes true again and
@@ -4764,10 +4772,14 @@ public class CoopNetPump implements EveryFrameScript {
         // payout is refunded, a shared-wallet change is kept for the next session, a whole-balance
         // sync is dropped. The settlement decides, logs each kind and writes one feed line.
         campaignReplicator.beginGrantSettlement();
-        java.util.Map<CoopMessages.Type, Integer> lost;
+        java.util.Map<CoopMessages.Type, Integer> lost = new java.util.LinkedHashMap<>();
         try {
-            service.discardOutboundCreditsGrants();
-            lost = service.drainUnackedReliable("session-end");
+            // Not grants only: whatever the reconnect write gate was still holding when the window
+            // closed belongs to this session too. Left queued it was written onto the next socket,
+            // dropped there as pre-session traffic, and missing from the loss line below.
+            lost.putAll(service.discardOutboundSessionTraffic("session-end"));
+            service.drainUnackedReliable("session-end")
+                    .forEach((type, count) -> lost.merge(type, count, Integer::sum));
         } finally {
             campaignReplicator.finishGrantSettlement(sessionState.remoteName());
         }
@@ -4775,7 +4787,7 @@ public class CoopNetPump implements EveryFrameScript {
         if (lostActions > 0) {
             String types = CoopNetService.describeTypeCounts(lost);
             CoopLog.warn(CoopNetPump.class, "Coop lost " + lostActions + " reliable message(s) that"
-                    + " reached the socket but were never acknowledged before the session ended ("
+                    + " were never delivered or never acknowledged before the session ended ("
                     + types + "); the two campaigns have diverged by exactly those actions");
             postFeed(FEED_RELIABLE_LOST, clockMillis.getAsLong(), "Co-op: " + lostActions
                     + " action(s) never reached " + remoteDisplayName() + " before the session"
@@ -4905,6 +4917,22 @@ public class CoopNetPump implements EveryFrameScript {
      */
     private void handleSessionResumeRequest(CoopMessages.Message message) {
         if (service.role() != CoopConnectionRole.HOST) {
+            return;
+        }
+        // The host half of net-fix-2 (the guest's accept handler has had it since then). A request
+        // can reach this handler after the socket that carried it is gone: it was read in the same
+        // poll as that socket's FIN, or the slot has since been handed to a replacement. Accepting
+        // it resumed the session with nobody on the far end, or - through setExpectedSessionToken,
+        // which proves whatever socket is in the slot - proved a replacement that authenticated
+        // nothing and handed it the rebroadcast and the reliable replay. Ignored instead: the window
+        // keeps running, and the guest asks again on its next socket (resumeRequestDue rearms on
+        // every channel-down edge).
+        if (!service.isConnected()
+                || dispatchingConnectionGeneration != service.connectionGeneration()) {
+            CoopLog.info(CoopNetPump.class, "Coop ignoring SESSION_RESUME_REQUEST from connection "
+                    + dispatchingConnectionGeneration + ": the live connection is "
+                    + (service.isConnected() ? String.valueOf(service.connectionGeneration()) : "none")
+                    + "; the reconnect window keeps running");
             return;
         }
         // Red-team B1: with no session id there is nothing a resume could restore. The coordinator
@@ -5353,6 +5381,7 @@ public class CoopNetPump implements EveryFrameScript {
                 stormAuthority.rearmFullBroadcast();
                 latestTimeSnapshot = null;
                 lastReconciledTimeSnapshot = null;
+                hostStallHold.reset();
             }
             CoopLog.info(CoopNetPump.class, "Coop session " + sessionId + " resumed after a link drop as "
                     + service.role() + "; forcing a full rebroadcast");
@@ -7174,6 +7203,9 @@ public class CoopNetPump implements EveryFrameScript {
             return;
         }
         latestTimeSnapshot = CoopTimeLock.fromMessage(message);
+        if (hostStallHold.onHostTimeSnapshot(latestTimeSnapshot.sentAtMillis())) {
+            CoopLog.info(CoopNetPump.class, "Coop host stall over; the guest clock follows the host again");
+        }
     }
 
     /**
@@ -7705,6 +7737,22 @@ public class CoopNetPump implements EveryFrameScript {
             return;
         }
 
+        // Fork issue #10: the host said it is about to stop advancing (a save, a Simulator battle)
+        // and no snapshot has come since. Its last one says "running", and following it would run
+        // this clock ahead of a frozen host, which the reconciler can only slow, never rewind.
+        if (hostStallHold.holding(clockMillis.getAsLong())) {
+            try {
+                SectorAPI sector = Global.getSector();
+                if (sector != null && !sector.isPaused()) {
+                    sector.setPaused(true);
+                }
+                pauseCoordinator.setObservedPaused(true);
+            } catch (RuntimeException | LinkageError ex) {
+                CoopLog.warn(CoopNetPump.class, "Failed to hold the guest clock for a host stall", ex);
+            }
+            return;
+        }
+
         // Phase 7c: read the LOCAL pause state before applying the snapshot. The reconciler's
         // pause-agreement gate discards samples taken across a pause mirror edge (the two clocks are
         // legitimately running at different rates for those frames), and timeLock.apply() below is
@@ -7741,6 +7789,10 @@ public class CoopNetPump implements EveryFrameScript {
         if (active != clockReconcilerArmed) {
             clockReconcilerArmed = active;
             clockReconciler.clearSamples();
+            if (!active) {
+                // Fork issue #10: a stall announced in this session holds nothing in the next one.
+                hostStallHold.reset();
+            }
             clockReconcilerDialogWasOpen = false;
         }
         if (!active || service.role() != CoopConnectionRole.GUEST) {
@@ -8226,6 +8278,10 @@ public class CoopNetPump implements EveryFrameScript {
         lastSaveCheckpointAtMillis = now;
         lastPeerStallAtMillis = now;
         lastPeerStallReason = reason;
+        if (service.role() == CoopConnectionRole.GUEST) {
+            // Fork issue #10: the host's clock stops while it stalls; this one waits with it.
+            hostStallHold.onHostStallNotice(reason, message.sentAtMillis(), now);
+        }
         if (repeated) {
             return;
         }
