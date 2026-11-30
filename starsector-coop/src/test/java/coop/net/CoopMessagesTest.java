@@ -784,19 +784,19 @@ class CoopMessagesTest {
     @Test
     void optionsSnapshotRoundTripsThroughTheEnvelope() {
         java.util.Map<String, String> values = new java.util.LinkedHashMap<>();
-        values.put(coop.config.CoopOptionsRegistry.PAUSE_ON_GUEST_SCREENS, "false");
+        values.put(coop.config.CoopOptionsRegistry.PAUSE_ENTITY_DIALOGS, "false");
         values.put(coop.config.CoopOptionsRegistry.MAX_GUESTS, "1");
         values.put(coop.config.CoopOptionsRegistry.INCOME_SPLIT, "host-banks");
 
         CoopMessages.Message message = CoopMessages.optionsSnapshot("session-a", 21L, 4200L,
-                values, 6, coop.config.CoopOptionsRegistry.PAUSE_ON_GUEST_SCREENS);
+                values, 6, coop.config.CoopOptionsRegistry.PAUSE_ENTITY_DIALOGS);
         CoopMessages.OptionsSnapshot decoded = CoopMessages.parseOptionsSnapshot(
                 CoopMessages.decode(CoopMessages.encode(message)));
 
         assertEquals(CoopMessages.Type.OPTIONS_SNAPSHOT, message.type());
         assertEquals(values, decoded.values());
         assertEquals(6, decoded.policyVersion());
-        assertEquals(coop.config.CoopOptionsRegistry.PAUSE_ON_GUEST_SCREENS, decoded.changedKey());
+        assertEquals(coop.config.CoopOptionsRegistry.PAUSE_ENTITY_DIALOGS, decoded.changedKey());
     }
 
     @Test

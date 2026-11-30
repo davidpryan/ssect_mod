@@ -518,6 +518,11 @@ class CoopNetPumpTest {
         Global.setSector(new RecordingSector(false, ui).proxy());
         CoopNetPump pump = pumpWithTimeLock(service, session, () -> 1000L, new RecordingTimeLock(
                 new CoopTimeLock.TimeSnapshot(false, false, 222333444L, 17L, 1000L, "")));
+        // Issue #142: the game menu is a personal screen, which pauses only with this switch on.
+        pump.optionsPolicy().applySnapshot(java.util.Map.of(
+                coop.config.CoopOptionsRegistry.PAUSE_PERSONAL_SCREENS, "true"), 0,
+                coop.config.CoopOptionsRegistry.PAUSE_PERSONAL_SCREENS);
+        pump.optionsPolicy().advanceBoundary(coop.config.CoopOptionsRegistry.PAUSE_PERSONAL_SCREENS);
 
         pump.advance(0f);
         pump.advance(0f);
@@ -5886,6 +5891,8 @@ class CoopNetPumpTest {
 
     private static final class RecordingSector {
         private boolean paused;
+        /** Issue #142: the campaign clock's timestamp, or null for no clock (the default). */
+        private Long clockTimestamp;
         private MemoryAPI memory;
         private final RecordingCampaignUi campaignUi;
         private final RecordingFleet playerFleet;
@@ -5941,8 +5948,20 @@ class CoopNetPumpTest {
                             }
                             // Phase 21 red-team item 13 re-registers the intel pages off the stats
                             // tick; no manager is the headless answer and the pump has to take it.
-                            case "getIntelManager", "getClock" -> {
+                            case "getIntelManager" -> {
                                 return null;
+                            }
+                            // Issue #142: a clock only for the tests that set one; null otherwise.
+                            case "getClock" -> {
+                                if (clockTimestamp == null) {
+                                    return null;
+                                }
+                                return Proxy.newProxyInstance(
+                                        com.fs.starfarer.api.campaign.CampaignClockAPI.class.getClassLoader(),
+                                        new Class<?>[]{com.fs.starfarer.api.campaign.CampaignClockAPI.class},
+                                        (clockProxy, clockMethod, clockArgs) -> "getTimestamp".equals(clockMethod.getName())
+                                                ? clockTimestamp
+                                                : coop.testing.ProxyDefaults.defaultValue(clockMethod.getReturnType()));
                             }
                             // The guest spawner suppressor's once-per-session pass walks both script
                             // lists. Empty is the headless answer: nothing to remove, and the pass
@@ -7985,7 +8004,7 @@ class CoopNetPumpTest {
                 lastOfType(service, CoopMessages.Type.OPTIONS_SNAPSHOT));
         assertEquals(coop.config.CoopOptionsPolicy.FIRST_VERSION, snapshot.policyVersion());
         assertEquals("true",
-                snapshot.values().get(coop.config.CoopOptionsRegistry.PAUSE_ON_GUEST_SCREENS));
+                snapshot.values().get(coop.config.CoopOptionsRegistry.PAUSE_ENTITY_DIALOGS));
         assertEquals("", snapshot.changedKey(), "seeding a campaign is not a change to narrate");
     }
 
@@ -8000,7 +8019,7 @@ class CoopNetPumpTest {
 
         assertEquals("true", sector.persistentData.get(
                 coop.config.CoopOptionsPolicy.PERSIST_PREFIX
-                        + coop.config.CoopOptionsRegistry.PAUSE_ON_GUEST_SCREENS));
+                        + coop.config.CoopOptionsRegistry.PAUSE_ENTITY_DIALOGS));
         assertEquals("1", sector.persistentData.get(
                 coop.config.CoopOptionsPolicy.PERSIST_VERSION_KEY));
     }
@@ -8013,15 +8032,15 @@ class CoopNetPumpTest {
         pump.advance(0f);
 
         assertTrue(pump.optionsPolicy().set(
-                coop.config.CoopOptionsRegistry.PAUSE_ON_GUEST_SCREENS, "false"));
+                coop.config.CoopOptionsRegistry.PAUSE_ENTITY_DIALOGS, "false"));
         pump.advance(0f);
 
         assertEquals(2, countOfType(service, CoopMessages.Type.OPTIONS_SNAPSHOT));
         CoopMessages.OptionsSnapshot snapshot = CoopMessages.parseOptionsSnapshot(
                 lastOfType(service, CoopMessages.Type.OPTIONS_SNAPSHOT));
-        assertEquals(coop.config.CoopOptionsRegistry.PAUSE_ON_GUEST_SCREENS, snapshot.changedKey());
+        assertEquals(coop.config.CoopOptionsRegistry.PAUSE_ENTITY_DIALOGS, snapshot.changedKey());
         assertEquals("false",
-                snapshot.values().get(coop.config.CoopOptionsRegistry.PAUSE_ON_GUEST_SCREENS));
+                snapshot.values().get(coop.config.CoopOptionsRegistry.PAUSE_ENTITY_DIALOGS));
         assertEquals(coop.config.CoopOptionsPolicy.FIRST_VERSION + 1, snapshot.policyVersion());
     }
 
@@ -8031,20 +8050,20 @@ class CoopNetPumpTest {
         Global.setSector(new RecordingSector(false).proxy());
         CoopNetPump pump = livePump(service, activeGuestSession(), new AtomicLong(1000L)::get);
         service.inbound.add(optionsSnapshotFor(
-                coop.config.CoopOptionsRegistry.PAUSE_ON_GUEST_SCREENS, "false", 4));
+                coop.config.CoopOptionsRegistry.PAUSE_ENTITY_DIALOGS, "false", 4));
 
         pump.advance(0f);
 
         assertEquals("false", pump.optionsPolicy().effective(
-                coop.config.CoopOptionsRegistry.PAUSE_ON_GUEST_SCREENS));
+                coop.config.CoopOptionsRegistry.PAUSE_ENTITY_DIALOGS));
         assertEquals(4, pump.optionsPolicy().version());
 
         service.inbound.add(optionsSnapshotFor(
-                coop.config.CoopOptionsRegistry.PAUSE_ON_GUEST_SCREENS, "true", 3));
+                coop.config.CoopOptionsRegistry.PAUSE_ENTITY_DIALOGS, "true", 3));
         pump.advance(0f);
 
         assertEquals("false", pump.optionsPolicy().effective(
-                        coop.config.CoopOptionsRegistry.PAUSE_ON_GUEST_SCREENS),
+                        coop.config.CoopOptionsRegistry.PAUSE_ENTITY_DIALOGS),
                 "a stale snapshot after a resume must not walk the policy backwards");
         assertEquals(4, pump.optionsPolicy().version());
     }
@@ -8061,18 +8080,39 @@ class CoopNetPumpTest {
         assertEquals(0, countOfType(service, CoopMessages.Type.OPTIONS_SNAPSHOT));
     }
 
-    // ---- Phase 28 milestone 2: coop.pauseOnGuestScreens -------------------------------------------
+    // ---- Issues #142/#146: which of the guest's screens pause the shared world -------------------
+
+    private static final String PERSONAL = coop.config.CoopOptionsRegistry.PAUSE_PERSONAL_SCREENS;
+    private static final String ENTITY = coop.config.CoopOptionsRegistry.PAUSE_ENTITY_DIALOGS;
+    private static final String MASTER = coop.config.CoopOptionsRegistry.PAUSE_PARTNER_MENUS;
 
     @Test
-    void byDefaultAGuestsCoreTabStillPausesTheSharedWorld() {
+    void byDefaultAGuestsPersonalScreenLeavesTheSharedWorldRunning() {
         RecordingNetService service = new RecordingNetService(CoopConnectionRole.GUEST);
         RecordingCampaignUi ui = new RecordingCampaignUi(null);
         Global.setSector(new RecordingSector(false, ui).proxy());
         CoopNetPump pump = livePump(service, activeGuestSession(), new AtomicLong(1000L)::get);
         pump.advance(0f);
-        assertEquals(0, countOfType(service, CoopMessages.Type.PAUSE_INTENT));
 
         ui.coreTab = CORE_TAB;
+        pump.advance(0f);
+        ui.coreTab = null;
+        ui.showingMenu = true;
+        pump.advance(0f);
+
+        assertEquals(0, countOfType(service, CoopMessages.Type.PAUSE_INTENT),
+                "issue #142: the map, intel and the game menu are the guest's own business");
+    }
+
+    @Test
+    void byDefaultAGuestsDialogStillPausesTheSharedWorld() {
+        RecordingNetService service = new RecordingNetService(CoopConnectionRole.GUEST);
+        RecordingCampaignUi ui = new RecordingCampaignUi(null);
+        Global.setSector(new RecordingSector(false, ui).proxy());
+        CoopNetPump pump = livePump(service, activeGuestSession(), new AtomicLong(1000L)::get);
+        pump.advance(0f);
+
+        ui.target = new RecordingEntity("derelict-1", "Derelict");
         pump.advance(0f);
 
         assertEquals(1, countOfType(service, CoopMessages.Type.PAUSE_INTENT));
@@ -8081,61 +8121,79 @@ class CoopNetPumpTest {
     }
 
     @Test
+    void theHostCanTurnThePersonalScreenPauseBackOn() {
+        RecordingNetService service = new RecordingNetService(CoopConnectionRole.GUEST);
+        RecordingCampaignUi ui = new RecordingCampaignUi(null);
+        Global.setSector(new RecordingSector(false, ui).proxy());
+        CoopNetPump pump = livePump(service, activeGuestSession(), new AtomicLong(1000L)::get);
+        service.inbound.add(optionsSnapshotFor(PERSONAL, "true", 2));
+        pump.advance(0f);
+
+        ui.coreTab = CORE_TAB;
+        pump.advance(0f);
+
+        assertEquals(1, countOfType(service, CoopMessages.Type.PAUSE_INTENT));
+        assertEquals("true", CoopMessages.requiredPayloadString(lastPauseIntent(service), "paused"));
+    }
+
+    @Test
     void aPolicyFlipNeverYanksThePauseOutFromUnderAnOpenScreen() {
         RecordingNetService service = new RecordingNetService(CoopConnectionRole.GUEST);
         RecordingCampaignUi ui = new RecordingCampaignUi(null);
         Global.setSector(new RecordingSector(false, ui).proxy());
         CoopNetPump pump = livePump(service, activeGuestSession(), new AtomicLong(1000L)::get);
+        service.inbound.add(optionsSnapshotFor(PERSONAL, "true", 2));
+        pump.advance(0f);
 
-        // The guest opens a core tab under the default policy: the shared world stops.
+        // The guest opens a core tab with the host's personal-screen pause on: the world stops.
         ui.coreTab = CORE_TAB;
         pump.advance(0f);
         assertEquals(1, countOfType(service, CoopMessages.Type.PAUSE_INTENT));
         assertEquals("true", CoopMessages.requiredPayloadString(lastPauseIntent(service), "paused"));
 
-        // The host turns the option off while that tab is still open.
-        service.inbound.add(optionsSnapshotFor(
-                coop.config.CoopOptionsRegistry.PAUSE_ON_GUEST_SCREENS, "false", 2));
+        // The host turns it off while that tab is still open.
+        service.inbound.add(optionsSnapshotFor(PERSONAL, "false", 3));
         pump.advance(0f);
         pump.advance(0f);
 
         assertEquals(1, countOfType(service, CoopMessages.Type.PAUSE_INTENT),
                 "the pause the guest is already holding must survive the flip");
-        assertTrue(pump.optionsPolicy().hasPendingChange(
-                coop.config.CoopOptionsRegistry.PAUSE_ON_GUEST_SCREENS));
+        assertTrue(pump.optionsPolicy().hasPendingChange(PERSONAL));
 
         // Closing the tab is the boundary: the pause lifts and the new value takes effect.
         ui.coreTab = null;
         pump.advance(0f);
         assertEquals(2, countOfType(service, CoopMessages.Type.PAUSE_INTENT));
         assertEquals("false", CoopMessages.requiredPayloadString(lastPauseIntent(service), "paused"));
-        assertFalse(pump.optionsPolicy().hasPendingChange(
-                coop.config.CoopOptionsRegistry.PAUSE_ON_GUEST_SCREENS));
+        assertFalse(pump.optionsPolicy().hasPendingChange(PERSONAL));
 
         // And the next open does not pause at all.
         ui.coreTab = CORE_TAB;
         pump.advance(0f);
         pump.advance(0f);
         assertEquals(2, countOfType(service, CoopMessages.Type.PAUSE_INTENT),
-                "with the option off a core tab is a local view, not a reason to stop the world");
+                "with the switch off a core tab is a local view, not a reason to stop the world");
     }
 
     @Test
-    void interactionDialogsStillPauseWhateverThePolicySays() {
+    void marketDialogsPauseWhateverThePolicySays() {
         RecordingNetService service = new RecordingNetService(CoopConnectionRole.GUEST);
         RecordingCampaignUi ui = new RecordingCampaignUi(null);
         Global.setSector(new RecordingSector(false, ui).proxy());
         CoopNetPump pump = livePump(service, activeGuestSession(), new AtomicLong(1000L)::get);
-        service.inbound.add(optionsSnapshotFor(
-                coop.config.CoopOptionsRegistry.PAUSE_ON_GUEST_SCREENS, "false", 2));
-        pump.advance(0f);
-        assertEquals(0, countOfType(service, CoopMessages.Type.PAUSE_INTENT));
-
-        // The in-game menu is the other hardwired intent; neither is behind the option.
-        ui.showingMenu = true;
+        service.inbound.add(CoopMessages.optionsSnapshot("session-a", 99L, 1000L,
+                java.util.Map.of(MASTER, "false", ENTITY, "false"), 2, MASTER));
         pump.advance(0f);
 
-        assertEquals(1, countOfType(service, CoopMessages.Type.PAUSE_INTENT));
+        ui.target = new RecordingEntity("derelict-1", "Derelict");
+        pump.advance(0f);
+        assertEquals(0, countOfType(service, CoopMessages.Type.PAUSE_INTENT),
+                "with the master switch off a plain dialog leaves the world running");
+
+        ui.target = RecordingEntity.station("market-1", "Jangala");
+        pump.advance(0f);
+        assertEquals(1, countOfType(service, CoopMessages.Type.PAUSE_INTENT),
+                "a market dialog trades against open-time state, so it pauses regardless");
         assertEquals("true", CoopMessages.requiredPayloadString(lastPauseIntent(service), "paused"));
     }
 
@@ -8145,24 +8203,130 @@ class CoopNetPumpTest {
         CoopSessionState session = activeGuestSession();
         Global.setSector(new RecordingSector(false).proxy());
         CoopNetPump pump = livePump(service, session, new AtomicLong(1000L)::get);
-        service.inbound.add(optionsSnapshotFor(
-                coop.config.CoopOptionsRegistry.PAUSE_ON_GUEST_SCREENS, "false", 2));
+        service.inbound.add(optionsSnapshotFor(ENTITY, "false", 2));
         pump.advance(0f);
-        assertEquals("false", pump.optionsPolicy().effective(
-                coop.config.CoopOptionsRegistry.PAUSE_ON_GUEST_SCREENS));
+        assertEquals("false", pump.optionsPolicy().effective(ENTITY));
 
         session.reset();
         pump.advance(0f);
 
-        assertEquals("true", pump.optionsPolicy().effective(
-                        coop.config.CoopOptionsRegistry.PAUSE_ON_GUEST_SCREENS),
+        assertEquals("true", pump.optionsPolicy().effective(ENTITY),
                 "a campaign that keeps running solo is not still under the host's rules");
         assertEquals(0, pump.optionsPolicy().version());
     }
 
+    // ---- Issue #142: the host's own screens ---------------------------------------------------------
+
+    @Test
+    void aVanillaPauseUnderAPersonalScreenStaysOnTheHostsOwnGame() {
+        java.util.function.Function<String, String> defaults = key -> null;
+        assertTrue(CoopNetPump.isHostLocalScreenPause(
+                coop.time.CoopPauseSituations.Situation.PERSONAL_SCREEN, defaults));
+        assertTrue(CoopNetPump.isHostLocalScreenPause(
+                coop.time.CoopPauseSituations.Situation.QUICK_ACTION, defaults));
+        assertFalse(CoopNetPump.isHostLocalScreenPause(
+                coop.time.CoopPauseSituations.Situation.ENTITY_DIALOG, defaults));
+        assertFalse(CoopNetPump.isHostLocalScreenPause(
+                coop.time.CoopPauseSituations.Situation.MARKET_DIALOG, defaults));
+        assertFalse(CoopNetPump.isHostLocalScreenPause(
+                coop.time.CoopPauseSituations.Situation.NONE, defaults),
+                "a pause with nothing open (a message, combat) is the host's intent, as before");
+    }
+
+    @Test
+    void theHostsPersonalScreenDoesNotPauseTheGuest() {
+        RecordingNetService service = new RecordingNetService(CoopConnectionRole.HOST);
+        RecordingCampaignUi ui = new RecordingCampaignUi(null);
+        RecordingSector sector = new RecordingSector(false, ui);
+        Global.setSector(sector.proxy());
+        CoopNetPump pump = livePump(service, activeHostSession(), new AtomicLong(1000L)::get);
+        advancePastTheHeadlessLobbyValve(pump);
+        assertFalse(sector.paused);
+
+        // The host opens the map; vanilla pauses the host's own engine for it.
+        ui.coreTab = CORE_TAB;
+        sector.paused = true;
+        pump.advance(0f);
+
+        assertFalse(sector.paused, "the shared clock runs on under the host's personal screen");
+        assertFalse(pump.pauseCoordinatorForBridge().hostPauseIntent());
+    }
+
+    @Test
+    void aHostClockThatStallsUnderItsScreenFallsBackToPausingBoth() {
+        RecordingNetService service = new RecordingNetService(CoopConnectionRole.HOST);
+        RecordingCampaignUi ui = new RecordingCampaignUi(null);
+        RecordingSector sector = new RecordingSector(false, ui);
+        Global.setSector(sector.proxy());
+        CoopNetPump pump = livePump(service, activeHostSession(), new AtomicLong(1000L)::get);
+        advancePastTheHeadlessLobbyValve(pump);
+
+        // A clock that moves every frame: the screen keeps the world running.
+        sector.clockTimestamp = 1_000L;
+        ui.coreTab = CORE_TAB;
+        for (int frame = 0; frame < 60; frame++) {
+            sector.clockTimestamp += 1_000L;
+            pump.advance(0f);
+        }
+        assertFalse(sector.paused, "a clock that moves under the screen is the world running");
+
+        // A clock that sits still: the engine is not advancing under the host's screen.
+        for (int frame = 0; frame < 60; frame++) {
+            pump.advance(0f);
+        }
+        assertTrue(sector.paused, "the guest must not run on ahead of a host that is not advancing");
+        assertTrue(pump.pauseCoordinatorForBridge().hostPauseIntent());
+
+        // Closing the screen gives the clock back.
+        ui.coreTab = null;
+        pump.advance(0f);
+        assertFalse(sector.paused);
+        assertFalse(pump.pauseCoordinatorForBridge().hostPauseIntent());
+    }
+
+    @Test
+    void theHostsDialogStillPausesTheGuest() {
+        RecordingNetService service = new RecordingNetService(CoopConnectionRole.HOST);
+        RecordingCampaignUi ui = new RecordingCampaignUi(null);
+        RecordingSector sector = new RecordingSector(false, ui);
+        Global.setSector(sector.proxy());
+        CoopNetPump pump = livePump(service, activeHostSession(), new AtomicLong(1000L)::get);
+        advancePastTheHeadlessLobbyValve(pump);
+        assertFalse(sector.paused);
+
+        ui.target = new RecordingEntity("derelict-1", "Derelict");
+        sector.paused = true;
+        pump.advance(0f);
+
+        assertTrue(sector.paused);
+        assertTrue(pump.pauseCoordinatorForBridge().hostPauseIntent());
+    }
+
+    @Test
+    void aManualPauseStaysSharedThroughAPersonalScreen() {
+        RecordingNetService service = new RecordingNetService(CoopConnectionRole.HOST);
+        RecordingCampaignUi ui = new RecordingCampaignUi(null);
+        RecordingSector sector = new RecordingSector(false, ui);
+        Global.setSector(sector.proxy());
+        CoopNetPump pump = livePump(service, activeHostSession(), new AtomicLong(1000L)::get);
+        advancePastTheHeadlessLobbyValve(pump);
+        assertFalse(sector.paused);
+
+        pump.pauseCoordinatorForBridge().onHostPauseKey();
+        pump.advance(0f);
+        assertTrue(sector.paused);
+
+        ui.coreTab = CORE_TAB;
+        pump.advance(0f);
+        pump.advance(0f);
+
+        assertTrue(sector.paused, "issue #142 live check 3: a manual pause then a menu keeps both paused");
+        assertTrue(pump.pauseCoordinatorForBridge().hostPauseIntent());
+    }
+
     // ---- review item 2: the host's pending is "sent, not yet acknowledged" ------------------------
 
-    private static final String PAUSE_KEY = coop.config.CoopOptionsRegistry.PAUSE_ON_GUEST_SCREENS;
+    private static final String PAUSE_KEY = coop.config.CoopOptionsRegistry.PAUSE_ENTITY_DIALOGS;
 
     @Test
     void theGuestAcknowledgesOncePerVersionWhenItsBoundaryHasBeenCrossed() {
@@ -8171,16 +8335,16 @@ class CoopNetPumpTest {
         Global.setSector(new RecordingSector(false, ui).proxy());
         CoopNetPump pump = livePump(service, activeGuestSession(), new AtomicLong(1000L)::get);
 
-        // The guest is in a core tab when the flip arrives: the boundary has not come round.
-        ui.coreTab = CORE_TAB;
+        // The guest is in a dialog when the flip arrives: the boundary has not come round.
+        ui.target = new RecordingEntity("derelict-1", "Derelict");
         service.inbound.add(optionsSnapshotFor(PAUSE_KEY, "false", 2));
         pump.advance(0f);
         pump.advance(0f);
         assertEquals(0, countOfType(service, CoopMessages.Type.OPTIONS_APPLIED),
                 "nothing to acknowledge while the change is still pending here");
 
-        // Closing the tab crosses it, and that is what the host is waiting to hear.
-        ui.coreTab = null;
+        // Closing the dialog crosses it, and that is what the host is waiting to hear.
+        ui.target = null;
         pump.advance(0f);
         assertEquals(1, countOfType(service, CoopMessages.Type.OPTIONS_APPLIED));
         assertEquals(2, CoopMessages.parseOptionsApplied(
@@ -8243,13 +8407,12 @@ class CoopNetPumpTest {
         assertEquals("false", pump.optionsPolicy().applied(PAUSE_KEY));
     }
 
-    // ---- review item 7: the guest's boundary is core tabs, not "anything at all" ------------------
+    // ---- review item 7: a screen holds only the switches that govern it ---------------------------
 
     @Test
-    void aLongInteractionDialogDoesNotHoldTheBoundaryOpen() {
+    void aLongDialogDoesNotHoldASwitchItIsNotGovernedBy() {
         RecordingNetService service = new RecordingNetService(CoopConnectionRole.GUEST);
-        RecordingEntity entity = new RecordingEntity("market-1", "Jangala");
-        RecordingCampaignUi ui = new RecordingCampaignUi(entity);
+        RecordingCampaignUi ui = new RecordingCampaignUi(RecordingEntity.station("market-1", "Jangala"));
         Global.setSector(new RecordingSector(false, ui).proxy());
         CoopNetPump pump = livePump(service, activeGuestSession(), new AtomicLong(1000L)::get);
 
@@ -8258,10 +8421,9 @@ class CoopNetPumpTest {
         pump.advance(0f);
 
         assertFalse(pump.optionsPolicy().hasPendingChange(PAUSE_KEY),
-                "no core tab is open, so the boundary is crossed; the dialog is not what this key"
-                        + " governs and it pauses regardless");
+                "a market dialog is not what this switch governs, so its boundary is crossed");
         assertEquals("true", CoopMessages.requiredPayloadString(lastPauseIntent(service), "paused"),
-                "the dialog's own pause is hardwired and survives the flip");
+                "the market dialog's own pause is hardwired and survives the flip");
     }
 
     // ---- review item 5: a policy reset is narrated on both sides ----------------------------------

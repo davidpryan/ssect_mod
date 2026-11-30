@@ -681,7 +681,7 @@ and always survives the drop edge; every resume verdict is also connection-scope
 ## Time, Pause and Clocks
 
 ```text
-guest key press / screen open -> PAUSE_INTENT -> host
+guest key press / pausing screen open -> PAUSE_INTENT -> host
 host: effectivePaused = hostPauseIntent || guestKeyPauseIntent
                         || guestScreenPauseIntent || eitherInCombat
    -> host Sector.setPaused(effectivePaused)
@@ -691,8 +691,14 @@ host: effectivePaused = hostPauseIntent || guestKeyPauseIntent
 - `CoopSharedPauseCoordinator` is the authority. The guest **never** calls `setPaused` locally to
   drive divergence - it reports intent and waits for the snapshot.
 - Two guest intents, different rules: a **key** pause the host may override, a **screen** pause it
-  cannot (the guest opened map/refit/cargo/intel/dialog and gets to read without the world running).
+  cannot (the guest opened a screen that pauses, and gets to read without the world running).
   The key intent is resolved against `observedPaused()` on every press, so no sticky bit can desync.
+- **Which screens pause** (issues #142/#145/#146): `CoopNetPump.pauseSituationOf` sorts the UI into a
+  `coop.time.CoopPauseSituations.Situation`, and the host's `coop.pause.*` switches decide. The guest
+  sends that as its screen intent; the host ignores a vanilla pause edge under a screen that does not
+  pause the partner and unpauses its clock, falling back to a shared pause if its clock then stalls
+  for 45 frames. Personal screens and quick actions do not pause by default; market dialogs always
+  do. The full table is `docs/PAUSE_SITUATIONS.md`.
 - `CoopTimeLock` captures the host clock (`SNAPSHOT_INTERVAL_MILLIS = 200`), installs
   `CoopCampaignInputBlocker` on the guest, `CoopHostPauseInputListener` on the host, and
   `CoopMarkInputListener` on both.
@@ -928,7 +934,7 @@ Most important first.
 | Task | Read first |
 | --- | --- |
 | Adding a wire message | `coop/net/CoopMessages.java` (the `Type` enum, codec, `isReliableOneShot`); `src/test/java/coop/net/CoopMessageTypePolicyTest.java` (all the tables); `coop/net/CoopNetPump.java` (`drainInbound`, the send tick); `coop/net/CoopNetService.java` (`coalesceKey`, `isConnectionScopedControl`); `coop/campaign/CoopDelimited.java` when the payload holds a list |
-| Touching pause or time | `coop/time/CoopSharedPauseCoordinator.java`; `coop/time/CoopTimeLock.java`; `coop/time/CoopClockReconciler.java`; `coop/time/CoopFastForwardLock.java`; `coop/input/CoopCampaignInputBlocker.java`; `CoopNetPump.syncSharedPause` / `syncGuestInputBlocker` / `tickClockReconciler` |
+| Touching pause or time | `coop/time/CoopSharedPauseCoordinator.java`; `coop/time/CoopPauseSituations.java` (and `docs/PAUSE_SITUATIONS.md`); `coop/time/CoopTimeLock.java`; `coop/time/CoopClockReconciler.java`; `coop/time/CoopFastForwardLock.java`; `coop/input/CoopCampaignInputBlocker.java`; `CoopNetPump.syncSharedPause` / `syncGuestInputBlocker` / `tickClockReconciler` |
 | Guest-side mirror behaviour | `coop/fleet/CoopFleetMirror.java`; `coop/fleet/CoopNpcMirror.java`; `coop/fleet/CoopFleetMirrorRegistry.java`; `coop/fleet/CoopMotionInterpolator.java` + `CoopMotionTimeline.java`; `coop/fleet/CoopNpcFleetSuppressor.java`; `coop/fleet/CoopMirrorTags.java` |
 | Market or storage sync | `coop/campaign/CoopMarketSync.java`; `coop/campaign/CoopMarketSyncGate.java`; `coop/campaign/CoopStorageUnlockSync.java`; `coop/campaign/CoopMarketIds.java` + `CoopMemberIds.java`; `coop/campaign/CoopShipDetail.java` + `CoopPersonDetail.java` |
 | The guest's own quests, bounties and faction moves | `coop/compat/quests/CoopGuestQuestFleets.java`; `coop/compat/quests/CoopGuestQuestFleetSync.java`; `coop/campaign/CoopGuestRelationWatcher.java`; `coop/fleet/CoopNpcFleetSuppressor.java` (`shouldRemove`); `docs/ARCHON_TRACK.md` "Guest parity design" |

@@ -36,7 +36,7 @@ import java.util.function.Supplier;
  * <p><b>The guest never reads a file for these.</b> Its view is populated only by
  * {@code OPTIONS_SNAPSHOT} and is read-only ({@link #effective(String)}); before the first snapshot
  * it reads registry defaults. A guest whose own {@code coop_options.json} says
- * {@code pauseOnGuestScreens=false} still plays under whatever the host set, which is the whole
+ * {@code coop.pause.personalScreens=true} still plays under whatever the host set, which is the whole
  * point of the tier.
  *
  * <h2>Pending vs applied</h2>
@@ -47,9 +47,10 @@ import java.util.function.Supplier;
  * {@link #advanceBoundary(String)} at its declared boundary. {@link CoopOptionsRegistry.ApplyBoundary#IMMEDIATE}
  * keys promote on the spot, so for them the two are always equal.
  *
- * <p>This is what makes the acceptance criterion true: flipping {@code coop.pauseOnGuestScreens} to
- * {@code false} while the guest is reading the map does not yank the pause out from under it. The
- * guest's pump advances that boundary only when no screen is open.
+ * <p>This is what makes the acceptance criterion true: flipping {@code coop.pause.personalScreens}
+ * while the guest is reading the map does not yank the pause out from under it (or put one under
+ * it). The guest's pump advances each {@code coop.pause.*} boundary only while no screen that key
+ * governs is open ({@code coop.time.CoopPauseSituations.keysAtBoundary}).
  *
  * <h2>Inert keys</h2>
  *
@@ -526,8 +527,8 @@ public final class CoopOptionsPolicy {
      *
      * <p>There is exactly one. On a guest an applied value moves either in {@code applySnapshot} or
      * through a consumer calling {@link #advanceBoundary(String)}, and the guest has a single such
-     * consumer: {@code CoopNetPump.syncGuestSharedPauseIntent} advances
-     * {@link CoopOptionsRegistry#PAUSE_ON_GUEST_SCREENS} the next time no core tab is open. Every
+     * consumer: {@code CoopNetPump.syncGuestSharedPauseIntent} advances each {@code coop.pause.*}
+     * key the next time no screen that key governs is open. Every
      * other boundary in the registry is host-side machinery - a connection attempt, a link drop, a
      * battle result, a month tick, a colony founding - that a guest never reaches.
      *

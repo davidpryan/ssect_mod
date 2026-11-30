@@ -84,6 +84,8 @@ public record CoopOptionsView(List<Section> sections) {
     public static final String SECTION_POLICY = "Session rules (host)";
     /** Archon mode and the rules under it, right after the other session rules. */
     public static final String SECTION_ARCHON = "Archon mode (host)";
+    /** Issue #146: which of a player's screens pause the partner's game, after Archon mode. */
+    public static final String SECTION_PAUSE = "Partner menus and the pause (host)";
     public static final String SECTION_CLIENT = "Your preferences";
     public static final String SECTION_LAUNCH = "Connection (read at launch)";
 
@@ -95,7 +97,7 @@ public record CoopOptionsView(List<Section> sections) {
      * dialog on every row trains the player to dismiss it, which is the same as having none.
      */
     public static final Set<String> CONFIRM_REQUIRED = Set.of(
-            CoopOptionsRegistry.PAUSE_ON_GUEST_SCREENS,
+            CoopOptionsRegistry.PAUSE_PARTNER_MENUS,
             CoopOptionsRegistry.PASSWORD);
 
     /**
@@ -136,7 +138,12 @@ public record CoopOptionsView(List<Section> sections) {
         LABELS.put(CoopOptionsRegistry.MAX_GUESTS, "Maximum guests");
         LABELS.put(CoopOptionsRegistry.RECONNECT_GRACE_SECONDS, "Reconnect grace");
         LABELS.put(CoopOptionsRegistry.ALLOW_GUEST_PAUSE, "Guest may pause the world");
-        LABELS.put(CoopOptionsRegistry.PAUSE_ON_GUEST_SCREENS, "Pause while a guest reads a screen");
+        LABELS.put(CoopOptionsRegistry.PAUSE_PARTNER_MENUS, "Menus can pause the partner (switches below)");
+        LABELS.put(CoopOptionsRegistry.PAUSE_PERSONAL_SCREENS, "Personal screens pause both (intel, map, cargo...)");
+        LABELS.put(CoopOptionsRegistry.PAUSE_QUICK_ACTIONS, "Quick actions pause both (jump points, popups)");
+        LABELS.put(CoopOptionsRegistry.PAUSE_ENTITY_DIALOGS, "Other dialogs pause both (planets, fleets...)");
+        LABELS.put(CoopOptionsRegistry.PAUSE_COLONY_SCREEN, "Colony screen pauses both");
+        LABELS.put(CoopOptionsRegistry.PAUSE_LISTEN_IN, "Listen in pauses both");
         LABELS.put(CoopOptionsRegistry.ALLOW_MID_SESSION_JOIN, "Allow joining a session in progress");
         LABELS.put(CoopOptionsRegistry.LOOT_SPLIT, "Battle loot split");
         LABELS.put(CoopOptionsRegistry.INCOME_SPLIT, "Colony income split");
@@ -251,15 +258,10 @@ public record CoopOptionsView(List<Section> sections) {
         boolean guest = role == CoopConnectionRole.GUEST;
         List<Section> sections = new ArrayList<>();
         List<Row> policyRows = rows(CoopOptionsRegistry.Tier.POLICY, role, sessionActive, reader);
-        List<Row> archonRows = new ArrayList<>();
-        for (String key : ARCHON_SECTION_ORDER) {
-            for (Row row : policyRows) {
-                if (row.key().equals(key)) {
-                    archonRows.add(row);
-                }
-            }
-        }
+        List<Row> archonRows = sectionRows(policyRows, ARCHON_SECTION_ORDER);
+        List<Row> pauseRows = sectionRows(policyRows, PAUSE_SECTION_ORDER);
         policyRows.removeAll(archonRows);
+        policyRows.removeAll(pauseRows);
         sections.add(new Section(SECTION_POLICY, guest
                 ? "Set by the host. You see them here so you know the rules you are playing under."
                 : "These travel with this campaign's save, not with your install.",
@@ -269,6 +271,13 @@ public record CoopOptionsView(List<Section> sections) {
                 : "One switch shares everything below. Each rule also has its own switch, on by default:"
                         + " turn one off and only that rule stops. Archon mode off turns them all off.",
                 archonRows));
+        sections.add(new Section(SECTION_PAUSE, guest
+                ? "Set by the host. Which of either player's screens stop time for both of you."
+                        + " The pause key always pauses both; market dialogs and battles always pause."
+                : "Which of either player's screens stop time for both of you. The master switch"
+                        + " off means none do. The pause key always pauses both; market dialogs and"
+                        + " battles always pause.",
+                pauseRows));
         sections.add(new Section(SECTION_CLIENT, "Local to this install; never sent to your partner.",
                 rows(CoopOptionsRegistry.Tier.CLIENT, role, sessionActive, reader)));
         sections.add(new Section(SECTION_LAUNCH, sessionActive
@@ -276,6 +285,18 @@ public record CoopOptionsView(List<Section> sections) {
                 : "Read before a session starts. Editing one here sets your install default.",
                 rows(CoopOptionsRegistry.Tier.LAUNCH, role, sessionActive, reader)));
         return new CoopOptionsView(sections);
+    }
+
+    private static List<Row> sectionRows(List<Row> policyRows, List<String> order) {
+        List<Row> picked = new ArrayList<>();
+        for (String key : order) {
+            for (Row row : policyRows) {
+                if (row.key().equals(key)) {
+                    picked.add(row);
+                }
+            }
+        }
+        return picked;
     }
 
     private static List<Row> rows(CoopOptionsRegistry.Tier tier, CoopConnectionRole role,
@@ -343,6 +364,7 @@ public record CoopOptionsView(List<Section> sections) {
         String shown = valueText(option, value);
         if (policy) {
             shown = withArchonMode(option, value, shown, archonModeOn(reader));
+            shown = withPauseMaster(option, value, shown, pauseMasterOn(reader));
         }
         return new Row(key, label(key), option.tier(), shown, value, tag,
                 editable, control, CONFIRM_REQUIRED.contains(key),
@@ -405,6 +427,32 @@ public record CoopOptionsView(List<Section> sections) {
                     ? "fixed at " + option.min() + " in this build" : NOTE_FILE_ONLY;
         }
         return "";
+    }
+
+    /** Issue #146: the pause section's rows, in order: the master switch, then one per situation. */
+    public static final List<String> PAUSE_SECTION_ORDER = coop.time.CoopPauseSituations.KEYS;
+
+    /** Added to a pause switch that is on but not in force, because the master switch is off. */
+    public static final String WAITS_FOR_PAUSE_MASTER = " (master switch is off)";
+
+    /**
+     * A pause switch is in force only while the master switch is on. With the master off, a switch
+     * that is on says so, so the page never shows a screen as pausing when it does not.
+     */
+    static String withPauseMaster(CoopOptionsRegistry.Option option, String value, String text,
+                                  boolean masterOn) {
+        if (masterOn || CoopOptionsRegistry.PAUSE_PARTNER_MENUS.equals(option.key())
+                || !PAUSE_SECTION_ORDER.contains(option.key())) {
+            return text;
+        }
+        return Boolean.parseBoolean(value == null ? "" : value.trim()) ? text + WAITS_FOR_PAUSE_MASTER : text;
+    }
+
+    private static boolean pauseMasterOn(Reader reader) {
+        CoopOptionsRegistry.Option option = CoopOptionsRegistry.require(CoopOptionsRegistry.PAUSE_PARTNER_MENUS);
+        String fromPolicy = reader.policyValue(option.key());
+        String value = fromPolicy == null ? option.coerce(reader.localValue(option.key())).value() : fromPolicy;
+        return Boolean.parseBoolean(value);
     }
 
     /** The Archon section's rows, in order: the switch, then each rule under it. */
@@ -540,16 +588,16 @@ public record CoopOptionsView(List<Section> sections) {
      * "are you sure" is a dialog the player learns to click through.
      */
     public static String confirmPrompt(String key, String current) {
-        if (CoopOptionsRegistry.PAUSE_ON_GUEST_SCREENS.equals(key)) {
+        if (CoopOptionsRegistry.PAUSE_PARTNER_MENUS.equals(key)) {
             return Boolean.parseBoolean(current)
-                    ? "Turn off the pause while a guest reads a screen?\n\nThe world moves while your"
-                            + " partner reads: their map, cargo and refit screens will no longer stop"
-                            + " time for either of you. Interaction dialogs and combat still pause."
-                            + "\n\nThe change takes effect the next time a screen opens or closes,"
-                            + " never underneath one that is already open."
-                    : "Pause the world while a guest reads a screen?\n\nThis is the default: time"
-                            + " stops for both players whenever either of you opens the map, cargo,"
-                            + " refit or another core screen.";
+                    ? "Stop every screen from pausing your partner?\n\nNo map, cargo, refit or dialog"
+                            + " screen will stop time for either of you, whatever the switches below"
+                            + " say. Market dialogs and battles still pause, and the pause key still"
+                            + " pauses both.\n\nThe change takes effect the next time a screen opens or"
+                            + " closes, never underneath one that is already open."
+                    : "Let the switches below decide which screens pause your partner?\n\nThis is the"
+                            + " default: by default dialogs pause both players, personal screens and"
+                            + " quick actions do not.";
         }
         if (CoopOptionsRegistry.PASSWORD.equals(key)) {
             return "Clear the session password?\n\nAnyone who can reach your host port will be able"

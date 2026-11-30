@@ -43,8 +43,10 @@ password, seed, sector size and star age in one go.
 
 ## What works
 
-**Time.** One campaign clock. It moves for both of you or for neither: a menu, an interaction dialog
-or a battle on either side pauses the other, and the status line names who is holding it. Fast
+**Time.** One campaign clock. It moves for both of you or for neither: a dialog, a market or a battle
+on either side pauses the other, and the status line names who is holding it. Your own screens (map,
+intel, cargo, refit) and quick actions such as a jump do not, and the host chooses which kinds of
+screen pause on the Coop Options page. Fast
 forward is shared and both clocks speed up together.
 
 **The world.** Your partner's fleet is on your map with its real ships, cargo, sensor profile and

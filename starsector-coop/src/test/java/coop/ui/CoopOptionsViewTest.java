@@ -18,7 +18,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 /** Phase 28 milestone 3: the page's whole decision surface, with no engine anywhere near it. */
 class CoopOptionsViewTest {
 
-    private static final String PAUSE = CoopOptionsRegistry.PAUSE_ON_GUEST_SCREENS;
+    private static final String PAUSE = CoopOptionsRegistry.PAUSE_PARTNER_MENUS;
 
     /** Reader over plain maps: policy values, pending flags, the local stack, and -D. */
     private static final class FakeReader implements CoopOptionsView.Reader {
@@ -112,6 +112,56 @@ class CoopOptionsViewTest {
                 row(off, CoopOptionsRegistry.JOINT_MODE).valueText());
         assertEquals("off", row(off, CoopOptionsRegistry.ARCHON_MODE).valueText());
         assertEquals("off", row(off, CoopOptionsRegistry.JOINT_COMMAND).valueText());
+    }
+
+    // ---- Issue #146: the pause section ------------------------------------------------------------
+
+    @Test
+    void thePauseSwitchesHaveTheirOwnSectionWithTheMasterFirst() {
+        CoopOptionsView view = CoopOptionsView.of(CoopConnectionRole.HOST, true, new FakeReader());
+        CoopOptionsView.Section pause = null;
+        for (CoopOptionsView.Section section : view.sections()) {
+            if (section.title().equals(CoopOptionsView.SECTION_PAUSE)) {
+                pause = section;
+            } else {
+                for (CoopOptionsView.Row row : section.rows()) {
+                    assertFalse(CoopOptionsView.PAUSE_SECTION_ORDER.contains(row.key()), row.key() + " is listed once");
+                }
+            }
+        }
+        assertTrue(pause != null, "the pause section is on the page");
+        assertEquals(CoopOptionsView.PAUSE_SECTION_ORDER,
+                pause.rows().stream().map(CoopOptionsView.Row::key).toList());
+        assertEquals("on", row(view, CoopOptionsRegistry.PAUSE_PARTNER_MENUS).valueText());
+        assertEquals("off", row(view, CoopOptionsRegistry.PAUSE_PERSONAL_SCREENS).valueText());
+        assertEquals("off", row(view, CoopOptionsRegistry.PAUSE_QUICK_ACTIONS).valueText());
+        assertEquals("on", row(view, CoopOptionsRegistry.PAUSE_ENTITY_DIALOGS).valueText());
+        for (String key : CoopOptionsView.PAUSE_SECTION_ORDER) {
+            assertTrue(row(view, key).editable(), key);
+            assertEquals(CoopOptionsView.Control.TOGGLE, row(view, key).control(), key);
+        }
+    }
+
+    @Test
+    void theGuestSeesThePauseSectionReadOnly() {
+        CoopOptionsView view = CoopOptionsView.of(CoopConnectionRole.GUEST, true, new FakeReader());
+        for (String key : CoopOptionsView.PAUSE_SECTION_ORDER) {
+            assertFalse(row(view, key).editable(), key);
+            assertEquals(CoopOptionsView.TAG_HOST_SETTING, row(view, key).sourceTag(), key);
+        }
+    }
+
+    @Test
+    void withTheMasterOffASwitchThatIsOnSaysItIsNotInForce() {
+        FakeReader reader = new FakeReader();
+        reader.policy.put(CoopOptionsRegistry.PAUSE_PARTNER_MENUS, "false");
+        CoopOptionsView view = CoopOptionsView.of(CoopConnectionRole.HOST, true, reader);
+        assertEquals("on" + CoopOptionsView.WAITS_FOR_PAUSE_MASTER,
+                row(view, CoopOptionsRegistry.PAUSE_ENTITY_DIALOGS).valueText());
+        assertEquals("true", row(view, CoopOptionsRegistry.PAUSE_ENTITY_DIALOGS).rawValue(),
+                "the toggle still flips its own switch");
+        assertEquals("off", row(view, CoopOptionsRegistry.PAUSE_PERSONAL_SCREENS).valueText());
+        assertEquals("off", row(view, CoopOptionsRegistry.PAUSE_PARTNER_MENUS).valueText());
     }
 
     @Test
@@ -333,11 +383,11 @@ class CoopOptionsViewTest {
 
     @Test
     void exactlyTwoKeysAskForConfirmationAndEachNamesTheTradeOff() {
-        assertEquals(Set.of(CoopOptionsRegistry.PAUSE_ON_GUEST_SCREENS, CoopOptionsRegistry.PASSWORD),
+        assertEquals(Set.of(CoopOptionsRegistry.PAUSE_PARTNER_MENUS, CoopOptionsRegistry.PASSWORD),
                 CoopOptionsView.CONFIRM_REQUIRED);
 
         assertTrue(CoopOptionsView.confirmPrompt(PAUSE, "true")
-                .contains("world moves while your partner reads"));
+                .contains("Market dialogs and battles still pause"));
         assertTrue(CoopOptionsView.confirmPrompt(CoopOptionsRegistry.PASSWORD, "x")
                 .contains("Anyone who can reach your host port"));
         assertEquals("", CoopOptionsView.confirmPrompt(CoopOptionsRegistry.HUD_CORNER, "TR"));
@@ -398,9 +448,9 @@ class CoopOptionsViewTest {
 
     @Test
     void theFeedLineReadsDifferentlyOnEachSide() {
-        assertEquals("Co-op: Pause while a guest reads a screen set to off.",
+        assertEquals("Co-op: Menus can pause the partner (switches below) set to off.",
                 CoopOptionsView.changeLine(PAUSE, "false", true));
-        assertEquals("Co-op: the host set Pause while a guest reads a screen to off.",
+        assertEquals("Co-op: the host set Menus can pause the partner (switches below) to off.",
                 CoopOptionsView.changeLine(PAUSE, "false", false));
     }
 

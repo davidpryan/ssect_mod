@@ -325,10 +325,23 @@ One extra source of drift: `OpenMarketPlugin.writeReplace` clears ship and weapo
 `coop.shareStations` (Archon track) lets both players stand in one market's dialog and serializes only its shop: the cargo, fleet and refit screens opened from that dialog. Known costs:
 
 - **The comm directory is outside the lock.** Officer and administrator hiring is reconciled by the close-time hire diff, so two players hiring the same person at the same time can both get them.
-- **The world is paused while either player is in a menu.** That is the owner's rule (2026-11-28), not an engine limit: the host's dialog pauses its engine and the pump reads that as the host's pause intent. The waiting player keeps their own screens and cannot give fleet orders on the map.
+- **The world is paused while either player is in a market dialog,** and by default in any other interaction dialog (`coop.pause.*`, `docs/PAUSE_SITUATIONS.md`). Personal screens and quick actions leave it running (issue #142). While the partner's dialog pauses the world the waiting player keeps their own screens but cannot give fleet orders on the map; while it does not, map orders work and only a dialog of their own waits.
 - **Join partner at station moves the fleet at once.** Vanilla's jump transition is an `EveryFrameScript` that does not run while paused, and the clock is always paused while the partner is docked, so `CoopTeleportLive.joinAt` makes vanilla's `SWITCHING_LOCATIONS` switch itself (`setCurrentLocation` first, then the re-parent, `setOrbit(null)`, position and `setMoveDestinationOverride`) and calls `reportFleetJumped`. There is no warp-out or warp-in effect. Unverified live on RC9.
 - **The guest's shop stock is re-requested when the host leaves the counter.** Host trades are not pushed into a guest's market, so the guest's options stay greyed until the fresh `MARKET_SNAPSHOT` lands (the sync gate's 5 s timeout still applies).
 - **A hotkey into the shop while the partner holds it** is closed back to the dialog (`VisualPanelAPI.closeCoreUI`), falling back to the intel tab; one frame of the shop screen may show.
+
+### The host's world under its own screens (issue #142)
+
+Vanilla pauses the host's engine when the host opens a core tab, a popup or a dialog. For a screen
+that should not pause the partner (`coop.time.CoopPauseSituations`), `CoopNetPump.syncHostSharedPause`
+does not record that pause as the host's intent and unpauses the clock under the screen. Whether
+the engine then advances the campaign under an open core tab, popup or jump point dialog is not
+verified on RC9. If the host's clock reads the same timestamp for 45 frames in a row under such a
+screen, the pump falls back to a shared pause until the screen closes and logs `the clock did not
+advance under`; without that the guest, told the world is running, would run ahead of a host that
+is not advancing, and the clock reconciler never rewinds. The guest's own engine under its own
+interaction dialog (a jump point) keeps vanilla's pause, so the guest falls behind for those
+seconds and the reconciler catches it up. Live checks PM1 to PM4 in `ARCHON_TRACK.md`.
 
 ### Listen in reads a dialog off its widgets
 

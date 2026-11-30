@@ -102,17 +102,39 @@
 	"coop.reconnectGraceSeconds":60,
 
 	# Whether the guest may pause and unpause the shared world.
-	# Never gates the screen pause below - that would punish the guest silently.
+	# Never gates the screen pauses below - that would punish the guest silently.
 	# true|false | applies: immediately | Phase 25 | INERT until Phase 25 builds
 	"coop.allowGuestPause":true,
 
-	# true (default) is the shipped behaviour: the world stops while a guest browses the vanilla
-	# auto-pause screens - map, fleet, character, refit, cargo, intel. Set false and the world keeps
-	# running while your partner reads.
-	# This does NOT touch the two pauses that are correctness rather than comfort: an open
-	# interaction dialog (market trades are settled against the state at open time) and combat.
-	# true|false | applies: next screen open/close | Phase 28 | wired in milestone 2
-	"coop.pauseOnGuestScreens":true,
+	# Which of a player's screens pause the partner's game (issues #142, #145, #146). true lets the
+	# five switches below decide; false means no screen pauses the partner. Either way a dialog at
+	# a market always pauses (trades are settled against the market as it was when the dialog
+	# opened), battles always pause, and the pause key always pauses both players.
+	# true|false | applies: next screen open/close | Issue #146
+	"coop.pause.partnerMenus":true,
+
+	# Personal screens opened from the campaign map: intel, map, cargo, fleet, refit, character,
+	# the codex and the game menu. false (default) lets the partner's game keep running.
+	# true|false | applies: next screen open/close | Issue #142
+	"coop.pause.personalScreens":false,
+
+	# Quick actions: a jump point's or a warning beacon's dialog, a confirmation or ability popup.
+	# false (default) lets the partner's game keep running.
+	# true|false | applies: next screen open/close | Issue #142
+	"coop.pause.quickActions":false,
+
+	# Every other dialog: planets, derelicts and salvage, NPC fleets, stations that are not markets.
+	# true (default) pauses both players.
+	# true|false | applies: next screen open/close | Issue #145
+	"coop.pause.entityDialogs":true,
+
+	# The colony management screen. true (default) pauses both players.
+	# true|false | applies: next screen open/close | Issue #145
+	"coop.pause.colonyScreen":true,
+
+	# Watching the partner's conversation through Listen in. true (default) pauses both players.
+	# true|false | applies: next screen open/close | Issue #145
+	"coop.pause.listenIn":true,
 
 	# Whether a guest may join a campaign that is already in progress.
 	# true|false | applies: next connection attempt | Phase 27 | INERT until Phase 27 builds

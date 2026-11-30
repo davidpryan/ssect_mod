@@ -144,6 +144,13 @@
       "head": "Live-check save pairing and the state check",
       "state": "built and unit-tested; never run in a game",
       "body": "Resume once from the newest co-op pair, once with the guest one save behind. Pass: the first is silent and the second tells both players which save is older and which to load. Then play twenty minutes together. Pass: no <code>still differing</code> or <code>left alone</code> line in either log. Steps: <code>ARCHON_TRACK.md</code> checks 81 to 84 and SD1 to SD3."
+    },
+    {
+      "sev": "scope",
+      "sevLabel": "Partner menus",
+      "head": "Verify that personal screens no longer pause the partner",
+      "state": "compiled and unit-tested; not run in game",
+      "body": "Run PM1–PM9 in ARCHON_TRACK.md (issues #142, #146). Pass: either player's intel, map or jump confirmation leaves the other's map running, the pause key and market dialogs still pause both, and the host log has no <code>did not advance</code> line. William's open decisions are in PAUSE_SITUATIONS.md (#145)."
     }
   ],
   "phases": [
