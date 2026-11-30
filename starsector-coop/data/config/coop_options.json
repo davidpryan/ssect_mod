@@ -101,6 +101,12 @@
 	# integer 0..3600 | applies: next drop | Phase 20.2
 	"coop.reconnectGraceSeconds":60,
 
+	# Co-op safety save: every this many minutes of play the host's game autosaves and the guest's
+	# game saves the matching copy, so a crash loses at most about this much. Any other save restarts
+	# the count. Waits while a screen is open or either player is in a battle. 0 turns it off.
+	# integer 0..60 | applies: immediately | #115
+	"coop.safetySaveMinutes":10,
+
 	# Whether the guest may pause and unpause the shared world.
 	# Never gates the screen pause below - that would punish the guest silently.
 	# true|false | applies: immediately | Phase 25 | INERT until Phase 25 builds

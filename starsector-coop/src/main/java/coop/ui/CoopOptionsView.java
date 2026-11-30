@@ -135,6 +135,7 @@ public record CoopOptionsView(List<Section> sections) {
         LABELS.put(CoopOptionsRegistry.PLAYER_NAME, "Your display name");
         LABELS.put(CoopOptionsRegistry.MAX_GUESTS, "Maximum guests");
         LABELS.put(CoopOptionsRegistry.RECONNECT_GRACE_SECONDS, "Reconnect grace");
+        LABELS.put(CoopOptionsRegistry.SAFETY_SAVE_MINUTES, "Co-op safety save every");
         LABELS.put(CoopOptionsRegistry.ALLOW_GUEST_PAUSE, "Guest may pause the world");
         LABELS.put(CoopOptionsRegistry.PAUSE_ON_GUEST_SCREENS, "Pause while a guest reads a screen");
         LABELS.put(CoopOptionsRegistry.ALLOW_MID_SESSION_JOIN, "Allow joining a session in progress");
@@ -185,6 +186,8 @@ public record CoopOptionsView(List<Section> sections) {
         // 15 s is the granularity a reconnect window is actually chosen at; 1 s steps would mean 60
         // presses to cross the default. Ports get no stepper at all - nobody finds 7777 by clicking.
         STEPS.put(CoopOptionsRegistry.RECONNECT_GRACE_SECONDS, 15);
+        // 0 (off), 5, 10, ... 60: the same five-minute grain as the game's own autosave setting.
+        STEPS.put(CoopOptionsRegistry.SAFETY_SAVE_MINUTES, 5);
     }
 
     /** The label for {@code key}; falls back to the key itself for anything unlabelled. */
@@ -480,6 +483,9 @@ public record CoopOptionsView(List<Section> sections) {
             case INT:
                 if (raw.isEmpty()) {
                     return "not set";
+                }
+                if (CoopOptionsRegistry.SAFETY_SAVE_MINUTES.equals(option.key())) {
+                    return "0".equals(raw.trim()) ? "off" : raw + " min";
                 }
                 return CoopOptionsRegistry.RECONNECT_GRACE_SECONDS.equals(option.key())
                         ? raw + " s" : raw;

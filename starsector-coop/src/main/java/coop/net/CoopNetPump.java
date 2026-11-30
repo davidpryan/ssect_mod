@@ -361,6 +361,8 @@ public class CoopNetPump implements EveryFrameScript {
     private long nextGuestSnapshotAtMillis;
     private CoopTimeLock.TimeSnapshot latestTimeSnapshot;
     private final CoopSaveCheckpoint saveCheckpoint = new CoopSaveCheckpoint();
+    /** #115: the host's timed co-op safety save; each one is paired through {@link #saveCheckpoint}. */
+    private final coop.save.CoopSafetySave safetySave = new coop.save.CoopSafetySave();
     /** This game's save pair stamp ({@code coop.save.CoopSavePairing}); a seam for tests. */
     private java.util.function.Supplier<coop.save.CoopSavePairing.Stamp> savePairingStamp =
             coop.save.CoopSavePairingStore::current;
@@ -1169,6 +1171,9 @@ public class CoopNetPump implements EveryFrameScript {
                 coop.save.CoopSavePairingStore.adoptIntoCurrentSector(tag, tagClock);
             }
         });
+        // #115: every local save restarts the safety save's timer, whatever triggered it.
+        this.saveCheckpoint.setLocalSaveListener(
+                () -> safetySave.noteLocalSave(clockMillis.getAsLong(), campaignTimestampOrNone()));
         CoopSaveCheckpoint.setActive(this.saveCheckpoint);
         // Red-team B4: the other half of the save exemption, which both roles send.
         CoopStallNotice.setActive(this::sendStallNotice);
@@ -3820,6 +3825,8 @@ public class CoopNetPump implements EveryFrameScript {
         maybeSendGuestSnapshot();
         t = profiler.split(SECTION_GUEST_SNAPSHOT_SEND, t);
         tickSaveCheckpoint();
+        // #115: the host's timed safety save; its checkpoint goes out from afterGameSave as usual.
+        tickSafetySave();
         t = profiler.split(SECTION_SAVE_CHECKPOINT, t);
         // 0.1.1: right behind the save checkpoint, because both are "what happens when this process
         // stops being the one driving the campaign". Two field reads on the frames that are not an
@@ -8128,6 +8135,42 @@ public class CoopNetPump implements EveryFrameScript {
             }
             default -> CoopLog.warn(CoopNetPump.class, "Coop ignoring SAVE_CHECKPOINT_RESULT with an"
                     + " unknown outcome '" + outcome + "' for checkpoint " + checkpointId);
+        }
+    }
+
+    /**
+     * Host (#115): the co-op safety save, every {@code coop.safetySaveMinutes} of real time since the
+     * last save, held while either player is in a battle. See {@link coop.save.CoopSafetySave}.
+     */
+    private void tickSafetySave() {
+        boolean hostInSession = service.role() == CoopConnectionRole.HOST && service.isConnected()
+                && isGameplaySessionActive();
+        SectorAPI sector = hostInSession ? sectorOrNull() : null;
+        boolean battle = false;
+        if (hostInSession) {
+            try {
+                battle = battleBridge.isRemoteBattleActive() || pauseCoordinator.eitherInCombat()
+                        || (sector != null && sector.getPlayerFleet() != null
+                                && sector.getPlayerFleet().getBattle() != null);
+            } catch (RuntimeException | LinkageError ex) {
+                battle = true;
+            }
+        }
+        int minutes = hostInSession ? coop.save.CoopSafetySave.parseMinutes(
+                optionsPolicy.applied(coop.config.CoopOptionsRegistry.SAFETY_SAVE_MINUTES)) : 0;
+        safetySave.tick(new coop.save.CoopSafetySave.Frame(hostInSession, minutes,
+                        clockMillis.getAsLong(), hostInSession ? campaignTimestampOrNone()
+                                : coop.save.CoopSafetySave.NO_CLOCK, battle),
+                hostInSession ? CoopSaveCheckpoint.engineTarget(sector) : null);
+    }
+
+    private static long campaignTimestampOrNone() {
+        try {
+            SectorAPI sector = sectorOrNull();
+            return sector == null || sector.getClock() == null ? coop.save.CoopSafetySave.NO_CLOCK
+                    : sector.getClock().getTimestamp();
+        } catch (RuntimeException | LinkageError ex) {
+            return coop.save.CoopSafetySave.NO_CLOCK;
         }
     }
 

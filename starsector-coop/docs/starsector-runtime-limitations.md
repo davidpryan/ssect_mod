@@ -170,6 +170,20 @@ Two caveats on the forced toggle flag, which is process-wide and set false by th
 
 The reconciler does not close the connect-time gap and does not do late-join catch-up. That gap is prevented instead: `CoopNetPump.maybeHoldPausedUntilSessionReady()` holds the local clock paused on both roles from the moment the client takes a coop role until the session is playable (peer connected, handshake validated, seed lock done), evaluated every frame with no timeout, so no time passes during connect, handshake and seed lock. The guest skips the hold while its own interaction dialog is open (forcing `setPaused` under a dialog freezes the trade-tab exit). Afterwards the host's pause state mirrors to the guest (residual offset = network latency). `setPaused`/`isPaused` is read by the engine every frame, so the guest pause lock is a real lever.
 
+### Vanilla autosave (0.98a) and the co-op safety save
+
+The public 0.98a-RC7 `data/config/settings.json` ships `autosaveEnabledByDefault: true`,
+`autosaveDefaultIntervalMinutes: 30`, `autosaveExtraIntervalMinutesIfNotChangedLocation: [2, 10]` and
+`maxAutosaveSlots: 3`; the player sets 5 to 60 minutes or off in the options menu, and the game skips
+it near a strong hostile fleet or mid-slipsurge. The chosen interval is a player preference the mod
+cannot read or change. So vanilla alone can lose about 40 minutes, or everything when it is off, and
+the guest's own timed autosave is an unordered save: it keeps the pair tag of the last coordinated
+save while holding a later state, and it takes one of the three autosave slots. The mod's
+`CoopSafetySave` (host, `coop.safetySaveMinutes`, default 10) bounds the loss instead. Owed (RC9):
+the values above, whether the timed autosave runs `ModPlugin.beforeGameSave`/`afterGameSave` (it is
+known that `CampaignUIAPI.autosave()` does), and whether a coordinated autosave restarts the guest's
+own autosave timer; checks CR-S0 to CR-S4 in `ARCHON_TRACK.md`.
+
 ## Title screen, new game, rejoin
 
 ### The "New Game" button cannot be renamed

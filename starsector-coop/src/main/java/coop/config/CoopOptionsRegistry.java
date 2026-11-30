@@ -247,6 +247,8 @@ public final class CoopOptionsRegistry {
 
     public static final String MAX_GUESTS = "coop.maxGuests";
     public static final String RECONNECT_GRACE_SECONDS = "coop.reconnectGraceSeconds";
+    /** #115: real minutes between the host's co-op safety saves ({@code coop.save.CoopSafetySave}); 0 is off. */
+    public static final String SAFETY_SAVE_MINUTES = "coop.safetySaveMinutes";
     public static final String ALLOW_GUEST_PAUSE = "coop.allowGuestPause";
     public static final String PAUSE_ON_GUEST_SCREENS = "coop.pauseOnGuestScreens";
     public static final String ALLOW_MID_SESSION_JOIN = "coop.allowMidSessionJoin";
@@ -453,6 +455,13 @@ public final class CoopOptionsRegistry {
                 "How long a dropped socket keeps the session alive before it really ends. 0 restores"
                         + " the pre-20.2 \"every drop ends the session\" behaviour. Each side runs"
                         + " its own timer and they are configured independently on purpose."));
+        options.add(intOption(SAFETY_SAVE_MINUTES, Tier.POLICY, "10", false, 0, 60, "#115",
+                "immediately", ApplyBoundary.IMMEDIATE,
+                "Co-op safety save: every this many minutes of play the host's game autosaves and the"
+                        + " guest's game saves the matching copy, so a crash loses at most about this"
+                        + " much. Any other save restarts the count. It waits while a screen is open or"
+                        + " either player is in a battle, and skips a paused game whose date has not"
+                        + " moved. 0 turns it off."));
         options.add(boolOption(ALLOW_GUEST_PAUSE, Tier.POLICY, "true", "Phase 25",
                 "immediately", ApplyBoundary.IMMEDIATE,
                 "Whether the guest may pause and unpause the shared world. INERT until Phase 25"
