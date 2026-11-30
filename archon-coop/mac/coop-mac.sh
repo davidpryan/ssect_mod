@@ -39,7 +39,8 @@
 # Every command:
 #   coop-mac.sh check   [APP]          show what the script finds in the app, change nothing
 #   coop-mac.sh install [APP]          build both mods, install them, patch the classpath, enable mods,
-#                                      and bring an existing guest copy's mods up to date
+#                                      and bring an existing guest copy's mods up to date. Another
+#                                      folder holding either mod is moved to <game>/coop-mac-moved
 #   coop-mac.sh setup   [APP]          install, then make the guest copy if there is none, then set the
 #                                      host and guest roles
 #   coop-mac.sh selftest APP record|script|off   the test bot's recorder flag (see archon-coop/test-bot)
@@ -134,11 +135,13 @@ resolve_app() {
   JAVA_BIN="$(find "$APP" -path '*/bin/java' -type f 2>/dev/null | head -1 || true)"
 }
 
-# The folder holding the mod with this id (from its mod_info.json), or nothing.
+# The folder holding the mod with this id (from its mod_info.json), or nothing. With "all" as the
+# second argument: every folder holding it, one per line.
 mod_dir() {
-  python3 - "$MODS" "$1" <<'PY'
+  python3 - "$MODS" "$1" "${2:-}" <<'PY'
 import os, re, sys
 mods, want = sys.argv[1], sys.argv[2].lower()
+every = len(sys.argv) > 3 and sys.argv[3] == "all"
 for d in sorted(os.listdir(mods)):
     p = os.path.join(mods, d, "mod_info.json")
     try: s = open(p, encoding="utf-8", errors="replace").read()
@@ -146,8 +149,25 @@ for d in sorted(os.listdir(mods)):
     s = re.sub(r'"dependencies"\s*:\s*\[.*?\]', '', s, flags=re.S)   # a dependency's id is not the mod's
     m = re.search(r'"id"\s*:\s*"([^"]+)"', s)
     if m and m.group(1).lower() == want:
-        print(os.path.join(mods, d)); break
+        print(os.path.join(mods, d))
+        if not every: break
 PY
+}
+
+# Moves every folder in the mods folder that holds the mod with id $1, other than $2, out of the
+# mods folder into <game>/coop-mac-moved (never deletes it). Two folders with one id clash in the
+# game, and check, pack and release would pick whichever sorts first, the stale one included.
+move_aside_same_id() {
+  local id="$1" keep="$2" other aside
+  while IFS= read -r other; do
+    [ -n "$other" ] && [ "$other" != "$keep" ] || continue
+    aside="$(dirname "$MODS")/coop-mac-moved/$(date +%Y%m%d-%H%M%S)-$(basename "$other")"
+    mkdir -p "$(dirname "$aside")"
+    mv "$other" "$aside" || die "could not move $other out of the way. Move it out of $MODS by hand, then run install again"
+    say "Moved aside:  $other (also id $id; now $aside)"
+  done <<EOF_DIRS
+$(mod_dir "$id" all)
+EOF_DIRS
 }
 
 # Mods the stack needs: LunaLib (Cooperative Combat's settings) and LazyLib (LunaLib's Kotlin
@@ -179,6 +199,11 @@ show() {
   say "Game jars:    $CORE"
   say "Mods folder:  $MODS"
   bash "$BOT" buildcheck --installed "$(mod_dir coop)" --copy "$APP"
+  local dup; dup="$(mod_dir coop all | sed -n '2,$p')"
+  if [ -n "$dup" ]; then
+    say "Co-op mod:    WARNING: more than one folder holds it: $(mod_dir coop all | tr '\n' ' ')"
+    say "              Run coop-mac.sh install (it moves the extra one aside), or move it out of $MODS"
+  fi
   say "Launch file:  ${LAUNCH:-NOT FOUND}"
   if ! launch_head_ok; then
     say "Launch file:  BROKEN: its first line does not start with #!, so macOS will not open the game"
@@ -674,6 +699,7 @@ build_coop() {
   say "== Building starsector-coop"
   (cd "$COOP_SRC" && sh ./gradlew clean build -x test -PstarsectorCore="$CORE") \
     || die "starsector-coop did not build; send the errors above"
+  move_aside_same_id coop "$MODS/coop"
   mkdir -p "$MODS/coop"
   rsync -a --delete --exclude .git --exclude build --exclude .gradle --exclude tmp_ff_analysis \
     "$COOP_SRC/" "$MODS/coop/"
@@ -691,6 +717,7 @@ build_cc() {
   "$JAVA_HOME/bin/javac" -nowarn --release 17 -encoding UTF-8 -cp "$cp" -d "$out" \
     $(find "$CC_SRC/src" -name '*.java') || die "Cooperative Combat did not compile; send the errors above"
   local dest="$MODS/CoOpCombat"
+  move_aside_same_id CoOpCombat "$dest"
   rm -rf "$dest"; mkdir -p "$dest/jars"
   cp -R "$CC_SRC/data" "$CC_SRC/graphics" "$dest/"
   cp "$CC_SRC"/text/* "$dest/"
@@ -869,6 +896,19 @@ def mod_folders(mods):
                 folders[i.lower()] = d
     return folders
 
+def same_id_folders(mods, ids):
+    """Stops when two folders in mods hold one of these mod ids: the zip would carry whichever sorts first."""
+    seen = {}
+    for d in sorted(os.listdir(mods)):
+        if os.path.isdir(os.path.join(mods, d)):
+            i = mod_id(os.path.join(mods, d))
+            if i and i.lower() in [x.lower() for x in ids]:
+                seen.setdefault(i.lower(), []).append(d)
+    for i, ds in sorted(seen.items()):
+        if len(ds) > 1:
+            sys.exit("STOP: " + " and ".join(ds) + " in " + mods + " both hold the mod with id " + i
+                     + ". Keep one (coop-mac.sh install moves the other aside), then try again")
+
 def mod_files(mods, folder):
     for base, dirs, files in os.walk(os.path.join(mods, folder)):
         dirs[:] = sorted(d for d in dirs if d not in (".git", "__MACOSX"))
@@ -910,6 +950,7 @@ try:
 except Exception:
     sys.exit("STOP: could not read " + os.path.join(mods, "enabled_mods.json") + ". Run: coop-mac.sh enable")
 packed = [(str(e), folders[str(e).lower()]) for e in enabled if str(e).lower() in folders]
+same_id_folders(mods, [e for e, _ in packed])
 for e in enabled:
     if str(e).lower() not in folders:
         print("Not packed:   " + str(e) + " is ticked but no folder in " + mods + " has that id")
@@ -967,6 +1008,7 @@ exec(sys.argv[6])
 
 WANT = ["coop", "CoOpCombat"]
 folders = mod_folders(mods)
+same_id_folders(mods, WANT)
 for want in WANT:
     if want.lower() not in folders:
         sys.exit("STOP: no mod with id " + want + " in " + mods + ". Run: coop-mac.sh install")
