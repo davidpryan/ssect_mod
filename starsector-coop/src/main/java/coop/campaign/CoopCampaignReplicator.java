@@ -6907,6 +6907,11 @@ public final class CoopCampaignReplicator
      * and the host's answers go past the ledger, live changes through it.
      */
     private void tickStoryOutcomes() {
+        // #20: a reconnect grace keeps the replicator active; a poll now would report a change into
+        // a dead link and mark it sent. Not polling leaves it for the first poll after the resume.
+        if (!service.isConnected()) {
+            return;
+        }
         try {
             for (CoopStoryOutcomeSync.Send send : storyOutcomes.poll(now(), isHost())) {
                 CoopStoryOutcomes.Change change = send.change();
