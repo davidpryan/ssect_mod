@@ -12,6 +12,7 @@ import com.fs.starfarer.api.campaign.SectorEntityToken;
 import com.fs.starfarer.api.campaign.StarSystemAPI;
 import com.fs.starfarer.api.util.Misc;
 import coop.fleet.CoopLocations;
+import coop.util.CoopGuard;
 import org.lwjgl.util.vector.Vector2f;
 
 import java.util.ArrayList;
@@ -130,8 +131,17 @@ public final class CoopAbyssalDespawner implements EveryFrameScript {
         return Math.hypot((double) position.x - origin.x, (double) position.y - origin.y) / units;
     }
 
+    /**
+     * Issue #110: a bare engine callback, so a failure here is logged (rate-limited) and the system
+     * is kept. The check runs again on the next interval; keeping an abyssal system a little longer
+     * is harmless, while an exception out of here would end the game.
+     */
     @Override
     public void advance(float amount) {
+        CoopGuard.run(CoopAbyssalDespawner.class, "abyssal system despawn check", () -> advanceUnguarded(amount));
+    }
+
+    private void advanceUnguarded(float amount) {
         if (system == null || !runtimeReady || reconnectGrace) return;
         if (!Float.isFinite(amount) || amount < 0f) throw new IllegalArgumentException("Invalid campaign frame duration");
         checkElapsed += amount;

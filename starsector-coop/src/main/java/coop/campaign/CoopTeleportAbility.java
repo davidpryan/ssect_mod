@@ -3,6 +3,7 @@ package coop.campaign;
 import com.fs.starfarer.api.campaign.CampaignFleetAPI;
 import com.fs.starfarer.api.impl.campaign.abilities.BaseDurationAbility;
 import com.fs.starfarer.api.ui.TooltipMakerAPI;
+import coop.util.CoopGuard;
 import coop.util.CoopLog;
 
 /**
@@ -67,8 +68,12 @@ public class CoopTeleportAbility extends BaseDurationAbility {
 
     @Override
     public boolean isUsable() {
-        CoopTeleport teleport = CoopTeleport.active();
-        return super.isUsable() && teleport != null && teleport.canPress();
+        // Issue #110: the ability bar asks this every frame. A teleport model that throws shows the
+        // button as not usable for that frame (one rate-limited WARN) rather than ending the game.
+        return super.isUsable() && CoopGuard.test(CoopTeleportAbility.class, "teleport usable check", () -> {
+            CoopTeleport teleport = CoopTeleport.active();
+            return teleport != null && teleport.canPress();
+        }, false);
     }
 
     @Override
@@ -86,9 +91,11 @@ public class CoopTeleportAbility extends BaseDurationAbility {
                 + " time.", 10f);
         tooltip.addPara("Otherwise not while either of you is in a battle, a dialog or a menu. After a"
                 + " jump it needs a day to recharge; a jump that does not happen costs nothing.", 10f);
-        CoopTeleport teleport = CoopTeleport.active();
-        if (teleport != null && teleport.waiting()) {
-            tooltip.addPara("Waiting for your partner's game to answer.", 10f);
-        }
+        CoopGuard.run(CoopTeleportAbility.class, "teleport tooltip", () -> {
+            CoopTeleport teleport = CoopTeleport.active();
+            if (teleport != null && teleport.waiting()) {
+                tooltip.addPara("Waiting for your partner's game to answer.", 10f);
+            }
+        });
     }
 }

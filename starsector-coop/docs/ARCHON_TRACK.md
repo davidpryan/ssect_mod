@@ -1061,6 +1061,14 @@ describes.
 | IN8 | Copy `mods`, `mods/enabled_mods.json`, the launch file and `saves/common` before installing; then uninstall | all four match the copies again; no save changed; `coop-install-backup` is gone |
 | IN9 | Run the installer a second time and switch Host to Join | the same log grows; uninstall still returns to the state before the first run |
 
+Guarded engine callbacks (#110). **Not run.** A co-op error in a listener, input listener, bare
+`advance()` or plugin load/save hook now costs one rate-limited `Coop <step> failed ... skipped it,
+the game carries on` warning (`coop.util.CoopGuard`) instead of the game. This check is a
+regression check: with nothing broken, the guards must change nothing.
+
+| # | Check | Pass looks like |
+| --- | --- | --- |
+| CG1 | In a normal session, buy and sell at a market, use pause and fast-forward as host and as guest, then save and load | nothing visibly changes and neither `starsector.log` gains a new `Coop ... failed` warning |
 
 | # | Check | Pass looks like |
 | --- | --- | --- |

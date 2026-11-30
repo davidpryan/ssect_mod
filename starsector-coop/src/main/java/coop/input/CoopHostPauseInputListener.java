@@ -4,6 +4,7 @@ import com.fs.starfarer.api.campaign.listeners.CampaignInputListener;
 import com.fs.starfarer.api.input.InputEventAPI;
 import coop.time.CoopFastForwardKeys;
 import coop.time.CoopSharedPauseCoordinator;
+import coop.util.CoopGuard;
 
 import java.util.List;
 import java.util.Objects;
@@ -60,19 +61,38 @@ public final class CoopHostPauseInputListener implements CampaignInputListener {
         return INPUT_PRIORITY;
     }
 
+    /**
+     * Issue #110: this is a bare engine callback, so nothing may leave it. Each event is handled on
+     * its own behind {@link CoopGuard}, so one bad event cannot stop the rest of the list.
+     *
+     * <p><b>On a failure the key is left to vanilla, not swallowed.</b> The event is consumed only
+     * after the co-op side has taken the press. If the coordinator (or the fast-forward record)
+     * throws, the press stays unconsumed and vanilla handles it: the host's pause key still pauses,
+     * and the pump's edge detection picks the clock change up as host intent, the same way it picks
+     * up vanilla's auto-pause; a hold-mode fast-forward press falls back to vanilla's toggle. The
+     * cost is the one-frame flicker described above, never a dead key on the host.
+     */
     @Override
     public void processCampaignInputPreCore(List<InputEventAPI> events) {
+        if (events == null) {
+            return;
+        }
         for (InputEventAPI event : events) {
-            if (event.isConsumed()) {
-                continue;
-            }
-            if (isPauseDownEdge(event)) {
-                pauseCoordinator.onHostPauseKey();
-                event.consume();
-            } else if (fastForwardKeys != null && isFastForwardDownEdge(event) && holdMode.getAsBoolean()) {
-                fastForwardKeys.recordPress(event.getEventValue());
-                event.consume();
-            }
+            CoopGuard.run(CoopHostPauseInputListener.class, "host pause/fast-forward key capture",
+                    () -> handle(event));
+        }
+    }
+
+    private void handle(InputEventAPI event) {
+        if (event == null || event.isConsumed()) {
+            return;
+        }
+        if (isPauseDownEdge(event)) {
+            pauseCoordinator.onHostPauseKey();
+            event.consume();
+        } else if (fastForwardKeys != null && isFastForwardDownEdge(event) && holdMode.getAsBoolean()) {
+            fastForwardKeys.recordPress(event.getEventValue());
+            event.consume();
         }
     }
 

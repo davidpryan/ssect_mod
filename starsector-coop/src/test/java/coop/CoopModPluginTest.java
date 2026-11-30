@@ -17,13 +17,16 @@ import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
 
 import java.lang.reflect.Proxy;
+import java.util.ArrayList;
 import java.util.HashMap;
+import java.util.List;
 import java.util.Map;
 import java.util.Random;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.Consumer;
 
+import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
@@ -47,6 +50,8 @@ class CoopModPluginTest {
         coop.storm.CoopStormBridge.clear();
         coop.storm.CoopStormBridge.configureGuest(false);
         Global.setSector(null);
+        CoopModPlugin.stepProbeForTest = null;
+        coop.util.CoopGuard.resetForTest();
         System.clearProperty(CoopNetStartupConfig.HOST_PORT_PROPERTY);
         System.clearProperty(CoopNetStartupConfig.CONNECT_HOST_PROPERTY);
         System.clearProperty(CoopNetStartupConfig.CONNECT_PORT_PROPERTY);
@@ -297,6 +302,121 @@ class CoopModPluginTest {
             // where the set is chosen.
             assertTrue(CoopOptionsStore.ONE_SHOT_KEYS.contains(key), key);
         }
+    }
+
+    // ---- Issue #110: one throwing step never stops a hook ---------------------------------------
+
+    /** Records every guarded step as it starts and fails the one named {@code failing}. */
+    private static List<String> probeFailing(String failing) {
+        List<String> entered = new ArrayList<>();
+        CoopModPlugin.stepProbeForTest = step -> {
+            entered.add(step);
+            if (step.equals(failing)) {
+                throw new IllegalStateException("test: " + step + " fails");
+            }
+        };
+        return entered;
+    }
+
+    @Test
+    void aThrowingStepInBeforeGameSaveNeverBlocksTheSaveAndTheLaterStepsStillRun() {
+        List<String> entered = probeFailing("save: test help popups");
+
+        assertDoesNotThrow(() -> new CoopModPlugin().beforeGameSave());
+
+        // The fence after the failed step still went up, and every intel page was still taken out.
+        assertTrue(CoopFullFidelitySystemDriver.isSaveInProgress());
+        assertTrue(entered.containsAll(List.of("save: session intel page out", "save: stats intel page out",
+                "save: options intel page out", "save: partner intel page out")));
+        assertEquals("save: stall notice", entered.get(entered.size() - 1));
+        assertEquals(1L, coop.util.CoopGuard.failureCount(CoopModPlugin.class, "save: test help popups"));
+    }
+
+    @Test
+    void aThrowingStepInAfterGameSaveStillRestoresThePagesAndSendsTheCheckpoint() {
+        CoopFullFidelitySystemDriver.beginSave();
+        List<String> entered = probeFailing("after save: sensor ghosts");
+
+        assertDoesNotThrow(() -> new CoopModPlugin().afterGameSave());
+
+        assertFalse(CoopFullFidelitySystemDriver.isSaveInProgress());
+        assertTrue(entered.containsAll(List.of("after save: session intel page", "after save: stats intel page",
+                "after save: options intel page", "after save: partner intel page")));
+        assertEquals(List.of("after save: save index row", "after save: checkpoint to the partner"),
+                entered.subList(entered.size() - 2, entered.size()));
+    }
+
+    @Test
+    void aThrowingSaveIndexRowCannotCostTheGuestItsCheckpoint() {
+        List<String> entered = probeFailing("after save: save index row");
+
+        assertDoesNotThrow(() -> new CoopModPlugin().afterGameSave());
+
+        assertEquals("after save: checkpoint to the partner", entered.get(entered.size() - 1));
+    }
+
+    @Test
+    void aThrowingStepInOnGameSaveFailedStillPutsEverythingBack() {
+        CoopFullFidelitySystemDriver.beginSave();
+        List<String> entered = probeFailing("after failed save: test help popups");
+
+        assertDoesNotThrow(() -> new CoopModPlugin().onGameSaveFailed());
+
+        assertFalse(CoopFullFidelitySystemDriver.isSaveInProgress());
+        assertTrue(entered.contains("after failed save: partner intel page"));
+        assertFalse(entered.contains("after save: checkpoint to the partner"), "no save, no checkpoint");
+    }
+
+    @Test
+    void aThrowingStepInOnGameLoadNeverEndsTheLoadAndTheLaterStepsStillRun() {
+        List<String> entered = probeFailing("load: orphan mirror sweep");
+
+        // No sector here, so the pump cannot install either: the load must still finish, with the
+        // could-not-start notice in place of a crash.
+        assertDoesNotThrow(() -> new CoopModPlugin().onGameLoad(false));
+
+        int failed = entered.indexOf("load: orphan mirror sweep");
+        assertTrue(failed >= 0);
+        List<String> after = entered.subList(failed + 1, entered.size());
+        assertTrue(after.containsAll(List.of("load: system drive frame hook", "load: co-op pump",
+                "load: could-not-start notice", "load: partner arrow", "load: session intel page",
+                "load: partner intel page", "load: sector fingerprint")), after.toString());
+        assertEquals("load: expected campaign notice", entered.get(entered.size() - 1));
+    }
+
+    @Test
+    void aThrowingStepInTheSessionPrologueStillPublishesTheStoryChainFlag() {
+        Map<String, Object> memory = new HashMap<>();
+        memory.put(CoopStoryChainGate.GUEST_MEMORY_FLAG, true);
+        Global.setSector(ApiProxies.sectorWithMemory(ApiProxies.memory(memory)));
+        System.setProperty(CoopNetStartupConfig.HOST_PORT_PROPERTY, "7777");
+        List<String> entered = probeFailing("load: slipstream control release");
+
+        assertDoesNotThrow(CoopModPlugin::beginGameSession);
+
+        // The first step failed, and the host still had the saved guest flag cleared.
+        assertFalse(memory.containsKey(CoopStoryChainGate.GUEST_MEMORY_FLAG));
+        assertTrue(entered.containsAll(List.of("load: wreck bridge clear", "load: partner recovery clear",
+                "load: storm role", "load: story chain flag", "load: light guest mode")));
+    }
+
+    @Test
+    void aFailedForksCheckIsHandedBackAndTheOtherAmbientStepsStillRun() {
+        Global.setSector(ApiProxies.sectorWithMemory(ApiProxies.memory(new HashMap<>())));
+        List<String> entered = probeFailing("load: native trail marking (coop-forks.jar check)");
+
+        Throwable forks = CoopModPlugin.prepareAmbientWorld(Global.getSector());
+
+        assertNotNull(forks, "the load hook needs it to show the could-not-start notice");
+        assertTrue(entered.containsAll(List.of("load: sensor ghost manager", "load: slipstream world")));
+    }
+
+    @Test
+    void theCouldNotStartMessageSaysTheSaveIsFine() {
+        assertTrue(CoopModPlugin.couldNotStartMessage(true).startsWith("Co-op could not start for this load: "));
+        assertTrue(CoopModPlugin.couldNotStartMessage(true).contains("coop-forks.jar"));
+        assertTrue(CoopModPlugin.couldNotStartMessage(false).endsWith("Your save is fine."));
+        assertTrue(CoopModPlugin.couldNotStartMessage(true).endsWith("Your save is fine."));
     }
 
     /** A do-nothing {@link SectorEntityToken}; the registry slot only ever needs identity. */

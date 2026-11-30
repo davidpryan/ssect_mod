@@ -92,6 +92,7 @@ import coop.net.CoopMessages;
 import coop.net.CoopNetService;
 import coop.session.CoopSessionState;
 import coop.util.CoopDebug;
+import coop.util.CoopGuard;
 import coop.util.CoopLog;
 import org.lwjgl.util.vector.Vector2f;
 
@@ -1672,6 +1673,13 @@ public final class CoopCampaignReplicator
 
     @Override
     public void onEconomyTick(int iterIndex) {
+        // Issue #110: an engine callback; a failure costs this tick's diff, never the game. The next
+        // tick diffs against the same baseline, so nothing is lost but a day's delay.
+        CoopGuard.run(CoopCampaignReplicator.class, "economy tick relation capture",
+                () -> onEconomyTickUnguarded());
+    }
+
+    private void onEconomyTickUnguarded() {
         if (!isHost() || replayGuard.isReplaying() || !isActive()) {
             return;
         }
@@ -2876,6 +2884,13 @@ public final class CoopCampaignReplicator
 
     @Override
     public void onPlayerMarketTransaction(PlayerMarketTransaction transaction) {
+        // Issue #110: an engine callback. The vanilla trade has already happened on this game; a
+        // failure here costs its report to the partner (and the stats line), never the game.
+        CoopGuard.run(CoopCampaignReplicator.class, "market transaction report",
+                () -> onPlayerMarketTransactionUnguarded(transaction));
+    }
+
+    private void onPlayerMarketTransactionUnguarded(PlayerMarketTransaction transaction) {
         if (replayGuard.isReplaying() || !isActive() || transaction == null
                 || transaction.getMarket() == null) {
             return;

@@ -78,6 +78,44 @@ class CoopHostPauseInputListenerTest {
         assertNull(keys.tick(CoopFastForwardKeys.Mode.TAP, false, false));
     }
 
+    // ---- Issue #110: a co-op failure never leaves the engine callback --------------------------
+
+    @Test
+    void aThrowingCoordinatorLeavesThatPressToVanillaAndTheNextPressStillWorks() {
+        ThrowingOnceCoordinator coordinator = new ThrowingOnceCoordinator();
+        coordinator.setObservedPaused(false);
+        CoopHostPauseInputListener listener = new CoopHostPauseInputListener(coordinator);
+        RecordingPauseEvent first = new RecordingPauseEvent(true, false);
+        RecordingPauseEvent second = new RecordingPauseEvent(true, false);
+        coop.util.CoopGuard.resetForTest();
+
+        // Pre-fix the IllegalStateException went straight out of processCampaignInputPreCore into the
+        // engine's input dispatch, which ends the game.
+        listener.processCampaignInputPreCore(List.of(first.proxy(), second.proxy()));
+
+        // The failed press is left unconsumed, so vanilla's own pause still reaches the host clock
+        // (the documented fallback); the next event in the same list is handled as normal.
+        assertFalse(first.consumed, "a press the co-op side could not take is left to vanilla");
+        assertTrue(second.consumed);
+        assertTrue(coordinator.hostPauseIntent());
+        assertEquals(1L, coop.util.CoopGuard.failureCount(CoopHostPauseInputListener.class));
+        coop.util.CoopGuard.resetForTest();
+    }
+
+    /** Throws on the first host pause key, then behaves. */
+    private static final class ThrowingOnceCoordinator extends CoopSharedPauseCoordinator {
+        private boolean thrown;
+
+        @Override
+        public synchronized void onHostPauseKey() {
+            if (!thrown) {
+                thrown = true;
+                throw new IllegalStateException("test: coordinator failure");
+            }
+            super.onHostPauseKey();
+        }
+    }
+
     private static final class RecordingPauseEvent {
         private final String control;
         private final boolean down;
