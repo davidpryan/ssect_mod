@@ -380,6 +380,8 @@ public final class CoopOptionsRegistry {
     public static final String PARTNER_INTEL = "coop.partner.intel";
     /** Archon track: feed lines when the partner arrives in, or leaves, your star system. */
     public static final String PARTNER_NOTICES = "coop.partner.notices";
+    /** #85: a partner's shared-wallet change at least this large also gets a feed line; 0 is off. */
+    public static final String WALLET_FEED_THRESHOLD = "coop.wallet.feedThreshold";
 
     // ---- -D only, forever --------------------------------------------------------------------
 
@@ -763,6 +765,12 @@ public final class CoopOptionsRegistry {
                 "immediately", ApplyBoundary.IMMEDIATE,
                 "true posts a message-feed line when your partner arrives in your star system or"
                         + " leaves it. Battle and gift lines are separate and always shown."));
+        options.add(intOption(WALLET_FEED_THRESHOLD, Tier.CLIENT, "10000", false, 0, 1_000_000_000,
+                "Archon track", "immediately", ApplyBoundary.IMMEDIATE,
+                "With the shared treasury on, a change your partner makes to the shared wallet of at"
+                        + " least this many credits also posts a message-feed line saying who, how much"
+                        + " and what for. 0 turns the lines off. Every change, large or small, is listed"
+                        + " on the Coop Partner intel entry either way."));
 
         // -- -D only, forever ------------------------------------------------------------------
         // One-shot consent gestures (the friction IS the feature) and debug escape hatches. They

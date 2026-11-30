@@ -16,6 +16,8 @@ import com.fs.starfarer.api.util.Misc;
 import coop.campaign.CoopExchangeText;
 import coop.campaign.CoopPartnerInventory;
 import coop.campaign.CoopPartnerInventoryLive;
+import coop.campaign.CoopSharedTreasury;
+import coop.campaign.CoopWalletLedger;
 import coop.util.CoopLog;
 
 import java.awt.Color;
@@ -25,8 +27,9 @@ import java.util.Set;
 
 /**
  * Archon track: the "Coop Partner" intel entry, under Intel, Coop. Selecting it shows where the
- * partner is on the map (with an arrow from your fleet), what they are doing, their fleet, and their
- * last few moves from {@link CoopPartnerLog}. Starred, so the partner's marker also shows on the
+ * partner is on the map (with an arrow from your fleet), what they are doing, their fleet, their
+ * last few moves from {@link CoopPartnerLog} and, with the shared treasury on, the shared wallet's
+ * last changes from {@link CoopWalletLedger} (#85). Starred, so the partner's marker also shows on the
  * sector map while the entry exists.
  *
  * <p>Same lifecycle as {@link CoopSessionIntel}: transient, removed in {@code beforeGameSave} and
@@ -289,9 +292,47 @@ public class CoopPartnerIntel extends BaseIntelPlugin {
                 pad = 1f;
             }
         }
+        renderWallet(info);
         renderInventory(info, status);
         info.addPara("Follow Partner and Teleport to Partner are on your ability bar. These notes are"
                 + " switched on and off on the Coop Options page.", gray, 12f);
+    }
+
+    /**
+     * #85: the shared wallet's last changes, both players', with what each was for. Shown while the
+     * shared treasury runs. Its own guard, so a failure here costs this section only.
+     */
+    private void renderWallet(TooltipMakerAPI info) {
+        if (!CoopSharedTreasury.isRunning()) {
+            return;
+        }
+        try {
+            info.addSectionHeading("Shared wallet", Alignment.MID, 12f);
+            List<String> lines = walletLines(CoopWalletLedger.live().entries());
+            if (lines.isEmpty()) {
+                info.addPara("No changes yet this session.", Misc.getGrayColor(), 5f);
+                return;
+            }
+            float pad = 5f;
+            for (String line : lines) {
+                info.addPara(line, pad);
+                pad = 1f;
+            }
+        } catch (RuntimeException | LinkageError ex) {
+            logRenderFailureOnce(ex);
+        }
+    }
+
+    /** The section's lines, newest first: {@code "12 Mar: Alice  -40,000  Bought Onslaught at Jangala"}. */
+    static List<String> walletLines(List<CoopWalletLedger.Entry> entries) {
+        List<String> lines = new ArrayList<>();
+        if (entries == null) {
+            return lines;
+        }
+        for (CoopWalletLedger.Entry entry : entries) {
+            lines.add((entry.date().isEmpty() ? "" : entry.date() + ": ") + entry.line());
+        }
+        return lines;
     }
 
     /** How many cargo stacks and ships the page draws; Partner Exchange shows all of them. */

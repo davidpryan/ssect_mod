@@ -38,6 +38,10 @@ import java.util.Set;
  * so a discarded treasury delta is never "refunded"; it is queued here and re-sent under the same
  * ledger id, which the receiver's dedup makes safe if it had in fact been applied.
  *
+ * <p>#85: with a {@link Journal} attached (the treasury only), each change also carries what it was
+ * for, as an optional last field of the reason ({@link CoopWalletReason}), and goes as one grant per
+ * labelled share. An older receiver ignores the field; the money is the same either way.
+ *
  * <h2>First session: merge</h2>
  *
  * <p>The first time the treasury runs in a campaign, each side treats its whole balance as one
@@ -150,6 +154,21 @@ public final class CoopSharedTreasury {
         }
     }
 
+    /**
+     * #85: what each wallet change was for, and the list both players see. Only the treasury has
+     * one; shared experience and story points run without, and send exactly what they always sent.
+     */
+    public interface Journal {
+        /** Splits one local change into labelled parts that add up to it exactly. */
+        List<CoopWalletReason.Part> attribute(long signed);
+
+        /** One labelled share of a change this side made, when it is noticed. */
+        void recordLocal(long signed, CoopWalletReason.Cause cause);
+
+        /** A change the partner made, once per ledger id, when it arrives. */
+        void recordPartner(long signed, CoopWalletReason.Cause cause);
+    }
+
     /** Set by the replicator while the policy is on; read by the options page. */
     private static volatile boolean running;
 
@@ -194,6 +213,23 @@ public final class CoopSharedTreasury {
     private final List<String> retry = new ArrayList<>();
     /** Ledger ids already applied from the partner. */
     private final Set<String> applied = new LinkedHashSet<>();
+    /** #85: null for the counters that carry no causes. */
+    private Journal journal;
+    /** #85: {@link #pending}, labelled; empty without a journal. Oldest first. */
+    private final List<PendingPart> pendingParts = new ArrayList<>();
+    /** #85: the cause each outstanding id went out with, so a re-send carries it again. */
+    private final LinkedHashMap<String, CoopWalletReason.Cause> outstandingCause = new LinkedHashMap<>();
+
+    /** One labelled share of the unsent change; the amount shrinks as chunks go out. */
+    private static final class PendingPart {
+        long amount;
+        final CoopWalletReason.Cause cause;
+
+        PendingPart(long amount, CoopWalletReason.Cause cause) {
+            this.amount = amount;
+            this.cause = cause;
+        }
+    }
 
     public CoopSharedTreasury(Engine engine, Link link) {
         this(engine, link, REASON_PREFIX, FirstSession.SUM, "shared treasury");
@@ -213,6 +249,11 @@ public final class CoopSharedTreasury {
         this.prefix = prefix;
         this.firstSession = firstSession;
         this.label = label == null ? prefix : label;
+    }
+
+    /** #85: attach the cause journal (the treasury only). Null detaches it. */
+    public void setJournal(Journal journal) {
+        this.journal = journal;
     }
 
     /** Whether a grant reason belongs to this counter. */
@@ -273,8 +314,57 @@ public final class CoopSharedTreasury {
         if (diff != 0L) {
             pending += diff;
             lastObserved = now;
+            labelPending(diff);
         }
         flush(now);
+    }
+
+    /** #85: label a change this side just made, and put it on this side's list. */
+    private void labelPending(long diff) {
+        if (journal == null) {
+            return;
+        }
+        List<CoopWalletReason.Part> parts;
+        try {
+            parts = journal.attribute(diff);
+        } catch (RuntimeException | LinkageError ex) {
+            CoopLog.warn(CoopSharedTreasury.class, "Coop " + label + ": could not label a change", ex);
+            parts = null;
+        }
+        long labelled = 0L;
+        if (parts != null) {
+            for (CoopWalletReason.Part part : parts) {
+                if (part != null && part.amount() != 0L) {
+                    addPart(part.amount(), part.cause());
+                    labelled += part.amount();
+                }
+            }
+        }
+        if (labelled != diff) {
+            addPart(diff - labelled, CoopWalletReason.UNKNOWN); // never lose money to a label
+        }
+        if (pending == 0L) {
+            pendingParts.clear(); // nets out with what was unsent: nothing goes to the partner
+        }
+    }
+
+    private void addPart(long amount, CoopWalletReason.Cause cause) {
+        CoopWalletReason.Cause why = cause == null ? CoopWalletReason.UNKNOWN : cause;
+        if (journal != null) {
+            try {
+                journal.recordLocal(amount, why);
+            } catch (RuntimeException | LinkageError ex) {
+                CoopLog.warn(CoopSharedTreasury.class, "Coop " + label + ": could not list a change", ex);
+            }
+        }
+        if (!pendingParts.isEmpty()) {
+            PendingPart last = pendingParts.get(pendingParts.size() - 1);
+            if (last.cause.equals(why) && Long.signum(last.amount) == Long.signum(amount)) {
+                last.amount += amount;
+                return;
+            }
+        }
+        pendingParts.add(new PendingPart(amount, why));
     }
 
     private void flush(long balance) {
@@ -328,8 +418,20 @@ public final class CoopSharedTreasury {
                 }
             }
         }
-        while (pending != 0L) {
-            long chunk = Math.max(-MAX_CHUNK, Math.min(MAX_CHUNK, pending));
+        while (pending != 0L || !pendingParts.isEmpty()) {
+            if (pending == 0L) {
+                pendingParts.clear(); // labelled shares that net to nothing: nothing to send
+                break;
+            }
+            // #85: one grant per labelled share, so each carries its own cause. What no share
+            // covers (no journal, or an adjustment) goes as before, without one.
+            PendingPart part = pendingParts.isEmpty() ? null : pendingParts.get(0);
+            if (part != null && part.amount == 0L) {
+                pendingParts.remove(0);
+                continue;
+            }
+            long want = part == null ? pending : part.amount;
+            long chunk = Math.max(-MAX_CHUNK, Math.min(MAX_CHUNK, want));
             String id;
             try {
                 id = coop.util.CoopText.requireText(link.mintLedgerId(), "ledgerId");
@@ -338,14 +440,35 @@ public final class CoopSharedTreasury {
                 return;
             }
             pending -= chunk;
+            CoopWalletReason.Cause cause = null;
+            if (part != null) {
+                part.amount -= chunk;
+                cause = part.cause;
+                if (part.amount == 0L) {
+                    pendingParts.remove(0);
+                }
+            }
             outstanding.put(id, chunk);
             evictOldest(outstanding);
+            if (cause != null && cause.code() != CoopWalletReason.Code.UNKNOWN) {
+                outstandingCause.put(id, cause);
+                evictOldestCause();
+            }
             sendChunk(id, chunk, balance);
         }
     }
 
+    private void evictOldestCause() {
+        while (outstandingCause.size() > LEDGER_CAPACITY) {
+            Iterator<String> oldest = outstandingCause.keySet().iterator();
+            oldest.next();
+            oldest.remove();
+        }
+    }
+
     private void sendChunk(String id, long signed, long balance) {
-        String reason = prefix + (signed > 0 ? "in" : "out") + ":" + balance;
+        String reason = CoopWalletReason.withCause(prefix + (signed > 0 ? "in" : "out") + ":" + balance,
+                outstandingCause.get(id));
         try {
             link.sendGrant(id, (int) Math.abs(signed), reason);
             noteLocalSend();
@@ -396,6 +519,7 @@ public final class CoopSharedTreasury {
             // the sync that confirms the merge, so this one is settled without a write.
             applied.add(id);
             evictOldest(applied);
+            recordPartner(signed, body); // still a change to the shared wallet: list it
             return false;
         }
         long before = engine.credits();
@@ -416,7 +540,20 @@ public final class CoopSharedTreasury {
             appliedBeforeBaseline += moved;
         }
         noteDrift(id, body);
+        recordPartner(signed, body);
         return true;
+    }
+
+    /** #85: the partner's change, with the cause it carried, on this side's list. */
+    private void recordPartner(long signed, String body) {
+        if (journal == null) {
+            return;
+        }
+        try {
+            journal.recordPartner(signed, CoopWalletReason.decodeBody(body));
+        } catch (RuntimeException | LinkageError ex) {
+            CoopLog.warn(CoopSharedTreasury.class, "Coop " + label + ": could not list the partner's change", ex);
+        }
     }
 
     /**
@@ -424,7 +561,27 @@ public final class CoopSharedTreasury {
      * debt, which vanilla clamped away locally, still belongs to the shared pot.
      */
     public void addAdjustment(long signed) {
+        addAdjustment(signed, null);
+    }
+
+    /** {@link #addAdjustment(long)}, labelled for the list (#85); null is unlabelled. */
+    public void addAdjustment(long signed, CoopWalletReason.Cause cause) {
+        if (signed == 0L) {
+            return;
+        }
+        boolean wasZero = pending == 0L;
         pending += signed;
+        if (journal != null && cause != null) {
+            if (wasZero) {
+                pendingParts.clear();
+            }
+            addPart(signed, cause);
+        } else if (!pendingParts.isEmpty()) {
+            pendingParts.add(new PendingPart(signed, CoopWalletReason.UNKNOWN));
+        }
+        if (pending == 0L) {
+            pendingParts.clear();
+        }
     }
 
     /**
@@ -699,20 +856,17 @@ public final class CoopSharedTreasury {
 
     /** Logs when the sender's resulting balance and ours disagree with nothing of ours in flight. */
     private void noteDrift(String id, String body) {
-        int colon = body.indexOf(':');
-        if (colon < 0 || pending != 0L || !retry.isEmpty()) {
-            return;
+        // #85: the balance is the field after the direction; a cause token may follow it.
+        Long balance = CoopWalletReason.balanceOf(body);
+        if (balance == null || pending != 0L || !retry.isEmpty()) {
+            return; // an older sender without the balance suffix, or ours still in flight
         }
-        try {
-            long theirs = Long.parseLong(body.substring(colon + 1).trim());
-            long ours = engine.credits();
-            if (ours != NO_WALLET && Math.abs(ours - theirs) > 1L) {
-                CoopLog.info(CoopSharedTreasury.class, "Coop " + label + " drift after ledger=" + id
-                        + ": partner reported " + theirs + ", local " + ours
-                        + " (expected while changes are in flight; persistent drift is a bug)");
-            }
-        } catch (NumberFormatException ignored) {
-            // an older sender without the balance suffix
+        long theirs = balance;
+        long ours = engine.credits();
+        if (ours != NO_WALLET && Math.abs(ours - theirs) > 1L) {
+            CoopLog.info(CoopSharedTreasury.class, "Coop " + label + " drift after ledger=" + id
+                    + ": partner reported " + theirs + ", local " + ours
+                    + " (expected while changes are in flight; persistent drift is a bug)");
         }
     }
 
@@ -740,6 +894,7 @@ public final class CoopSharedTreasury {
     public void reset() {
         lastObserved = Long.MIN_VALUE;
         pending = 0L;
+        pendingParts.clear();
         appliedBeforeBaseline = 0L;
         seedToSend = false;
         mergeToSend = false;

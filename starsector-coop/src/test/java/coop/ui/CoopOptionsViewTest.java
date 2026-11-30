@@ -372,7 +372,8 @@ class CoopOptionsViewTest {
                 // Archon track: per-player preferences like the HUD rows.
                 CoopOptionsRegistry.FOLLOW_DISTANCE, CoopOptionsRegistry.PARTNER_HUD_LINE,
                 CoopOptionsRegistry.PARTNER_ARROW, CoopOptionsRegistry.PARTNER_INTEL,
-                CoopOptionsRegistry.PARTNER_NOTICES, CoopOptionsRegistry.LISTEN_KEY), keys);
+                CoopOptionsRegistry.PARTNER_NOTICES, CoopOptionsRegistry.LISTEN_KEY,
+                CoopOptionsRegistry.WALLET_FEED_THRESHOLD), keys);
         for (CoopOptionsRegistry.Option option
                 : CoopOptionsRegistry.byTier(CoopOptionsRegistry.Tier.LAUNCH)) {
             assertFalse(keys.contains(option.key()),

@@ -111,6 +111,20 @@ wallets that start equal and apply the same changes stay equal.
   `coop.sharedTreasury.settledMonth` stops a reload repeating it.
 - **Fleet wipe.** The respawn's 20% loss happens on the wiped player's machine only and mirrors like
   any change, so the shared pot loses it once.
+- **What each change was for (#85).** A change can carry one more field, its cause:
+  `treasury:out:<balance>:buy/Onslaught at Jangala`. The field is `<code>[*][/<detail>]`, `*`
+  meaning the receiver earned it (the host banking the guest's bounty or mission payout), and the
+  whole reason stays inside the codec's 64 characters (the detail is cut, never the balance). An
+  older receiver applies it as before and only skips its drift log line; an older sender's change
+  lists as "Wallet change". The label comes from hints left by the code that moved the money
+  (`CoopWalletCauses`: market transactions, the host's payout for the guest's bounty kill or
+  battle, battles, the month end) or, failing that, from what the player is doing (docked at a
+  market, in a conversation). At the month end the settled report's costs outside the colonies are
+  sent as one `salary` change and the rest as `colony`, so a change may go as two grants that add
+  up to it. `CoopWalletLedger` keeps the last 20 changes of both players for the "Shared wallet"
+  section of the Coop Partner intel entry, summing each month end's colony income and salaries into
+  one line each. A partner's change of at least `coop.wallet.feedThreshold` credits (client setting,
+  default 10,000, 0 off) also gets a feed line. The list lives for one game load.
 - **Known edge.** Two spends in the same instant can dip below zero for a moment.
 
 ## Shared experience design
@@ -904,6 +918,10 @@ both games must use the same current build. Use disposable save copies for recov
 | 2 | Treasury: host and guest each buy and sell, then compare wallets | identical after each trade; one `running` log line per side |
 | 3 | Treasury first merge, then save, quit and reload both | sum after the first session; no second merge after reload |
 | 3a | Treasury: the guest reloads a save from before its first merge, then connects | host log `refused a second first-session merge`; within 15 s the guest's wallet equals the host's, not the host's plus the guest's old balance |
+| 3c | Shared wallet causes (#85): the host buys a ship at a market | within a few seconds the guest's Coop Partner entry, "Shared wallet" section, shows `<host>  -<price>  Bought <hull> at <market>` (or `Trade at <market>`), and the host's shows the same line; with the price at or over the guest's `coop.wallet.feedThreshold`, the guest's feed has `Shared wallet: <host> -<price> credits (...)` |
+| 3d | Shared wallet causes: the guest kills a host bounty target | both lists show one `<guest>  +<reward>  Bounty on <target>` line, under the guest's name on both; no feed line on the guest |
+| 3e | Shared wallet causes: let a month end with a colony and officers | each list has one `Colony income` line and one `Salaries and upkeep` line for that date (named `Both` when both players' shares were summed), and the wallets still match |
+| 3f | Shared wallet causes: one player on this build, the other on a build from before #85 | trades still mirror exactly; the newer side lists the older side's changes as `Wallet change` |
 | 3b | Shared XP: one player reloads a save one battle behind, then connects | within 15 s `caught up by` in that player's log; both XP totals equal; at max level the total still only rises |
 | 4 | Joint battle with `coop_ally` on | partner ships carry `coop.partnerShip`; the banner shows once |
 | 5 | Flagship held in reserve by the allied admiral; the partner flies a ship that is not their largest | log line `Coop deployed the partner's flagship` names the partner's own flagship and it enters from the player edge; a mothballed flagship logs `left the partner's flagship ... in reserve` |
