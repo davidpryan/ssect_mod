@@ -109,6 +109,47 @@ class CoopPartnerLogTest {
     }
 
     @Test
+    void theSameLineTwiceInARowIsOneEntryWithACount() {
+        CoopPartnerLog log = new CoopPartnerLog();
+        log.add("c.1", "Jumped to Corvus");
+        log.add("c.2", "Visited Jangala");
+        log.add("c.3", "Visited Jangala");
+        log.add("c.4", "Visited Jangala");
+        List<CoopPartnerLog.Entry> entries = log.entries();
+        assertEquals(2, entries.size());
+        assertEquals("Visited Jangala (x3)", entries.get(0).line());
+        assertEquals("c.4", entries.get(0).date(), "the merged entry carries the newest date");
+        assertEquals(3, entries.get(0).count());
+        assertEquals("Jumped to Corvus", entries.get(1).line());
+    }
+
+    @Test
+    void aDifferentLineInBetweenStartsANewEntry() {
+        CoopPartnerLog log = new CoopPartnerLog();
+        log.add("c.1", "Visited Jangala");
+        log.add("c.2", "Visited Ancyra");
+        log.add("c.3", "Visited Jangala");
+        List<CoopPartnerLog.Entry> entries = log.entries();
+        assertEquals(3, entries.size(), "the order of events is never rewritten");
+        assertEquals("Visited Jangala", entries.get(0).line());
+        assertEquals("Visited Ancyra", entries.get(1).line());
+        assertEquals("Visited Jangala", entries.get(2).line());
+    }
+
+    @Test
+    void mergedRepeatsDoNotPushOlderEntriesOut() {
+        CoopPartnerLog log = new CoopPartnerLog();
+        log.add("c.0", "Won the battle with Pirate Raiders");
+        for (int i = 0; i < CoopPartnerLog.CAPACITY * 2; i++) {
+            log.add("c." + (i + 1), "Visited Jangala");
+        }
+        List<CoopPartnerLog.Entry> entries = log.entries();
+        assertEquals(2, entries.size());
+        assertEquals("Visited Jangala (x" + (CoopPartnerLog.CAPACITY * 2) + ")", entries.get(0).line());
+        assertEquals("Won the battle with Pirate Raiders", entries.get(1).line());
+    }
+
+    @Test
     void theLogKeepsTheNewestEntriesFirst() {
         CoopPartnerLog log = new CoopPartnerLog();
         for (int i = 0; i < CoopPartnerLog.CAPACITY + 5; i++) {
