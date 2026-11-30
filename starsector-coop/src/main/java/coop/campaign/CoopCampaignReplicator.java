@@ -226,6 +226,11 @@ public final class CoopCampaignReplicator
      * pass and are player constructions worth replicating (see {@link #isReplicableConstruction}).
      */
     private final List<SectorEntityToken> constructionScratch = new ArrayList<>();
+    /**
+     * #16: the last {@link CoopPodState} encoding seen or applied per cargo pod (consume key), so the
+     * salvage scan reports a pod whose contents or stabilization changed on this game.
+     */
+    private final Map<String, String> podStates = new HashMap<>();
 
     // Orbit-angle sync: host re-broadcasts orbiting-body angles ~1Hz so the guest can snap out the
     // small clock-drift offset that makes shared systems' planets/jumps appear at different angles.
@@ -896,6 +901,7 @@ public final class CoopCampaignReplicator
         salvageScanScratch.clear();
         salvageConsumedScratch.clear();
         constructionScratch.clear();
+        podStates.clear();
         watchedLocationId = null;
         lastSalvageScanMillis = 0L;
         // Grant ids are minted per session and saved nowhere, so a new session cannot collide with
@@ -6120,8 +6126,11 @@ public final class CoopCampaignReplicator
             }
         }
         // Drop the entity from the local salvage baseline so applying this remote consume isn't
-        // re-detected by our own watcher next tick as a fresh local salvage.
-        trackedSalvageables.remove(delta.entityId());
+        // re-detected by our own watcher next tick as a fresh local salvage. A pod's state change
+        // leaves the pod where it is, so it keeps its place in the baseline.
+        if (delta.kind() != CoopWorldDelta.Kind.POD_STATE) {
+            trackedSalvageables.remove(delta.entityId());
+        }
         // Host integrates the guest report into authoritative state and rebroadcasts so both clients
         // converge; idempotency on the ledger means the echo is a no-op on the originator.
         if (isHost() && isActive() && storyRebroadcast) {
@@ -6201,6 +6210,10 @@ public final class CoopCampaignReplicator
             }
             case STATION_DESTROYED -> {
                 applyStationKillToEngine(delta);
+                return;
+            }
+            case POD_STATE -> {
+                applyPodStateToEngine(delta);
                 return;
             }
             case FLEET_TALK -> {
@@ -6967,7 +6980,8 @@ public final class CoopCampaignReplicator
         stateTracker.reset();
         storageUnlockSync.reset();
         commissionSync.reset();
-        storyOutcomes.reset();
+        // #62: rearm, not reset: the partner's parked story values outlive a resume.
+        storyOutcomes.rearm();
         nexActions.rearm();
         supportFleets.rearm();
         colonyGrowth.rearm();
@@ -7048,6 +7062,11 @@ public final class CoopCampaignReplicator
      * and the host's answers go past the ledger, live changes through it.
      */
     private void tickStoryOutcomes() {
+        // #20: a reconnect grace keeps the replicator active; a poll now would report a change into
+        // a dead link and mark it sent. Not polling leaves it for the first poll after the resume.
+        if (!service.isConnected()) {
+            return;
+        }
         try {
             for (CoopStoryOutcomeSync.Send send : storyOutcomes.poll(now(), isHost())) {
                 CoopStoryOutcomes.Change change = send.change();
@@ -7254,6 +7273,7 @@ public final class CoopCampaignReplicator
                 String key = consumeKeyIfTracked(entity);
                 if (key != null) {
                     current.add(key);
+                    observePodState(entity, key);
                     // Same diff, other direction: an id that is present now and was not last pass is
                     // a new entity. Only player constructions are worth a SPAWN.
                     if (!trackedSalvageables.contains(key) && isReplicableConstruction(entity)) {
@@ -7300,6 +7320,7 @@ public final class CoopCampaignReplicator
             for (int i = 0; i < salvageConsumedScratch.size(); i++) {
                 String id = salvageConsumedScratch.get(i);
                 trackedSalvageables.remove(id);
+                podStates.remove(id);
                 reportLocalSalvageConsume(id);
             }
             salvageConsumedScratch.clear();
@@ -7898,6 +7919,108 @@ public final class CoopCampaignReplicator
     }
 
     /**
+     * #16: report a cargo pod whose contents or stabilization changed on this game since this
+     * watcher last saw it (or last applied the partner's state to it). A pod seen for the first time
+     * is only recorded. While this player's dialog is open with the pod nothing is read, so a visit
+     * reports once, after the loot screen is closed.
+     */
+    private void observePodState(SectorEntityToken entity, String key) {
+        if (!(entity instanceof CustomCampaignEntityAPI)
+                || !Entities.CARGO_PODS.equals(entity.getCustomEntityType()) || inDialogWith(entity)) {
+            return;
+        }
+        String encoded = podStateOf(entity).encode();
+        String previous = podStates.put(key, encoded);
+        if (previous != null && !previous.equals(encoded)
+                && emitWorldDelta(CoopWorldDelta.Kind.POD_STATE, key, encoded)) {
+            CoopLog.info(CoopCampaignReplicator.class, "Coop reported POD_STATE entity=" + key
+                    + " stacks=" + CoopPodState.decode(encoded).contents().size());
+        }
+    }
+
+    private CoopPodState podStateOf(SectorEntityToken pods) {
+        boolean stabilized = false;
+        int extraDays = 0;
+        MemoryAPI memory = pods.getMemoryWithoutUpdate();
+        if (memory != null) {
+            stabilized = memory.getBoolean(POD_STABILIZED);
+        }
+        if (pods.getCustomPlugin() instanceof CargoPodsEntityPlugin plugin) {
+            extraDays = Math.round(plugin.getExtraDays());
+        }
+        return new CoopPodState(contentsOf(pods), stabilized, extraDays);
+    }
+
+    /** Vanilla's pod-memory flag for a stabilized orbit ({@code CargoPods.stabilizeOrbit}). */
+    static final String POD_STABILIZED = "$stabilized";
+
+    /**
+     * #16: make this game's copy of a pod hold what the partner's holds. The target has to be a cargo
+     * pod that keys to the same id here (the {@link #findConsumeTarget} check), so a runtime engine
+     * id naming something else on this game is never touched. Non-ship stacks are replaced; the
+     * mothballed ships are rebuilt only when their variants differ, because a pod ship travels as a
+     * variant id and a rebuild would make a damaged ship pristine.
+     */
+    private void applyPodStateToEngine(CoopWorldDelta delta) {
+        SectorAPI sector = Global.getSector();
+        if (sector == null) {
+            return;
+        }
+        SectorEntityToken pods = findEntityForDelta(sector, delta.entityId());
+        if (!(pods instanceof CustomCampaignEntityAPI custom)
+                || !Entities.CARGO_PODS.equals(pods.getCustomEntityType())
+                || !delta.entityId().equals(consumeKeyIfTracked(pods))) {
+            CoopLog.info(CoopCampaignReplicator.class, "Coop POD_STATE ignored: no cargo pods "
+                    + delta.entityId() + " on this engine");
+            return;
+        }
+        if (inDialogWith(pods)) {
+            // The open loot screen owns the cargo object; this player's own close reports next.
+            CoopLog.info(CoopCampaignReplicator.class, "Coop POD_STATE deferred to this player's"
+                    + " open dialog with " + delta.entityId());
+            return;
+        }
+        CoopPodState wanted = CoopPodState.decode(delta.newStateJson());
+        CargoAPI cargo = custom.getCargo();
+        if (cargo != null) {
+            for (CargoStackAPI stack : cargo.getStacksCopy()) {
+                cargo.removeStack(stack);
+            }
+            Map<String, Integer> ships = wanted.ships();
+            boolean rebuildShips = !ships.equals(new CoopPodState(contentsOf(pods), false, 0).ships());
+            if (rebuildShips && cargo.getMothballedShips() != null) {
+                cargo.getMothballedShips().clear();
+            }
+            for (Map.Entry<String, Integer> entry : wanted.contents().entrySet()) {
+                if (ships.containsKey(entry.getKey()) && !rebuildShips) {
+                    continue;
+                }
+                addSpawnContent(cargo, entry.getKey(), entry.getValue());
+            }
+        }
+        MemoryAPI memory = pods.getMemoryWithoutUpdate();
+        boolean stabilizedHere = memory != null && memory.getBoolean(POD_STABILIZED);
+        if (memory != null && wanted.stabilized() != stabilizedHere) {
+            if (wanted.stabilized()) {
+                memory.set(POD_STABILIZED, true);
+            } else {
+                memory.unset(POD_STABILIZED);
+            }
+            if (pods.getCustomPlugin() instanceof CargoPodsEntityPlugin plugin) {
+                // What vanilla's stabilize() and destabilize() do to the decay clock.
+                plugin.setElapsed(0f);
+                plugin.setExtraDays(wanted.extraDays());
+            }
+        }
+        // What this game reads back now, not the payload: the two can differ in a stack this
+        // engine could not rebuild, and recording the payload would make the next scan report
+        // that difference as a fresh local change.
+        podStates.put(delta.entityId(), podStateOf(pods).encode());
+        CoopLog.info(CoopCampaignReplicator.class, "Coop applied POD_STATE entity=" + delta.entityId()
+                + " stacks=" + wanted.contents().size() + " stabilized=" + wanted.stabilized());
+    }
+
+    /**
      * #15: the consume keys of the cargo pods this mod replicated into hyperspace.
      *
      * <p>Only coop-tagged pods, keyed by their coop id. Two things rule out the system walk here:
@@ -7915,6 +8038,7 @@ public final class CoopCampaignReplicator
             String key = hyperspaceConsumeKey(entity);
             if (key != null) {
                 out.add(key);
+                observePodState(entity, key);
             }
         }
     }
@@ -10264,8 +10388,8 @@ public final class CoopCampaignReplicator
 
         @Override
         public long credits() {
-            // Read directly rather than through LiveEngine.credits(), whose -1 for "no fleet" would
-            // be indistinguishable from a real debt of one credit.
+            // Read directly rather than through LiveEngine.credits(): this keeps the float's floor and
+            // this class's own NO_WALLET sentinel.
             try {
                 SectorAPI sector = Global.getSector();
                 com.fs.starfarer.api.campaign.CampaignFleetAPI fleet =

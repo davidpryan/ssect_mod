@@ -5,6 +5,7 @@ import org.junit.jupiter.api.Test;
 import java.util.List;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /** Which partner moves {@link CoopPartnerLog} records, and which of them reach the feed. */
@@ -137,6 +138,32 @@ class CoopPartnerLogTest {
         assertEquals("Visited Jangala", visit.get(0).line());
         assertTrue(CoopPartnerLog.diff(here, doing(here, CoopPartnerStatus.Activity.IN_DIALOG, "Jangala"),
                 CoopPartnerStatus.Activity.IN_DIALOG, "corvus", true).isEmpty());
+    }
+
+    @Test
+    void aRepeatedFeedLineIsHeldBackForTheWindow() {
+        CoopPartnerLog log = new CoopPartnerLog();
+        String arrived = "Coop: Alice arrived in Corvus.";
+        String left = "Coop: Alice left Corvus.";
+        assertTrue(log.allowFeed(arrived, 1_000L));
+        assertTrue(log.allowFeed(left, 2_000L), "a different line is not held back");
+        assertFalse(log.allowFeed(arrived, 3_000L), "bouncing back in repeats nothing");
+        assertFalse(log.allowFeed(left, 4_000L));
+        assertFalse(log.allowFeed(arrived, 1_000L + CoopPartnerLog.FEED_REPEAT_MILLIS - 1));
+        assertTrue(log.allowFeed(arrived, 1_000L + CoopPartnerLog.FEED_REPEAT_MILLIS), "the window ends");
+        assertTrue(log.allowFeed("Coop: Alice arrived in Askonia.", 5_000L), "another system is news");
+    }
+
+    @Test
+    void theFeedGateIgnoresEmptyLinesAndEmptiesWithTheLog() {
+        CoopPartnerLog log = new CoopPartnerLog();
+        assertFalse(log.allowFeed("", 0L));
+        assertFalse(log.allowFeed(null, 0L));
+        assertTrue(log.allowFeed("Coop: Alice left Corvus.", 10L));
+        log.clear();
+        assertTrue(log.allowFeed("Coop: Alice left Corvus.", 20L), "a new session starts with no history");
+        // A clock that went backwards (a new process, a reset) never holds a line back for long.
+        assertTrue(log.allowFeed("Coop: Alice left Corvus.", 5L));
     }
 
     @Test
