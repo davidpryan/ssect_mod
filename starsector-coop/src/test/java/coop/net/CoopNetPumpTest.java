@@ -9513,6 +9513,41 @@ class CoopNetPumpTest {
     }
 
     /**
+     * The other half of the same edge: what the reconnect write gate was still holding in the queue
+     * when the window closed never reached a socket at all. It used to stay queued past the end of
+     * the session, missing from the loss line, and was then written onto the next socket ahead of its
+     * lobby round, where the receiver acknowledged and dropped it as pre-session traffic.
+     */
+    @Test
+    void aSessionEndAlsoWritesOffWhatTheGraceGateHeldInTheQueue() {
+        RecordingNetService service = new RecordingNetService(CoopConnectionRole.HOST);
+        AtomicLong now = new AtomicLong(1000L);
+        CoopNetPump pump = livePump(service, activeHostSession(), now::get);
+        pump.advance(0f);
+        service.connected = false;
+        pump.advance(0f);
+        assertTrue(pump.reconnectCoordinatorForTest().hostWaiting());
+
+        // Queued on the real peer while the gate held session traffic for the resume.
+        java.util.LinkedList<CoopMessages.Message> queue = ((CoopNetService) service).peerForTest(0).outbound();
+        queue.add(CoopMessages.marketTxn("session-a", 901L, 1000L, "market-a", "open_market", "buy",
+                "fuel", 10, 5f, "host-player"));
+        queue.add(CoopMessages.marketTxn("session-a", 902L, 1000L, "market-a", "open_market", "buy",
+                "fuel", 10, 5f, "host-player"));
+        queue.add(new CoopMessages.Message(CoopMessages.Type.WORLD_DELTA, "session-a", 903L, 1000L, "{}"));
+        queue.add(CoopMessages.lobbyReject(904L, 1000L, "held for the next socket's own round"));
+
+        pump.reconnectCoordinatorForTest().end("the grace ran out");
+        pump.advance(0f);
+
+        assertEquals(List.of(CoopMessages.Type.LOBBY_REJECT),
+                ((CoopNetService) service).peerForTest(0).outbound().stream().map(CoopMessages.Message::type).toList(),
+                "nothing of the ended session may be written onto the next socket");
+        assertTrue(intelEventContaining("(MARKET_TXN×2, WORLD_DELTA×1)"),
+                "the unsent actions are counted with the rest: " + intelEvents());
+    }
+
+    /**
      * The seqs are one session's envelope counter, so a fresh session must not inherit them - the
      * next session's first MARKET_TXN would read as a duplicate of the last one's. A resume is not a
      * fresh session and must keep them, which is the whole reason the replay is safe.

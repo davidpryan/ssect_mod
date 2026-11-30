@@ -4772,10 +4772,14 @@ public class CoopNetPump implements EveryFrameScript {
         // payout is refunded, a shared-wallet change is kept for the next session, a whole-balance
         // sync is dropped. The settlement decides, logs each kind and writes one feed line.
         campaignReplicator.beginGrantSettlement();
-        java.util.Map<CoopMessages.Type, Integer> lost;
+        java.util.Map<CoopMessages.Type, Integer> lost = new java.util.LinkedHashMap<>();
         try {
-            service.discardOutboundCreditsGrants();
-            lost = service.drainUnackedReliable("session-end");
+            // Not grants only: whatever the reconnect write gate was still holding when the window
+            // closed belongs to this session too. Left queued it was written onto the next socket,
+            // dropped there as pre-session traffic, and missing from the loss line below.
+            lost.putAll(service.discardOutboundSessionTraffic("session-end"));
+            service.drainUnackedReliable("session-end")
+                    .forEach((type, count) -> lost.merge(type, count, Integer::sum));
         } finally {
             campaignReplicator.finishGrantSettlement(sessionState.remoteName());
         }
@@ -4783,7 +4787,7 @@ public class CoopNetPump implements EveryFrameScript {
         if (lostActions > 0) {
             String types = CoopNetService.describeTypeCounts(lost);
             CoopLog.warn(CoopNetPump.class, "Coop lost " + lostActions + " reliable message(s) that"
-                    + " reached the socket but were never acknowledged before the session ended ("
+                    + " were never delivered or never acknowledged before the session ended ("
                     + types + "); the two campaigns have diverged by exactly those actions");
             postFeed(FEED_RELIABLE_LOST, clockMillis.getAsLong(), "Co-op: " + lostActions
                     + " action(s) never reached " + remoteDisplayName() + " before the session"

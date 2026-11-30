@@ -1837,6 +1837,12 @@ true; F51-1 is the check that settles it.
 | F51-7 | A hostile host fleet engages the guest (ENGAGE_GUEST handoff) next to a friendly patrol | the patrol joins on the guest's side as in F51-1; a nearby fleet hostile to the player is never opened (no `may join` line for it); with Nexerelin, no `put mirror ... back out` line for the joined patrol |
 | F51-8 | Host saves during F51-3's hold, quits and reloads that save | the patrol moves again after at most one in-game day (`$coopHeldForPartnerBattle` expires) |
 
+Session end clears what the reconnect window held in the outbound queue (fork #61). Compiled and
+unit-tested against the RC9 game jars; **not run in a game**.
+
+| # | Check | Pass looks like |
+| --- | --- | --- |
+| SQ1 | Host: cut the guest's link, and while the host's reconnect dialog is up buy something in an open market; let the window expire | the host's loss line reads `... action(s) never reached <guest> before the session ended (MARKET_TXN×1...)`; when the guest joins again, its log shows no `ignoring pre-session campaign message type=MARKET_TXN` |
 Host resume from a dead or replaced socket (fork #32). Compiled and unit-tested against the RC9
 Colony growth on both games (fork issue #14, `coop.colony.CoopColonyGrowth`, `COLONY_MGMT` field
 `growth`; always in a session). Compiled and unit-tested against the RC9 game jars; all CG checks are
