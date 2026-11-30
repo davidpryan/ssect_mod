@@ -1862,6 +1862,13 @@ Which save to load on a Mac (fork issue #36, `coop-mac.sh saves`). All SV checks
 | --- | --- | --- |
 | SV1 | On a Mac with two co-op campaigns played, run `./archon-coop/mac/coop-mac.sh saves` | the first entry is the newest save of the campaign played last; its character, level and game date match the top matching row in Load Game |
 | SV2 | Host and guest each run it, then load what it names | the session starts with no "saves are from different points" message |
+
+Guest agent salaries with Nexerelin (fork issue #55). All NS checks are **not run**.
+
+| # | Check | Pass looks like |
+| --- | --- | --- |
+| NS1 | Nexerelin on; the guest hires one agent; let a month end | the guest's month-end report lists the agent's salary under Agents; with the shared wallet on, the wallet drops by the host's and the guest's agent salaries once each |
+| NS2 | Load a guest save made before this fix and connect | guest log `Coop guest registered 1 Nexerelin listener(s) again (agent salaries)` once; NS1 passes in that campaign |
 Guest mirror freeze after a held dialog rebuild (fork #50). Compiled and unit-tested against the RC9
 game jars; **not run in a game**.
 
