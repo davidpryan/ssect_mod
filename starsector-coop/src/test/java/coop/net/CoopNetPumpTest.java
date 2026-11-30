@@ -7353,6 +7353,9 @@ class CoopNetPumpTest {
         now.addAndGet(1_000L);
         service.inbound.add(CoopMessages.sessionResumeRequest("session-a", 30L, now.get(),
                 "guest-player"));
+        // Framed off the replacement socket, so the transport stamps it with that socket's
+        // generation (fork #32: the host only accepts a request from the live connection).
+        service.inboundGenerations.add(service.generation);
         pump.advance(0f);
 
         assertEquals(1, countOfType(service, CoopMessages.Type.SESSION_RESUME_ACCEPT),
