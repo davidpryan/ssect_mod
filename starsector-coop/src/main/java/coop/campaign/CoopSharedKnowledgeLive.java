@@ -375,13 +375,16 @@ public final class CoopSharedKnowledgeLive implements CoopSharedKnowledge.Engine
                     continue;
                 }
                 FullName name = person.getName();
-                out.put(person.getId(), new CoopSharedKnowledge.Contact(person.getId(), market.getId(),
+                String wireId = CoopContactPeople.wireId(person);
+                out.put(wireId, new CoopSharedKnowledge.Contact(wireId, market.getId(),
                         name == null ? "" : name.getFirst(), name == null ? "" : name.getLast(),
                         name == null || name.getGender() == null ? "" : name.getGender().name(),
                         person.getPortraitSprite(),
                         person.getFaction() == null ? "" : person.getFaction().getId(),
                         person.getRankId(), person.getPostId(),
-                        person.getImportance() == null ? "" : person.getImportance().name()));
+                        person.getImportance() == null ? "" : person.getImportance().name(),
+                        CoopSharedKnowledge.Contact.joinTags(CoopContactPeople.contactTags(person)),
+                        person.getRelToPlayer() == null ? Float.NaN : person.getRelToPlayer().getRel()));
             }
         } catch (RuntimeException | LinkageError ex) {
             CoopLog.warn(CoopSharedKnowledgeLive.class, "Coop could not read the contacts", ex);
@@ -413,15 +416,18 @@ public final class CoopSharedKnowledgeLive implements CoopSharedKnowledge.Engine
                 market.addPerson(person);
                 sector.getImportantPeople().addPerson(person);
             }
+            CoopContactPeople.rememberPartnerId(person, contact.personId());
             ContactIntel existing = ContactIntel.getContactIntel(person);
             if (existing != null) {
                 if (existing.getState() != ContactIntel.ContactState.POTENTIAL
                         || existing.isEnding() || existing.isEnded()) {
                     return false;
                 }
+                takeTypeAndRel(person, contact.tagList(), contact.rel());
                 developWithinLimit(existing, person);
                 return true;
             }
+            takeTypeAndRel(person, contact.tagList(), contact.rel());
             boolean overLimit = ContactIntel.getCurrentContacts() >= ContactIntel.getMaxContacts();
             ContactIntel intel = new ContactIntel(person, market);
             sector.getIntelManager().addIntel(intel, false);
@@ -432,6 +438,33 @@ public final class CoopSharedKnowledgeLive implements CoopSharedKnowledge.Engine
         } catch (RuntimeException | LinkageError ex) {
             CoopLog.warn(CoopSharedKnowledgeLive.class, "Coop could not add contact " + contact.personId(), ex);
             return false;
+        }
+    }
+
+    @Override
+    public void updateContact(String personId, List<String> addTags, float rel) {
+        try {
+            PersonAPI person = CoopContactPeople.find(sector(), personId);
+            if (person == null) {
+                return;
+            }
+            takeTypeAndRel(person, addTags, rel);
+            CoopLog.info(CoopSharedKnowledgeLive.class, "Coop updated contact " + personId + " tags+" + addTags
+                    + (Float.isNaN(rel) ? "" : " rel=" + rel));
+        } catch (RuntimeException | LinkageError ex) {
+            CoopLog.warn(CoopSharedKnowledgeLive.class, "Coop could not update contact " + personId, ex);
+        }
+    }
+
+    /** The partner's contact types (added, never removed) and, unless NaN, its relationship (#7). */
+    private static void takeTypeAndRel(PersonAPI person, List<String> tags, float rel) {
+        for (String tag : tags) {
+            if (!person.hasTag(tag)) {
+                person.addTag(tag);
+            }
+        }
+        if (!Float.isNaN(rel) && person.getRelToPlayer() != null) {
+            person.getRelToPlayer().setRel(rel);
         }
     }
 
