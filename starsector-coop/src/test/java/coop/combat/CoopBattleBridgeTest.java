@@ -1388,4 +1388,36 @@ class CoopBattleBridgeTest {
         fixture.bridge.handle(CoopMessages.battleEnd("session-a", 3L, 0L, "battle-2", "guest-player", "WIN"));
         assertEquals(List.of(), concluded.get(2));
     }
+
+    @Test
+    void thePartnersLastBattleOutcomeIsKeptForThePartnerLog() {
+        Fixture fixture = Fixture.guest();
+        assertEquals("", fixture.bridge.lastRemoteBattleOutcome());
+        fixture.bridge.handle(CoopMessages.battleBegin("session-a", 1L, 0L, "battle-1",
+                "host-player", "Corvus", "a pirate armada", "fleet-a", CoopMessages.BattleKind.PLAYER));
+        assertEquals("", fixture.bridge.lastRemoteBattleOutcome(), "nothing while it runs");
+        fixture.bridge.handle(CoopMessages.battleEnd("session-a", 2L, 0L, "battle-1", "host-player", "WIN"));
+        assertEquals("won the battle", fixture.bridge.lastRemoteBattleOutcome());
+
+        // The next battle starts with no outcome, and a loss is worded as the banner says it.
+        fixture.bridge.handle(CoopMessages.battleBegin("session-a", 3L, 0L, "battle-2",
+                "host-player", "Corvus", "a pirate armada", "fleet-b", CoopMessages.BattleKind.PLAYER));
+        assertEquals("", fixture.bridge.lastRemoteBattleOutcome());
+        fixture.bridge.handle(CoopMessages.battleEnd("session-a", 4L, 0L, "battle-2", "host-player", "LOSS"));
+        assertEquals("lost the battle", fixture.bridge.lastRemoteBattleOutcome());
+    }
+
+    @Test
+    void aBattleTheSilenceRuleEndedHasNoOutcome() {
+        Fixture fixture = Fixture.guest();
+        fixture.bridge.handle(CoopMessages.battleBegin("session-a", 1L, 0L, "battle-1",
+                "host-player", "Corvus", "a pirate armada", "fleet-a", CoopMessages.BattleKind.PLAYER));
+        fixture.bridge.handle(CoopMessages.battleEnd("session-a", 2L, 0L, "battle-1", "host-player", "WIN"));
+        fixture.bridge.handle(CoopMessages.battleBegin("session-a", 3L, 0L, "battle-2",
+                "host-player", "Corvus", "a pirate armada", "fleet-b", CoopMessages.BattleKind.PLAYER));
+        fixture.service.connected = false;
+        fixture.bridge.tickCampaign(null, true, CoopBattleBridge.REMOTE_BATTLE_SILENCE_TIMEOUT_MILLIS);
+        assertFalse(fixture.bridge.isRemoteBattleActive());
+        assertEquals("", fixture.bridge.lastRemoteBattleOutcome(), "an old win must not be read as this one's");
+    }
 }

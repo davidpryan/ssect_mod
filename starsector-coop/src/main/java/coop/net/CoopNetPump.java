@@ -5343,6 +5343,9 @@ public class CoopNetPump implements EveryFrameScript {
             sharedKnowledge.rearm();
             // ...and their whole cargo picture.
             partnerInventory.rearm();
+            // ...and their real loadouts and flagship: a partner that restarted its game holds none,
+            // and would fly stock variants beside this fleet until the minute's resend (fork #4).
+            refitBroadcast.reset();
             if (previous == CoopReconnectCoordinator.State.HOST_WAIT) {
                 forceFullRebroadcast();
             } else {
@@ -11631,6 +11634,8 @@ public class CoopNetPump implements EveryFrameScript {
      */
     private void tickRefitBroadcast() {
         long now = clockMillis.getAsLong();
+        // A new session's partner holds none of this side's loadouts (fork #4).
+        refitBroadcast.noteSession(sessionState.sessionId());
         if (!refitBroadcast.dueForCheck(now)) {
             return;
         }
