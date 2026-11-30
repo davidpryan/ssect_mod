@@ -20,7 +20,7 @@ class CoopUpdateCheckTest {
             {
               "tag_name": "v0.3.0",
               "name": "0.3.0",
-              "html_url": "https://github.com/AyoKeito/starsector-coop/releases/tag/v0.3.0",
+              "html_url": "https://github.com/whryan/ssect_mod/releases/tag/v0.3.0",
               "draft": false,
               "prerelease": false
             }
@@ -84,7 +84,7 @@ class CoopUpdateCheckTest {
 
         assertEquals(CoopUpdateCheck.Kind.UPDATE_AVAILABLE, outcome.kind());
         assertEquals("0.3.0", outcome.version());
-        assertEquals("https://github.com/AyoKeito/starsector-coop/releases/tag/v0.3.0",
+        assertEquals("https://github.com/whryan/ssect_mod/releases/tag/v0.3.0",
                 outcome.url());
 
         CoopInstallCheck.Row row = CoopUpdateCheck.row(outcome);
@@ -163,6 +163,28 @@ class CoopUpdateCheckTest {
         assertEquals(CoopUpdateCheck.Kind.UNAVAILABLE, outcome.kind());
         assertEquals("example.invalid", outcome.reason());
         assertEquals(CoopInstallCheck.Status.INFO, CoopUpdateCheck.row(outcome).status());
+    }
+
+    /**
+     * Fork issue #3: the check reads this build's own repository. An upstream starsector-coop
+     * release is not an update to the Archon build: installing it removes the Archon features.
+     */
+    @Test
+    void theCheckAsksTheArchonRepositoryNotTheUpstreamOne() {
+        assertEquals("https://api.github.com/repos/whryan/ssect_mod/releases/latest",
+                CoopUpdateCheck.RELEASES_URL);
+        assertEquals("https://github.com/whryan/ssect_mod/releases", CoopUpdateCheck.RELEASES_PAGE);
+        assertFalse(CoopUpdateCheck.RELEASES_URL.toLowerCase(java.util.Locale.ROOT).contains("ayokeito"));
+    }
+
+    /** With no link in the answer, the row names the release page, never the JSON API address. */
+    @Test
+    void anUpdateWithoutALinkNamesTheReleasePageNotTheApi() {
+        CoopInstallCheck.Row row = CoopUpdateCheck.row(
+                new CoopUpdateCheck.Outcome(CoopUpdateCheck.Kind.UPDATE_AVAILABLE, "0.3.0", "", ""));
+
+        assertTrue(row.detail().contains(CoopUpdateCheck.RELEASES_PAGE), row.detail());
+        assertFalse(row.detail().contains("api.github.com"), row.detail());
     }
 
     @Test
