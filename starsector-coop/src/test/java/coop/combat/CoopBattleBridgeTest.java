@@ -222,7 +222,7 @@ class CoopBattleBridgeTest {
         fixture.bridge.handle(CoopMessages.battleEnd("session-a", 3L, 0L, "battle-g", "guest-player",
                 "DISENGAGED"));
 
-        assertEquals("Coop: Guest disengaged (last report: 1 of 2 ships standing).",
+        assertEquals("Coop: Guest disengaged (last report: 1 of 2 ships standing, 1 lost).",
                 pendingBannersOf(fixture.bridge).get(1));
     }
 
@@ -348,6 +348,42 @@ class CoopBattleBridgeTest {
         CoopBattleStatus status = decodeLastStatus(fixture.service.sent);
         assertEquals(List.of("Enemy Pirate Lasher destroyed"), status.killFeed());
         assertEquals(2L, status.statusSeq());
+    }
+
+    @Test
+    void hullPiecesAndStationModulesAreNotCountedAsShips() {
+        // Issue #6: one destroyed ship can break into several pieces; a station is one ship.
+        Fixture fixture = Fixture.host();
+        List<Object> ships = List.of(
+                ship("s1", "onslaught", "ISS Hammer", 0, 0.8f, 0.2f, true, false, false),
+                ship("p1", "lasher", "Pirate Lasher", 1, 0f, 0f, false, true, false, true, false, false),
+                ship("p2", "lasher", "Pirate Lasher", 1, 0f, 0f, false, true, false, true, false, false),
+                ship("st", "station", "Pirate Station", 1, 1f, 0f, true, false, false),
+                ship("m1", "module", "Station Module", 1, 1f, 0f, true, false, false, false, true, false));
+
+        fixture.bridge.onCombatFrame(fixture.engine(ships), 1000L);
+
+        CoopBattleStatus status = decodeLastStatus(fixture.service.sent);
+        assertEquals(1, status.ownShips().size());
+        assertEquals(List.of("Pirate Station"), status.enemyShips().stream().map(CoopBattleStatus.ShipRecord::name).toList());
+    }
+
+    @Test
+    void aShipThatRetreatsStaysCountedAndIsNotCalledDestroyed() {
+        Fixture fixture = Fixture.host();
+        Object hammer = ship("s1", "onslaught", "ISS Hammer", 0, 0.8f, 0.2f, true, false, false);
+        Object kite = ship("s2", "kite", "ISS Kite", 0, 0.5f, 0f, true, false, false, false, false, true);
+        Object wolf = ship("s3", "wolf", "ISS Wolf", 0, 0.1f, 0f, true, false, false);
+        Object enemy = ship("e1", "lasher", "Pirate Lasher", 1, 1f, 0f, true, false, false);
+        fixture.bridge.onCombatFrame(fixture.engine(List.of(hammer, kite, wolf, enemy)), 1000L);
+
+        fixture.bridge.onCombatFrame(fixture.engine(List.of(hammer, enemy)),
+                1000L + CoopBattleBridge.STATUS_INTERVAL_MILLIS);
+
+        CoopBattleStatus status = decodeLastStatus(fixture.service.sent);
+        assertEquals(List.of("ISS Kite retreated", "ISS Wolf destroyed"), status.killFeed());
+        assertEquals(3, status.ownShips().size(), "ships that left the map still count");
+        assertEquals("1 of 3 ships standing, 1 lost, 1 retreated", CoopBattleBridge.survivorSummary(status));
     }
 
     @Test
@@ -1287,6 +1323,12 @@ class CoopBattleBridgeTest {
 
     private static Object ship(String id, String hullId, String name, int owner, float hull, float flux,
                                boolean alive, boolean hulk, boolean fighter) {
+        return ship(id, hullId, name, owner, hull, flux, alive, hulk, fighter, false, false, false);
+    }
+
+    private static Object ship(String id, String hullId, String name, int owner, float hull, float flux,
+                               boolean alive, boolean hulk, boolean fighter, boolean piece, boolean module,
+                               boolean retreating) {
         ShipHullSpecAPI hullSpec = (ShipHullSpecAPI) Proxy.newProxyInstance(
                 ShipHullSpecAPI.class.getClassLoader(),
                 new Class<?>[]{ShipHullSpecAPI.class},
@@ -1311,6 +1353,9 @@ class CoopBattleBridgeTest {
                     case "isHulk" -> hulk;
                     case "isFighter" -> fighter;
                     case "isDrone", "isShuttlePod" -> false;
+                    case "isPiece" -> piece;
+                    case "isStationModule" -> module;
+                    case "isRetreating" -> retreating;
                     case "hashCode" -> System.identityHashCode(proxy);
                     case "equals" -> proxy == args[0];
                     case "toString" -> "shipProxy:" + id;
@@ -1454,5 +1499,37 @@ class CoopBattleBridgeTest {
         // A different battle's end never borrows them.
         fixture.bridge.handle(CoopMessages.battleEnd("session-a", 3L, 0L, "battle-2", "guest-player", "WIN"));
         assertEquals(List.of(), concluded.get(2));
+    }
+
+    @Test
+    void thePartnersLastBattleOutcomeIsKeptForThePartnerLog() {
+        Fixture fixture = Fixture.guest();
+        assertEquals("", fixture.bridge.lastRemoteBattleOutcome());
+        fixture.bridge.handle(CoopMessages.battleBegin("session-a", 1L, 0L, "battle-1",
+                "host-player", "Corvus", "a pirate armada", "fleet-a", CoopMessages.BattleKind.PLAYER));
+        assertEquals("", fixture.bridge.lastRemoteBattleOutcome(), "nothing while it runs");
+        fixture.bridge.handle(CoopMessages.battleEnd("session-a", 2L, 0L, "battle-1", "host-player", "WIN"));
+        assertEquals("won the battle", fixture.bridge.lastRemoteBattleOutcome());
+
+        // The next battle starts with no outcome, and a loss is worded as the banner says it.
+        fixture.bridge.handle(CoopMessages.battleBegin("session-a", 3L, 0L, "battle-2",
+                "host-player", "Corvus", "a pirate armada", "fleet-b", CoopMessages.BattleKind.PLAYER));
+        assertEquals("", fixture.bridge.lastRemoteBattleOutcome());
+        fixture.bridge.handle(CoopMessages.battleEnd("session-a", 4L, 0L, "battle-2", "host-player", "LOSS"));
+        assertEquals("lost the battle", fixture.bridge.lastRemoteBattleOutcome());
+    }
+
+    @Test
+    void aBattleTheSilenceRuleEndedHasNoOutcome() {
+        Fixture fixture = Fixture.guest();
+        fixture.bridge.handle(CoopMessages.battleBegin("session-a", 1L, 0L, "battle-1",
+                "host-player", "Corvus", "a pirate armada", "fleet-a", CoopMessages.BattleKind.PLAYER));
+        fixture.bridge.handle(CoopMessages.battleEnd("session-a", 2L, 0L, "battle-1", "host-player", "WIN"));
+        fixture.bridge.handle(CoopMessages.battleBegin("session-a", 3L, 0L, "battle-2",
+                "host-player", "Corvus", "a pirate armada", "fleet-b", CoopMessages.BattleKind.PLAYER));
+        fixture.service.connected = false;
+        fixture.bridge.tickCampaign(null, true, CoopBattleBridge.REMOTE_BATTLE_SILENCE_TIMEOUT_MILLIS);
+        assertFalse(fixture.bridge.isRemoteBattleActive());
+        assertEquals("", fixture.bridge.lastRemoteBattleOutcome(), "an old win must not be read as this one's");
     }
 }
