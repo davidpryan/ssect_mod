@@ -492,6 +492,11 @@ public abstract class CoopDesyncDialog implements InteractionDialogPlugin, CoopD
                     + " two were built differently, so the same place is not in the same location on"
                     + " the two maps and nothing can be kept in step.");
             String hostSeed = reason.hostSeed();
+            String adopted = reason.adoptedSeed();
+            if (!adopted.isEmpty()) {
+                body.add(coop.seed.CoopSeedHandover.advice(role == CoopConnectionRole.HOST, adopted));
+                return body;
+            }
             if (role == CoopConnectionRole.HOST) {
                 body.add("Send " + partner() + " a fresh invite from the co-op launcher so they can"
                         + " start a New Game with your seed."

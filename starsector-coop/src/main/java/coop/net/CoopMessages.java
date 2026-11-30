@@ -962,8 +962,24 @@ public final class CoopMessages {
                                           String seedString, String sectorFingerprint, String campaignId,
                                           boolean campaignIdMinted, coop.save.CoopSavePairing.Stamp pairing,
                                           String nexSetup) {
+        return seedLockRequest(sessionId, seq, sentAtMillis, seedLong, seedString, sectorFingerprint,
+                campaignId, campaignIdMinted, pairing, nexSetup, null);
+    }
+
+    /**
+     * {@code hostNewGameSeed} is the {@code coop.newGameSeed} the host was started with (issue #138,
+     * {@code coop.seed.CoopSeedHandover}); null or empty leaves the field off, which a reader takes as
+     * "no seed to hand over".
+     */
+    public static Message seedLockRequest(String sessionId, long seq, long sentAtMillis, long seedLong,
+                                          String seedString, String sectorFingerprint, String campaignId,
+                                          boolean campaignIdMinted, coop.save.CoopSavePairing.Stamp pairing,
+                                          String nexSetup, String hostNewGameSeed) {
         String nexField = nexSetup == null || nexSetup.isEmpty() ? ""
                 : ",\"" + NEX_SETUP_FIELD + "\":\"" + escapeJson(nexSetup) + "\"";
+        String handoverSeed = hostNewGameSeed == null ? "" : hostNewGameSeed.trim();
+        String seedField = handoverSeed.isEmpty() ? ""
+                : ",\"" + coop.seed.CoopSeedHandover.REQUEST_FIELD + "\":\"" + escapeJson(handoverSeed) + "\"";
         return new Message(Type.SEED_LOCK_REQUEST, requireText(sessionId, "sessionId"), seq, sentAtMillis,
                 "{\"seedLong\":" + seedLong + ","
                         + "\"seedString\":\"" + escapeJson(requireText(seedString, "seedString")) + "\","
@@ -971,7 +987,16 @@ public final class CoopMessages {
                         + escapeJson(requireText(sectorFingerprint, "sectorFingerprint")) + "\","
                         + "\"campaignId\":\"" + escapeJson(requireText(campaignId, "campaignId")) + "\","
                         + "\"campaignIdMinted\":\"" + campaignIdMinted + "\""
-                        + pairingFields(pairing) + nexField + "}");
+                        + pairingFields(pairing) + nexField + seedField + "}");
+    }
+
+    /** The seed the host was started with, from a {@code SEED_LOCK_REQUEST}, or {@code ""}. Never throws. */
+    public static String hostNewGameSeed(Message message) {
+        try {
+            return payload(message).optionalString(coop.seed.CoopSeedHandover.REQUEST_FIELD, "").trim();
+        } catch (RuntimeException ex) {
+            return "";
+        }
     }
 
     /** The optional {@code SEED_LOCK_REQUEST} field holding the host's Nexerelin new-game record. */

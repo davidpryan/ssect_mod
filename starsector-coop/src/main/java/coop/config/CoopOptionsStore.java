@@ -360,6 +360,27 @@ public final class CoopOptionsStore {
         return rewriteCommon(removal);
     }
 
+    /**
+     * Issue #138: writes the host's sector seed into the user file as {@code coop.newGameSeed}, so
+     * this install's next New Game builds the host's sector ({@code coop.seed.CoopSeedHandover}).
+     *
+     * <p>The one {@code -D}-only key this store writes rather than strikes. It is a new-game gesture
+     * like the rest of them, but here the gesture is the guest joining a host whose sector it does not
+     * have; the value is the host's, not something a player typed. The caller validates the seed.
+     * Same refusal as {@link #writeOverrides} for an unreadable file.
+     *
+     * @return true when the file was written
+     */
+    public boolean writeAdoptedNewGameSeed(String seed) {
+        String value = seed == null ? "" : seed.trim();
+        if (value.isEmpty()) {
+            return false;
+        }
+        Map<String, String> single = new LinkedHashMap<>();
+        single.put(CoopOptionsRegistry.NEW_GAME_SEED, value);
+        return rewriteCommon(single);
+    }
+
     private static Set<String> dOnlyKeys() {
         Set<String> keys = new java.util.LinkedHashSet<>();
         for (CoopOptionsRegistry.Option option : CoopOptionsRegistry.options()) {

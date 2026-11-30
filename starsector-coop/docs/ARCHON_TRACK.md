@@ -897,6 +897,24 @@ both games must use the same current build. Use disposable save copies for recov
 | AS6 | Copies of an old pair with known guest-only supplies and a refitted stored ship; recover while disconnected before the patched connection, as described above | recovered cargo/ship stays in the guest fleet; host baseline does not sum duplicate stock; redeposit arrives once with the refit intact; untouched backup retains the original locker |
 | AS7 | On a fresh current host before docking, inspect the Corvus station's entity market and economy lookup | entity has `corvus_abandoned_station_market`, economy lookup is null; record both build identities and evidence; this confirms the code-inspection diagnosis in game |
 
+Prebuilt Mac release and the seed handover (#148, #138). Not run: compiled and unit-tested against
+shims of the public API, the installer run on Linux against a fake game with node in place of
+osascript. Use a Mac without git or Java, or a copy of the game, as `archon-coop/mac/release/README.md`
+describes.
+
+| # | Check | Pass looks like |
+| --- | --- | --- |
+| IN1 | `coop-mac.sh release` after `install` on william's Mac | `starsector-coop-mac-<build>-<time>.zip` on the Desktop; its `Checked:` line names the game's jar folder; `unzip -l` lists no `starfarer`, no other game jar and no `saves/` |
+| IN2 | Download the zip in Safari, double-click it, double-click **Install Starsector Coop.command**; follow the README's Gatekeeper steps | Terminal opens with the installer's lines; the dialogs appear (this is the first run of `osascript -` with arguments and of the JXA file calls in `coop-install.js`) |
+| IN3 | Same, the game being 0.98.5a-RC9, then again on a copy started once as another version (or with its log line edited) | `Game version: 0.98.5a-RC9`; the other copy stops with `this is Starsector ...` and nothing in it changed |
+| IN4 | LazyLib and LunaLib not installed beforehand | both downloaded from GitHub, `installed <version>` for each; the launcher shows the four mods ticked plus every mod ticked before; the game reaches the main menu with no `kotlin/jvm/internal/Intrinsics` |
+| IN5 | Host picks **Host**, starts Starsector, New Game | last option `Continue (host coop game on port 7777)`; log `Coop overriding new-game seed` with the seed the installer showed, and the `Misc.random` rebind line |
+| IN6 | Guest picks **Join**, types the host's address, leaves the seed empty, New Game, connects | refused with the seed dialog reading `This game has taken the host's seed (MN-...)`; the host's dialog says the guest's game took its seed; the guest's `saves/common/coop_options.json.data` holds the host's `coop.newGameSeed`; log `Coop took the host's sector seed` |
+| IN7 | Guest quits, starts Starsector again, New Game, connects; the host did not restart | the lobby opens, Ready / Start session, `GUEST · session active`, the same sector on both maps |
+| IN8 | Copy `mods`, `mods/enabled_mods.json`, the launch file and `saves/common` before installing; then uninstall | all four match the copies again; no save changed; `coop-install-backup` is gone |
+| IN9 | Run the installer a second time and switch Host to Join | the same log grows; uninstall still returns to the state before the first run |
+
+
 | # | Check | Pass looks like |
 | --- | --- | --- |
 | 1 | Full `gradlew clean test build` on a machine with the game | green, including the two new test classes |

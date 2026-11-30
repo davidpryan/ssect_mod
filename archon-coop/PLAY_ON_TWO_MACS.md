@@ -6,6 +6,11 @@ and a partner on Windows are in `MAC_QUICKSTART.md`. To test the connection betw
 check, follow `TEST_GUIDE_TWO_MACS.md`. To play while both games record logs and screenshots for
 debugging afterwards, follow `PLAY_AND_RECORD_TWO_MACS.md`.
 
+A player who does not want Terminal at all uses the prebuilt release zip instead: it installs with a
+double-click and the guest's game takes the host's seed by itself. Its guide is
+`archon-coop/mac/release/README.md` (the copy inside the zip is the same file); the zip is made with
+`coop-mac.sh release`, see `MAC_QUICKSTART.md` section 7.
+
 ## What both players need
 
 - Starsector **0.98.5a-RC9** in `/Applications`. Start it once and quit, so its `mods` folder exists.

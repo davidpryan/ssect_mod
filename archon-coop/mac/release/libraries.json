@@ -1,0 +1,17 @@
+{
+  "about": "The libraries the installer fetches. versionFile is each library's own Version Checker master file, published by its author; its directDownloadURL is the download. Both must be on GitHub (coop-install.js officialUrl).",
+  "libraries": [
+    {
+      "id": "lw_lazylib",
+      "name": "LazyLib",
+      "versionFile": "https://raw.githubusercontent.com/LazyWizard/lazylib/master/mod/lazylib.version",
+      "page": "https://fractalsoftworks.com/forum/index.php?topic=5444"
+    },
+    {
+      "id": "lunalib",
+      "name": "LunaLib",
+      "versionFile": "https://raw.githubusercontent.com/Lukas22041/LunaLib/main/LunaLib.version",
+      "page": "https://fractalsoftworks.com/forum/index.php?topic=25658"
+    }
+  ]
+}

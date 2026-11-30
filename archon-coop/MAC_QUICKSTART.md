@@ -173,6 +173,25 @@ The partner unzips it and double-clicks `coop-win.bat`, which installs the same 
 list and joins this Mac. Make a new pack after every `install`. The whole walk-through, with
 Tailscale, is `WINDOWS_QUICKSTART.md`.
 
+## 7. A release zip for players without Terminal
+
+After `install` on this Mac, make the zip that players install with a double-click:
+
+```sh
+./archon-coop/mac/coop-mac.sh release
+```
+
+It puts `starsector-coop-mac-<build>-<time>.zip` on the Desktop. Inside: the co-op mod and
+Cooperative Combat as installed in this copy, **Install Starsector Coop.command**,
+**Uninstall Starsector Coop.command**, `README.md`, `PLAYING.md` and `FIRST-SESSION.md` (from
+`archon-coop/mac/release/`). LazyLib and LunaLib are not in it; the installer downloads them from
+their GitHub pages. No game file goes in: the build stops if any file has the name or the contents
+of a file in the game's jar folder. Attach the zip to a GitHub release.
+
+The installer writes the role into `saves/common/coop_options.json.data`, not onto the launch line,
+so `coop-mac.sh check` shows `Plays as: single player` for such a copy; the game itself reads the
+file. A role or seed set with `coop-mac.sh role` or `seed` on the launch line still wins over it.
+
 ## When something goes wrong
 
 | What you see | What to do |

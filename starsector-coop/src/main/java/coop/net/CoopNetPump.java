@@ -875,6 +875,17 @@ public class CoopNetPump implements EveryFrameScript {
     private final Supplier<CoopSeedSync.SeedData> hostSeedSupplier;
     private final Supplier<String> sectorFingerprintSupplier;
     private final Supplier<String> sectorSeedStringSupplier;
+    /**
+     * Issue #138: the {@code coop.newGameSeed} this host was started with, put on its
+     * {@code SEED_LOCK_REQUEST} so a guest whose sector differs can take it. Swapped by tests.
+     */
+    Supplier<String> hostNewGameSeedSupplier = CoopNetStartupConfig::newGameSeedFromSystemProperties;
+    /**
+     * Issue #138: where a guest writes the host's seed for its next New Game. Swapped by tests;
+     * production writes {@code saves/common/coop_options.json.data}.
+     */
+    java.util.function.Predicate<String> adoptedSeedWriter =
+            seed -> coop.config.CoopOptionsStore.system().writeAdoptedNewGameSeed(seed);
     private final Supplier<String> storedCampaignIdSupplier;
     private final Consumer<String> campaignIdStore;
     private final BooleanSupplier adoptCampaignIdSupplier;
@@ -6453,7 +6464,8 @@ public class CoopNetPump implements EveryFrameScript {
                     campaignId.id(),
                     campaignId.minted(),
                     currentSavePairingStamp(),
-                    currentNexSetupRecord());
+                    currentNexSetupRecord(),
+                    hostSeedToHandOver());
             service.send(request);
             seedLockRequestSent = true;
             log("outbound", request);
@@ -6633,6 +6645,11 @@ public class CoopNetPump implements EveryFrameScript {
 
         String seedMismatch = CoopSeedSync.seedStringMismatch(seedString, guestSeedString);
         if (!seedMismatch.isEmpty()) {
+            String adopted = adoptHostSeed(seedString, CoopMessages.hostNewGameSeed(message), guestSeedString,
+                    hostCampaignIdMinted);
+            if (!adopted.isEmpty()) {
+                seedMismatch = seedMismatch + "\n" + coop.seed.CoopSeedHandover.reasonLine(adopted);
+            }
             // The correlation id first, and it is the session id here: the handshake has already
             // validated by the time a seed lock runs, so both machines hold the same minted id.
             String correlationId = desyncCorrelationId();
@@ -6927,6 +6944,45 @@ public class CoopNetPump implements EveryFrameScript {
         } catch (RuntimeException | LinkageError ex) {
             CoopLog.warn(CoopNetPump.class, "Coop could not compare the two saves", ex);
         }
+    }
+
+    /** The host's configured new-game seed for the request, or {@code ""}. Never throws. */
+    private String hostSeedToHandOver() {
+        try {
+            String seed = hostNewGameSeedSupplier.get();
+            return seed == null ? "" : seed.trim();
+        } catch (RuntimeException | LinkageError ex) {
+            CoopLog.warn(CoopNetPump.class, "Coop could not read the new-game seed to hand to the guest", ex);
+            return "";
+        }
+    }
+
+    /**
+     * Issue #138, guest side of a seed mismatch: writes the host's seed for this install's next New
+     * Game when {@link coop.seed.CoopSeedHandover#seedToAdopt} says it is the host's sector's seed.
+     * Returns the seed written, or {@code ""} when none was (nothing to adopt, or the file could not
+     * be written). Never throws: the refusal goes out either way.
+     */
+    private String adoptHostSeed(String hostSectorSeed, String hostConfiguredSeed, String guestSectorSeed,
+                                 boolean hostCampaignNew) {
+        String seed = coop.seed.CoopSeedHandover.seedToAdopt(hostSectorSeed, hostConfiguredSeed, guestSectorSeed,
+                hostCampaignNew);
+        if (seed.isEmpty()) {
+            return "";
+        }
+        try {
+            if (adoptedSeedWriter.test(seed)) {
+                CoopLog.info(CoopNetPump.class, "Coop took the host's sector seed " + seed
+                        + " for the next New Game (" + coop.config.CoopOptionsStore.COMMON_PATH + ")");
+                return seed;
+            }
+        } catch (RuntimeException | LinkageError ex) {
+            CoopLog.warn(CoopNetPump.class, "Coop could not save the host's sector seed " + seed, ex);
+            return "";
+        }
+        CoopLog.warn(CoopNetPump.class, "Coop could not save the host's sector seed " + seed
+                + "; set it by hand for the next New Game");
+        return "";
     }
 
     private void handleSeedLockReject(CoopMessages.Message message) {
