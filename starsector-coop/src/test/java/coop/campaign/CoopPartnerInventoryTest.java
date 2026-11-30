@@ -364,6 +364,72 @@ class CoopPartnerInventoryTest {
         assertEquals("Fuel 0, supplies 0, crew 0, marines 0, cargo 0 used.", CoopPartnerInventory.summary(bare));
     }
 
+    // ---- the sender's logistics (fork #41) ----------------------------------------------------------
+
+    private static CoopPartnerInventory.Hold withLogistics(CoopPartnerInventory.Logistics logistics) {
+        CoopPartnerInventory.Hold typical = typicalHold().localHold();
+        return new CoopPartnerInventory.Hold(typical.credits(), typical.cargoUsed(), typical.cargoMax(),
+                typical.fuelMax(), typical.personnelUsed(), typical.personnelMax(), typical.stacks(),
+                typical.truncated(), List.of(), List.of(), logistics);
+    }
+
+    @Test
+    void theLogisticsLineRoundTripsAndIsRounded() {
+        CoopPartnerInventory.Hold hold = withLogistics(new CoopPartnerInventory.Logistics(8.04f, 20.46f, 180, true));
+        assertEquals(8.0f, hold.logistics().suppliesPerDay());
+        assertEquals(20.5f, hold.logistics().fuelPerLightYear());
+        CoopPartnerInventory.Hold back = CoopPartnerInventory.Hold.decode(hold.encode());
+        assertEquals(hold, back);
+        assertEquals(new CoopPartnerInventory.Logistics(8f, 20.5f, 180, true), back.logistics());
+    }
+
+    @Test
+    void aPictureWithoutTheLogisticsLineHasNone() {
+        CoopPartnerInventory.Hold old = typicalHold().localHold();
+        assertNull(CoopPartnerInventory.Hold.decode(old.encode()).logistics(),
+                "an older sender's picture still reads, with no logistics");
+        assertFalse(old.encode().contains("\nF|"));
+    }
+
+    @Test
+    void aLaterBuildsLongerLogisticsLineStillReads() {
+        String body = typicalHold().localHold().encode() + "\nF|8.0|20.5|180|0|something new";
+        CoopPartnerInventory.Logistics read = CoopPartnerInventory.Hold.decode(body).logistics();
+        assertEquals(new CoopPartnerInventory.Logistics(8f, 20.5f, 180, false), read);
+        assertThrows(IllegalArgumentException.class,
+                () -> CoopPartnerInventory.Hold.decode(typicalHold().localHold().encode() + "\nF|8.0|20.5"));
+    }
+
+    @Test
+    void nonsenseLogisticsReadAsNothingUsed() {
+        CoopPartnerInventory.Logistics odd = new CoopPartnerInventory.Logistics(Float.NaN, -3f, -1, false);
+        assertEquals(0f, odd.suppliesPerDay());
+        assertEquals(0f, odd.fuelPerLightYear());
+        assertEquals(0, odd.crewNeeded());
+        assertEquals("Fuel 450 of 600, supplies 320, crew 210, marines 50 (260 of 400 berths),"
+                + " cargo 300 of 1,200 used.", CoopPartnerInventory.summary(withLogistics(odd)),
+                "nothing to divide by: the plain summary");
+    }
+
+    @Test
+    void theSummarySaysHowLongTheSuppliesAndFuelLast() {
+        assertEquals("Fuel 450 of 600 (about 22 light-years), supplies 320 (about 40 days),"
+                        + " crew 210 (180 needed), marines 50 (260 of 400 berths), cargo 300 of 1,200 used."
+                        + " Ships repairing.",
+                CoopPartnerInventory.summary(withLogistics(new CoopPartnerInventory.Logistics(8f, 20f, 180, true))));
+        assertEquals("Fuel 450 of 600 (about 1 light-year), supplies 320 (less than a day),"
+                        + " crew 210 (180 needed), marines 50 (260 of 400 berths), cargo 300 of 1,200 used.",
+                CoopPartnerInventory.summary(withLogistics(new CoopPartnerInventory.Logistics(400f, 450f, 180, false))));
+    }
+
+    @Test
+    void lastsIsWrittenForAPerson() {
+        assertEquals("less than a day", CoopPartnerInventory.lasts(0.6f, "day"));
+        assertEquals("about 1 day", CoopPartnerInventory.lasts(1.9f, "day"));
+        assertEquals("about 1,250 days", CoopPartnerInventory.lasts(1250.2f, "day"));
+        assertEquals("less than a light-year", CoopPartnerInventory.lasts(Float.POSITIVE_INFINITY, "light-year"));
+    }
+
     @Test
     void theAgeIsWrittenForAPerson() {
         assertEquals("just now", CoopPartnerInventory.age(1_000L, 5_000L));

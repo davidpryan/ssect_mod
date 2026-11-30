@@ -224,7 +224,9 @@ while their Fight Alongside is off. Cargo had no live copy anywhere (the guest's
 uses. Since #84 the header is `INV2` (same eight fields) and every line after it starts with a
 tag: `C` a cargo stack, `L|market id|market name|cut` a storage locker followed by its `l` stacks and
 `s|ship (hull)` stored ships, `O|name|level|personality|skills` an officer with no ship (skills are
-one nested field, each `+name` elite or `-name`), and the request lines `R` and `A` below. A line
+one nested field, each `+name` elite or `-name`), `F|supplies a day|fuel a light-year|crew needed|repairing`
+the sender's own fleet logistics (fork #41; the summary then says how many days the supplies and how many
+light-years the fuel last, the crew the fleet needs and `Ships repairing.`), and the request lines `R` and `A` below. A line
 with an unknown tag is skipped; an `INV1` body (bare stack lines) is still read. The hold is read every 5 s; the picture goes out when it changed, every 30 s anyway and at
 once after a session start or resume. Counts are rounded to whole units first, so fuel burning off in
 hyperspace changes the picture only when a whole unit goes. At most 400 stacks go out.
@@ -1250,6 +1252,7 @@ campaign viewport's visible rectangle onto the UI's screen size), which check 68
 | 70 | Intel (E), Coop, **Coop Partner** | the entry reads `Partner: <name>`; selecting it shows the map at their fleet with an arrow from yours, the Where / Doing / Fleet lines and a dated Recent list (jumps, battles, visits) |
 | 71 | Partner jumps into your system, then out; then switch each of the four Partner rows off on Coop Options | feed lines `Coop: <name> arrived in <system>.` and `... left <system>.`; each switch removes its helper within half a second and nothing else changes |
 | PA1 | Partner fights an NPC fleet and wins, then fights another and retreats (fork #5) | the Coop Partner entry's Recent list reads `Won the battle with <enemy>`, then `Disengaged from <enemy>` (or `Lost the battle with <enemy>`), matching the feed banners `Coop: <name> won the battle ...`; no plain `Battle over` while the link stays up |
+| PA2 | Partner docks at one market, undocks, and docks there again twice more (fork #24) | the Coop Partner entry's Recent list shows one `Visited <market> (x3)` line dated at the last visit, and the older lines (jumps, battles) are still there |
 
 The partner's fleet on your map (fork issues #8 and later): what the partner's own game shows on
 their fleet, shown on their mirror too. Compiled and unit-tested against the RC9 game jars; **not
@@ -1306,6 +1309,7 @@ dialog target's active person while talking to someone (CD1, CD2).
 | CD1 | Both players docked at a market with an administrator for hire, both open the comm directory, both press Hire on the same frame | one hire, one salary at month's end, one person on both rosters, the other player gets a clear line explaining why (`<partner> is using the comm directory here...` and then `<name> is no longer for hire: <partner> hired them first.`) |
 | CD2 | Both docked; the host talks to an officer for hire and stops at the terms; the guest opens the same officer | the guest's `Offer to hire` / `Sounds good.` are greyed with `<host> is using the comm directory here...`; when the host ends the conversation without hiring, the guest reads `<host> has left the comm directory. Hiring is open to you now.` and can hire them |
 | CD3 | Both docked; the guest hires an officer and ends the conversation; the host then opens the comm directory | the officer is no longer listed on the host's game; host log `Coop applied MARKET_TXN ... OFFICER:<id>` before the guest's desk release; only the guest's fleet has the officer and only the guest's wallet paid the bonus |
+| CD4 | Fork #9: stop the host's game (or block its link) just before the guest docks at a shared station with an officer for hire; wait past `market sync gate timed out`, then the guest opens that officer | `Offer to hire` / `Sounds good.` are live for the guest once the trade options open; not greyed for the rest of the dock |
 Shared faction (2026-11-28): checks F1 to F10. Unverified until they run: that the refit and custom
 production screens show a partner's change while they are open (they may need reopening); that the
 engine's `VariantResolver(HullVariantSpec)` keeps the spec it is given, so the guest reads the host's
@@ -1838,15 +1842,25 @@ unit-tested against the RC9 game jars; not yet run in a game. All PF checks are 
 | # | Check | Pass looks like |
 | --- | --- | --- |
 | PF1 | With `coop.partnerInventory` on, refit a ship's weapons; the partner quits their game, relaunches, loads and rejoins (resume or new session); within 10 s the partner opens Partner Exchange, View partner's ships (fork #4) | the refitted ship shows your weapons, not the stock variant; your log has `Coop FLEET_REFIT sent` within a few seconds of the rejoin, not a minute later |
+| PF2 | With `coop.partnerInventory` on, the host's fleet holds supplies and fuel; the guest opens Intel, Coop, Partner: `<host>` (fork #41) | the Cargo line reads `Fuel <n> of <max> (about <n> light-years), supplies <n> (about <n> days), crew <n> (<n> needed)`, and the days and light-years match what the host's own fleet tooltip (supplies a day, fuel a light-year) gives; after a battle with damaged ships it ends `Ships repairing.` until the host's ships are repaired |
+
 Update check and support link (fork issue #3). All LK checks are **not run**.
 
 | # | Check | Pass looks like |
 | --- | --- | --- |
 | LK1 | Refuse a session on purpose (for example a guest with a different seed), then press `Open support thread` on the dialog | the browser opens `https://github.com/whryan/ssect_mod/issues`; the dialog stays up |
 | LK2 | Windows: open the Coop Launcher while `whryan/ssect_mod` has no release | the install check reads `Update check: unavailable (no release published yet)`, never an upstream `Update available` |
+
 Which save to load on a Mac (fork issue #36, `coop-mac.sh saves`). All SV checks are **not run**.
 
 | # | Check | Pass looks like |
 | --- | --- | --- |
 | SV1 | On a Mac with two co-op campaigns played, run `./archon-coop/mac/coop-mac.sh saves` | the first entry is the newest save of the campaign played last; its character, level and game date match the top matching row in Load Game |
 | SV2 | Host and guest each run it, then load what it names | the session starts with no "saves are from different points" message |
+Guest mirror freeze after a held dialog rebuild (fork #50). Compiled and unit-tested against the RC9
+game jars; **not run in a game**.
+
+| # | Check | Pass looks like |
+| --- | --- | --- |
+| B4-50-1 | Guest, diagnostics on: let a pirate fleet engage the guest so the host inflates it while the guest's encounter dialog opens; destroy two of its ships and stay in the salvage screen for 20 s | guest log `Coop mirror roster rebuild held while the player's dialog is open`, then `Coop mirror frozen pending host battle reconciliation`; no `released from post-battle freeze` line until the host's `BATTLE_RESULT applied`; the two ships never reappear on the guest's map |
+| B4-50-2 | Same, but destroy the whole fleet | the fleet does not reappear on the guest's map after the dialog closes; the mirror is disposed when the host's next set leaves it out |
