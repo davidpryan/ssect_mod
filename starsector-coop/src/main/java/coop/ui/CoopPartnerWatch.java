@@ -70,6 +70,8 @@ public final class CoopPartnerWatch implements EveryFrameScript {
     /** The last reading that located the partner: the "before" of a jump. */
     private CoopPartnerStatus lastLocated;
     private CoopPartnerStatus.Activity lastActivity = CoopPartnerStatus.Activity.NONE;
+    /** The enemy of the partner's battle while it runs, for the log line when it ends. */
+    private String lastBattleEnemy = "";
     /** False until the first live reading, which sets the baseline and announces nothing. */
     private boolean primed;
     private boolean disabled;
@@ -138,6 +140,21 @@ public final class CoopPartnerWatch implements EveryFrameScript {
         return out;
     }
 
+    /**
+     * Game load (#58): the reading belongs to the game that just ended. {@link #install} resets it
+     * too, but only runs when the new load's pump starts, while the partner arrow and the partner
+     * intel entry are installed on every load and read this. Never throws.
+     */
+    public static void clearForGameLoad() {
+        resetShared();
+    }
+
+    /** Test seam: a reading as a tick would leave it. */
+    static void setReadingForTest(CoopPartnerStatus status, CampaignFleetAPI fleet) {
+        current = status;
+        currentFleet = fleet;
+    }
+
     static void resetShared() {
         current = null;
         currentFleet = null;
@@ -199,7 +216,7 @@ public final class CoopPartnerWatch implements EveryFrameScript {
             String myKey = mine == null ? "" : String.valueOf(CoopLocations.keyOf(mine));
             boolean myInSystem = mine != null && !mine.isHyperspace();
             List<CoopPartnerLog.Event> events = CoopPartnerLog.diff(lastLocated, status, lastActivity,
-                    myKey, myInSystem);
+                    lastBattleEnemy, battleOutcome(), myKey, myInSystem);
             if (!events.isEmpty()) {
                 String date = dateString(sector);
                 for (CoopPartnerLog.Event event : events) {
@@ -215,6 +232,13 @@ public final class CoopPartnerWatch implements EveryFrameScript {
             lastLocated = status;
         }
         lastActivity = status.activity();
+        if (status.activity() == CoopPartnerStatus.Activity.IN_BATTLE) {
+            if (!status.activityDetail().isEmpty()) {
+                lastBattleEnemy = status.activityDetail();
+            }
+        } else {
+            lastBattleEnemy = "";
+        }
         currentFleet = status.located() ? partner : null;
         current = status;
     }
@@ -225,6 +249,7 @@ public final class CoopPartnerWatch implements EveryFrameScript {
         cachedMirror = null;
         lastLocated = null;
         lastActivity = CoopPartnerStatus.Activity.NONE;
+        lastBattleEnemy = "";
         primed = false;
     }
 
@@ -276,6 +301,12 @@ public final class CoopPartnerWatch implements EveryFrameScript {
         return new CoopPartnerStatus(name, true, String.valueOf(CoopLocations.keyOf(theirs)),
                 locationName(theirs), theirs.isHyperspace(), same, distance, bearing, activity, detail,
                 score, ships, points);
+    }
+
+    /** How the partner's last battle ended, as the bridge words it, or "". */
+    private static String battleOutcome() {
+        CoopBattleBridge bridge = CoopBattleBridge.active();
+        return bridge == null ? "" : bridge.lastRemoteBattleOutcome();
     }
 
     static String locationName(LocationAPI location) {

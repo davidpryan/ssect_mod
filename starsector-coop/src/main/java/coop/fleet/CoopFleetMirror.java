@@ -96,6 +96,8 @@ public class CoopFleetMirror implements CoopNpcMirror {
      * battle record.
      */
     private boolean playerMirror;
+    /** Fork #8: the partner's travel abilities running now, as their last tick said. */
+    private java.util.Set<String> travel = java.util.Set.of();
     /**
      * Phase 33: the owner's {@code coop_ally} toggle as its last snapshot reported it. Held rather
      * than read per call because {@link #applyPlayerMirrorPosture} writes it into fleet memory on
@@ -666,6 +668,25 @@ public class CoopFleetMirror implements CoopNpcMirror {
         }
     }
 
+    /**
+     * Fork #8: the partner's running travel abilities from their tick's travel field. Shows the
+     * floating label for each one that just switched on; {@link #advanceMotion} draws the rest.
+     */
+    public void applyTravel(String travelField) {
+        if (!playerMirror || mirrorFleet == null || !mirrorFleet.isAlive()) {
+            return;
+        }
+        java.util.Set<String> now = CoopPartnerTravel.decode(travelField);
+        java.util.Set<String> on = CoopPartnerTravel.switchedOn(travel, now);
+        travel = now;
+        CoopTravelVisuals.announce(mirrorFleet, on);
+    }
+
+    /** The partner's running travel abilities (empty for an NPC mirror). */
+    public java.util.Set<String> travel() {
+        return travel;
+    }
+
     /** {@code transponderOn} rides the snapshot streams; motion-only records do not carry it. */
     private void acceptTransponder(Boolean transponderOn) {
         if (transponderOn == null) {
@@ -705,6 +726,9 @@ public class CoopFleetMirror implements CoopNpcMirror {
             if (!pose.parked() && speedSq >= FACING_SPEED_FLOOR * FACING_SPEED_FLOOR) {
                 mirrorFleet.setFacing(
                         (float) Math.toDegrees(Math.atan2(pose.velocityY(), pose.velocityX())));
+            }
+            if (playerMirror) {
+                CoopTravelVisuals.draw(mirrorFleet, travel);
             }
             if (CoopDebug.diagnosticsEnabled()) {
                 if (speedProbeHasRendered) {
@@ -1957,6 +1981,7 @@ public class CoopFleetMirror implements CoopNpcMirror {
         shieldReleased = false;
         shieldAssertedAtMillis = NEVER_ASSERTED;
         sensors = CoopSensorSync.Profile.UNKNOWN;
+        travel = java.util.Set.of();
         appliedActionText = "";
         loggedActionTextPath = false;
         emptyRosterSkipLogged = false;

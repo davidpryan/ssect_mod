@@ -324,7 +324,7 @@ Station fleets are never mirrored, so each game fights the station it generated.
 
 ### Trade consequences run only on the engine that made the trade
 
-Smuggling suspicion, the odds a patrol scans you, learning a blueprint from a sale, and the price impact of a large trade all run on the trading player's engine against that player's cargo and rep. Since Phase 32 the black market and military submarket contents are shared, but the consequences are not: two players at the same black market can read different suspicion strings. The cargo moves; the consequences do not.
+Smuggling suspicion, the odds a patrol scans you, learning a blueprint from a sale, and the player's own "recently sold here" price penalty (`PlayerTradeDataForSubmarket`) all run on the trading player's engine against that player's cargo and rep. Since Phase 32 the black market and military submarket contents are shared, but these consequences are not: two players at the same black market can read different suspicion strings. The market's own commodity price does follow both players' trades: each commodity line adds vanilla's trade mod on the other game too (`CoopTradeImpact`, fork issue #11).
 
 ### NPC war entries on the guest are copies
 
